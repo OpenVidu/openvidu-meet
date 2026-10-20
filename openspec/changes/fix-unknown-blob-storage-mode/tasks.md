@@ -8,4 +8,5 @@
 ## 2. Release surfaces
 
 - [ ] 2.1 Add under `## 3.10.0 (unreleased)` → `### Fixed` → `#### Deployment` of `CHANGELOG.md`: "An unknown `MEET_BLOB_STORAGE_MODE` value, including `GCS` or `ABS` in capitals, made Meet use S3 storage. Values now match in any case, and any other value stops startup naming the variable."
-- [ ] 2.2 Update the `MEET_BLOB_STORAGE_MODE` row of openvidu.io `docs/docs/self-hosting/configuration/reference.md` on `next`: default `s3`, case-insensitive, any other value stops startup.
+- [ ] 2.2 Add under `## 3.10.0 (unreleased)` → `### Upgrade notes` of `CHANGELOG.md`: "Meet stops at startup when `MEET_BLOB_STORAGE_MODE` holds a value other than `s3`, `gcs` or `abs` in any case, where it used S3 before."
+- [ ] 2.3 Update the `MEET_BLOB_STORAGE_MODE` row of openvidu.io `docs/docs/self-hosting/configuration/reference.md` on `next`: default `s3`, case-insensitive, any other value stops startup.
