@@ -217,6 +217,13 @@
 													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CAPTIONS_SUFFIX' | translate
 												}}
 											</li>
+											<li id="e2ee-restriction-chat-not-saved">
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_PREFIX' | translate
+												}}<b>{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_BOLD' | translate
+												}}</b
+												>{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_SUFFIX' | translate }}
+											</li>
 										</ul>
 									</div>
 								</div>
@@ -298,23 +305,46 @@
 						/>
 					</div>
 
-					<!-- Chat -->
-					<div class="feature-row" id="room-feature-chat">
-						<div class="feature-info">
-							<mat-icon class="feature-icon">chat</mat-icon>
-							<div class="feature-text">
-								<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.CHAT' | translate }}</span>
-								<span class="feature-description">{{
-									'ROOMS.WIZARD.MEETING.CHAT_DESC' | translate
-								}}</span>
+					<!-- Chat, and saving it -->
+					<div class="feature-row-wrapper">
+						<div class="feature-row" id="room-feature-chat">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">chat</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.CHAT' | translate }}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.CHAT_DESC' | translate
+									}}</span>
+								</div>
 							</div>
+							<mat-slide-toggle
+								[checked]="chatEnabled"
+								(change)="onChatToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
 						</div>
-						<mat-slide-toggle
-							[checked]="chatEnabled"
-							(change)="onChatToggleChange($event)"
-							color="primary"
-							class="feature-toggle"
-						/>
+
+						<div class="feature-row sub-feature-row" id="room-feature-chat-persist">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">history</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{
+										'ROOMS.WIZARD.MEETING.CHAT_PERSIST' | translate
+									}}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.CHAT_PERSIST_DESC' | translate
+									}}</span>
+								</div>
+							</div>
+							<mat-slide-toggle
+								[checked]="chatPersistEnabled"
+								[disabled]="!chatEnabled || e2eeEnabled"
+								(change)="onChatPersistToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
+						</div>
 					</div>
 
 					<!-- Virtual Backgrounds -->

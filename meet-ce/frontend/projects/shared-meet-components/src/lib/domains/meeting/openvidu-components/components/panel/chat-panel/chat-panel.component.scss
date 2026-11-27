@@ -27,16 +27,17 @@
 .read-only-notice {
 	display: flex;
 	align-items: center;
-	justify-content: center;
+	justify-content: flex-start;
 	gap: 8px;
 	padding: 12px;
 	margin: 10px;
-	background-color: var(--ov-secondary-action-color);
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 6%, var(--ov-surface-color));
 	border-radius: var(--ov-surface-radius);
 	color: var(--ov-text-surface-color);
 	font-size: 13px;
 
 	mat-icon {
+		flex-shrink: 0;
 		font-size: 20px;
 		width: 20px;
 		height: 20px;
@@ -115,13 +116,30 @@
 }
 
 .message {
-	position: relative;
-	padding: 3px 0;
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 6px 0;
+
+	&.right {
+		justify-content: flex-end;
+	}
+}
+
+.message-avatar {
+	--ov-panel-avatar-radius: 50%;
+	flex-shrink: 0;
 }
 
 .msg-detail {
-	width: 95%;
-	display: inline-block;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	max-width: 85%;
+}
+
+.message.right .msg-detail {
+	align-items: flex-end;
 }
 
 .msg-detail p {
@@ -130,22 +148,30 @@
 }
 
 .participant-name-container p {
+	padding: 0 2px 4px;
 	font-size: 13px;
-	font-style: italic;
-	color: var(--ov-text-surface-color);
-	padding: 5px;
+	color: var(--ov-text-secondary-color);
+}
+
+.participant-name-container .anonymous-label {
+	margin-left: 4px;
+	padding: 1px 6px;
+	border-radius: var(--ov-surface-radius);
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, var(--ov-surface-color));
+	font-size: 11px;
 }
 
 .chat-message {
-	position: relative;
 	border-radius: var(--ov-surface-radius);
-	padding: 8px;
+	padding: 10px 12px;
 	color: var(--ov-text-surface-color);
-	width: auto;
-	max-width: 95%;
 	font-size: 14px;
-	word-break: break-all;
-	background-color: var(--ov-secondary-action-color);
+	overflow-wrap: anywhere;
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+}
+
+.message.right .chat-message {
+	background-color: color-mix(in srgb, var(--ov-accent-action-color) 26%, var(--ov-surface-color));
 }
 
 #send-btn {
@@ -154,28 +180,6 @@
 	border-radius: var(--ov-surface-radius);
 	align-self: center;
 	height: 75px;
-}
-
-/* Start message from other user */
-
-.message.left .msg-detail .participant-name-container {
-	text-align: left;
-}
-
-.message.left .msg-detail .chat-message {
-	float: left;
-}
-
-/* End message from other user */
-
-/* Start my messages */
-
-.message.right .msg-detail .participant-name-container {
-	text-align: right;
-}
-
-.message.right .msg-detail .chat-message {
-	float: right;
 }
 
 ::ng-deep a:-webkit-any-link {

@@ -18,20 +18,36 @@
 		</div>
 	}
 
-	<div class="text-container">
-		<p class="text-info">{{ 'PANEL.CHAT.SUBTITLE' | translate }}</p>
-	</div>
+	@if (isEncrypted()) {
+		<div class="text-container">
+			<p class="text-info">{{ 'PANEL.CHAT.NOT_SAVED' | translate }}</p>
+		</div>
+	} @else if (!savesChat()) {
+		<div class="text-container">
+			<p class="text-info">{{ 'PANEL.CHAT.SUBTITLE' | translate }}</p>
+		</div>
+	}
 
-	<div class="messages-container" #chatScroll>
+	<div class="messages-container" #chatScroll (scroll)="onScroll()">
 		@for (data of messageList(); track data) {
 			<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
+				@if (!data.isLocal) {
+					<ov-participant-avatar
+						class="message-avatar"
+						variant="panel"
+						[nickname]="data.participantName"
+						[color]="avatarColor(data)"
+					/>
+				}
 				<div class="msg-detail">
 					<div class="participant-name-container">
-						@if (data.isLocal) {
-							<p>{{ 'PANEL.CHAT.YOU' | translate }}</p>
-						} @else {
-							<p>{{ data.participantName }}</p>
-						}
+						<p>
+							{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
+							<span class="message-time">&middot; {{ data.sentAt | date: 'HH:mm' }}</span>
+							@if (data.anonymous && !data.isLocal) {
+								<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
+							}
+						</p>
 					</div>
 					<div class="chat-message">
 						<p [innerHTML]="data.message | linkify"></p>
