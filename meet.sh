@@ -14,6 +14,7 @@ SKIP_INSTALL=${SKIP_INSTALL:-false}
 SKIP_BUILD=${SKIP_BUILD:-false}
 SKIP_TYPINGS=${SKIP_TYPINGS:-false}
 BASE_HREF=${BASE_HREF:-/}
+EDITION=${EDITION:-}
 
 # Function to check if pnpm is installed
 check_pnpm() {
@@ -47,6 +48,7 @@ parse_global_flags() {
   SKIP_BUILD=false
   SKIP_TYPINGS=false
   BASE_HREF="/"
+  EDITION=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -65,6 +67,12 @@ parse_global_flags() {
         ;;
       --base-href=*)
         BASE_HREF="${1#*=}"
+        ;;
+      --pro)
+        EDITION=pro
+        ;;
+      --ce)
+        EDITION=ce
         ;;
       *)
         # Unknown argument, ignore
@@ -88,6 +96,8 @@ show_help() {
   echo -e "  ${YELLOW}--skip-build${NC}      Skip build steps (for testing only)"
   echo -e "  ${YELLOW}--skip-typings${NC}    Skip typings build (when already built)"
   echo -e "  ${YELLOW}--base-href <path>${NC} Set base href for frontend build (default: /)"
+  echo -e "  ${YELLOW}--pro${NC}             Act on the PRO edition (./meet-pro, see clone-pro) in build, start, dev, stack up"
+  echo "                     and build-docker; without it they act on CE"
   echo
   echo -e "${GREEN}Commands:${NC}"
   echo
@@ -104,6 +114,7 @@ show_help() {
   echo -e "             ${NC} --only <ids>   Only these checks (format, openspec, openapi, agents, affected, static, backend-unit, frontend-unit, wc-unit)"
   echo -e "             ${NC} --list         Print what would run and why"
   echo -e "             ${NC} --fix          Format the files the format check would fail"
+  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build"
   echo
   echo -e "  ${BLUE}affected${NC}"
   echo "    Say which integration and e2e tests the current change needs to run locally, with the commands"
@@ -113,11 +124,13 @@ show_help() {
   echo
   echo -e "  ${BLUE}stack up|run|env|list|down <name>${NC}"
   echo "    Isolated backend on the shared Docker deployment: its own port, Mongo database, Redis DB and S3 subbucket"
-  echo -e "    ${YELLOW}Usage:${NC} stack up <name> [--primary] [--testapp] | stack run <name> -- <command> | stack env <name> | stack list | stack down <name>"
+  echo -e "    ${YELLOW}Usage:${NC} stack up <name> [--primary] [--testapp] [--pro] | stack run <name> -- <command> | stack env <name> | stack list | stack down <name>"
   echo "    --testapp also starts the webcomponent testapp and its webhook bridge on ports of their own, wired to the stack"
+  echo "    --pro runs the PRO backend (meet-pro/backend) instead of the CE one; build it first with 'build --pro'"
   echo
   echo -e "  ${BLUE}build${NC}"
   echo "    Build all project components (typings, frontend, backend, webcomponent)"
+  echo "    --pro builds the PRO edition: CE typings, backend and webcomponent, then the PRO typings, backend and frontend"
   echo
   echo -e "  ${BLUE}build-typings${NC}"
   echo "    Build only the shared typings"
@@ -165,11 +178,14 @@ show_help() {
   echo -e "  ${BLUE}dev${NC}"
   echo "    Start development mode with watchers"
   echo -e "    ${YELLOW}Options:${NC} --testapp            Include testapp + webhook bridge (:5080/:5081) and webcomponent watcher"
+  echo -e "             ${NC} --pro | --ce         Edition to run; without either it asks when meet-pro is cloned and"
+  echo "                                  stdin is a terminal, and runs CE otherwise"
   echo
   echo -e "  ${BLUE}start${NC}"
   echo "    Start OpenVidu Meet in production or CI mode"
   echo -e "    ${YELLOW}Options:${NC} --prod    Start in production mode"
   echo -e "            ${NC} --ci      Start in CI mode"
+  echo -e "            ${NC} --pro     Start the PRO backend (its frontend must be built: build --pro)"
   echo
   echo -e "  ${BLUE}start-testapp${NC}"
   echo "    Start the webcomponent testapp (Angular UI + webhook bridge on :5080/:5081)"
@@ -185,8 +201,8 @@ show_help() {
   echo "    Stamp the real git commit + build date into the backend's info.json (GET /info)."
   echo "    No-op outside a git checkout. Also run automatically by 'build', 'start' and 'build-docker'."
   echo
-  echo -e "  ${BLUE}build-docker${NC} <image-name> [--demos]"
-  echo "    Build Docker image (use --demos for demo deployment)"
+  echo -e "  ${BLUE}build-docker${NC} <image-name> [--demos] [--pro]"
+  echo "    Build Docker image (use --demos for demo deployment, --pro for the PRO edition)"
   echo
   echo -e "  ${BLUE}help${NC}"
   echo "    Show this help message"
@@ -256,16 +272,29 @@ install_with_meet_pro() {
 # just absent — system-info.utils.ts falls back to 'unknown' when it can't read it. It sits
 # next to the backend's package.json, outside src/, so it isn't part of the TypeScript compile
 # and this can run at any point in the pipeline, not just right before tsc.
-stamp_backend_info() {
-  local info_file="meet-ce/backend/info.json"
+require_meet_pro() {
+  if [ ! -f meet-pro/backend/package.json ]; then
+    echo -e "${RED}Error: --pro needs the meet-pro repository at ./meet-pro. Run './meet.sh clone-pro' first.${NC}"
+    exit 1
+  fi
+}
 
-  if ! git rev-parse HEAD >/dev/null 2>&1; then
+stamp_backend_info() {
+  local backend_dir="meet-ce/backend"
+
+  if [ "$EDITION" = "pro" ]; then
+    backend_dir="meet-pro/backend"
+  fi
+
+  local info_file="$backend_dir/info.json"
+
+  if ! git -C "$backend_dir" rev-parse HEAD >/dev/null 2>&1; then
     return 0
   fi
 
   local git_commit
   local build_date
-  git_commit=$(git rev-parse HEAD)
+  git_commit=$(git -C "$backend_dir" rev-parse HEAD)
   build_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
   cat > "$info_file" <<EOF
@@ -311,9 +340,16 @@ build_project() {
 
   stamp_backend_info
 
-  echo -e "${GREEN}Building all components...${NC}"
   export BASE_HREF
-  pnpm run build
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    echo -e "${GREEN}Building the PRO edition...${NC}"
+    pnpm run build:pro
+  else
+    echo -e "${GREEN}Building all components...${NC}"
+    pnpm run build
+  fi
 
   echo
   echo -e "${GREEN}✓ Build completed successfully!${NC}"
@@ -543,24 +579,35 @@ start() {
     exit 1
   fi
 
+  local backend_dir="meet-ce/backend"
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    backend_dir="meet-pro/backend"
+  fi
+
   if [ "$SKIP_BUILD" != true ]; then
     echo -e "${BLUE}Building backend...${NC}"
     install_dependencies
     build_typings
     stamp_backend_info
     pnpm run build:backend
+
+    if [ "$EDITION" = "pro" ]; then
+      pnpm run build:pro-typings
+      pnpm run build:pro-backend
+    fi
   fi
 
-  # Run from the backend directory so dotenv resolves '.env.test' / '.env.dev'
-  # relative to it (matches the previous 'pnpm --filter ... run start' behavior).
+  # Run from the backend directory so dotenv resolves '.env.test' / '.env.dev' relative to it.
   case "$MODE" in
     prod)
       echo -e "${BLUE}Starting in production mode...${NC}"
-      cd meet-ce/backend && NODE_ENV=production node dist/src/server.js
+      cd "$backend_dir" && NODE_ENV=production node dist/src/server.js
       ;;
     ci)
       echo -e "${BLUE}Starting in CI mode...${NC}"
-      cd meet-ce/backend && NODE_ENV=ci node dist/src/server.js
+      cd "$backend_dir" && NODE_ENV=ci node dist/src/server.js
       ;;
   esac
 }
@@ -815,6 +862,12 @@ build_docker() {
   # Prepare metadata
   local final_image_name="$image_name"
   local base_href="/"
+  local dockerfile="meet-ce/docker/Dockerfile"
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    dockerfile="meet-pro/docker/Dockerfile"
+  fi
   if [ "$is_demos" = true ]; then
     final_image_name="${image_name}-demos"
     base_href="/openvidu-meet/"
@@ -835,7 +888,7 @@ build_docker() {
   stamp_backend_info
 
   export BUILDKIT_PROGRESS=plain
-  if docker build --pull --no-cache --rm=true -f meet-ce/docker/Dockerfile -t "$final_image_name" --build-arg BASE_HREF="$base_href" .; then
+  if docker build --pull --no-cache --rm=true -f "$dockerfile" -t "$final_image_name" --build-arg BASE_HREF="$base_href" .; then
     echo
     echo -e "${GREEN}✓ Docker image '$final_image_name' built successfully!${NC}"
   else
