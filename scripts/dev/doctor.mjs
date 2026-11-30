@@ -84,11 +84,7 @@ const checkToolVersions = () => {
 
 	if (!pnpmVersion) {
 		results.push(
-			fail(
-				'pnpm',
-				`not found, pinned ${pnpmPin}`,
-				'./meet.sh install (installs it with Corepack, no sudo)'
-			)
+			fail('pnpm', `not found, pinned ${pnpmPin}`, './meet.sh install (installs it with Corepack, no sudo)')
 		);
 	} else if (pnpmVersion !== pnpmPin) {
 		const fixNote = `corepack prepare pnpm@${pnpmPin} --activate`;
