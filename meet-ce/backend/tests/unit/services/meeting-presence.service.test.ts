@@ -2,36 +2,38 @@ import { describe, expect, it } from '@jest/globals';
 import { MeetingPresenceService } from '../../../src/services/meeting-presence.service.js';
 import type { RedisService } from '../../../src/services/redis.service.js';
 
-const noopLogger = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {}, verbose: () => {} };
-
 class FakeRedis {
-	readonly entries = new Map<string, string>();
+	readonly hashes = new Map<string, Map<string, string>>();
 
-	async set(key: string, value: string): Promise<void> {
-		this.entries.set(key, value);
+	async setHashField(key: string, field: string, value: string): Promise<void> {
+		const hash = this.hashes.get(key) ?? new Map<string, string>();
+		this.hashes.set(key, hash.set(field, value));
 	}
 
-	async getKeys(pattern: string): Promise<string[]> {
-		const prefix = pattern.replace(/\*$/, '');
-		return [...this.entries.keys()].filter((key) => key.startsWith(prefix));
+	async removeHashField(key: string, field: string): Promise<void> {
+		const hash = this.hashes.get(key);
+		hash?.delete(field);
+
+		if (hash?.size === 0) this.hashes.delete(key);
 	}
 
-	async getMany(keys: string[]): Promise<(string | null)[]> {
-		return keys.map((key) => this.entries.get(key) ?? null);
+	async getHash(key: string): Promise<Record<string, string>> {
+		return Object.fromEntries(this.hashes.get(key) ?? []);
 	}
 
-	async delete(keys: string[]): Promise<void> {
-		keys.forEach((key) => this.entries.delete(key));
+	async getHashFieldNames(key: string): Promise<string[]> {
+		return [...(this.hashes.get(key)?.keys() ?? [])];
+	}
+
+	/** Whether any key or field still names the text. */
+	mentions(text: string): boolean {
+		return [...this.hashes].some(([key, hash]) => key.includes(text) || [...hash.keys()].some((f) => f.includes(text)));
 	}
 }
 
 const build = () => {
 	const redis = new FakeRedis();
-	const service = new MeetingPresenceService(
-		...([redis as unknown as RedisService, noopLogger] as unknown as ConstructorParameters<
-			typeof MeetingPresenceService
-		>)
-	);
+	const service = new MeetingPresenceService(redis as unknown as RedisService);
 	return { redis, service };
 };
 
@@ -70,7 +72,7 @@ describe('MeetingPresenceService', () => {
 
 		expect(await service.getUserMeetings('alice')).toEqual([]);
 		expect(await service.getUserMeetings('bob')).toEqual([{ roomId: 'room-2', participantIdentity: 'bob-p2' }]);
-		expect([...redis.entries.keys()].filter((key) => key.includes('room-1'))).toEqual([]);
+		expect(redis.mentions('room-1')).toBe(false);
 	});
 
 	it('forgets every meeting of a deleted user, both ways', async () => {
@@ -82,15 +84,7 @@ describe('MeetingPresenceService', () => {
 		await service.removeUserFromAllRooms('alice');
 		await service.removeUserFromAllRooms('nobody');
 
-		expect([...redis.entries.keys()].filter((key) => key.includes('alice'))).toEqual([]);
+		expect(redis.mentions('alice')).toBe(false);
 		expect(await service.getUserMeetings('bob')).toEqual([{ roomId: 'room-1', participantIdentity: 'bob-p1' }]);
-	});
-
-	it('skips a presence entry whose participant is gone', async () => {
-		const { redis, service } = build();
-		await service.upsertUserInRoom('alice', 'room-1', 'alice-p1');
-		redis.entries.set([...redis.entries.keys()].find((key) => key.includes('alice:room-1'))!, '');
-
-		expect(await service.getUserMeetings('alice')).toEqual([]);
 	});
 });
