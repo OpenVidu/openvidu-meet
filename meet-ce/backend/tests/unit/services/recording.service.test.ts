@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { ParticipantInfo_Kind } from '@livekit/protocol';
 import type { MeetRecordingInfo } from '@openvidu-meet/typings';
-import { MeetRecordingAutoStartMode, MeetRecordingStatus } from '@openvidu-meet/typings';
+import { MeetRecordingAutoStartMode, MeetRecordingLayout, MeetRecordingStatus } from '@openvidu-meet/typings';
 import type { ParticipantInfo, Room, StartEgressRequest } from 'livekit-server-sdk';
 import { EgressInfo, EgressStatus } from 'livekit-server-sdk';
 import { PassThrough, Readable } from 'stream';
@@ -765,6 +765,31 @@ describe('RecordingService.getRecordingAsStream', () => {
 		expect(mediaRequests).toEqual([]);
 	});
 
+	it('tells the content type and the name the recording is saved under', async () => {
+		const { service } = buildStreamService();
+
+		await expect(service.getRecordingAsStream(RECORDING_ID, complete)).resolves.toMatchObject({
+			contentType: 'video/mp4',
+			attachmentName: `${RECORDING_ID}.mp4`
+		});
+		await expect(
+			service.getRecordingAsStream(RECORDING_ID, { ...complete, filename: 'meeting.mp4' })
+		).resolves.toMatchObject({ attachmentName: 'meeting.mp4' });
+	});
+
+	it('answers a download with the same stream as playing the recording', async () => {
+		const { service, mediaRequests } = buildStreamService();
+
+		const download = await service.getRecordingDownload(
+			RECORDING_ID,
+			{ ...complete, filename: 'meeting.mp4' },
+			'bytes=0-9'
+		);
+
+		expect(download).toMatchObject({ contentType: 'video/mp4', attachmentName: 'meeting.mp4' });
+		expect(mediaRequests).toEqual([{ recordingId: RECORDING_ID, size: 100_000_000, range: { start: 0, end: 9 } }]);
+	});
+
 	it('cuts an open-ended range to a 5 MB chunk and keeps a closed one', async () => {
 		const { service, mediaRequests } = buildStreamService();
 
@@ -787,7 +812,13 @@ describe('RecordingService.getRecordingSecretGrant', () => {
 			findAccessByRecordingId: async (recordingId: string) => {
 				reads.push(recordingId);
 				return found
-					? { accessSecrets, status: MeetRecordingStatus.COMPLETE, filename: 'room-1--uid1.mp4', size: 1024 }
+					? {
+							accessSecrets,
+							status: MeetRecordingStatus.COMPLETE,
+							filename: 'room-1--uid1.mp4',
+							size: 1024,
+							layout: MeetRecordingLayout.GRID
+						}
 					: null;
 			}
 		};
@@ -813,14 +844,19 @@ describe('RecordingService.getRecordingSecretGrant', () => {
 		['priv', 'private', true],
 		['privPlay', 'private', false]
 	])(
-		'tells what the %s secret grants and returns the status, filename and size from the same read',
+		'tells what the %s secret grants and returns the status, filename, size and layout from the same read',
 		async (secret, scope, download) => {
 			const { service, reads } = buildGrantService();
 
 			await expect(service.getRecordingSecretGrant(RECORDING_ID, secret)).resolves.toEqual({
 				scope,
 				download,
-				recording: { status: MeetRecordingStatus.COMPLETE, filename: 'room-1--uid1.mp4', size: 1024 }
+				recording: {
+					status: MeetRecordingStatus.COMPLETE,
+					filename: 'room-1--uid1.mp4',
+					size: 1024,
+					layout: MeetRecordingLayout.GRID
+				}
 			});
 			expect(reads).toEqual([RECORDING_ID]);
 		}
@@ -875,11 +911,64 @@ describe('RecordingService.writeRecordingsZip', () => {
 		});
 		const { output, zipEntries } = drainedOutput();
 
-		await service.writeRecordingsZip(recordings, output, new AbortController().signal);
+		await service.writeRecordingsZip(
+			service.zipEntriesOfRecordings(recordings),
+			output,
+			new AbortController().signal
+		);
 
 		expect(opened).toHaveLength(60);
 		expect(mostOpenAtOnce).toBe(1);
 		expect(zipEntries()).toBe(60);
+	});
+
+	it('writes the entries it is given, whatever recording they come from', async () => {
+		const service = buildZipService(() => Readable.from([]));
+		const opened: string[] = [];
+		const entry = (name: string) => ({
+			name,
+			open: async () => {
+				opened.push(name);
+				return Readable.from([Buffer.alloc(16)]);
+			}
+		});
+		const { output, zip, zipEntries } = drainedOutput();
+
+		await service.writeRecordingsZip(
+			(async function* () {
+				yield entry('folder/a.bin');
+				yield entry('folder/b.bin');
+			})(),
+			output,
+			new AbortController().signal
+		);
+
+		expect(opened).toEqual(['folder/a.bin', 'folder/b.bin']);
+		expect(zipEntries()).toBe(2);
+		expect(zip()).toContain('folder/a.bin');
+	});
+
+	it('leaves out an entry that cannot be opened and writes the others', async () => {
+		const service = buildZipService(() => Readable.from([]));
+		const { output, zip, zipEntries } = drainedOutput();
+
+		await service.writeRecordingsZip(
+			(async function* () {
+				yield {
+					name: 'broken.bin',
+					open: async (): Promise<Readable> => {
+						throw new Error('missing');
+					}
+				};
+				yield { name: 'fine.bin', open: async () => Readable.from([Buffer.alloc(16)]) };
+			})(),
+			output,
+			new AbortController().signal
+		);
+
+		expect(zipEntries()).toBe(1);
+		expect(zip()).toContain('fine.bin');
+		expect(zip()).not.toContain('broken.bin');
 	});
 
 	it('reads nothing from the database for the recordings it is given', async () => {
@@ -893,7 +982,11 @@ describe('RecordingService.writeRecordingsZip', () => {
 		});
 		const { output, zipEntries } = drainedOutput();
 
-		await service.writeRecordingsZip(recordings.slice(0, 3), output, new AbortController().signal);
+		await service.writeRecordingsZip(
+			service.zipEntriesOfRecordings(recordings.slice(0, 3)),
+			output,
+			new AbortController().signal
+		);
 
 		expect(zipEntries()).toBe(3);
 	});
@@ -903,14 +996,14 @@ describe('RecordingService.writeRecordingsZip', () => {
 		const { output, zip, zipEntries } = drainedOutput();
 
 		await service.writeRecordingsZip(
-			[
+			service.zipEntriesOfRecordings([
 				{ recordingId: 'room-1--EG_0--abc', status: MeetRecordingStatus.COMPLETE, filename: undefined },
 				{
 					recordingId: 'room-1--EG_1--abc',
 					status: MeetRecordingStatus.ACTIVE,
 					filename: 'room-1--EG_1--abc.mp4'
 				}
-			],
+			]),
 			output,
 			new AbortController().signal
 		);
@@ -931,7 +1024,11 @@ describe('RecordingService.writeRecordingsZip', () => {
 		});
 		const { output, zipEntries } = drainedOutput();
 
-		await service.writeRecordingsZip(recordings.slice(0, 2), output, new AbortController().signal);
+		await service.writeRecordingsZip(
+			service.zipEntriesOfRecordings(recordings.slice(0, 2)),
+			output,
+			new AbortController().signal
+		);
 
 		expect(zipEntries()).toBe(0);
 	});
@@ -948,7 +1045,11 @@ describe('RecordingService.writeRecordingsZip', () => {
 		});
 		const download = new AbortController();
 
-		const writing = service.writeRecordingsZip(recordings, drainedOutput().output, download.signal);
+		const writing = service.writeRecordingsZip(
+			service.zipEntriesOfRecordings(recordings),
+			drainedOutput().output,
+			download.signal
+		);
 		await opening;
 		download.abort();
 

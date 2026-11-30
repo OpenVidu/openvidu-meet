@@ -45,6 +45,19 @@ export class GCSStorageProvider implements StorageProvider {
 	}
 
 	/**
+	 * Deletes every object under a prefix from GCS Storage.
+	 */
+	async deleteObjectsWithPrefix(prefix: string): Promise<void> {
+		try {
+			this.logger.debug(`Deleting objects with prefix from GCS Storage: ${prefix}`);
+			await this.gcsService.deleteObjectsWithPrefix(prefix);
+		} catch (error) {
+			this.logger.debug(`Error deleting objects with prefix from GCS Storage ${prefix}`, error);
+			throw error;
+		}
+	}
+
+	/**
 	 * Retrieves metadata headers for an object in GCS Storage.
 	 */
 	async getObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string }> {

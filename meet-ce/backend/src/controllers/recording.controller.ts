@@ -1,4 +1,4 @@
-import type { MeetRecordingField, MeetRecordingInfo } from '@openvidu-meet/typings';
+import type { MeetRecordingField } from '@openvidu-meet/typings';
 import type { Request, Response } from 'express';
 import type { Readable } from 'stream';
 import type { z } from 'zod';
@@ -10,6 +10,7 @@ import { RecordingHelper } from '../helpers/recording.helper.js';
 import { errorRecordingsZipEmpty, internalError } from '../models/error.model.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { LoggerService } from '../services/logger.service.js';
+import type { RecordingMedia } from '../services/recording.service.js';
 import { RecordingService } from '../services/recording.service.js';
 import { getBaseUrl } from '../utils/url.utils.js';
 
@@ -149,9 +150,9 @@ export const deleteRecording = async (req: Request, res: Response) => {
 };
 
 /**
- * Streams a recording as a video/mp4 file, either inline (playback: supports HTTP range requests
- * for seeking) or as an attachment (download: `Content-Disposition` makes the browser save the file
- * instead of navigating to it, which is what distinguishes the `/download` endpoint from `/media`).
+ * Streams a recording, either inline (playback: supports HTTP range requests for seeking) or as an
+ * attachment (download: `Content-Disposition` makes the browser save the file instead of navigating to
+ * it, which is what distinguishes the `/download` endpoint from `/media`).
  */
 const streamRecordingMedia = async (req: Request, res: Response, asAttachment: boolean) => {
 	const logger = container.get(LoggerService);
@@ -164,13 +165,12 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 		logger.debug(`Streaming recording '${recordingId}'${asAttachment ? ' as attachment' : ''}`);
 		const recordingService = container.get(RecordingService);
 
-		const recording = res.locals.recording as Pick<MeetRecordingInfo, 'status' | 'filename' | 'size'>;
-		const contentDisposition = asAttachment
-			? `attachment; filename="${recording.filename || `${recordingId}.mp4`}"`
-			: undefined;
-
-		const result = await recordingService.getRecordingAsStream(recordingId, recording, range);
-		const { fileSize, start, end } = result;
+		const recording = res.locals.recording as RecordingMedia;
+		const result = asAttachment
+			? await recordingService.getRecordingDownload(recordingId, recording, range)
+			: await recordingService.getRecordingAsStream(recordingId, recording, range);
+		const { fileSize, start, end, contentType, attachmentName } = result;
+		const contentDisposition = asAttachment ? `attachment; filename="${attachmentName}"` : undefined;
 		fileStream = result.fileStream;
 
 		fileStream.on('error', (streamError) => {
@@ -201,15 +201,15 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 				'Content-Range': `bytes ${start}-${end}/${fileSize}`,
 				'Accept-Ranges': 'bytes',
 				'Content-Length': contentLength,
-				'Content-Type': 'video/mp4',
+				'Content-Type': contentType,
 				'Cache-Control': 'public, max-age=3600',
 				...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {})
 			});
 		} else {
 			// Set headers for full content response
 			res.writeHead(200, {
-				'Accept-Ranges': 'bytes',
-				'Content-Type': 'video/mp4',
+				...(fileSize ? { 'Accept-Ranges': 'bytes' } : {}),
+				'Content-Type': contentType,
 				'Content-Length': fileSize || undefined,
 				'Cache-Control': 'public, max-age=3600',
 				...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {})
@@ -316,7 +316,11 @@ export const downloadRecordingsZip = async (req: Request, res: Response) => {
 	res.on('close', () => download.abort());
 
 	try {
-		await recordingService.writeRecordingsZip(accessible, res, download.signal);
+		await recordingService.writeRecordingsZip(
+			recordingService.zipEntriesOfRecordings(accessible),
+			res,
+			download.signal
+		);
 	} catch (error) {
 		if (!download.signal.aborted) {
 			logger.error('Error writing recordings ZIP', error);

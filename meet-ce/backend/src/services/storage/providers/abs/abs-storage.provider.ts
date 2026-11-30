@@ -45,6 +45,19 @@ export class ABSStorageProvider implements StorageProvider {
 	}
 
 	/**
+	 * Deletes every object under a prefix from ABS.
+	 */
+	async deleteObjectsWithPrefix(prefix: string): Promise<void> {
+		try {
+			this.logger.debug(`Deleting objects with prefix from ABS: ${prefix}`);
+			await this.azureBlobService.deleteObjectsWithPrefix(prefix);
+		} catch (error) {
+			this.logger.debug(`Error deleting objects with prefix from ABS ${prefix}`, error);
+			throw error;
+		}
+	}
+
+	/**
 	 * Retrieves metadata headers for an object in ABS.
 	 */
 	async getObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string }> {

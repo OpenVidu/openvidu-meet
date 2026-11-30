@@ -73,6 +73,37 @@ export class GCSService {
 		}
 	}
 
+	/**
+	 * Deletes every object under a prefix.
+	 * @param prefix Key prefix to delete, relative to the key prefix of the service
+	 * @param bucket GCS bucket name (default: S3_BUCKET)
+	 */
+	async deleteObjectsWithPrefix(prefix: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<void> {
+		const fullPrefix = this.getFullKey(prefix);
+		const concurrency = INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE;
+
+		try {
+			this.logger.verbose(`GCS deleteObjectsWithPrefix: deleting objects with prefix '${fullPrefix}'`);
+			const bucketObj = bucket === MEET_ENV.S3_BUCKET ? this.bucket : this.storage.bucket(bucket);
+			let pageToken: string | undefined;
+
+			do {
+				const [files, nextQuery] = await bucketObj.getFiles({ prefix: fullPrefix, autoPaginate: false, pageToken });
+				await runConcurrently(
+					files,
+					async (file) => {
+						await file.delete({ ignoreNotFound: true });
+					},
+					{ concurrency, failFast: true }
+				);
+				pageToken = nextQuery?.pageToken;
+			} while (pageToken);
+		} catch (error) {
+			this.logger.error(`Error deleting objects with prefix '${fullPrefix}' in bucket '${bucket}'`, error);
+			throw internalError('deleting objects with a prefix from GCS Storage');
+		}
+	}
+
 	getObjectAsStream(
 		name: string,
 		range?: { start: number; end: number },

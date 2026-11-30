@@ -103,17 +103,17 @@ export class RecordingHelper {
 
 	/**
 	 * Extracts the filename/path for storing the recording.
-	 * For EgressInfo, returns the last segment of the fileResults.
+	 * For EgressInfo, returns the last segment of the first file result, none while there is no file result.
 	 * For MeetRecordingInfo, returns a combination of roomId and filename.
 	 */
 	static extractFilename(recordingInfo: MeetRecordingInfo): string;
 
-	static extractFilename(egressInfo: EgressInfo): string;
+	static extractFilename(egressInfo: EgressInfo): string | undefined;
 
-	static extractFilename(info: MeetRecordingInfo | EgressInfo): string {
+	static extractFilename(info: MeetRecordingInfo | EgressInfo): string | undefined {
 		if ('request' in info) {
 			// EgressInfo
-			return info.fileResults[0].filename.split('/').pop()!;
+			return info.fileResults[0]?.filename.split('/').pop();
 		} else {
 			// MeetRecordingInfo
 			const { filename, roomId } = info;
@@ -133,11 +133,24 @@ export class RecordingHelper {
 		return uidWithExtension.split('.')[0];
 	}
 
+	/**
+	 * Names the recording after its room, its egress and the uid in the path of its file, which is the
+	 * path the egress was requested with, so it is known before the egress reports any file.
+	 */
 	static extractRecordingIdFromEgress(egressInfo: EgressInfo): string {
 		const { roomName: meetRoomId, egressId } = egressInfo;
-		const filename = RecordingHelper.extractFilename(egressInfo);
-		const uid = RecordingHelper.extractUidFromFilename(filename);
+		const filepath = RecordingHelper.requestedFilepath(egressInfo) ?? egressInfo.fileResults[0].filename;
+		const nameWithUid = filepath.split('/').find((segment) => segment.startsWith(`${meetRoomId}--`))!;
+		const uid = RecordingHelper.extractUidFromFilename(nameWithUid);
 		return `${meetRoomId}--${egressId}--${uid}`;
+	}
+
+	private static requestedFilepath(egressInfo: EgressInfo): string | undefined {
+		for (const { config } of EgressHelper.requestedOutputs(egressInfo)) {
+			if (config.case === 'file') return config.value.filepath;
+		}
+
+		return undefined;
 	}
 
 	static extractRecordingLayout(egressInfo: EgressInfo): MeetRecordingLayout | undefined {

@@ -5,6 +5,7 @@ export * from './waiting-participant.model.js';
 export * from './migration.model.js';
 export * from './websocket.model.js';
 export * from './redis.model.js';
+export * from './recording-layout.model.js';
 export * from './redis-lock.model.js';
 export * from './request-context.model.js';
 export * from './system-info.model.js';

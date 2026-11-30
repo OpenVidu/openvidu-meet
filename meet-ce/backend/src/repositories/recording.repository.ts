@@ -319,7 +319,7 @@ export class RecordingRepository extends BaseRepository<MeetRecordingInfo, MeetR
 	async findAccessByRecordingId(recordingId: string): Promise<MeetRecordingAccess | null> {
 		return this.model
 			.findOne({ recordingId })
-			.select({ _id: 0, accessSecrets: 1, status: 1, filename: 1, size: 1 })
+			.select({ _id: 0, accessSecrets: 1, status: 1, filename: 1, size: 1, layout: 1 })
 			.lean()
 			.exec();
 	}

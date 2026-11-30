@@ -99,6 +99,48 @@ export class S3Service {
 		}
 	}
 
+	/**
+	 * Deletes every object under a prefix, one `DeleteObjects` request (up to 1000 keys) per listed page.
+	 * @param prefix Key prefix to delete, relative to the key prefix of the service
+	 * @param bucket S3 bucket name (default: S3_BUCKET)
+	 */
+	async deleteObjectsWithPrefix(prefix: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<void> {
+		const fullPrefix = this.getFullKey(prefix);
+
+		try {
+			this.logger.verbose(`Attempting to delete objects with prefix '${fullPrefix}' from bucket '${bucket}'`);
+			let continuationToken: string | undefined;
+
+			do {
+				const page = await this.run(
+					new ListObjectsV2Command({
+						Bucket: bucket,
+						Prefix: fullPrefix,
+						ContinuationToken: continuationToken
+					})
+				);
+				const objects = (page.Contents ?? []).flatMap(({ Key }) => (Key ? [{ Key }] : []));
+
+				if (objects.length > 0) {
+					const result = await this.run(
+						new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects, Quiet: true } })
+					);
+
+					if (result.Errors?.length) {
+						throw new Error(
+							`Could not delete ${result.Errors.length} objects: ${result.Errors[0].Message}`
+						);
+					}
+				}
+
+				continuationToken = page.NextContinuationToken;
+			} while (continuationToken);
+		} catch (error) {
+			this.logger.error(`Error deleting objects with prefix '${fullPrefix}' in bucket '${bucket}'`, error);
+			throw internalError('deleting objects with a prefix from S3');
+		}
+	}
+
 	async getObjectAsStream(
 		name: string,
 		range?: { start: number; end: number },

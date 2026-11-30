@@ -1,5 +1,5 @@
 import { EgressStatus } from '@livekit/protocol';
-import type { EgressInfo } from 'livekit-server-sdk';
+import type { EgressInfo, Output } from 'livekit-server-sdk';
 import type { EgressError } from '../models/egress.model.js';
 
 const NS_PER_MS = 1_000_000n;
@@ -18,9 +18,31 @@ export class EgressHelper {
 
 	/**
 	 * What the egress writes, which tells the feature that owns it: streams for a broadcast, a file
-	 * for a recording. Neither for an egress that writes both or nothing.
+	 * for a recording. It is read from the outputs the egress was requested with and, when the request
+	 * does not tell, from the results it has reported. Neither for an egress that writes both or nothing.
 	 */
-	static outputOf({ streamResults = [], fileResults = [] }: EgressInfo): 'stream' | 'file' | undefined {
+	static outputOf(egress: EgressInfo): 'stream' | 'file' | undefined {
+		return EgressHelper.requestedOutputOf(egress) ?? EgressHelper.reportedOutputOf(egress);
+	}
+
+	/** The outputs the egress was requested with, none for a request that does not list them. */
+	static requestedOutputs({ request }: EgressInfo): Output[] {
+		return request?.case === 'egress' ? (request.value?.outputs ?? []) : [];
+	}
+
+	private static requestedOutputOf(egress: EgressInfo): 'stream' | 'file' | undefined {
+		const outputs = new Set(EgressHelper.requestedOutputs(egress).map(({ config }) => config.case));
+
+		if (outputs.size !== 1) return undefined;
+
+		const [output] = outputs;
+		return output === 'file' || output === 'stream' ? output : undefined;
+	}
+
+	private static reportedOutputOf({
+		streamResults = [],
+		fileResults = []
+	}: EgressInfo): 'stream' | 'file' | undefined {
 		if (streamResults.length > 0 && fileResults.length === 0) return 'stream';
 
 		if (fileResults.length > 0 && streamResults.length === 0) return 'file';

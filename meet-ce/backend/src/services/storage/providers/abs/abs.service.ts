@@ -63,6 +63,35 @@ export class ABSService {
 	}
 
 	/**
+	 * Deletes every blob under a prefix, page by page. Blobs that are already gone are skipped.
+	 *
+	 * @param prefix - The blob name prefix, relative to the key prefix of the service.
+	 */
+	async deleteObjectsWithPrefix(prefix: string): Promise<void> {
+		const fullPrefix = this.getFullKey(prefix);
+		const concurrency = INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE;
+
+		try {
+			this.logger.verbose(
+				`Azure deleteObjectsWithPrefix: attempting to delete blobs with prefix '${fullPrefix}'`
+			);
+
+			for await (const page of this.containerClient.listBlobsFlat({ prefix: fullPrefix }).byPage()) {
+				await runConcurrently(
+					page.segment.blobItems,
+					async ({ name }) => {
+						await this.containerClient.getBlobClient(name).deleteIfExists();
+					},
+					{ concurrency, failFast: true }
+				);
+			}
+		} catch (error) {
+			this.logger.error(`Error deleting blobs with prefix '${fullPrefix}'`, error);
+			throw internalError('deleting objects with a prefix from ABS');
+		}
+	}
+
+	/**
 	 * Deletes a blob object from the ABS container.
 	 *
 	 * @param blobName - The name of the object to delete.
