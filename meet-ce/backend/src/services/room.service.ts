@@ -557,45 +557,29 @@ export class RoomService {
 	}
 
 	/**
-	 * Retrieves the config of a room to answer a read or gate a feature on it, reusing the room the room member token
-	 * of the current request was validated against instead of reading it again, when it is that same room.
-	 *
-	 * The config it returns may have been read when the request was authenticated. That is as current as a new read
-	 * only because a room's config cannot change while the room has an active meeting, so never use it as the config a
+	 * Retrieves the given fields of a room to answer a read or gate a feature on it, reusing the room the room member
+	 * token of the current request was validated against instead of reading it again, when it is that same room and it
+	 * holds every field asked for. That room was read when the request was authenticated, so never use it as the room a
 	 * write starts from.
 	 *
 	 * @param roomId - The ID of the room
-	 * @returns A promise that resolves to the config of the room
+	 * @param fields - The fields to retrieve
 	 * @throws The `404` room not found error when the room does not exist
 	 */
-	async getRequestRoomConfig(roomId: string): Promise<MeetRoomConfig> {
+	async getRequestRoom<const TFields extends readonly MeetRoomField[]>(
+		roomId: string,
+		fields: TFields
+	): Promise<ProjectedMeetRoom<TFields>> {
 		const requestRoom = this.requestSessionService.getRoom(roomId);
 
-		if (requestRoom) {
-			return requestRoom.config;
+		if (requestRoom && fields.every((field) => field in requestRoom)) {
+			const room = Object.fromEntries(
+				fields.map((field) => [field, requestRoom[field as keyof typeof requestRoom]])
+			);
+			return room as ProjectedMeetRoom<TFields>;
 		}
 
-		const { config } = await this.getMeetRoom(roomId, ['config']);
-		return config;
-	}
-
-	/**
-	 * Retrieves the name of a room, reusing the room the room member token of the current request was validated
-	 * against instead of reading it again, when it is that same room. A room keeps the name it was created with.
-	 *
-	 * @param roomId - The ID of the room
-	 * @returns A promise that resolves to the name of the room
-	 * @throws The `404` room not found error when the room does not exist
-	 */
-	async getRequestRoomName(roomId: string): Promise<string> {
-		const requestRoom = this.requestSessionService.getRoom(roomId);
-
-		if (requestRoom) {
-			return requestRoom.roomName;
-		}
-
-		const { roomName } = await this.getMeetRoom(roomId, ['roomName']);
-		return roomName;
+		return this.getMeetRoom(roomId, fields);
 	}
 
 	/**

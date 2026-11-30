@@ -125,7 +125,7 @@ export const getRoom = async (req: Request, res: Response) => {
 		const fieldsForQuery = MeetRoomHelper.computeFieldsForRoomQuery(fields, extraFields);
 		const shouldApplyPermissionFiltering = MeetRoomHelper.shouldApplyPermissionFilteringForFields(fieldsForQuery);
 
-		let room = await roomService.getMeetRoom(
+		let room = await roomService.getRequestRoom(
 			roomId,
 			shouldApplyPermissionFiltering ? [...fieldsForQuery, ...ROOM_ACCESS_FIELDS] : fieldsForQuery
 		);
@@ -251,7 +251,7 @@ export const getRoomConfig = async (req: Request, res: Response) => {
 	logger.verbose(`Getting room config for room '${roomId}'`);
 
 	try {
-		const config = await roomService.getRequestRoomConfig(roomId);
+		const { config } = await roomService.getRequestRoom(roomId, ['config']);
 		return res.status(200).json(config);
 	} catch (error) {
 		handleError(res, error, `getting room config for room '${roomId}'`);

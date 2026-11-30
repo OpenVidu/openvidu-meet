@@ -38,7 +38,7 @@ export const withRecordingStartAllowed = async (req: Request, res: Response, nex
 
 	try {
 		const { roomId } = req.body as { roomId: string };
-		const config = await roomService.getRequestRoomConfig(roomId);
+		const { config } = await roomService.getRequestRoom(roomId, ['config']);
 
 		if (!config.recording.enabled) {
 			logger.debug(`Recording is disabled for room '${roomId}'`);

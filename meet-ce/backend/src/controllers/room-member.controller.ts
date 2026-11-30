@@ -14,6 +14,7 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MeetRoomMemberHelper } from '../helpers/room-member.helper.js';
 import { memberToWire } from '../helpers/permission-naming.helper.js';
 import { errorRoomMemberNotFound, errorUnauthorized } from '../models/error.model.js';
+import type { RequestRoomSnapshot } from '../models/request-context.model.js';
 import { LoggerService } from '../services/logger.service.js';
 import { RoomMemberService } from '../services/room-member.service.js';
 import { getRoomMemberToken } from '../utils/token.utils.js';
@@ -198,7 +199,11 @@ export const generateRoomMemberToken = async (req: Request, res: Response) => {
 
 	try {
 		logger.verbose(`Generating room member token for room '${roomId}'`);
-		const answer = await roomMemberTokenService.generateRoomMemberToken(roomId, tokenOptions, previousToken);
+		const answer = await roomMemberTokenService.generateRoomMemberToken(
+			res.locals.room as RequestRoomSnapshot,
+			tokenOptions,
+			previousToken
+		);
 		return res.status('waitingTicket' in answer ? 202 : 200).json(answer);
 	} catch (error) {
 		handleError(res, error, `generating room member token for room '${roomId}'`);
