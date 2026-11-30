@@ -253,9 +253,11 @@ install_with_meet_pro() {
   git diff --quiet HEAD -- pnpm-lock.yaml pnpm-workspace.yaml package.json testapp/package.json \
     ':(glob)meet-ce/**/package.json' 2>/dev/null || ce_dependencies_changed=true
 
+  local status=0
+
   committed_lockfile=$(mktemp)
   cp pnpm-lock.yaml "$committed_lockfile"
-  pnpm install --no-frozen-lockfile
+  pnpm install --no-frozen-lockfile || status=$?
 
   if [ "$ce_dependencies_changed" = false ]; then
     cp "$committed_lockfile" pnpm-lock.yaml
@@ -264,6 +266,7 @@ install_with_meet_pro() {
   fi
 
   rm -f "$committed_lockfile"
+  return "$status"
 }
 
 # Stamps the real git commit + build date into the backend's info.json (surfaced by GET

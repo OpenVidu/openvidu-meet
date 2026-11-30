@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { Resolver } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { findProDependencyDrift } from './pro-deps.mjs';
 import {
 	deploymentDir,
@@ -298,8 +298,11 @@ const CONTAINERS = [
 	{ name: 'ingress', breaks: 'broadcast sinks' }
 ];
 
-const START_OPENVIDU =
-	'start-openvidu  (cd ~/CODEURJC/openvidu-local-deployment/community && ./configure_lan_private_ip_linux.sh && docker compose up)';
+const START_OPENVIDU = existsSync(deploymentDir())
+	? `start-openvidu  (cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up)`
+	: `git clone -b development https://github.com/OpenVidu/openvidu-local-deployment ${dirname(deploymentDir())} ` +
+		'(or set OPENVIDU_LOCAL_DEPLOYMENT_DIR to its community folder), remove its openvidu-meet service, then ' +
+		`cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up`;
 
 const checkContainers = (running) => {
 	if (!running)
