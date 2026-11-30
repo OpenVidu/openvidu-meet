@@ -16,29 +16,30 @@ SKIP_TYPINGS=${SKIP_TYPINGS:-false}
 BASE_HREF=${BASE_HREF:-/}
 EDITION=${EDITION:-}
 
-# Function to check if pnpm is installed
+# pnpm at the version `packageManager` pins. When it is missing, Corepack (shipped with Node 24) installs
+# it into a folder of the user, without a prompt or sudo, so a new machine, an agent or CI never stops here.
 check_pnpm() {
-  if ! command -v pnpm >/dev/null 2>&1; then
-    printf "${RED}Error: pnpm is not installed.${NC}\n"
-    printf "${YELLOW}pnpm is required to run this script.${NC}\n\n"
-    printf "Would you like to install pnpm globally? (y/n): "
-    read REPLY
-    case "$REPLY" in
-      [Yy]*)
-        printf "${BLUE}Installing pnpm globally (requires sudo)...${NC}\n"
-        if sudo npm install -g pnpm; then
-          printf "${GREEN}pnpm installed successfully!${NC}\n"
-        else
-          printf "${RED}Failed to install pnpm. Please install it manually.${NC}\n"
-          exit 1
-        fi
-        ;;
-      *)
-        printf "${YELLOW}pnpm installation cancelled. Please install it manually and try again.${NC}\n"
-        exit 1
-        ;;
-    esac
+  local bin_dir="$HOME/.local/share/openvidu-meet/bin"
+
+  if command -v pnpm >/dev/null 2>&1; then
+    return 0
   fi
+
+  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+  if [ ! -x "$bin_dir/pnpm" ]; then
+    if ! command -v corepack >/dev/null 2>&1; then
+      printf "${RED}Error: pnpm is not installed and this Node.js has no Corepack. Install Node.js 24 or pnpm $(node -p "require('./package.json').packageManager.split('@')[1]") (https://pnpm.io/installation).${NC}\n"
+      exit 1
+    fi
+
+    printf "${YELLOW}pnpm is not installed: installing the pinned version with Corepack into $bin_dir${NC}\n"
+    mkdir -p "$bin_dir"
+    corepack enable pnpm --install-directory "$bin_dir" || exit 1
+    printf "${YELLOW}Add $bin_dir to your PATH to use pnpm outside meet.sh.${NC}\n"
+  fi
+
+  export PATH="$bin_dir:$PATH"
 }
 
 
@@ -911,6 +912,12 @@ main() {
 
   command="$1"
   shift
+
+  case "$command" in
+    help|--help|-h|clone-pro) ;;
+    doctor) PATH="$HOME/.local/share/openvidu-meet/bin:$PATH" ;;
+    *) check_pnpm ;;
+  esac
 
   # Parse global flags
   parse_global_flags "$@"
