@@ -2,7 +2,6 @@ import { inject, injectable } from 'inversify';
 import ms from 'ms';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { RedisKeyName } from '../models/redis.model.js';
-import { runConcurrently } from '../utils/concurrency.utils.js';
 import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
@@ -15,6 +14,8 @@ if current then
 	end
 end
 redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+redis.call('SADD', KEYS[2], ARGV[4])
+redis.call('PEXPIRE', KEYS[2], ARGV[3])
 return 1
 `;
 
@@ -28,7 +29,17 @@ if ok and type(reservation) == 'table' and (reservation.identity ~= ARGV[1] or r
 	return 0
 end
 redis.call('DEL', KEYS[1])
+redis.call('SREM', KEYS[2], ARGV[3])
 return 1
+`;
+
+const RELEASE_ALL_NAMES_SCRIPT = `
+local names = redis.call('SMEMBERS', KEYS[1])
+for _, name in ipairs(names) do
+	redis.call('DEL', ARGV[1] .. name)
+end
+redis.call('DEL', KEYS[1])
+return #names
 `;
 
 @injectable()
@@ -54,14 +65,12 @@ export class ParticipantNameService {
 	 * @throws Error if unable to reserve a unique name after max retries
 	 */
 	async reserveUniqueName(roomId: string, requestedName: string, participantIdentity: string): Promise<string> {
-		const participantsKey = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}`;
-
 		// Extract the base name without any numeric suffix
 		// This prevents infinite concatenation of "_1" when user requests "BOB_1" and it's taken
 		const { baseName: extractedBaseName, originalCaseBase } = this.extractBaseName(requestedName);
 		const normalizedBaseName = extractedBaseName.toLowerCase();
 
-		const reservedOriginal = await this.tryReserveName(participantsKey, requestedName, participantIdentity);
+		const reservedOriginal = await this.tryReserveName(roomId, requestedName, participantIdentity);
 
 		if (reservedOriginal) {
 			this.logger.verbose(`Reserved original name '${requestedName}' for room '${roomId}'`);
@@ -73,7 +82,7 @@ export class ParticipantNameService {
 			const number = await this.findNextAvailableNumber(roomId, normalizedBaseName);
 			const alternativeName = `${normalizedBaseName}_${number}`;
 
-			if (await this.tryReserveName(participantsKey, alternativeName, participantIdentity)) {
+			if (await this.tryReserveName(roomId, alternativeName, participantIdentity)) {
 				this.logger.verbose(
 					`Reserved alternative name '${alternativeName}' for room '${roomId}' (attempt ${attempt})`
 				);
@@ -102,15 +111,13 @@ export class ParticipantNameService {
 		participantIdentity: string,
 		joinedAt: number
 	): Promise<void> {
-		const participantsKey = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}`;
-		// Normalize the name for case-insensitive checks
 		const normalizedName = participantName.toLowerCase();
 
 		try {
 			const released = await this.redisService.runScript(
 				RELEASE_NAME_SCRIPT,
-				[`${participantsKey}:${normalizedName}`],
-				[participantIdentity, joinedAt]
+				[this.getNameKey(roomId, normalizedName), this.getNamesKey(roomId)],
+				[participantIdentity, joinedAt, normalizedName]
 			);
 
 			if (released !== 1) {
@@ -132,59 +139,24 @@ export class ParticipantNameService {
 	 * @returns Promise<boolean> - True if the name is reserved
 	 */
 	async isNameReserved(roomId: string, participantName: string): Promise<boolean> {
-		// Normalize the name for case-insensitive checks
-		const normalizedName = participantName.toLowerCase();
-		const participantsKey = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}`;
-		return await this.redisService.exists(`${participantsKey}:${normalizedName}`);
+		return await this.redisService.exists(this.getNameKey(roomId, participantName.toLowerCase()));
 	}
 
 	/**
-	 * Gets all currently reserved names in a room.
-	 *
-	 * @param roomId - The room identifier
-	 * @returns Promise<string[]> - Array of reserved participant names
-	 */
-	async getReservedNames(roomId: string): Promise<string[]> {
-		const participantsKey = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}`;
-		const pattern = `${participantsKey}:*`;
-
-		try {
-			const keys = await this.redisService.getKeys(pattern);
-			return keys.map((key) => key.replace(`${participantsKey}:`, ''));
-		} catch (error) {
-			this.logger.warn(`Error getting reserved names for room '${roomId}'`, error);
-			return [];
-		}
-	}
-
-	/**
-	 * Cleans up expired participant name reservations for a room.
-	 * This should be called periodically or when a room is cleaned up.
+	 * Releases every name reserved in a room, when its meeting ends.
 	 *
 	 * @param roomId - The room identifier
 	 */
-	async cleanupExpiredReservations(roomId: string): Promise<void> {
-		const participantsKey = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}`;
-		const pattern = `${participantsKey}:*`;
-		const concurrency = INTERNAL_CONFIG.CONCURRENCY_BULK_CLEANUP_PARTICIPANT_NAME_RESERVATIONS;
-
+	async releaseAllNames(roomId: string): Promise<void> {
 		try {
-			const participantKeys = await this.redisService.getKeys(pattern);
-
-			// Redis TTL will automatically clean up expired keys, but we can force cleanup if needed.
-			await runConcurrently(
-				participantKeys,
-				async (key) => {
-					await this.redisService.delete(key);
-				},
-				{ concurrency, failFast: true }
+			const released = await this.redisService.runScript(
+				RELEASE_ALL_NAMES_SCRIPT,
+				[this.getNamesKey(roomId)],
+				[`${RedisKeyName.ROOM_PARTICIPANTS}${roomId}:`]
 			);
-
-			this.logger.verbose(
-				`Cleaned up ${participantKeys.length} expired participant name reservations for room '${roomId}'`
-			);
+			this.logger.verbose(`Released ${String(released)} participant names of room '${roomId}'`);
 		} catch (error) {
-			this.logger.warn(`Error cleaning up reservations for room '${roomId}'`, error);
+			this.logger.warn(`Error releasing the participant names of room '${roomId}'`, error);
 		}
 	}
 
@@ -193,22 +165,20 @@ export class ParticipantNameService {
 	 * the same identity holds is taken over with a new reservation time.
 	 *
 	 * @private
-	 * @param participantsKey - The Redis key prefix for participants
+	 * @param roomId - The room identifier
 	 * @param name - The name to reserve
 	 * @param participantIdentity - The identity the name is reserved for
 	 * @returns Promise<boolean> - True if reservation was successful
 	 */
-	private async tryReserveName(participantsKey: string, name: string, participantIdentity: string): Promise<boolean> {
-		// Normalize the name for case-insensitive checks
+	private async tryReserveName(roomId: string, name: string, participantIdentity: string): Promise<boolean> {
 		const normalizedName = name.toLowerCase();
-		const nameKey = `${participantsKey}:${normalizedName}`;
 		const reservation = JSON.stringify({ identity: participantIdentity, reservedAt: Date.now() });
 
 		try {
 			const reserved = await this.redisService.runScript(
 				RESERVE_NAME_SCRIPT,
-				[nameKey],
-				[participantIdentity, reservation, this.PARTICIPANT_NAME_TTL]
+				[this.getNameKey(roomId, normalizedName), this.getNamesKey(roomId)],
+				[participantIdentity, reservation, this.PARTICIPANT_NAME_TTL, normalizedName]
 			);
 			return reserved === 1;
 		} catch (error) {
@@ -227,7 +197,7 @@ export class ParticipantNameService {
 	 * @returns Promise<number> - The next available number
 	 */
 	private async findNextAvailableNumber(roomId: string, baseName: string): Promise<number> {
-		const prefix = `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}:${baseName}_`;
+		const prefix = this.getNameKey(roomId, `${baseName}_`);
 		const findFreeNumberScript = `
 			local number = 1
 			while redis.call('EXISTS', ARGV[1] .. number) == 1 do
@@ -246,6 +216,14 @@ export class ParticipantNameService {
 			// Fallback to timestamp-based number if everything fails
 			return Date.now() % 10000;
 		}
+	}
+
+	private getNameKey(roomId: string, normalizedName: string): string {
+		return `${RedisKeyName.ROOM_PARTICIPANTS}${roomId}:${normalizedName}`;
+	}
+
+	private getNamesKey(roomId: string): string {
+		return `${RedisKeyName.ROOM_PARTICIPANT_NAMES}${roomId}`;
 	}
 
 	/**

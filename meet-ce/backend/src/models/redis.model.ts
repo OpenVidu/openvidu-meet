@@ -1,14 +1,14 @@
 export const REDIS_KEY_PREFIX = 'ov_meet:';
 
 export const enum RedisKeyName {
-	//Tracks all currently reserved participant names per room (with TTL for auto-expiration).
+	// One key per participant name reserved in a room (with TTL for auto-expiration).
 	ROOM_PARTICIPANTS = `${REDIS_KEY_PREFIX}room_participants:`,
-	// Stores released numeric suffixes (per base name) in a sorted set, so that freed numbers
-	// can be reused efficiently instead of always incrementing to the next highest number.
-	// Stores active meeting presence indexed by user and room.
-	USER_ACTIVE_MEETING = `${REDIS_KEY_PREFIX}active_meeting_by_user:`,
-	// Stores active meeting presence indexed by room and user.
-	ROOM_ACTIVE_MEETING = `${REDIS_KEY_PREFIX}active_meeting_by_room:`,
+	// Set of the names reserved in a room, so the meeting end frees them without scanning the keyspace.
+	ROOM_PARTICIPANT_NAMES = `${REDIS_KEY_PREFIX}room_participant_names:`,
+	// Hash per user of the rooms whose meeting they are in, each field holding their participant identity.
+	USER_ACTIVE_MEETINGS = `${REDIS_KEY_PREFIX}active_meetings_of_user:`,
+	// Hash per room of the users in its meeting, each field holding their participant identity.
+	ROOM_ACTIVE_USERS = `${REDIS_KEY_PREFIX}active_users_of_room:`,
 	// Tracks the set of participants that have an assistant capability active in a room.
 	AI_ASSISTANT_PARTICIPANTS = `${REDIS_KEY_PREFIX}ai_assistant:participants:`,
 	// Marks that a room's recording was deliberately stopped during the current meeting, so the

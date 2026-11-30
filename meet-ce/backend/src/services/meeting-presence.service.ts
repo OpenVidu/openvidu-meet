@@ -2,7 +2,6 @@ import { inject, injectable } from 'inversify';
 import ms from 'ms';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { RedisKeyName } from '../models/redis.model.js';
-import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
 export interface ActiveMeetingPresence {
@@ -10,33 +9,29 @@ export interface ActiveMeetingPresence {
 	participantIdentity: string;
 }
 
+/**
+ * Which users are in the meeting of which rooms, and as which participant. Each mapping is a field of two
+ * hashes, one per user and one per room, so either side is read or cleared in one call whatever the size of
+ * the keyspace. A hash expires after `MEETING_PRESENCE_TTL` without a new mapping.
+ */
 @injectable()
 export class MeetingPresenceService {
 	private readonly PRESENCE_TTL_MS = ms(INTERNAL_CONFIG.MEETING_PRESENCE_TTL);
 
-	constructor(
-		@inject(RedisService) protected redisService: RedisService,
-		@inject(LoggerService) protected logger: LoggerService
-	) {}
+	constructor(@inject(RedisService) protected redisService: RedisService) {}
 
 	/**
 	 * Stores or refreshes the mapping between a user and an active room, along with
 	 * the participant identity currently used in that room.
-	 *
-	 * The mapping is written in both directions (user->room and room->user)
-	 * to enable efficient cleanup by either key.
 	 *
 	 * @param userId User identifier.
 	 * @param roomId Room identifier.
 	 * @param participantIdentity LiveKit participant identity for this user in the room.
 	 */
 	async upsertUserInRoom(userId: string, roomId: string, participantIdentity: string): Promise<void> {
-		const userKey = this.getUserRoomKey(userId, roomId);
-		const roomKey = this.getRoomUserKey(roomId, userId);
-
 		await Promise.all([
-			this.redisService.set(userKey, participantIdentity, this.PRESENCE_TTL_MS),
-			this.redisService.set(roomKey, participantIdentity, this.PRESENCE_TTL_MS)
+			this.redisService.setHashField(this.getUserKey(userId), roomId, participantIdentity, this.PRESENCE_TTL_MS),
+			this.redisService.setHashField(this.getRoomKey(roomId), userId, participantIdentity, this.PRESENCE_TTL_MS)
 		]);
 	}
 
@@ -47,9 +42,10 @@ export class MeetingPresenceService {
 	 * @param roomId Room identifier.
 	 */
 	async removeUserFromRoom(userId: string, roomId: string): Promise<void> {
-		const userKey = this.getUserRoomKey(userId, roomId);
-		const roomKey = this.getRoomUserKey(roomId, userId);
-		await this.redisService.delete([userKey, roomKey]);
+		await Promise.all([
+			this.redisService.removeHashField(this.getUserKey(userId), roomId),
+			this.redisService.removeHashField(this.getRoomKey(roomId), userId)
+		]);
 	}
 
 	/**
@@ -59,131 +55,35 @@ export class MeetingPresenceService {
 	 * @returns List of active room-presence entries for the user.
 	 */
 	async getUserMeetings(userId: string): Promise<ActiveMeetingPresence[]> {
-		const userPattern = `${RedisKeyName.USER_ACTIVE_MEETING}${userId}:*`;
-		const userKeys = await this.redisService.getKeys(userPattern);
-
-		if (userKeys.length === 0) {
-			return [];
-		}
-
-		const identities = await this.redisService.getMany(userKeys);
-
-		return userKeys
-			.map((key, index) => {
-				const roomId = this.extractRoomIdFromUserKey(key, userId);
-				const participantIdentity = identities[index];
-
-				if (!roomId || !participantIdentity) {
-					return undefined;
-				}
-
-				return { roomId, participantIdentity };
-			})
-			.filter((presence): presence is ActiveMeetingPresence => !!presence);
+		const meetings = await this.redisService.getHash(this.getUserKey(userId));
+		return Object.entries(meetings).map(([roomId, participantIdentity]) => ({ roomId, participantIdentity }));
 	}
 
 	/**
-	 * Removes all user-presence entries associated with a room.
-	 *
-	 * This is typically called when a meeting/room ends to prevent stale user-room
-	 * links from remaining in Redis.
+	 * Removes all user-presence entries associated with a room, when its meeting ends.
 	 *
 	 * @param roomId Room identifier.
 	 */
 	async removeRoomFromAllUsers(roomId: string): Promise<void> {
-		const roomPattern = `${RedisKeyName.ROOM_ACTIVE_MEETING}${roomId}:*`;
-		const roomKeys = await this.redisService.getKeys(roomPattern);
-
-		if (roomKeys.length === 0) {
-			return;
-		}
-
-		const userKeys = roomKeys
-			.map((roomKey) => this.extractUserIdFromRoomKey(roomKey, roomId))
-			.filter((userId): userId is string => !!userId)
-			.map((userId) => this.getUserRoomKey(userId, roomId));
-
-		await this.redisService.delete([...roomKeys, ...userKeys]);
+		const userIds = await this.redisService.getHashFieldNames(this.getRoomKey(roomId));
+		await Promise.all(userIds.map((userId) => this.removeUserFromRoom(userId, roomId)));
 	}
 
 	/**
-	 * Removes all room-presence entries associated with a user.
-	 *
-	 * This is typically called during account cleanup/deletion.
+	 * Removes all room-presence entries associated with a user, when the account is deleted.
 	 *
 	 * @param userId User identifier.
 	 */
 	async removeUserFromAllRooms(userId: string): Promise<void> {
-		const userPattern = `${RedisKeyName.USER_ACTIVE_MEETING}${userId}:*`;
-		const userKeys = await this.redisService.getKeys(userPattern);
-
-		if (userKeys.length === 0) {
-			return;
-		}
-
-		const roomKeys = userKeys
-			.map((userKey) => this.extractRoomIdFromUserKey(userKey, userId))
-			.filter((roomId): roomId is string => !!roomId)
-			.map((roomId) => this.getRoomUserKey(roomId, userId));
-
-		await this.redisService.delete([...userKeys, ...roomKeys]);
+		const roomIds = await this.redisService.getHashFieldNames(this.getUserKey(userId));
+		await Promise.all(roomIds.map((roomId) => this.removeUserFromRoom(userId, roomId)));
 	}
 
-	/**
-	 * Builds the user-to-room presence key.
-	 *
-	 * @param userId User identifier.
-	 * @param roomId Room identifier.
-	 * @returns Redis key for user->room presence.
-	 */
-	private getUserRoomKey(userId: string, roomId: string): string {
-		return `${RedisKeyName.USER_ACTIVE_MEETING}${userId}:${roomId}`;
+	private getUserKey(userId: string): string {
+		return `${RedisKeyName.USER_ACTIVE_MEETINGS}${userId}`;
 	}
 
-	/**
-	 * Builds the room-to-user presence key.
-	 *
-	 * @param roomId Room identifier.
-	 * @param userId User identifier.
-	 * @returns Redis key for room->user presence.
-	 */
-	private getRoomUserKey(roomId: string, userId: string): string {
-		return `${RedisKeyName.ROOM_ACTIVE_MEETING}${roomId}:${userId}`;
-	}
-
-	/**
-	 * Extracts roomId from a user->room key.
-	 *
-	 * @param key Redis key in user->room format.
-	 * @param userId User identifier expected in the key.
-	 * @returns Extracted roomId or undefined when key format is invalid.
-	 */
-	private extractRoomIdFromUserKey(key: string, userId: string): string | undefined {
-		const prefix = `${RedisKeyName.USER_ACTIVE_MEETING}${userId}:`;
-
-		if (!key.startsWith(prefix)) {
-			this.logger.warn(`Unexpected user presence key format: '${key}'`);
-			return undefined;
-		}
-
-		return key.slice(prefix.length) || undefined;
-	}
-
-	/**
-	 * Extracts userId from a room->user key.
-	 *
-	 * @param key Redis key in room->user format.
-	 * @param roomId Room identifier expected in the key.
-	 * @returns Extracted userId or undefined when key format is invalid.
-	 */
-	private extractUserIdFromRoomKey(key: string, roomId: string): string | undefined {
-		const prefix = `${RedisKeyName.ROOM_ACTIVE_MEETING}${roomId}:`;
-
-		if (!key.startsWith(prefix)) {
-			this.logger.warn(`Unexpected room presence key format: '${key}'`);
-			return undefined;
-		}
-
-		return key.slice(prefix.length) || undefined;
+	private getRoomKey(roomId: string): string {
+		return `${RedisKeyName.ROOM_ACTIVE_USERS}${roomId}`;
 	}
 }

@@ -1496,12 +1496,11 @@ export class RoomMemberService {
 	}
 
 	/**
-	 * Cleans up expired participant name reservations for a meeting.
-	 * This can be called during room cleanup or periodically.
+	 * Releases every participant name reserved in a room, when its meeting ends.
 	 *
 	 * @param roomId - The room identifier
 	 */
 	async cleanupParticipantNames(roomId: string): Promise<void> {
-		await this.participantNameService.cleanupExpiredReservations(roomId);
+		await this.participantNameService.releaseAllNames(roomId);
 	}
 }

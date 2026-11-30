@@ -122,7 +122,6 @@ export const INTERNAL_CONFIG = {
 	CONCURRENCY_BULK_PARTICIPANT_UPDATES: 20, // Concurrency limit for bulk per-participant LiveKit updates (mute all, lower all hands)
 	CONCURRENCY_BULK_UPDATE_PERMISSIONS: 20, // Concurrency limit for bulk updating room members' permissions
 	CONCURRENCY_BULK_CLEANUP_USER_RESOURCES: 20, // Concurrency limit for bulk cleanup of user resources
-	CONCURRENCY_BULK_CLEANUP_PARTICIPANT_NAME_RESERVATIONS: 20, // Concurrency limit for bulk cleanup of participant name reservations
 	CONCURRENCY_WAITING_PARTICIPANT_SWEEP: 10, // Concurrency limit for the rooms whose waits one pass of the waiting participant sweep expires
 
 	ANALYTICS_EXPIRING_ROOMS_WINDOW: '7d' as StringValue, // How far ahead an auto-deletion date counts a room as expiring soon in the analytics
