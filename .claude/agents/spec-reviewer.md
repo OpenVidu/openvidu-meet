@@ -59,3 +59,9 @@ A verdict line (ready, ready after the listed edits, or not ready) and the count
 entry per finding: id, severity, where (`path:line` in the change), the evidence in the code
 (`file:line`), and the smallest edit that fixes it, written as the text to put in. No essay, no
 restatement of the change, no alternative designs unless a blocker needs one.
+
+## PRO edition
+
+When the brief says PRO edition, the change is under `meet-pro/openspec/changes/`, `meet-pro/openspec/config.yaml`
+adds its rules to CE's, and `meet-pro/CLAUDE.md` is part of the rules. Check that every CE seam the change
+needs is listed as a CE change of its own.

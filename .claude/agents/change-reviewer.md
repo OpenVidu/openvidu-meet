@@ -45,3 +45,9 @@ fix. One pass: list everything now, most severe first, rather than leaving findi
 
 A verdict line (ready to merge, ready after the listed fixes, or not ready), the result of
 `./meet.sh verify`, the scenarios without a real test, then the findings. No praise, no summary of the diff.
+
+## PRO edition
+
+When the brief says PRO edition, the diff is the one of the `meet-pro` repository
+(`git -C meet-pro diff origin/master...HEAD` plus its uncommitted files), the specs are under
+`meet-pro/openspec/`, and `meet-pro/CLAUDE.md` is part of the rules: a CE file copied into PRO is a finding.

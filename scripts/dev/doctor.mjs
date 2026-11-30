@@ -230,20 +230,18 @@ const missingChunks = (frontendDirectory) =>
 	);
 
 const checkBuiltBundle = (name, directory, sources, fix) => {
-	const output = pathOf('meet-ce/backend/public', directory);
+	const output = pathOf(directory);
 
-	if (!isDirectory(output)) return warn(name, `meet-ce/backend/public/${directory} is missing`, fix);
+	if (!isDirectory(output)) return warn(name, `${directory} is missing`, fix);
 
-	if (directory === 'frontend' && missingChunks(output).length > 0) {
+	if (directory.endsWith('/frontend') && missingChunks(output).length > 0) {
 		return fail(name, `index.html references ${missingChunks(output).length} missing chunks (broken bundle)`, fix);
 	}
 
 	const built = newestMtime(output);
 	const stale = sources.some(({ path, include }) => newestMtime(pathOf(path), include) > built);
 
-	return stale
-		? warn(name, `meet-ce/backend/public/${directory} is older than its sources`, fix)
-		: ok(name, 'up to date');
+	return stale ? warn(name, `${directory} is older than its sources`, fix) : ok(name, 'up to date');
 };
 
 const notSpec = (name) => !name.endsWith('.spec.ts');
@@ -251,7 +249,7 @@ const notSpec = (name) => !name.endsWith('.spec.ts');
 const checkFrontendBundle = () =>
 	checkBuiltBundle(
 		'frontend-bundle',
-		'frontend',
+		'meet-ce/backend/public/frontend',
 		[
 			{ path: 'meet-ce/frontend/src', include: notSpec },
 			{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
@@ -262,13 +260,37 @@ const checkFrontendBundle = () =>
 const checkWebcomponentBundle = () =>
 	checkBuiltBundle(
 		'wc-bundle',
-		'webcomponent',
+		'meet-ce/backend/public/webcomponent',
 		[
 			{ path: 'meet-ce/frontend/webcomponent/src', include: notSpec },
 			{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
 		],
 		'./meet.sh build-webcomponent'
 	);
+
+const checkProBuild = () => {
+	if (!isDirectory(pathOf('meet-pro'))) return [];
+
+	const fix = './meet.sh build --pro --skip-install';
+
+	return [
+		checkBuiltBundle(
+			'pro-backend',
+			'meet-ce/backend/dist',
+			[{ path: 'meet-ce/backend/src', include: notSpec }],
+			fix
+		),
+		checkBuiltBundle(
+			'pro-frontend',
+			'meet-pro/backend/public/frontend',
+			[
+				{ path: 'meet-pro/frontend/src', include: notSpec },
+				{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
+			],
+			fix
+		)
+	];
+};
 
 const CONTAINERS = [
 	{ name: 'mongo', required: true, breaks: 'the backend does not boot' },
@@ -505,6 +527,7 @@ const main = async () => {
 		checkTypings(),
 		checkFrontendBundle(),
 		checkWebcomponentBundle(),
+		checkProBuild(),
 		checkContainers(running),
 		checkLanIp(running),
 		checkLocalDevDomain(running),

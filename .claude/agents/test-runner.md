@@ -63,3 +63,9 @@ the caller. Write the same text to `test-results/runner-report.md` first, so it 
 One line per command: passed, failed or not run, with counts and duration. Then, per failing test: its
 name, expected against actual, the suspected cause with `file:line`, and the path of the log or trace.
 No log dumps: at most ten lines of output per failure.
+
+## PRO edition
+
+When the brief says PRO edition, build it with `./meet.sh build --pro --skip-install` and take the stack with
+`./meet.sh stack up <name> --pro`; the CE suites run against it unchanged. `doctor` reports the PRO build
+on its `pro-*` lines.

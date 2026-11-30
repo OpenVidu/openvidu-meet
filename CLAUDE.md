@@ -107,7 +107,7 @@ topologies, sources of truth, documentation) live in `openspec/config.yaml`; kee
 here. Two of them shape most designs:
 
 - **CE only.** This repo is public: specs and changes here never describe PRO features. PRO
-  specifies its own behavior in `meet-pro/` with its own `openspec/` once PRO work resumes.
+  specifies its own behavior in `meet-pro/openspec/` (see `meet-pro/CLAUDE.md`).
 - **Any number of replicas.** Meet runs on OpenVidu Single Node, Elastic and High Availability; in
   HA several Meet replicas share MongoDB, Redis and storage. See the `deployment` spec.
 
@@ -143,9 +143,12 @@ committed in place, without a worktree. Each spec's `## Purpose` names the pages
 - The same applies to the backend: PRO depends on the CE backend package and overrides services.
 - Consequence: when adding CE features, keep seams open (injectable services, content projection,
   route config arrays). Do not inline logic into `meet-ce/frontend/src/`; put it in the library.
-- `meet-pro/` is git-ignored and may not be present, and has pre-existing build errors unrelated to
-  CE work: don't try to fix those unrelated errors from a CE session, and don't assume PRO builds
-  cleanly. Dependency **versions** are the exception: a dependency shared between `meet-ce/*` and
+- `meet-pro/` is git-ignored and may not be present; `./meet.sh clone-pro` puts it in place (a worktree
+  too). It has its own `CLAUDE.md`. Every command that runs either edition takes `--pro`
+  (`build`, `start`, `dev`, `stack up`, `build-docker`); without it, it acts on CE. A CE change to an
+  export PRO uses (`@openvidu-meet/backend`, the library's `public-api.ts`) can break PRO: with meet-pro
+  cloned, `./meet.sh verify` also builds PRO for such a change, and `./meet.sh verify --pro` is PRO's own
+  definition of done. Dependency **versions** have a rule of their own: a dependency shared between `meet-ce/*` and
   `meet-pro/*` must be kept at the same version in both. This workspace uses `nodeLinker: hoisted`
   with one lockfile across CE and PRO, so a version mismatch on a shared dependency silently installs
   two copies side by side instead of erroring, which can break TypeScript structural typing (hit this
@@ -186,6 +189,7 @@ ordering). `./meet.sh help` lists all commands.
 ./meet.sh stack up <name>         # isolated backend on the shared Docker deployment (--testapp: its own testapp too)
 ./meet.sh dev                     # all watchers (typings, backend, frontend, API docs)
 ./meet.sh dev --testapp           # + testapp on :5080, webhook bridge on :5081, webcomponent bundle watcher
+./meet.sh <build|start|dev|stack up|build-docker> ... --pro   # the same on the PRO edition (./meet-pro)
 ./meet.sh build                   # full build, correct order
 ./meet.sh start --prod            # run the built app
 ./meet.sh start-testapp           # testapp only (:5080 + :5081), for the embedding e2e suites
