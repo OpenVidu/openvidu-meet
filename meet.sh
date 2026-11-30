@@ -796,40 +796,45 @@ set_version() {
 
 # Clone private meet-pro repository into repository root
 clone_meet_pro() {
-  # Allow override of repo URL via environment variable
-  REPO_URL=${MEET_PRO_REPO_URL:-git@github.com:OpenVidu/openvidu-meet-pro.git}
-  TARGET_DIR="meet-pro"
+  local ssh_url="git@github.com:OpenVidu/openvidu-meet-pro.git"
+  local https_url="https://github.com/OpenVidu/openvidu-meet-pro.git"
+  local repo_url="${MEET_PRO_REPO_URL:-}"
+  local target_dir="meet-pro"
 
   echo -e "${BLUE}=====================================${NC}"
   echo -e "${BLUE}   Cloning meet-pro (private)${NC}"
   echo -e "${BLUE}=====================================${NC}"
   echo
 
-  if [ -d "$TARGET_DIR" ]; then
-    echo -e "${YELLOW}Directory '$TARGET_DIR' already exists. Skipping clone.${NC}"
+  if [ -d "$target_dir" ]; then
+    echo -e "${YELLOW}Directory '$target_dir' already exists. Skipping clone.${NC}"
     return 0
   fi
 
-  echo -e "${GREEN}Attempting to clone '$REPO_URL' into ./$TARGET_DIR...${NC}"
-  # Use shallow clone to be quicker by default
-  if git clone "$REPO_URL" "$TARGET_DIR"; then
-    echo
-    echo -e "${GREEN}✓ Repository cloned into ./$TARGET_DIR${NC}"
-    return 0
-  else
-    echo
-    echo -e "${RED}✗ Failed to clone repository '$REPO_URL'.${NC}"
-    echo -e "${YELLOW}This repository is private and requires appropriate access (SSH key or HTTPS credentials).${NC}"
-    echo
-    echo -e "${BLUE}Suggestions:${NC}"
-    echo -e "  - Ensure your SSH key is added to your GitHub account and ssh-agent is running (for SSH URL)."
-    echo -e "    Example: ssh-add ~/.ssh/id_rsa"
-    echo -e "  - Or set MEET_PRO_REPO_URL to an HTTPS URL that contains credentials (not recommended for security)."
-    echo -e "    Example: export MEET_PRO_REPO_URL=\"https://<token>@github.com/OpenVidu/openvidu-meet-pro.git\""
-    echo -e "  - If you still can't clone, verify you have access to 'OpenVidu/openvidu-meet-pro' on GitHub.${NC}"
-    echo
-    return 1
+  # SSH when this machine has a key GitHub accepts, HTTPS with the git credentials (or gh) otherwise.
+  if [ -z "$repo_url" ]; then
+    if GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" git ls-remote "$ssh_url" HEAD >/dev/null 2>&1; then
+      repo_url="$ssh_url"
+    else
+      repo_url="$https_url"
+    fi
   fi
+
+  echo -e "${GREEN}Cloning '$repo_url' into ./$target_dir...${NC}"
+
+  if GIT_TERMINAL_PROMPT=0 git clone "$repo_url" "$target_dir"; then
+    echo
+    echo -e "${GREEN}✓ Repository cloned into ./$target_dir. Next: ./meet.sh install${NC}"
+    return 0
+  fi
+
+  echo
+  echo -e "${RED}✗ Failed to clone '$repo_url'.${NC}"
+  echo -e "${YELLOW}OpenVidu/openvidu-meet-pro is private: your GitHub account needs access to it, and git needs credentials:${NC}"
+  echo "  - an SSH key added to your GitHub account (ssh -T git@github.com must greet you), or"
+  echo "  - the GitHub CLI: gh auth login && gh auth setup-git"
+  echo "  MEET_PRO_REPO_URL overrides the URL."
+  return 1
 }
 
 # Build Docker image
