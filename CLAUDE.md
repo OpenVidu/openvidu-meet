@@ -150,8 +150,8 @@ committed in place, without a worktree. Each spec's `## Purpose` names the pages
   too). It has its own `CLAUDE.md`. Every command that runs either edition takes `--pro`
   (`build`, `start`, `dev`, `stack up`, `build-docker`); without it, it acts on CE. A CE change to an
   export PRO uses (`@openvidu-meet/backend`, the library's `public-api.ts`) can break PRO: with meet-pro
-  cloned, `./meet.sh verify` also builds PRO for such a change, and `./meet.sh verify --pro` is PRO's own
-  definition of done. Dependency **versions** have a rule of their own: a dependency shared between `meet-ce/*` and
+  cloned, `./meet.sh verify` also builds PRO and runs its backend unit tests for such a change, and
+  `./meet.sh verify --pro` is PRO's own definition of done. Dependency **versions** have a rule of their own: a dependency shared between `meet-ce/*` and
   `meet-pro/*` must be kept at the same version in both. This workspace uses `nodeLinker: hoisted`
   with one lockfile across CE and PRO, so a version mismatch on a shared dependency silently installs
   two copies side by side instead of erroring, which can break TypeScript structural typing (hit this
@@ -221,7 +221,7 @@ when a file under `meet-pro/` is touched.
 ./meet.sh stack up <name> --pro        # isolated PRO backend (after build --pro); stack run / down as for CE
 ./meet.sh stack run <name> -- ./meet.sh test-e2e-frontend --skip-install -- <specs>   # CE suites on PRO
 ./meet.sh start --prod --pro           # run the built PRO backend
-./meet.sh verify --pro                 # PRO's definition of done: format, shared versions, PRO OpenSpec, build
+./meet.sh verify --pro                 # PRO's definition of done: format, shared versions, PRO OpenSpec, build, backend unit tests
 ./meet.sh build-docker <image> --pro   # PRO Docker image (meet-pro/docker/Dockerfile)
 ```
 

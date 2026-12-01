@@ -616,6 +616,20 @@ describe('LivekitWebhookService.handleEgressUpdated', () => {
 		expect(signals).toHaveLength(1);
 	});
 
+	it('stores without reporting an update that shouldNotifyRecordingUpdate declines', async () => {
+		const { service, stored, webhooks, signals } = buildUpdatedService(MeetRecordingStatus.ACTIVE);
+		jest.spyOn(
+			service as unknown as { shouldNotifyRecordingUpdate: () => Promise<boolean> },
+			'shouldNotifyRecordingUpdate'
+		).mockResolvedValue(false);
+
+		await service.handleEgressUpdated(egressReporting(MeetRecordingStatus.ENDING));
+
+		expect(stored.status).toBe(MeetRecordingStatus.ENDING);
+		expect(webhooks).toEqual([]);
+		expect(signals).toEqual([]);
+	});
+
 	it('ignores an update that arrives after the recording ended', async () => {
 		const { service, stored, webhooks, signals } = buildUpdatedService(MeetRecordingStatus.COMPLETE);
 

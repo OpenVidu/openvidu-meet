@@ -37,7 +37,7 @@ export class GCSService {
 	}
 
 	/**
-	 * Bulk deletes objects from GCS Storage.
+	 * Bulk deletes objects from GCS Storage. Objects that are already gone are skipped.
 	 * @param keys Array of object keys to delete
 	 * @param bucket GCS bucket name (default: S3_BUCKET)
 	 */
@@ -56,8 +56,7 @@ export class GCSService {
 			await runConcurrently(
 				keys,
 				async (key) => {
-					const file = bucketObj.file(this.getFullKey(key));
-					await file.delete();
+					await bucketObj.file(this.getFullKey(key)).delete({ ignoreNotFound: true });
 				},
 				{ concurrency, failFast: true }
 			);
@@ -70,6 +69,37 @@ export class GCSService {
 		} catch (error) {
 			this.logger.error(`Error deleting objects in bucket '${bucket}'`, error);
 			throw internalError('deleting objects from GCS Storage');
+		}
+	}
+
+	/**
+	 * Deletes every object under a prefix.
+	 * @param prefix Key prefix to delete, relative to the key prefix of the service
+	 * @param bucket GCS bucket name (default: S3_BUCKET)
+	 */
+	async deleteObjectsWithPrefix(prefix: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<void> {
+		const fullPrefix = this.getFullKey(prefix);
+		const concurrency = INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE;
+
+		try {
+			this.logger.verbose(`GCS deleteObjectsWithPrefix: deleting objects with prefix '${fullPrefix}'`);
+			const bucketObj = bucket === MEET_ENV.S3_BUCKET ? this.bucket : this.storage.bucket(bucket);
+			let pageToken: string | undefined;
+
+			do {
+				const [files, nextQuery] = await bucketObj.getFiles({ prefix: fullPrefix, autoPaginate: false, pageToken });
+				await runConcurrently(
+					files,
+					async (file) => {
+						await file.delete({ ignoreNotFound: true });
+					},
+					{ concurrency, failFast: true }
+				);
+				pageToken = nextQuery?.pageToken;
+			} while (pageToken);
+		} catch (error) {
+			this.logger.error(`Error deleting objects with prefix '${fullPrefix}' in bucket '${bucket}'`, error);
+			throw internalError('deleting objects with a prefix from GCS Storage');
 		}
 	}
 

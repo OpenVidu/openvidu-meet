@@ -159,7 +159,8 @@ describe('authorizeRecordingAccess', () => {
 			'roomId',
 			'status',
 			'filename',
-			'size'
+			'size',
+			'layout'
 		]);
 		expect(res.locals.recording).toEqual({ roomId: 'room-1', ...recording });
 		expect(next).toHaveBeenCalled();

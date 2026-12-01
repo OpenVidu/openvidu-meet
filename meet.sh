@@ -115,7 +115,7 @@ show_help() {
   echo -e "             ${NC} --only <ids>   Only these checks (format, openspec, openapi, agents, affected, static, backend-unit, frontend-unit, wc-unit)"
   echo -e "             ${NC} --list         Print what would run and why"
   echo -e "             ${NC} --fix          Format the files the format check would fail"
-  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build"
+  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build, backend unit tests"
   echo
   echo -e "  ${BLUE}affected${NC}"
   echo "    Say which integration and e2e tests the current change needs to run locally, with the commands"
@@ -195,8 +195,8 @@ show_help() {
   echo -e "  ${BLUE}build-webcomponent-doc${NC} [output_dir]"
   echo "    Generate webcomponent documentation"
   echo
-  echo -e "  ${BLUE}build-rest-api-doc${NC} [output_dir]"
-  echo "    Generate REST API documentation"
+  echo -e "  ${BLUE}build-rest-api-doc${NC} [output_dir] [--pro]"
+  echo "    Generate REST API documentation (with --pro, the PRO edition's: its backend's doc:api script)"
   echo
   echo -e "  ${BLUE}build-info${NC}"
   echo "    Stamp the real git commit + build date into the backend's info.json (GET /info)."
@@ -685,8 +685,29 @@ build_webcomponent_doc() {
 
 # Build REST API documentation
 build_rest_api_doc() {
-  local output_target="$1"
-  CE_REST_API_DOC_PATH="meet-ce/backend/public/openapi/"
+  local output_target=""
+  local arg
+
+  # The target may come before or after the edition flags
+  for arg in "$@"; do
+    case "$arg" in
+      --*) ;;
+      *) output_target="$arg" ;;
+    esac
+  done
+
+  local rest_api_doc_dir="meet-ce/backend/public/openapi/"
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+
+    if ! node -e "process.exit(require('./meet-pro/backend/package.json').scripts?.['doc:api'] ? 0 : 1)"; then
+      echo -e "${RED}Error: --pro needs the 'doc:api' script in meet-pro/backend/package.json, which writes meet-pro/backend/public/openapi/public.html.${NC}"
+      exit 1
+    fi
+
+    rest_api_doc_dir="meet-pro/backend/public/openapi/"
+  fi
 
   echo -e "${BLUE}=====================================${NC}"
   echo -e "${BLUE}   Building REST API Docs${NC}"
@@ -704,7 +725,12 @@ build_rest_api_doc() {
   fi
 
   echo -e "${GREEN}Generating REST API documentation...${NC}"
-  pnpm run build:rest-api-docs
+
+  if [ "$EDITION" = "pro" ]; then
+    pnpm --filter @openvidu-meet-pro/backend run doc:api || exit 1
+  else
+    pnpm run build:rest-api-docs
+  fi
 
   # Determinar si el parámetro es archivo o directorio
   local output_dir output_file
@@ -733,9 +759,9 @@ build_rest_api_doc() {
   fi
 
   # Copiar documentación
-  if [ -f "$CE_REST_API_DOC_PATH/public.html" ]; then
+  if [ -f "$rest_api_doc_dir/public.html" ]; then
     echo -e "${GREEN}Copying REST API documentation to: $output_file${NC}"
-    cp "$CE_REST_API_DOC_PATH/public.html" "$output_file"
+    cp "$rest_api_doc_dir/public.html" "$output_file"
     echo -e "${GREEN}✓ Documentation copied successfully!${NC}"
   else
     echo -e "${RED}Error: REST API documentation files not found${NC}"
@@ -1003,7 +1029,7 @@ main() {
       build_webcomponent_doc "$1"
       ;;
     build-rest-api-doc)
-      build_rest_api_doc "$1"
+      build_rest_api_doc "$@"
       ;;
     build-info)
       stamp_backend_info

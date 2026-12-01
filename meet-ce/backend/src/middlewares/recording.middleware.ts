@@ -229,7 +229,8 @@ export const authorizeRecordingAccess = (
 				'roomId',
 				'status',
 				'filename',
-				'size'
+				'size',
+				'layout'
 			]);
 			return next();
 		} catch (error) {

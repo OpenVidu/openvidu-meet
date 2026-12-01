@@ -13,6 +13,7 @@ import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import type { BroadcastDestinationUrls } from '../broadcast.model.js';
 import type { DocumentOnlyField } from '../database.model.js';
 import type { SchemaMigratableDocument } from '../migration.model.js';
+import { recordingLayoutValidator } from '../recording-layout.model.js';
 import { MeetRoomMemberPermissionsSchema } from './room-member.schema.js';
 
 /**
@@ -121,7 +122,7 @@ const MeetRecordingConfigSchema = new Schema(
 		},
 		layout: {
 			type: String,
-			enum: Object.values(MeetRecordingLayout),
+			validate: recordingLayoutValidator,
 			required: true
 		},
 		encoding: {

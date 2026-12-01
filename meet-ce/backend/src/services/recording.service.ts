@@ -59,6 +59,7 @@ import type {
 	RecordingQueryWithProjection
 } from '../types/recording-projection.types.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
+import { parseRangeHeader } from '../utils/http-range.utils.js';
 import { getBaseUrl } from '../utils/url.utils.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
@@ -75,12 +76,34 @@ export const BULK_RECORDING_FIELDS = [
 	'roomId',
 	'status',
 	'filename',
-	'size'
+	'size',
+	'layout'
 ] as const satisfies readonly MeetRecordingField[];
 
 export type BulkRecording = ProjectedRecording<typeof BULK_RECORDING_FIELDS>;
 
 export type BulkRecordingFailure = { recordingId: string; error: string };
+
+/** What serving a recording's media needs to know about it. */
+export type RecordingMedia = Pick<MeetRecordingInfo, 'status' | 'filename' | 'size' | 'layout'>;
+
+export type RecordingStream = {
+	fileSize: number | undefined;
+	fileStream: Readable;
+	start?: number;
+	end?: number;
+	contentType: string;
+	attachmentName: string;
+};
+
+/** What a recording needs to name the entries it contributes to a ZIP. */
+export type ZipRecording = Pick<BulkRecording, 'recordingId' | 'status' | 'filename' | 'size' | 'layout'>;
+
+/** An entry of a ZIP: its name and how to open its content. */
+export type ZipEntry = { name: string; open: () => Promise<Readable> };
+
+/** The entries of a ZIP, produced one at a time, possibly after reading something to know them. */
+export type ZipEntries = Iterable<ZipEntry> | AsyncIterable<ZipEntry>;
 
 @injectable()
 export class RecordingService {
@@ -461,28 +484,23 @@ export class RecordingService {
 	}
 
 	/**
-	 * Writes a ZIP of the given recordings into `output`, opening each recording only once the previous
-	 * one is written, so a ZIP holds at most one storage stream whatever its size. Aborting `signal`
-	 * destroys the stream being read and opens no other one. A recording that cannot be opened is left
-	 * out of the ZIP.
+	 * Writes a ZIP of the given entries into `output`, opening each entry only once the previous one is
+	 * written, so a ZIP holds at most one storage stream whatever its size. Aborting `signal` destroys
+	 * the stream being read and opens no other one. An entry that cannot be opened is left out of the ZIP.
 	 */
-	async writeRecordingsZip(
-		recordings: readonly Pick<BulkRecording, 'recordingId' | 'status' | 'filename' | 'size'>[],
-		output: Writable,
-		signal: AbortSignal
-	): Promise<void> {
+	async writeRecordingsZip(entries: ZipEntries, output: Writable, signal: AbortSignal): Promise<void> {
 		const archive = new ZipArchive({ zlib: { level: 0 } });
 		// Every archive error also rejects the entry or the finalize being awaited, which reports it.
 		archive.on('error', () => {});
 		archive.pipe(output);
 
 		try {
-			for (const recording of recordings) {
+			for await (const entry of entries) {
 				signal.throwIfAborted();
-				const entry = await this.openRecordingForZip(recording);
+				const stream = await this.openZipEntry(entry);
 
-				if (entry) {
-					await this.appendToZip(archive, entry, signal);
+				if (stream) {
+					await this.appendToZip(archive, { name: entry.name, stream }, signal);
 				}
 			}
 
@@ -494,23 +512,34 @@ export class RecordingService {
 		}
 	}
 
-	protected async openRecordingForZip({
-		recordingId,
-		status,
-		filename,
-		size
-	}: Pick<BulkRecording, 'recordingId' | 'status' | 'filename' | 'size'>): Promise<
-		{ name: string; stream: Readable } | undefined
-	> {
-		try {
-			if (status !== MeetRecordingStatus.COMPLETE) {
-				throw errorRecordingNotStreamable(recordingId);
-			}
+	/**
+	 * The entries a recording contributes to a ZIP, each opened only when it is its turn to be written.
+	 * A recording that is not complete contributes none.
+	 */
+	*zipEntriesOf({ recordingId, status, filename, size }: ZipRecording): ZipEntries {
+		if (status !== MeetRecordingStatus.COMPLETE) {
+			this.logger.warn(`Recording '${recordingId}' is not complete, leaving it out of the ZIP`);
+			return;
+		}
 
-			const { fileStream } = await this.blobStorageService.getRecordingMedia(recordingId, size);
-			return { name: filename || `${recordingId}.mp4`, stream: fileStream };
+		yield {
+			name: filename || `${recordingId}.mp4`,
+			open: async () => (await this.blobStorageService.getRecordingMedia(recordingId, size)).fileStream
+		};
+	}
+
+	/** The entries of every given recording, one recording after the other. */
+	async *zipEntriesOfRecordings(recordings: readonly ZipRecording[]): AsyncIterable<ZipEntry> {
+		for (const recording of recordings) {
+			yield* this.zipEntriesOf(recording);
+		}
+	}
+
+	protected async openZipEntry({ name, open }: ZipEntry): Promise<Readable | undefined> {
+		try {
+			return await open();
 		} catch (error) {
-			this.logger.warn(`Error adding recording '${recordingId}' to ZIP`, error);
+			this.logger.warn(`Error adding '${name}' to ZIP`, error);
 			return undefined;
 		}
 	}
@@ -673,7 +702,7 @@ export class RecordingService {
 	): Promise<{
 		scope: 'public' | 'private';
 		download: boolean;
-		recording: Pick<MeetRecordingInfo, 'status' | 'filename' | 'size'>;
+		recording: RecordingMedia;
 	}> {
 		const { accessSecrets, ...recording } = await this.getRecordingAccess(recordingId);
 
@@ -749,32 +778,38 @@ export class RecordingService {
 
 	async getRecordingAsStream(
 		recordingId: string,
-		{ status, size }: Pick<MeetRecordingInfo, 'status' | 'size'>,
+		{ status, size, filename }: RecordingMedia,
 		rangeHeader?: string
-	): Promise<{ fileSize: number | undefined; fileStream: Readable; start?: number; end?: number }> {
-		const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
-
+	): Promise<RecordingStream> {
 		// Ensure the recording is streamable
 		if (status !== MeetRecordingStatus.COMPLETE) {
 			throw errorRecordingNotStreamable(recordingId);
 		}
 
-		let validatedRange = undefined;
+		const range = rangeHeader ? parseRangeHeader(rangeHeader) : undefined;
 
-		// Parse the range header if provided
-		if (rangeHeader) {
-			const match = rangeHeader.match(/^bytes=(\d+)-(\d*)$/)!;
-			const endStr = match[2];
-
-			const start = parseInt(match[1], 10);
-			const end = endStr ? parseInt(endStr, 10) : start + DEFAULT_CHUNK_SIZE - 1;
-			validatedRange = { start, end };
-			this.logger.debug(`Streaming partial content for recording '${recordingId}' from ${start} to ${end}.`);
+		if (range) {
+			this.logger.debug(
+				`Streaming partial content for recording '${recordingId}' from ${range.start} to ${range.end}.`
+			);
 		} else {
 			this.logger.debug(`Streaming full content for recording '${recordingId}'.`);
 		}
 
-		return this.blobStorageService.getRecordingMedia(recordingId, size, validatedRange);
+		const media = await this.blobStorageService.getRecordingMedia(recordingId, size, range);
+		return { ...media, contentType: 'video/mp4', attachmentName: filename || `${recordingId}.mp4` };
+	}
+
+	/**
+	 * The answer to a download of a recording: the stream and the name the browser saves it under.
+	 * An edition overrides it to answer a download differently from playing the recording.
+	 */
+	async getRecordingDownload(
+		recordingId: string,
+		recording: RecordingMedia,
+		rangeHeader?: string
+	): Promise<RecordingStream> {
+		return this.getRecordingAsStream(recordingId, recording, rangeHeader);
 	}
 
 	/**

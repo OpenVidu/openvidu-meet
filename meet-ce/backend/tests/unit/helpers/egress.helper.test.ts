@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { EgressStatus } from '@livekit/protocol';
 import { MeetBroadcastStatus, MeetRecordingStatus } from '@openvidu-meet/typings';
-import type { EgressInfo } from 'livekit-server-sdk';
+import { EgressInfo, FileOutput, Output, StartEgressRequest, StreamOutput } from 'livekit-server-sdk';
 import { EgressHelper } from '../../../src/helpers/egress.helper.js';
 
 const egress = (overrides: Partial<EgressInfo>): EgressInfo =>
@@ -33,6 +33,48 @@ describe('EgressHelper output', () => {
 
 		expect([EgressHelper.outputOf(empty), EgressHelper.isFileEgress(empty)]).toEqual([undefined, false]);
 		expect([EgressHelper.outputOf(both), EgressHelper.isFileEgress(both)]).toEqual([undefined, false]);
+	});
+});
+
+const requested = (...configs: Output['config'][]) =>
+	new EgressInfo({
+		egressId: 'EG_1',
+		request: {
+			case: 'egress',
+			value: new StartEgressRequest({ outputs: configs.map((config) => new Output({ config })) })
+		}
+	});
+
+const fileOutput = { case: 'file', value: new FileOutput({ filepath: 'recordings/room-1/room-1--uid1' }) } as const;
+const streamOutput = { case: 'stream', value: new StreamOutput({ urls: ['rtmp://host/app/key'] }) } as const;
+
+describe('EgressHelper output of a request', () => {
+	it('tells a recording from its file output before the egress reports any file', () => {
+		const recording = requested(fileOutput);
+
+		expect(recording.fileResults).toEqual([]);
+		expect(EgressHelper.outputOf(recording)).toBe('file');
+		expect(EgressHelper.isFileEgress(recording)).toBe(true);
+	});
+
+	it('tells a broadcast from its stream outputs before the egress reports any stream', () => {
+		expect(EgressHelper.outputOf(requested(streamOutput))).toBe('stream');
+		expect(EgressHelper.outputOf(requested(streamOutput, streamOutput))).toBe('stream');
+		expect(EgressHelper.isFileEgress(requested(streamOutput))).toBe(false);
+	});
+
+	it('reads the results of an egress whose request has no outputs, or does not tell', () => {
+		const noOutputs = requested();
+		noOutputs.fileResults = [{}] as EgressInfo['fileResults'];
+		const both = requested(fileOutput, streamOutput);
+		both.streamResults = [{}] as EgressInfo['streamResults'];
+		both.fileResults = [{}] as EgressInfo['fileResults'];
+
+		expect(EgressHelper.outputOf(noOutputs)).toBe('file');
+		expect(EgressHelper.outputOf(both)).toBeUndefined();
+		expect(
+			EgressHelper.outputOf(new EgressInfo({ request: { case: 'roomComposite', value: {} as never } }))
+		).toBeUndefined();
 	});
 });
 

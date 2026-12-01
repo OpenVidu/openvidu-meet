@@ -162,6 +162,24 @@ describe('BlobStorageService reading and deleting recording media', () => {
 		await expect(service.getRecordingMedia('room-1--EG_1--abc', 100)).rejects.toBe(missing);
 	});
 
+	it('reads a stored file by its key with the same range rules', async () => {
+		const keys: string[] = [];
+		const service = build({
+			getObjectAsStream: async (key: string) => {
+				keys.push(key);
+				return Readable.from(['x']);
+			}
+		} as Partial<StorageProvider>);
+
+		const media = await service.getStoredMedia('recordings/room-1/folder/a.bin', 100, 'room-1--EG_1--abc', {
+			start: 90,
+			end: 500
+		});
+
+		expect(keys).toEqual(['recordings/room-1/folder/a.bin']);
+		expect(media).toMatchObject({ fileSize: 100, start: 90, end: 99 });
+	});
+
 	it('answers 416 to a range that starts past the end of the recording', async () => {
 		const { service, reads } = mediaOf(undefined);
 

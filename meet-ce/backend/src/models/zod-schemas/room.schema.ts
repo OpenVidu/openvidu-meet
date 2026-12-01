@@ -38,6 +38,7 @@ import { MeetRoomHelper } from '../../helpers/room.helper.js';
 import { invalidRegexPatternReason } from '../../utils/string-match-filter.utils.js';
 import { BroadcastConfigSchema } from './broadcast.schema.js';
 import { encodingValidator } from './recording-encoding.schema.js';
+import { recordingLayoutSchema } from './recording-layout.schema.js';
 import { PartialMeetPermissionsSchema } from './room-member.schema.js';
 import { maxItemsSchema } from './pagination.schema.js';
 
@@ -78,7 +79,7 @@ const initialMediaActiveSchema = z.boolean('Must be a boolean').optional();
 const RecordingConfigSchema: z.ZodType<MeetRecordingConfig> = z.object({
 	enabled: z.boolean(),
 	autoStart: z.enum(MeetRecordingAutoStartMode).nullable().optional(),
-	layout: z.enum(MeetRecordingLayout).optional(),
+	layout: recordingLayoutSchema.optional(),
 	encoding: encodingValidator.optional()
 });
 

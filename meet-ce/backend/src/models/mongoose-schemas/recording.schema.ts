@@ -1,9 +1,10 @@
 import type { MeetRecordingInfo } from '@openvidu-meet/typings';
-import { MeetRecordingLayout, MeetRecordingStatus } from '@openvidu-meet/typings';
+import { MeetRecordingStatus } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import type { DocumentOnlyField } from '../database.model.js';
 import type { SchemaMigratableDocument } from '../migration.model.js';
+import { recordingLayoutValidator } from '../recording-layout.model.js';
 
 /**
  * Mongoose Document interface for Recordings.
@@ -30,7 +31,10 @@ export interface MeetRecordingAccessSecrets {
 /**
  * What a media request reads about a recording: its secrets, and the status and filename it serves with.
  */
-export type MeetRecordingAccess = Pick<MeetRecordingDocument, 'accessSecrets' | 'status' | 'filename' | 'size'>;
+export type MeetRecordingAccess = Pick<
+	MeetRecordingDocument,
+	'accessSecrets' | 'status' | 'filename' | 'size' | 'layout'
+>;
 
 /**
  * Type for fields in MeetRecordingDocument that are not present in MeetRecordingInfo domain model.
@@ -86,12 +90,12 @@ const MeetRecordingSchema = new Schema<MeetRecordingDocument>(
 		},
 		layout: {
 			type: String,
-			enum: Object.values(MeetRecordingLayout),
+			validate: recordingLayoutValidator,
 			required: true
 		},
 		encoding: {
 			type: Schema.Types.Mixed,
-			required: true
+			required: false
 		},
 		filename: {
 			type: String,

@@ -1,7 +1,6 @@
 import {
 	MEET_RECORDING_FIELDS,
 	MEET_RECORDING_SORT_FIELDS,
-	MeetRecordingLayout,
 	MeetRecordingStatus,
 	SortOrder,
 	TextMatchMode
@@ -11,6 +10,7 @@ import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import { invalidRegexPatternReason } from '../../utils/string-match-filter.utils.js';
 import { fieldListSchema } from './field-selection.schema.js';
 import { encodingValidator } from './recording-encoding.schema.js';
+import { recordingLayoutSchema } from './recording-layout.schema.js';
 import { nonEmptySanitizedRoomId, RoomIdParamSchema } from './room-id.schema.js';
 import { maxItemsSchema } from './pagination.schema.js';
 
@@ -88,7 +88,7 @@ export const StartRecordingReqSchema = z.object({
 	roomId: nonEmptySanitizedRoomId('roomId'),
 	config: z
 		.object({
-			layout: z.enum(MeetRecordingLayout).optional(),
+			layout: recordingLayoutSchema.optional(),
 			encoding: encodingValidator.optional()
 		})
 		.optional()

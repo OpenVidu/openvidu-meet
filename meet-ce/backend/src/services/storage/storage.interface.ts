@@ -37,6 +37,14 @@ export interface StorageProvider {
 	deleteObjects(keys: string[]): Promise<void>;
 
 	/**
+	 * Deletes every object whose key starts with a prefix. Having no object under it is not an error.
+	 *
+	 * @param prefix - The key prefix, relative to {@link getKeyPrefix} like every other key
+	 * @returns A promise that resolves when all the objects under the prefix are deleted
+	 */
+	deleteObjectsWithPrefix(prefix: string): Promise<void>;
+
+	/**
 	 * Retrieves metadata headers for an object without downloading the content.
 	 *
 	 * @param key - The storage key/path of the object

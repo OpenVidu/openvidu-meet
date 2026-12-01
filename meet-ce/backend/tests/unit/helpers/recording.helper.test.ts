@@ -1,13 +1,18 @@
 import { describe, expect, it } from '@jest/globals';
+import { EgressStatus } from '@livekit/protocol';
 import type { MeetRecordingInfo } from '@openvidu-meet/typings';
 import { MeetRecordingEncodingPreset, MeetRecordingLayout } from '@openvidu-meet/typings';
 import {
 	EgressInfo,
 	EncodingOptions,
 	EncodingOptionsPreset,
+	FileOutput,
+	Output,
 	StartEgressRequest,
+	StreamOutput,
 	TemplateSource
 } from 'livekit-server-sdk';
+import { EgressHelper } from '../../../src/helpers/egress.helper.js';
 import { EncodingConverter } from '../../../src/helpers/encoding-converter.helper.js';
 import { RecordingHelper } from '../../../src/helpers/recording.helper.js';
 
@@ -95,6 +100,82 @@ describe('RecordingHelper reading a recording egress', () => {
 		expect(RecordingHelper.extractDuration(unfinished)).toBeUndefined();
 		expect(RecordingHelper.extractEndDate(unfinished)).toBeUndefined();
 		expect(RecordingHelper.extractSize(new EgressInfo({}))).toBeUndefined();
+	});
+});
+
+describe('RecordingHelper reading a recording egress by its request', () => {
+	const filepath = 'openvidu-meet/recordings/room-1/room-1--uid1';
+	const requestedEgress = (outputs: Output[], file?: object) =>
+		new EgressInfo({
+			egressId: 'EG_1',
+			roomName: 'room-1',
+			status: EgressStatus.EGRESS_ACTIVE,
+			request: {
+				case: 'egress',
+				value: new StartEgressRequest({
+					roomName: 'room-1',
+					source: { case: 'template', value: new TemplateSource({ layout: 'grid' }) },
+					outputs
+				})
+			},
+			fileResults: file ? [{ filename: `${filepath}.mp4`, ...file }] : []
+		});
+	const fileOutputs = [new Output({ config: { case: 'file', value: new FileOutput({ filepath }) } })];
+
+	it('names a composite recording the same from its requested path as from its file', () => {
+		const composite = requestedEgress(fileOutputs, { size: 2048n, duration: 3_500_000_000n });
+
+		expect(RecordingHelper.extractRecordingIdFromEgress(composite)).toBe('room-1--EG_1--uid1');
+		expect(RecordingHelper.extractRecordingIdFromEgress(recordingEgress({ layout: 'grid' }))).toBe(
+			'room-1--EG_1--uid1'
+		);
+		expect(RecordingHelper.toRecordingInfo(composite, 'Room 1')).toMatchObject({
+			recordingId: 'room-1--EG_1--uid1',
+			roomId: 'room-1',
+			roomName: 'Room 1',
+			layout: MeetRecordingLayout.GRID,
+			encoding: MeetRecordingEncodingPreset.H264_720P_30,
+			status: 'active',
+			filename: 'room-1--uid1.mp4',
+			size: 2048,
+			duration: 3.5
+		});
+	});
+
+	it('names a recording whose egress has reported no file yet, without a filename, size, start or duration', () => {
+		const starting = requestedEgress(fileOutputs);
+		const info = RecordingHelper.toRecordingInfo(starting, 'Room 1');
+
+		expect(RecordingHelper.extractRecordingIdFromEgress(starting)).toBe('room-1--EG_1--uid1');
+		expect(info).toMatchObject({ recordingId: 'room-1--EG_1--uid1', layout: MeetRecordingLayout.GRID });
+		expect([info.filename, info.size, info.startDate, info.duration]).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			undefined
+		]);
+	});
+
+	it('takes the uid from the segment of the requested path that names the room, wherever the path goes on', () => {
+		const nested = requestedEgress([
+			new Output({
+				config: {
+					case: 'file',
+					value: new FileOutput({ filepath: `${filepath}/part-1` })
+				}
+			})
+		]);
+
+		expect(RecordingHelper.extractRecordingIdFromEgress(nested)).toBe('room-1--EG_1--uid1');
+	});
+
+	it('reads a stream egress as the broadcast it is, never as a recording with a file', () => {
+		const stream = requestedEgress([
+			new Output({ config: { case: 'stream', value: new StreamOutput({ urls: ['rtmp://host/app/key'] }) } })
+		]);
+
+		expect(EgressHelper.outputOf(stream)).toBe('stream');
+		expect(EgressHelper.isFileEgress(stream)).toBe(false);
 	});
 });
 

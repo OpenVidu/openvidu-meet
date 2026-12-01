@@ -45,6 +45,19 @@ export class S3StorageProvider implements StorageProvider {
 	}
 
 	/**
+	 * Deletes every object under a prefix from S3.
+	 */
+	async deleteObjectsWithPrefix(prefix: string): Promise<void> {
+		try {
+			this.logger.debug(`Deleting objects with prefix from S3: ${prefix}`);
+			await this.s3Service.deleteObjectsWithPrefix(prefix);
+		} catch (error) {
+			this.logger.debug(`Error deleting objects with prefix from S3 ${prefix}`, error);
+			throw error;
+		}
+	}
+
+	/**
 	 * Retrieves metadata headers for an object in S3.
 	 */
 	async getObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string }> {

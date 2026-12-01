@@ -130,7 +130,7 @@ const recordingPaths = {
 	roomUserAccess: 'Boolean required',
 	status: 'String required',
 	layout: 'String required',
-	encoding: 'Mixed required',
+	encoding: 'Mixed',
 	filename: 'String',
 	startDate: 'Number',
 	endDate: 'Number',

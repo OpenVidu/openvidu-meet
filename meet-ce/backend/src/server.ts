@@ -41,7 +41,13 @@ import {
 } from './utils/path.utils.js';
 import { WEBCOMPONENT_BUNDLE_ALLOW_ORIGIN } from './utils/webcomponent-bundle.utils.js';
 
-const createApp = () => {
+/** What an edition that extends this backend can add to the app it starts. */
+interface MeetServerExtensions {
+	/** Adds the API routes of the edition to the router that holds CE's, after them and before the catch-all routes. */
+	extendApi?: (appRouter: Router) => void;
+}
+
+const createApp = ({ extendApi }: MeetServerExtensions = {}) => {
 	const app: Express = express();
 	const basePath = getBasePath();
 
@@ -125,6 +131,8 @@ const createApp = () => {
 
 	appRouter.use('/health', (_req: Request, res: Response) => res.status(200).send('OK'));
 	appRouter.get('/info', withAuth(apiKeyValidator), getInfo);
+
+	extendApi?.(appRouter);
 
 	appRouter.get('/v1/openvidu-meet.js', staticAssetLimiter, serveWebcomponentBundle(webcomponentLoaderPath));
 	appRouter.get(
@@ -230,13 +238,17 @@ const isMainModule = (): boolean => {
 
 /**
  * Starts the server. An edition that extends this backend passes the function that registers its own
- * services, which calls `registerDependencies()` before rebinding or adding to the container.
+ * services, which calls `registerDependencies()` before rebinding or adding to the container, and the
+ * extensions it makes to the app.
  */
-const startMeetServer = async (registerServices: () => void = registerDependencies) => {
+const startMeetServer = async (
+	registerServices: () => void = registerDependencies,
+	extensions: MeetServerExtensions = {}
+) => {
 	checkModuleEnabled();
 	registerServices();
 	registerProcessErrorHandlers();
-	const app = createApp();
+	const app = createApp(extensions);
 	await initializeEagerServices();
 	startServer(app);
 };
@@ -246,3 +258,4 @@ if (isMainModule()) {
 }
 
 export { createApp, registerDependencies, startMeetServer };
+export type { MeetServerExtensions };

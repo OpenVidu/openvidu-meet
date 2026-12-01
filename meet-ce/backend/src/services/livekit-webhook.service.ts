@@ -516,12 +516,23 @@ export class LivekitWebhookService {
 	}
 
 	/**
+	 * Whether an update of a recording in progress is sent to the webhooks and to the room; it is stored either
+	 * way. It is asked before the update is stored, so it can compare the update with the stored recording.
+	 */
+	// eslint-disable-next-line @typescript-eslint/no-unused-vars
+	protected shouldNotifyRecordingUpdate(_recording: MeetRecordingInfo): Promise<boolean> {
+		return Promise.resolve(true);
+	}
+
+	/**
 	 * Saves a change of a recording, then tells the room's participants and the webhooks about it.
 	 * Saved first, since the room's recording lock is released only once no recording of the room
 	 * is in progress in Meet either. An end goes through {@link RecordingService.finishRecording},
 	 * so it is reported only once, whichever path or replica sees it first.
 	 */
 	protected async applyRecordingChange(recording: MeetRecordingInfo, action: EgressWebhookAction): Promise<void> {
+		const notifyUpdate = action === 'updated' && (await this.shouldNotifyRecordingUpdate(recording));
+
 		switch (action) {
 			case 'started':
 				await this.recordingRepository.create(recording);
@@ -532,6 +543,8 @@ export class LivekitWebhookService {
 					this.logger.debug(`Ignoring update of recording '${recording.recordingId}': it has already ended`);
 					return;
 				}
+
+				if (!notifyUpdate) return;
 
 				this.webhookDispatcherService.sendRecordingUpdatedWebhook(recording);
 				break;

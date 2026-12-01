@@ -57,6 +57,12 @@ const PRO_BUILD = [
 		cmd: ['pnpm', '--filter', '@openvidu-meet-pro/backend', 'run', 'typecheck'],
 		after: ['ce-backend']
 	},
+	{ id: 'backend-test', cmd: ['pnpm', '--filter', '@openvidu-meet-pro/backend', 'run', '--if-present', 'test:unit'] },
+	{
+		id: 'backend-test-types',
+		cmd: ['pnpm', '--filter', '@openvidu-meet-pro/backend', 'run', '--if-present', 'test:types'],
+		after: ['ce-backend', 'typings']
+	},
 	{ id: 'frontend', cmd: ['pnpm', 'run', 'build:pro-frontend'] }
 ];
 // What the PRO edition imports from CE: a change there can break the PRO build.
