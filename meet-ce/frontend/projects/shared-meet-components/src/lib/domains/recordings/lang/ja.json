@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "ビデオの読み込み中にエラーが発生しました。接続を確認して、もう一度お試しください。",
       "REFRESH": "更新",
       "STILL_PROCESSING": "録画はまだ処理中です。数分後にもう一度ご確認ください。",
-      "NOT_AVAILABLE": "この録画は再生できません。"
+      "NOT_AVAILABLE": "この録画は再生できません。",
+      "UNSUPPORTED_LAYOUT_TITLE": "この録画はここでは再生できません",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "この録画のレイアウトは Meet でのみ再生できます。Meet で開いてご覧ください。",
+      "OPEN_IN_MEET": "Meet で開く"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "ルームに戻る",

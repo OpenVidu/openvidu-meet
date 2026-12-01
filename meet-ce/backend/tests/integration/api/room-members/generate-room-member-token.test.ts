@@ -1447,7 +1447,7 @@ describe('Room Members API Tests', () => {
 			expectValidationError(response, 'waitingTicket', 'waitingTicket is only accepted with joinMeeting true');
 		});
 
-		it('should expose the RateLimit header to a caller on another origin', async () => {
+		it('should expose the RateLimit and Content-Disposition headers to a caller on another origin', async () => {
 			const response = await request(await startTestServer())
 				.post(
 					getFullPath(
@@ -1457,7 +1457,7 @@ describe('Room Members API Tests', () => {
 				.set('Origin', 'https://host.example.com')
 				.send({ secret: roomData.speakerSecret });
 
-			expect(response.headers['access-control-expose-headers']).toBe('RateLimit');
+			expect(response.headers['access-control-expose-headers']).toBe('RateLimit,Content-Disposition');
 		});
 
 		it('should fail when joinMeeting is not a boolean', async () => {

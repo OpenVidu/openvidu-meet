@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "加载视频时出错。请检查您的网络连接后重试。",
       "REFRESH": "刷新",
       "STILL_PROCESSING": "录像仍在处理中。请几分钟后再回来查看。",
-      "NOT_AVAILABLE": "此录像无法播放。"
+      "NOT_AVAILABLE": "此录像无法播放。",
+      "UNSUPPORTED_LAYOUT_TITLE": "此录制无法在此处播放",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "此录制的布局只有 Meet 才能播放。请在 Meet 中打开观看。",
+      "OPEN_IN_MEET": "在 Meet 中打开"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "返回房间",

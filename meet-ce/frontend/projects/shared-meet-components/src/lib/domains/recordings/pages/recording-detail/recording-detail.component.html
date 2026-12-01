@@ -149,9 +149,10 @@
 		<!-- ── Two-column body ───────────────────────────────────────── -->
 		<div class="body-columns">
 			<!-- LEFT —  video player ─────────────────────────────── -->
-			<ov-recording-video-player
-				[recordingUrl]="recordingUrl()"
-				[recordingStatus]="recording()!.status"
+			<ng-container
+				ovRecordingPlayerOutlet
+				[recording]="recording()!"
+				[showDetails]="true"
 				(retry)="retryLoad()"
 			/>
 
@@ -193,7 +194,9 @@
 						@if (recording()!.layout) {
 							<div class="info-row">
 								<span class="info-label">{{ 'RECORDINGS.DETAIL.LAYOUT' | translate }}</span>
-								<span class="info-value">{{ recording()!.layout }}</span>
+								<span class="info-value">{{
+									layoutOption() ? (layoutOption()!.titleKey | translate) : recording()!.layout
+								}}</span>
 							</div>
 						}
 

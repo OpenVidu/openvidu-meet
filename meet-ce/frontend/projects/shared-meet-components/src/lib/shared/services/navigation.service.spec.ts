@@ -11,6 +11,7 @@ import { NavigationService } from './navigation.service';
 import { RuntimeConfigService } from './runtime-config.service';
 import { SessionStorageService } from './session-storage.service';
 import { LoggerService } from './logger.service';
+import { TokenStorageService } from './token-storage.service';
 
 class LoggerServiceStub {
 	get() {
@@ -281,5 +282,74 @@ describe('NavigationService - hosted-mode event gates', () => {
 			expect(router.navigate).toHaveBeenCalledWith(['/room/room-1'], jasmine.any(Object));
 			expect(wcRouterGateway.navigate).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('NavigationService.openInNewTab()', () => {
+	let service: NavigationService;
+	let webcomponentMode: boolean;
+	let opened: jasmine.Spy;
+
+	beforeEach(() => {
+		webcomponentMode = false;
+		opened = spyOn(window, 'open');
+
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				NavigationService,
+				{ provide: EmbeddedEventBusService, useValue: {} },
+				{ provide: Router, useValue: {} },
+				{ provide: LeaveRedirectService, useValue: {} },
+				{ provide: WcRouterGateway, useValue: {} },
+				{
+					provide: TokenStorageService,
+					useValue: { getAccessToken: () => 'access-1', getRefreshToken: () => 'refresh-1' }
+				},
+				{
+					provide: RuntimeConfigService,
+					useValue: {
+						isWebcomponentMode: () => webcomponentMode,
+						resolveUrl: (path: string) => `https://meet.example.com${path}`
+					}
+				}
+			]
+		});
+		service = TestBed.inject(NavigationService);
+	});
+
+	const openedUrl = () => new URL(opened.calls.mostRecent().args[0]);
+
+	it('opens a path with no secrets as it is', () => {
+		service.openInNewTab('/recordings/rec-1');
+
+		expect(opened.calls.mostRecent().args[0]).toBe('https://meet.example.com/recordings/rec-1');
+	});
+
+	it('forwards the recording secret in a query that parses, in every mode', () => {
+		service.openInNewTab('/recording/rec-1', { recordingSecret: 'secret 1' });
+
+		expect(openedUrl().pathname).toBe('/recording/rec-1');
+		expect(openedUrl().searchParams.get('recordingSecret')).toBe('secret 1');
+	});
+
+	it('forwards the room secret and the tokens only in webcomponent mode', () => {
+		service.openInNewTab('/recording/rec-1', { secret: 'room-secret' });
+		expect(openedUrl().search).toBe('');
+
+		webcomponentMode = true;
+		service.openInNewTab('/recording/rec-1', { secret: 'room-secret', recordingSecret: 'secret-1' });
+
+		const params = openedUrl().searchParams;
+		expect(params.get('secret')).toBe('room-secret');
+		expect(params.get('recordingSecret')).toBe('secret-1');
+		expect(params.get('accessToken')).toBe('access-1');
+	});
+
+	it('joins the query to a path that already has one', () => {
+		service.openInNewTab('/recording/rec-1?a=1', { recordingSecret: 'secret-1' });
+
+		expect(openedUrl().searchParams.get('a')).toBe('1');
+		expect(openedUrl().searchParams.get('recordingSecret')).toBe('secret-1');
 	});
 });

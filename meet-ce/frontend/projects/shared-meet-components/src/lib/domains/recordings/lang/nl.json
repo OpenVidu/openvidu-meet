@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "Er is een fout opgetreden bij het laden van de video. Controleer uw verbinding en probeer het opnieuw.",
       "REFRESH": "Vernieuwen",
       "STILL_PROCESSING": "De opname wordt nog verwerkt. Kom over een paar minuten terug.",
-      "NOT_AVAILABLE": "Deze opname is niet beschikbaar om af te spelen."
+      "NOT_AVAILABLE": "Deze opname is niet beschikbaar om af te spelen.",
+      "UNSUPPORTED_LAYOUT_TITLE": "Deze opname kan hier niet worden afgespeeld",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "Deze opname heeft een indeling die alleen Meet kan afspelen. Open de opname in Meet om hem te bekijken.",
+      "OPEN_IN_MEET": "Openen in Meet"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Terug naar kamer",

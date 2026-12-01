@@ -13,6 +13,7 @@ import { disconnectFakeParticipants } from '../../../helpers/livekit-cli-helpers
 import {
 	deleteAllRecordings,
 	deleteAllRooms,
+	downloadRecordingMedia,
 	getRecordingMedia,
 	startTestServer,
 	stopRecording
@@ -81,6 +82,16 @@ describe('Recording API Tests', () => {
 
 			const response = await getRecordingMedia(recordingId, range);
 			expectSuccessRecordingMediaResponse(response, range, fullSize);
+		});
+	});
+
+	describe('Recording Download Tests', () => {
+		it('should expose Content-Disposition to a caller on another origin', async () => {
+			const response = await downloadRecordingMedia(recordingId, 'https://host.example.com');
+
+			expect(response.status).toBe(200);
+			expect(response.headers['content-disposition']).toContain('attachment');
+			expect(response.headers['access-control-expose-headers']).toContain('Content-Disposition');
 		});
 	});
 

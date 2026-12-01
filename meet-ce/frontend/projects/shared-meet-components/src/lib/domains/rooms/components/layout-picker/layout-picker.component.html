@@ -1,5 +1,5 @@
 <div class="layout-options" role="radiogroup">
-	@for (option of options(); track option.value) {
+	@for (option of tiles(); track option.value) {
 		<label class="layout-tile" [class.selected]="option.value === control().value">
 			<input type="radio" class="layout-radio" [formControl]="control()" [value]="option.value" />
 			<img class="layout-image" [src]="option.imageUrl" alt="" />

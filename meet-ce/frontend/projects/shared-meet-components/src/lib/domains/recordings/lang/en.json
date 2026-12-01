@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "There was an error loading the video. Please check your connection and try again.",
       "REFRESH": "Refresh",
       "STILL_PROCESSING": "The recording is still being processed. Please check back in a few minutes.",
-      "NOT_AVAILABLE": "This recording is not available for playback."
+      "NOT_AVAILABLE": "This recording is not available for playback.",
+      "UNSUPPORTED_LAYOUT_TITLE": "This recording can't be played here",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "This recording has a layout that only Meet can play. Open it in Meet to watch it.",
+      "OPEN_IN_MEET": "Open in Meet"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Back to Room",

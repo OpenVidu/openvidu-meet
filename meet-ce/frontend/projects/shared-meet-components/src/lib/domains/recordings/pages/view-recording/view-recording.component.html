@@ -125,9 +125,10 @@
 			</div>
 
 			<!-- Video Player Component -->
-			<ov-recording-video-player
-				[recordingUrl]="recordingUrl()"
-				[recordingStatus]="recording()!.status"
+			<ng-container
+				ovRecordingPlayerOutlet
+				[recording]="recording()!"
+				[recordingSecret]="recordingSecret"
 				(retry)="retryLoad()"
 			/>
 		</div>
@@ -240,9 +241,10 @@
 				</div>
 
 				<!-- Video Player Component -->
-				<ov-recording-video-player
-					[recordingUrl]="recordingUrl()"
-					[recordingStatus]="recording()!.status"
+				<ng-container
+					ovRecordingPlayerOutlet
+					[recording]="recording()!"
+					[recordingSecret]="recordingSecret"
 					(retry)="retryLoad()"
 				/>
 			</div>

@@ -1297,6 +1297,15 @@ export const getRecordingMedia = async (recordingId: string, range?: string) => 
 	return await req;
 };
 
+export const downloadRecordingMedia = async (recordingId: string, origin: string) => {
+	checkAppIsRunning();
+
+	return await request(app)
+		.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/recordings/${recordingId}/download`))
+		.set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY)
+		.set('Origin', origin);
+};
+
 export const getRecordingUrl = async (recordingId: string, privateAccess = false) => {
 	checkAppIsRunning();
 

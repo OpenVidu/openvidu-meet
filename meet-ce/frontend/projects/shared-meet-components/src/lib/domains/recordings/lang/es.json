@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "Se produjo un error al cargar el vídeo. Comprueba tu conexión e inténtalo de nuevo.",
       "REFRESH": "Actualizar",
       "STILL_PROCESSING": "La grabación todavía se está procesando. Vuelve a comprobarlo en unos minutos.",
-      "NOT_AVAILABLE": "Esta grabación no está disponible para su reproducción."
+      "NOT_AVAILABLE": "Esta grabación no está disponible para su reproducción.",
+      "UNSUPPORTED_LAYOUT_TITLE": "Esta grabación no se puede reproducir aquí",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "Esta grabación tiene un diseño que solo Meet puede reproducir. Ábrela en Meet para verla.",
+      "OPEN_IN_MEET": "Abrir en Meet"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Volver a la sala",

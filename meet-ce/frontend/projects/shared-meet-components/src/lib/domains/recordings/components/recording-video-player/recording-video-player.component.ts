@@ -1,20 +1,13 @@
-import {
-	Component,
-	ElementRef,
-	OnDestroy,
-	inject,
-	input,
-	output,
-	signal,
-	viewChild
-} from '@angular/core';
+import { Component, computed, ElementRef, inject, input, OnDestroy, output, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MeetRecordingStatus } from '@openvidu-meet/typings';
+import { MeetRecordingInfo, MeetRecordingLayout, MeetRecordingStatus } from '@openvidu-meet/typings';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { ViewportService } from '../../../meeting/openvidu-components';
+import { RecordingPlayer } from '../../models/recording-player.model';
+import { RecordingService } from '../../services/recording.service';
 import { RecordingUiUtils } from '../../utils/ui';
 
 @Component({
@@ -23,18 +16,37 @@ import { RecordingUiUtils } from '../../utils/ui';
 	templateUrl: './recording-video-player.component.html',
 	styleUrl: './recording-video-player.component.scss'
 })
-export class RecordingVideoPlayerComponent implements OnDestroy {
+export class RecordingVideoPlayerComponent implements RecordingPlayer, OnDestroy {
 	viewportService = inject(ViewportService);
+	private readonly recordingService = inject(RecordingService);
+
+	recording = input.required<MeetRecordingInfo>();
+	recordingSecret = input<string | undefined>(undefined);
+	showDetails = input(false);
+
+	/**
+	 * True for a complete recording of a layout this player does not know
+	 */
+	isUnsupportedLayout = computed(() => {
+		const { layout, status } = this.recording();
+		return (
+			status === MeetRecordingStatus.COMPLETE &&
+			!!layout &&
+			!Object.values<string>(MeetRecordingLayout).includes(layout)
+		);
+	});
 
 	/**
 	 * URL of the recording video to play
 	 */
-	recordingUrl = input<string | undefined>(undefined);
+	recordingUrl = computed(() => {
+		const { recordingId, status } = this.recording();
+		return RecordingUiUtils.isPlayable(status) && !this.isUnsupportedLayout()
+			? this.recordingService.getRecordingMediaUrl(recordingId, this.recordingSecret())
+			: undefined;
+	});
 
-	/**
-	 * Recording status (to show appropriate messages)
-	 */
-	recordingStatus = input<MeetRecordingStatus>(MeetRecordingStatus.COMPLETE);
+	recordingStatus = computed(() => this.recording().status);
 
 	/**
 	 * Emitted when retry button is clicked
@@ -81,6 +93,10 @@ export class RecordingVideoPlayerComponent implements OnDestroy {
 		console.error('Error loading video');
 		this.hasVideoError.set(true);
 		this.isVideoLoaded.set(false);
+	}
+
+	openInMeet() {
+		this.recordingService.playRecording(this.recording().recordingId, this.recordingSecret());
 	}
 
 	onRetryClick() {

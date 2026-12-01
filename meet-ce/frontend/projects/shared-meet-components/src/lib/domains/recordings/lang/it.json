@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "Si è verificato un errore durante il caricamento del video. Controlla la tua connessione e riprova.",
       "REFRESH": "Aggiorna",
       "STILL_PROCESSING": "La registrazione è ancora in fase di elaborazione. Riprova tra qualche minuto.",
-      "NOT_AVAILABLE": "Questa registrazione non è disponibile per la riproduzione."
+      "NOT_AVAILABLE": "Questa registrazione non è disponibile per la riproduzione.",
+      "UNSUPPORTED_LAYOUT_TITLE": "Questa registrazione non può essere riprodotta qui",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "Questa registrazione ha un layout che solo Meet può riprodurre. Aprila in Meet per guardarla.",
+      "OPEN_IN_MEET": "Apri in Meet"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Torna alla stanza",
