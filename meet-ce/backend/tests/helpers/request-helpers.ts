@@ -37,7 +37,7 @@ import { INTERNAL_CONFIG } from '../../src/config/internal-config.js';
 import { MEET_ENV } from '../../src/environment.js';
 import { GlobalConfigRepository } from '../../src/repositories/global-config.repository.js';
 import { RoomRepository } from '../../src/repositories/room.repository.js';
-import { createApp, registerDependencies } from '../../src/server.js';
+import { createApp, registerDependencies, type MeetServerExtensions } from '../../src/server.js';
 import { ApiKeyService } from '../../src/services/api-key.service.js';
 import { GlobalConfigService } from '../../src/services/global-config.service.js';
 import { MeetingDurationLimitService } from '../../src/services/meeting-duration-limit.service.js';
@@ -92,13 +92,21 @@ export const withClockAhead = async <T>(action: () => Promise<T>): Promise<T> =>
 	}
 };
 
-export const startTestServer = async (): Promise<Express> => {
+/** What a test server runs besides CE's defaults: an edition's services and API routes. */
+export interface TestServerOptions extends MeetServerExtensions {
+	registerServices?: () => void;
+}
+
+export const startTestServer = async ({
+	registerServices = registerDependencies,
+	extendApi
+}: TestServerOptions = {}): Promise<Express> => {
 	if (app) {
 		return app;
 	}
 
-	registerDependencies();
-	app = createApp();
+	registerServices();
+	app = createApp({ extendApi });
 
 	// Every cron task runs once as soon as it is scheduled, without anyone waiting for it. A test that stages
 	// rooms or recordings right after the server starts would race with that pass, so the server is not handed

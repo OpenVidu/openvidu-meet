@@ -10,7 +10,7 @@ import { RecordingHelper } from '../helpers/recording.helper.js';
 import { errorRecordingsZipEmpty, internalError } from '../models/error.model.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { LoggerService } from '../services/logger.service.js';
-import type { RecordingMedia } from '../services/recording.service.js';
+import type { RecordingMedia, RecordingStream } from '../services/recording.service.js';
 import { RecordingService } from '../services/recording.service.js';
 import { getBaseUrl } from '../utils/url.utils.js';
 
@@ -150,34 +150,37 @@ export const deleteRecording = async (req: Request, res: Response) => {
 };
 
 /**
- * Streams a recording, either inline (playback: supports HTTP range requests for seeking) or as an
- * attachment (download: `Content-Disposition` makes the browser save the file instead of navigating to
- * it, which is what distinguishes the `/download` endpoint from `/media`).
+ * Writes a recording's media to the response, either inline (playback: a stream that covers a range is
+ * answered with 206 and its `Content-Range`, for seeking) or as an attachment (download:
+ * `Content-Disposition` makes the browser save the file instead of navigating to it). A stream of unknown
+ * size is sent without a length and without ranges. The stream is destroyed when the client goes away.
+ *
+ * @param what - What is streamed, for logs and errors (for example `recording 'roomId--EG_x--uid'`)
+ * @param openStream - Opens the stream; its errors are answered like those of any controller
  */
-const streamRecordingMedia = async (req: Request, res: Response, asAttachment: boolean) => {
+export const sendRecordingStream = async (
+	req: Request,
+	res: Response,
+	what: string,
+	openStream: () => Promise<RecordingStream>,
+	asAttachment = false
+) => {
 	const logger = container.get(LoggerService);
-
-	const recordingId = req.params.recordingId as string;
 	const range = req.headers.range;
 	let fileStream: Readable | undefined;
 
 	try {
-		logger.debug(`Streaming recording '${recordingId}'${asAttachment ? ' as attachment' : ''}`);
-		const recordingService = container.get(RecordingService);
-
-		const recording = res.locals.recording as RecordingMedia;
-		const result = asAttachment
-			? await recordingService.getRecordingDownload(recordingId, recording, range)
-			: await recordingService.getRecordingAsStream(recordingId, recording, range);
+		logger.debug(`Streaming ${what}${asAttachment ? ' as attachment' : ''}`);
+		const result = await openStream();
 		const { fileSize, start, end, contentType, attachmentName } = result;
 		const contentDisposition = asAttachment ? `attachment; filename="${attachmentName}"` : undefined;
 		fileStream = result.fileStream;
 
 		fileStream.on('error', (streamError) => {
-			logger.warn(`Error streaming recording '${recordingId}'`, streamError);
+			logger.warn(`Error streaming ${what}`, streamError);
 
 			if (!res.headersSent) {
-				const error = internalError(`streaming recording '${recordingId}'`);
+				const error = internalError(`streaming ${what}`);
 				rejectRequestFromMeetError(res, error);
 			}
 
@@ -187,7 +190,7 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 		// Handle client disconnection
 		req.on('close', () => {
 			if (fileStream && !fileStream.destroyed) {
-				logger.debug(`Client closed connection for recording media '${recordingId}'`);
+				logger.debug(`Client closed connection for ${what}`);
 				fileStream.destroy();
 			}
 		});
@@ -208,9 +211,8 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 		} else {
 			// Set headers for full content response
 			res.writeHead(200, {
-				...(fileSize ? { 'Accept-Ranges': 'bytes' } : {}),
+				...(fileSize ? { 'Accept-Ranges': 'bytes', 'Content-Length': fileSize } : {}),
 				'Content-Type': contentType,
-				'Content-Length': fileSize || undefined,
 				'Cache-Control': 'public, max-age=3600',
 				...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {})
 			});
@@ -219,11 +221,11 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 		fileStream
 			.pipe(res)
 			.on('finish', () => {
-				logger.debug(`Finished streaming recording '${recordingId}'`);
+				logger.debug(`Finished streaming ${what}`);
 				res.end();
 			})
 			.on('error', (err) => {
-				logger.warn(`Error in response stream for recording '${recordingId}'`, err);
+				logger.warn(`Error in response stream for ${what}`, err);
 
 				if (!res.headersSent) {
 					res.status(500).end();
@@ -234,8 +236,27 @@ const streamRecordingMedia = async (req: Request, res: Response, asAttachment: b
 			fileStream.destroy();
 		}
 
-		handleError(res, error, `streaming recording '${recordingId}'`);
+		handleError(res, error, `streaming ${what}`);
 	}
+};
+
+/** Streams the recording of the request inline, or as an attachment for its download. */
+const streamRecordingMedia = (req: Request, res: Response, asAttachment: boolean) => {
+	const recordingId = req.params.recordingId as string;
+	const recording = res.locals.recording as RecordingMedia;
+	const range = req.headers.range;
+	const recordingService = container.get(RecordingService);
+
+	return sendRecordingStream(
+		req,
+		res,
+		`recording '${recordingId}'`,
+		() =>
+			asAttachment
+				? recordingService.getRecordingDownload(recordingId, recording, range)
+				: recordingService.getRecordingAsStream(recordingId, recording, range),
+		asAttachment
+	);
 };
 
 /**
