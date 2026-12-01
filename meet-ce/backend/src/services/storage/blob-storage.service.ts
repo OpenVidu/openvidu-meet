@@ -14,6 +14,9 @@ import { STORAGE_TYPES } from './storage.interface.js';
  * This service focuses exclusively on blob operations, delegating metadata
  * management to the appropriate repositories.
  */
+/** A stored file as a stream, with its size and the range it covers. */
+export type StoredMedia = { fileSize: number | undefined; fileStream: Readable; start?: number; end?: number };
+
 @injectable()
 export class BlobStorageService {
 	constructor(
@@ -76,11 +79,28 @@ export class BlobStorageService {
 		recordingId: string,
 		size: number | undefined,
 		range?: { start: number; end: number }
-	): Promise<{ fileSize: number | undefined; fileStream: Readable; start?: number; end?: number }> {
-		try {
-			const storageKey = this.keyBuilder.buildBinaryRecordingKey(recordingId);
-			this.logger.debug(`Getting recording media for '${recordingId}' from storage: ${storageKey}`);
+	): Promise<StoredMedia> {
+		const storageKey = this.keyBuilder.buildBinaryRecordingKey(recordingId);
+		this.logger.debug(`Getting recording media for '${recordingId}' from storage: ${storageKey}`);
+		return this.getStoredMedia(storageKey, size, recordingId, range);
+	}
 
+	/**
+	 * Retrieves a stored file of a recording as a stream, once its first bytes have arrived, with the range
+	 * checks of {@link getRecordingMedia}.
+	 *
+	 * @param storageKey - The key of the file, relative to the key prefix of the storage provider
+	 * @param size - The size of the file, in bytes. Without it, the storage is asked for it
+	 * @param recordingId - The recording the file belongs to, for errors and logs
+	 * @param range - Optional range specification for partial content
+	 */
+	async getStoredMedia(
+		storageKey: string,
+		size: number | undefined,
+		recordingId: string,
+		range?: { start: number; end: number }
+	): Promise<StoredMedia> {
+		try {
 			const fileSize = size || (await this.getRecordingFileSize(storageKey, recordingId));
 			const adjustedRange = this.validateAndAdjustRange(range, fileSize, recordingId);
 			const fileStream = await this.storageProvider.getObjectAsStream(storageKey, adjustedRange);
@@ -96,7 +116,7 @@ export class BlobStorageService {
 				end: adjustedRange?.end
 			};
 		} catch (error) {
-			this.logger.warn(`Error getting recording media for '${recordingId}':`, error);
+			this.logger.warn(`Error getting '${storageKey}' of recording '${recordingId}':`, error);
 			throw error;
 		}
 	}

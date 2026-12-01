@@ -19,8 +19,8 @@ const app = express().get('/recordings/:recordingId/download', (req, res) => {
 });
 
 let openStream: () => Promise<RecordingStream>;
-app.get('/files/:fileId', (req, res) =>
-	sendRecordingStream(req, res, `file '${req.params.fileId}'`, () => openStream())
+app.get('/streams/:name', (req, res) =>
+	sendRecordingStream(req, res, `stream '${req.params.name}'`, () => openStream())
 );
 
 const download = (stream: Omit<RecordingStream, 'fileStream'>) => {
@@ -50,15 +50,15 @@ describe('downloadRecordingMedia', () => {
 	it('sends a download of unknown size without a length nor ranges', async () => {
 		const response = await download({
 			fileSize: undefined,
-			contentType: 'application/zip',
-			attachmentName: 'room-1--EG_1--uid1.zip'
+			contentType: 'application/octet-stream',
+			attachmentName: 'room-1--uid1.bin'
 		});
 
 		expect(response.status).toBe(200);
-		expect(response.headers['content-type']).toBe('application/zip');
+		expect(response.headers['content-type']).toBe('application/octet-stream');
 		expect(response.headers['content-length']).toBeUndefined();
 		expect(response.headers['accept-ranges']).toBeUndefined();
-		expect(response.headers['content-disposition']).toBe('attachment; filename="room-1--EG_1--uid1.zip"');
+		expect(response.headers['content-disposition']).toBe('attachment; filename="room-1--uid1.bin"');
 		expect(response.body.toString()).toBe('bytes');
 	});
 });
@@ -70,16 +70,16 @@ describe('sendRecordingStream', () => {
 			start: 2,
 			end: 5,
 			fileStream: Readable.from(['cdef']),
-			contentType: 'video/webm',
-			attachmentName: 'a.webm'
+			contentType: 'video/mp4',
+			attachmentName: 'a.mp4'
 		});
 
-		const response = await request(app).get('/files/a.webm').set('Range', 'bytes=2-5').responseType('blob');
+		const response = await request(app).get('/streams/a').set('Range', 'bytes=2-5').responseType('blob');
 
 		expect(response.status).toBe(206);
 		expect(response.headers['content-range']).toBe('bytes 2-5/10');
 		expect(response.headers['content-length']).toBe('4');
-		expect(response.headers['content-type']).toBe('video/webm');
+		expect(response.headers['content-type']).toBe('video/mp4');
 		expect(response.headers['content-disposition']).toBeUndefined();
 		expect(response.body.toString()).toBe('cdef');
 	});
@@ -89,7 +89,7 @@ describe('sendRecordingStream', () => {
 			throw errorRecordingNotFound('room-1--EG_1--uid1');
 		};
 
-		const response = await request(app).get('/files/a.webm');
+		const response = await request(app).get('/streams/a');
 
 		expect(response.status).toBe(404);
 	});

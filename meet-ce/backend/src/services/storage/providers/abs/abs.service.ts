@@ -92,20 +92,13 @@ export class ABSService {
 	}
 
 	/**
-	 * Deletes a blob object from the ABS container.
+	 * Deletes a blob object from the ABS container. A blob that is already gone is skipped.
 	 *
 	 * @param blobName - The name of the object to delete.
 	 */
 	protected async deleteObject(blobName: string): Promise<void> {
 		try {
-			const blobClient = this.containerClient.getBlobClient(blobName);
-			const exists = await blobClient.exists();
-
-			if (!exists) {
-				throw new Error(`Blob '${blobName}' does not exist`);
-			}
-
-			await blobClient.delete();
+			await this.containerClient.getBlobClient(blobName).deleteIfExists();
 		} catch (error) {
 			this.logger.error(`Error deleting blob '${blobName}'`, error);
 			throw error;

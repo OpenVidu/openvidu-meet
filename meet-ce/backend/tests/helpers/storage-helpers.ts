@@ -7,11 +7,11 @@ import { runConcurrently } from '../../src/utils/concurrency.utils.js';
 const WRITE_CONCURRENCY = 50;
 
 /**
- * Writes small objects straight into the bucket or container of the configured storage provider, which
- * the application only reads from. The keys are full keys, with the provider's key prefix included.
+ * Writes objects straight into the bucket or container of the configured storage provider, which the
+ * application only reads from, all with the same body. The keys are full keys, with the provider's key
+ * prefix included.
  */
-export const putStorageObjects = async (fullKeys: string[]): Promise<void> => {
-	const body = 'x';
+export const putStorageObjects = async (fullKeys: string[], body: string | Buffer = 'x'): Promise<void> => {
 	let put: (key: string) => Promise<unknown>;
 
 	switch (MEET_ENV.BLOB_STORAGE_MODE) {
@@ -20,7 +20,7 @@ export const putStorageObjects = async (fullKeys: string[]): Promise<void> => {
 				`https://${MEET_ENV.AZURE_ACCOUNT_NAME}.blob.core.windows.net`,
 				new StorageSharedKeyCredential(MEET_ENV.AZURE_ACCOUNT_NAME, MEET_ENV.AZURE_ACCOUNT_KEY)
 			).getContainerClient(MEET_ENV.AZURE_CONTAINER_NAME);
-			put = (key) => container.getBlockBlobClient(key).upload(body, body.length);
+			put = (key) => container.getBlockBlobClient(key).upload(body, Buffer.byteLength(body));
 			break;
 		}
 

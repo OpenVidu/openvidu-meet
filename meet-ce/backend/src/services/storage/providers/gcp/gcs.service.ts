@@ -37,7 +37,7 @@ export class GCSService {
 	}
 
 	/**
-	 * Bulk deletes objects from GCS Storage.
+	 * Bulk deletes objects from GCS Storage. Objects that are already gone are skipped.
 	 * @param keys Array of object keys to delete
 	 * @param bucket GCS bucket name (default: S3_BUCKET)
 	 */
@@ -56,8 +56,7 @@ export class GCSService {
 			await runConcurrently(
 				keys,
 				async (key) => {
-					const file = bucketObj.file(this.getFullKey(key));
-					await file.delete();
+					await bucketObj.file(this.getFullKey(key)).delete({ ignoreNotFound: true });
 				},
 				{ concurrency, failFast: true }
 			);

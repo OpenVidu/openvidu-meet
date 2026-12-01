@@ -4,11 +4,11 @@ import { STORAGE_TYPES, type StorageProvider } from '../../../../src/services/st
 import { withKeyPrefix } from '../../../../src/utils/storage-key.utils.js';
 import { putStorageObjects } from '../../../helpers/storage-helpers.js';
 
-describe('Storage provider: delete objects with a prefix', () => {
+describe('Storage provider: deletion', () => {
 	let storage: StorageProvider;
 
 	// Each test works under a prefix of its own, so no test sees the objects of another
-	const uniqueFolder = (name: string) => `delete-prefix-tests/${name}-${Date.now()}`;
+	const uniqueFolder = (name: string) => `deletion-tests/${name}-${Date.now()}`;
 
 	const seed = (keys: string[]) => putStorageObjects(keys.map((key) => withKeyPrefix(storage.getKeyPrefix(), key)));
 
@@ -55,6 +55,26 @@ describe('Storage provider: delete objects with a prefix', () => {
 			false
 		]);
 	}, 180_000);
+
+	it('should delete objects by key and skip the ones that are already gone', async () => {
+		const folder = uniqueFolder('keys');
+		const [present, missing] = [`${folder}/a.bin`, `${folder}/missing.bin`];
+		await seed([present]);
+
+		await expect(storage.deleteObjects([present, missing])).resolves.toBeUndefined();
+		await expect(storage.deleteObject(`${folder}/also-missing.bin`)).resolves.toBeUndefined();
+
+		expect(await exists(present)).toBe(false);
+	});
+
+	it('should write the given body', async () => {
+		const key = `${uniqueFolder('body')}/a.bin`;
+		await putStorageObjects([withKeyPrefix(storage.getKeyPrefix(), key)], Buffer.from('four'));
+
+		expect((await storage.getObjectHeaders(key)).contentLength).toBe(4);
+
+		await storage.deleteObject(key);
+	});
 
 	it('should not fail when there is nothing under the prefix', async () => {
 		await expect(storage.deleteObjectsWithPrefix(`${uniqueFolder('missing')}/`)).resolves.toBeUndefined();
