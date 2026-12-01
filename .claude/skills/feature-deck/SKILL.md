@@ -22,7 +22,10 @@ decision was taken.
   own slide: a short headline and one sentence in large type (`.one`, 44 px). Two points on a slide
   at the very most (`.pt` with `.pt-k` and `.one-s`), never a list. Several slides with one point each
   are better than one slide full of points: the reader is not swamped and the type fills the space.
-  A screen with five things to say is five slides with the same mockup.
+  A screen with five things to say is five slides of the same screen, each mockup in the state its
+  sentence describes: the option the slide explains is the one selected, the toggle it talks about
+  is on or off as the text says, the label or message it names is the one shown and outlined. A
+  mockup never repeats one fixed state across slides that explain different options.
 - Decided things are written as plain statements of what the feature does, never as a decision card
   and never saying who decided; that goes to the OpenSpec proposal.
 - Each open question is a slide of its own, next to what it is about (the mockup or the code), with
