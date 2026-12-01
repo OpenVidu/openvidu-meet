@@ -7,6 +7,7 @@ import {
 	MeetRoomMemberUIBadge,
 	MeetWebhookEventType
 } from '@openvidu-meet/typings';
+import { ParticipantInfo_Kind } from '@livekit/protocol';
 import { Express } from 'express';
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import ms from 'ms';
@@ -167,6 +168,18 @@ describe('Chat saver Tests', () => {
 
 		afterEach(() => {
 			setInternalConfig(defaultConfig);
+		});
+
+		it('Marked as an internal service', async () => {
+			const room = await savingRoom();
+			const { roomId } = room.room;
+			await joinMeeting(room, 'Sender');
+			await waitForSaver(roomId);
+
+			const saver = await saverOf(roomId);
+			expect(saver?.kind).toBe(ParticipantInfo_Kind.AGENT);
+			expect(saver?.permission?.hidden).toBe(true);
+			expect(saver?.attributes).toEqual({ 'openvidu.internal': 'meet' });
 		});
 
 		it('stores a message with the sender LiveKit reports, confirms it and serves it in the history', async () => {

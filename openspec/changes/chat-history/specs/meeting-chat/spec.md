@@ -227,6 +227,22 @@ What the server does to save a meeting's chat SHALL NOT show as a participant: i
 - **THEN** the meeting ends after the same wait as in a room that does not save, and `meetingEnded` is emitted once
 - **AND** no `participantLeft` webhook is sent for anyone but the participants who were in it
 
+### Requirement: Saving is marked as an internal OpenVidu service
+
+The participant the server joins to save a meeting's chat SHALL be of kind agent, hidden, and carry the attribute `openvidu.internal: meet`, and a LiveKit room its own join creates SHALL carry `"openvidu.internal": "meet"` in its metadata from its creation, so that the OpenVidu analytics and the OpenVidu Dashboard leave both out.
+
+#### Scenario: Marked as an internal service
+
+- **GIVEN** a meeting of a room that saves its chat with one participant
+- **WHEN** LiveKit lists the participants of its room, the hidden ones included
+- **THEN** the participant the server joined to save the chat is of kind agent, hidden, and carries the attribute `openvidu.internal: meet`
+
+#### Scenario: Room created by the saver's join is marked
+
+- **GIVEN** a room that saves its chat whose meeting closes just before the server's participant joins it
+- **WHEN** that join creates a new LiveKit room
+- **THEN** the new room's metadata holds `"openvidu.internal": "meet"` from its creation and Meet never takes it for a meeting
+
 ### Requirement: Saving with several replicas
 
 With several Meet replicas, each message of a meeting SHALL be stored once, whichever replicas handle the meeting. When the replica saving a meeting's chat stops, another replica SHALL take over while the meeting goes on, and the messages sent meanwhile SHALL be stored once their senders send them again.

@@ -144,6 +144,7 @@ describe('ChatSaverService', () => {
 				},
 				roomConfig: { emptyTimeout: 1 }
 			});
+			expect(claims.attributes).toEqual({ 'openvidu.internal': 'meet' });
 			const roomMetadata = (claims.roomConfig as { metadata: string }).metadata;
 			expect(MeetRoomHelper.isChatSaverRoomMetadata(roomMetadata)).toBe(true);
 			expect(JSON.parse(roomMetadata)).toMatchObject({ 'openvidu.internal': 'meet' });

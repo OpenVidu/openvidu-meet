@@ -17,7 +17,7 @@ the session that opened this change.
   disabled while saving is off. Labels say what the participant notices: the user, 2026-11-26.
 - This change delivers `config.chat.persist` and the current meeting's history; `config.chat.history`, earlier
   meetings, the meeting separators and the "Former member" label go to the next change, `chat-history-across-meetings`,
-  to keep each change small. This one still exceeds the 10-delta limit (19 with the forwarding requirement below and the notice requirement it touches), accepted because saving, resending, several
+  to keep each change small. This one still exceeds the 10-delta limit (20 with the forwarding requirement below, the notice requirement it touches and the internal service mark), accepted because saving, resending, several
   replicas and invisibility are not useful apart: the user, 2026-11-26.
 - New rooms save (`persist` `true`) and, with the next change, show `current_meeting`; rooms that existed before keep
   their behavior (`persist` `false`): the user, deck X4 and X5 (2026-11-21) and `history` default (2026-11-26).
