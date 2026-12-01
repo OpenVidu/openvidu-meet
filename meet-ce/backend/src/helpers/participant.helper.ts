@@ -46,9 +46,10 @@ export class MeetParticipantHelper {
 
 	/**
 	 * The attributes the chat saver joins with. Together with its identity, its kind and its `hidden` grant
-	 * they tell it apart from every other participant of the meeting.
+	 * they tell it apart from every other participant of the meeting, and they mark it as an internal service,
+	 * which the OpenVidu analytics leave out.
 	 */
-	static readonly CHAT_SAVER_ATTRIBUTES: Readonly<Record<string, string>> = { 'meet.role': 'chatSaver' };
+	static readonly CHAT_SAVER_ATTRIBUTES: Readonly<Record<string, string>> = { 'openvidu.internal': 'meet' };
 
 	/**
 	 * Whether the participant is the hidden one the server joins to a meeting to save its chat.

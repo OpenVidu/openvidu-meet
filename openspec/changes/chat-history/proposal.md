@@ -60,10 +60,12 @@ the session that opened this change.
   and a kicked participant `401` since a kick already revokes their tokens, so reading the history never reaches
   further than receiving the chat live: the user, 2026-11-26.
 - The hidden participant is subscribe-only like an egress (it sees every participant and resolves each sender itself,
-  receiving no media) but of LiveKit kind `agent`, so the OpenVidu dashboard shows it apart from the attendees and the
-  room is never reported as recording; it carries the attribute `meet.role: chatSaver` and Meet recognizes it by
-  identity, kind, `hidden` and that attribute: the user, 2026-11-26, after the trial showed that kind `egress` marks the
-  room `activeRecording` and a hidden standard participant counts as an attendee in the dashboard.
+  receiving no media) but of LiveKit kind `agent`, so it never counts as an attendee and the room is never reported as
+  recording: the user, 2026-11-26, after the trial showed that kind `egress` marks the room `activeRecording` and a
+  hidden standard participant counts as an attendee in the dashboard. Its identity is `meet.chatStore` and its one
+  attribute `openvidu.internal: meet`, which marks it as an internal service the OpenVidu analytics leave out, so the
+  dashboard does not show it at all; Meet recognizes it by identity, kind, `hidden` and that attribute: the user,
+  2026-12-01.
 - The saver is ensured when the media server room starts, on every standard participant's join, on its own departure
   while participants remain, and once at startup; replicas racing to join resolve by identity, with no lock: the user,
   2026-11-26. The startup run is the room status sweep each replica runs when it starts, which also repeats on its interval.

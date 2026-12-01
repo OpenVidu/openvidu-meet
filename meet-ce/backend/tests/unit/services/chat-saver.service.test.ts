@@ -132,7 +132,7 @@ describe('ChatSaverService', () => {
 			expect(claims).toMatchObject({
 				sub: MEET_CHAT_SAVER_IDENTITY,
 				kind: 'agent',
-				attributes: { 'meet.role': 'chatSaver' },
+				attributes: { 'openvidu.internal': 'meet' },
 				video: {
 					roomJoin: true,
 					room: 'room-1',

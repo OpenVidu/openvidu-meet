@@ -157,7 +157,7 @@ describe('LiveKitService.roomHasParticipants', () => {
 			identity: MEET_CHAT_SAVER_IDENTITY,
 			kind: ParticipantInfo_Kind.AGENT,
 			permission: { hidden: true },
-			attributes: { 'meet.role': 'chatSaver' }
+			attributes: { 'openvidu.internal': 'meet' }
 		};
 		const egress = { identity: 'EG_1', kind: ParticipantInfo_Kind.EGRESS };
 

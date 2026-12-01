@@ -188,7 +188,7 @@ describe('MeetRoomHelper.metadataSavesChat', () => {
 
 	it('saves nothing for metadata that carries no config', () => {
 		expect(MeetRoomHelper.metadataSavesChat(undefined)).toBe(false);
-		expect(MeetRoomHelper.metadataSavesChat('{"createdBy":"meet-chat-saver"}')).toBe(false);
+		expect(MeetRoomHelper.metadataSavesChat('{"createdBy":"meet.chatStore"}')).toBe(false);
 		expect(MeetRoomHelper.metadataSavesChat('not json')).toBe(false);
 	});
 });

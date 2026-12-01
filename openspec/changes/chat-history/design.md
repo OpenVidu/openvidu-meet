@@ -62,12 +62,12 @@ history; showing earlier meetings, the `history` setting and the "Former member"
 A `ChatSaverService` in the backend holds, per meeting it saves, one `@livekit/rtc-node` `Room` connected through
 `LIVEKIT_URL_PRIVATE` with `autoSubscribe: false`, identity `MEET_CHAT_SAVER_IDENTITY` (a constant no Meet credential
 can produce: every Meet identity stays within `[a-z0-9_-]`, so its value holds a character outside that set, for
-example `meet.chatSaver`), the participant attribute `meet.role: chatSaver`, token kind `agent` and grant `{ roomJoin, room,
+example `meet.chatStore`), the participant attribute `openvidu.internal: meet`, which marks it as an internal service the OpenVidu analytics leave out, token kind `agent` and grant `{ roomJoin, room,
 hidden: true, agent: true, canSubscribe: true, canPublish: false, canPublishData: false }`: the permissions of an
 egress, without its kind, so the room is never reported as recording. It keeps the participants the room reports, with
 their name and Meet metadata, and registers a text stream handler for topic `chat`.
 
-The LiveKit webhook handlers recognize it by identity, kind `AGENT`, `permission.hidden` and `meet.role` together,
+The LiveKit webhook handlers recognize it by identity, kind `AGENT`, `permission.hidden` and `openvidu.internal` together,
 before any other routing: its `participant_joined` is ignored, its `participant_left` triggers the rejoin below, and
 neither reaches the Meet participant events or webhooks.
 
@@ -89,7 +89,7 @@ neither reaches the Meet participant events or webhooks.
 A trigger that arrives while `ensureSaver` runs for the same room is not dropped: the room is checked once more when
 that run ends, since the run may have read the room before the departure that trigger reports.
 
-The saver's token carries a LiveKit room configuration with the metadata `{ "createdBy": "meet-chat-saver" }` and
+The saver's token carries a LiveKit room configuration with the metadata `{ "createdBy": "meet.chatStore" }` and
 `emptyTimeout: 1`. LiveKit applies it only when the saver's join creates the room (the meeting closed between the check
 and the join) and closes that room by itself about a second later, which disconnects the saver (see the trial). The
 saver never deletes it: its delete by name could hit the room of a meeting starting in that second. While it lives it is

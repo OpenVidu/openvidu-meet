@@ -3,7 +3,7 @@
  * adds it to the destinations of a chat message so the server stores it. No participant who joins
  * through OpenVidu Meet can hold it: their identities never contain a dot.
  */
-export const MEET_CHAT_SAVER_IDENTITY = 'meet.chatSaver';
+export const MEET_CHAT_SAVER_IDENTITY = 'meet.chatStore';
 
 /**
  * Attributes OpenVidu Meet sets on the text stream of a chat message.

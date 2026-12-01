@@ -25,7 +25,7 @@ const SAVES = roomMetadata(true);
 const SAVES_NO_HISTORY = roomMetadata(true, MeetChatHistory.NONE);
 const SAVES_ALL_MEETINGS = roomMetadata(true, MeetChatHistory.ALL_MEETINGS);
 const DOES_NOT_SAVE = roomMetadata(false);
-const SAVER = 'meet.chatSaver';
+const SAVER = 'meet.chatStore';
 
 const alice: ChatSender = { identity: 'alice', name: 'Alice', isAnonymous: false };
 const dave: ChatSender = { identity: 'dave-1', name: 'Dave', isAnonymous: true };

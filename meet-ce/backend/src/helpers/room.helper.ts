@@ -10,6 +10,7 @@ import type {
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
 import {
+	MEET_CHAT_SAVER_IDENTITY,
 	MEET_ROOM_EXTRA_FIELDS,
 	MEET_ROOM_FIELDS,
 	MeetChatHistory,
@@ -225,7 +226,7 @@ export class MeetRoomHelper {
 		return this.parseMetadata(metadata)?.createdBy === MEET_ENV.NAME_ID;
 	}
 
-	private static readonly CHAT_SAVER_CREATOR = 'meet-chat-saver';
+	private static readonly CHAT_SAVER_CREATOR = MEET_CHAT_SAVER_IDENTITY;
 
 	/**
 	 * The metadata of the LiveKit room the chat saver's join creates when the meeting it was joining has

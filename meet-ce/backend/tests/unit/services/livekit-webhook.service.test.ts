@@ -45,7 +45,7 @@ const chatSaverParticipant = (overrides: Record<string, unknown> = {}) =>
 		sid: 'PA_saver',
 		kind: ParticipantInfo_Kind.AGENT,
 		permission: { hidden: true },
-		attributes: { 'meet.role': 'chatSaver' },
+		attributes: { 'openvidu.internal': 'meet' },
 		...overrides
 	}) as unknown as ParticipantInfo;
 
@@ -1340,7 +1340,7 @@ describe('LivekitWebhookService chat saver', () => {
 		['a different identity', { identity: 'alice' }],
 		['a different kind', { kind: ParticipantInfo_Kind.INGRESS }],
 		['no hidden grant', { permission: { hidden: false } }],
-		['a different role', { attributes: { 'meet.role': 'other' } }]
+		['another internal service', { attributes: { 'openvidu.internal': 'other' } }]
 	])('does not take a participant with %s for the chat saver', async (_, overrides) => {
 		const { service, chatSaver } = build();
 
