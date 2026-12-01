@@ -55,3 +55,9 @@ drop it.
 Short, no code: each refactor applied (`file:line`, what went away, why), the lines added and removed in
 total, the findings you did not apply because they would change behavior or a contract, and the result
 of `./meet.sh verify`. Say so plainly when the change needed nothing.
+
+## PRO edition
+
+When the brief says PRO edition, the diff is the one of the `meet-pro` repository
+(`git -C meet-pro diff origin/master...HEAD`), and code PRO duplicates from CE is replaced by the CE seam it
+could use.

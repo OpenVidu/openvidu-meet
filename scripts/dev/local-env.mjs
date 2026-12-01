@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +9,17 @@ export const repoRoot = resolve(fileURLToPath(import.meta.url), '../../..');
 
 export const DEFAULTS = { port: '6080', mongoDb: 'openvidu-meet', redisDb: '0', s3Subbucket: 'openvidu-meet' };
 
+// The OpenVidu local deployment checkout (https://github.com/OpenVidu/openvidu-local-deployment), next to this
+// repository like the other sibling checkouts, or next to its main checkout when this is a worktree.
+const DEPLOYMENT_CANDIDATES = [
+	resolve(repoRoot, '..', 'openvidu-local-deployment'),
+	resolve(repoRoot, '..', '..', '..', '..', 'openvidu-local-deployment'),
+	join(homedir(), 'CODEURJC/openvidu-local-deployment')
+];
+
 export const deploymentDir = () =>
-	process.env.OPENVIDU_LOCAL_DEPLOYMENT_DIR ?? join(homedir(), 'CODEURJC/openvidu-local-deployment/community');
+	process.env.OPENVIDU_LOCAL_DEPLOYMENT_DIR ??
+	join(DEPLOYMENT_CANDIDATES.find((dir) => existsSync(dir)) ?? DEPLOYMENT_CANDIDATES[0], 'community');
 
 export const TESTAPP_DEFAULT_PORTS = [5080, 5081];
 

@@ -13,6 +13,9 @@ import { parse as parseYaml } from 'yaml';
 //   --only a,b    only these checks (ids, suite names, or `static`); a suite named here runs even if the diff misses it
 //   --list        print what would run and why, run nothing
 //   --fix         write the files the format check would fail
+//   --pro         verify the PRO edition (./meet-pro) instead: format of its changed files, shared dependency
+//                 versions, its OpenSpec and its build. Without --pro, a CE change to what PRO imports also
+//                 builds PRO when meet-pro is cloned.
 // Full logs go to test-results/verify/. Exit code 1 when any step failed.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +48,25 @@ const UNIT_SUITES = {
 	]
 };
 
+const PRO_DIR = 'meet-pro';
+const PRO_BUILD = [
+	{ id: 'ce-backend', cmd: ['pnpm', 'run', 'build:backend'] },
+	{ id: 'typings', cmd: ['pnpm', 'run', 'build:pro-typings'] },
+	{
+		id: 'backend',
+		cmd: ['pnpm', '--filter', '@openvidu-meet-pro/backend', 'run', 'typecheck'],
+		after: ['ce-backend']
+	},
+	{ id: 'frontend', cmd: ['pnpm', 'run', 'build:pro-frontend'] }
+];
+// What the PRO edition imports from CE: a change there can break the PRO build.
+const PRO_INPUTS = [
+	'meet-ce/typings/src/',
+	'meet-ce/backend/src/',
+	'meet-ce/frontend/projects/shared-meet-components/'
+];
+const hasPro = () => existsSync(join(ROOT, PRO_DIR, 'backend', 'package.json'));
+
 const SUITES_NOT_RUN_HERE = ['backend-integration', 'frontend-e2e', 'console-e2e', 'wc-e2e'];
 const NOT_RUN_HERE = 'needs the local deployment (./meet.sh doctor): ./meet.sh affected lists the tests to run';
 
@@ -67,7 +89,7 @@ const run = (cmd, options = {}) =>
 const git = (...args) => run(['/usr/bin/env', 'git', ...args]);
 
 const parseArgs = (argv) => {
-	const options = { all: false, list: false, fix: false, base: undefined, only: undefined };
+	const options = { all: false, list: false, fix: false, pro: false, base: undefined, only: undefined };
 
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
@@ -75,9 +97,13 @@ const parseArgs = (argv) => {
 		if (arg === '--all') options.all = true;
 		else if (arg === '--list') options.list = true;
 		else if (arg === '--fix') options.fix = true;
+		else if (arg === '--pro') options.pro = true;
 		else if (arg === '--base') options.base = argv[++i];
 		else if (arg === '--only') options.only = (argv[++i] ?? '').split(',').map((id) => id.trim());
-		else fail(`Unknown argument: ${arg}. Usage: verify.mjs [--base <ref>] [--all] [--only <ids>] [--list] [--fix]`);
+		else
+			fail(
+				`Unknown argument: ${arg}. Usage: verify.mjs [--base <ref>] [--all] [--only <ids>] [--list] [--fix] [--pro]`
+			);
 	}
 
 	if (options.only) {
@@ -131,6 +157,20 @@ const selectedSuites = (files, all) => {
 	return Object.fromEntries(lines(result.stdout).map((line) => line.split('=')));
 };
 
+const proGit = (...args) => run(['/usr/bin/env', 'git', '-C', PRO_DIR, ...args]);
+
+const proChangedFiles = () => {
+	const base = proGit('merge-base', 'HEAD', 'origin/master').stdout.trim() || 'HEAD';
+	const files = [
+		...new Set([
+			...lines(proGit('diff', '--name-only', '--no-renames', base).stdout),
+			...lines(proGit('ls-files', '--others', '--exclude-standard').stdout)
+		])
+	];
+
+	return { base, files };
+};
+
 const isFormattable = async (file) => {
 	const info = await prettier.getFileInfo(join(ROOT, file));
 	return !info.ignored && info.inferredParser !== null && file !== 'pnpm-lock.yaml';
@@ -141,14 +181,14 @@ const isFormatted = async (file, source) => {
 	return prettier.check(source, { ...options, filepath: join(ROOT, file) });
 };
 
-const checkFormat = async (files, base, fix) => {
+const checkFormat = async (files, base, fix, showAtBase = (file) => git('show', `${base}:${file}`)) => {
 	const unformatted = [];
 	const skipped = [];
 
 	for (const file of files.filter((candidate) => existsSync(join(ROOT, candidate)))) {
 		if (!(await isFormattable(file)) || (await isFormatted(file, readFileSync(join(ROOT, file), 'utf8')))) continue;
 
-		const atBase = git('show', `${base}:${file}`);
+		const atBase = showAtBase(file);
 		const wasFormatted = atBase.status !== 0 || (await isFormatted(file, atBase.stdout));
 
 		(wasFormatted ? unformatted : skipped).push(file);
@@ -337,8 +377,49 @@ const runSuite = async (suite, steps, typingsBuilt) => {
 	}
 };
 
+const verifyPro = async (options) => {
+	if (!hasPro()) fail(`--pro needs the meet-pro repository at ./${PRO_DIR}: run ./meet.sh clone-pro`);
+
+	const started = Date.now();
+	const { base, files } = proChangedFiles();
+	const proFiles = files.map((file) => `${PRO_DIR}/${file}`);
+	const inPro = (cmd) => ['bash', '-c', `cd ${PRO_DIR} && "$@"`, '_', ...cmd];
+
+	rmSync(LOG_DIR, { recursive: true, force: true });
+
+	if (proFiles.length === 0) skip('format', 'no changed files');
+	else
+		await execute('format', () =>
+			checkFormat(proFiles, base, options.fix, (file) =>
+				proGit('show', `${base}:${file.slice(PRO_DIR.length + 1)}`)
+			)
+		);
+
+	await execute('dependencies', commandAction(['node', 'scripts/dev/pro-deps.mjs']));
+
+	if (existsSync(join(ROOT, PRO_DIR, 'openspec'))) {
+		await execute('openspec:specs', commandAction(inPro(['npx', 'openspec', 'validate', '--specs'])));
+		await execute(
+			'openspec:changes',
+			commandAction(inPro(['npx', 'openspec', 'validate', '--changes', '--strict']))
+		);
+	}
+
+	await runSuite('pro', PRO_BUILD, await execute('typings', commandAction(TYPINGS)));
+
+	const result = results.FAIL > 0 ? 'FAILED' : 'PASSED';
+	console.log(
+		`${results.ok} ok, ${results.FAIL} failed, ${results.skip} skipped: ${paint(results.FAIL > 0 ? 31 : 32, result)} in ${seconds(Date.now() - started)}`
+	);
+
+	return results.FAIL > 0 ? 1 : 0;
+};
+
 const main = async () => {
 	const options = parseArgs(process.argv.slice(2));
+
+	if (options.pro) return verifyPro(options);
+
 	const base = resolveBase(options);
 	const files = base ? changedFiles(base) : [];
 	const selected = selectedSuites(files, options.all);
@@ -373,7 +454,9 @@ const main = async () => {
 				await execute(step ? `${check.id}:${step}` : check.id, () => action(ctx));
 	}
 
-	const typingsBuilt = unitSuites.length === 0 || (await execute('typings', commandAction(TYPINGS)));
+	const proReason =
+		!options.only && hasPro() && files.some((file) => PRO_INPUTS.some((input) => file.startsWith(input)));
+	const typingsBuilt = (unitSuites.length === 0 && !proReason) || (await execute('typings', commandAction(TYPINGS)));
 
 	for (const suite of planSuites(ctx)) {
 		if (!suite.reason) skip(suite.id, 'not affected by the diff');
@@ -387,6 +470,8 @@ const main = async () => {
 			report('todo', suite.id, `selected, not run here: ${NOT_RUN_HERE}${storage}`);
 		}
 	}
+
+	if (proReason) await runSuite('pro', PRO_BUILD, typingsBuilt);
 
 	const result = results.FAIL > 0 ? 'FAILED' : 'PASSED';
 	console.log(

@@ -77,7 +77,10 @@ hard it looks. Ask in this order and stop at the first yes:
 
 ## The OpenSpec change (`spec` tasks)
 
-A `spec` task is an OpenSpec change from its proposal to its archive; no other level opens one:
+A `spec` task is an OpenSpec change from its proposal to its archive; no other level opens one. A new
+feature starts earlier, in its definition deck (the `feature-deck` skill): its screens, public API,
+architecture and open questions are decided there, phase by phase, and a feature without a deck gets
+no OpenSpec change.
 
 1. `/opsx:explore` (optional) to investigate, then `/opsx:propose <change-name>`: writes
    `openspec/changes/<change-name>/` with `proposal.md`, delta specs, `design.md` and `tasks.md`.
@@ -107,7 +110,7 @@ topologies, sources of truth, documentation) live in `openspec/config.yaml`; kee
 here. Two of them shape most designs:
 
 - **CE only.** This repo is public: specs and changes here never describe PRO features. PRO
-  specifies its own behavior in `meet-pro/` with its own `openspec/` once PRO work resumes.
+  specifies its own behavior in `meet-pro/openspec/` (see `meet-pro/CLAUDE.md`).
 - **Any number of replicas.** Meet runs on OpenVidu Single Node, Elastic and High Availability; in
   HA several Meet replicas share MongoDB, Redis and storage. See the `deployment` spec.
 
@@ -143,9 +146,12 @@ committed in place, without a worktree. Each spec's `## Purpose` names the pages
 - The same applies to the backend: PRO depends on the CE backend package and overrides services.
 - Consequence: when adding CE features, keep seams open (injectable services, content projection,
   route config arrays). Do not inline logic into `meet-ce/frontend/src/`; put it in the library.
-- `meet-pro/` is git-ignored and may not be present, and has pre-existing build errors unrelated to
-  CE work: don't try to fix those unrelated errors from a CE session, and don't assume PRO builds
-  cleanly. Dependency **versions** are the exception: a dependency shared between `meet-ce/*` and
+- `meet-pro/` is git-ignored and may not be present; `./meet.sh clone-pro` puts it in place (a worktree
+  too). It has its own `CLAUDE.md`. Every command that runs either edition takes `--pro`
+  (`build`, `start`, `dev`, `stack up`, `build-docker`); without it, it acts on CE. A CE change to an
+  export PRO uses (`@openvidu-meet/backend`, the library's `public-api.ts`) can break PRO: with meet-pro
+  cloned, `./meet.sh verify` also builds PRO for such a change, and `./meet.sh verify --pro` is PRO's own
+  definition of done. Dependency **versions** have a rule of their own: a dependency shared between `meet-ce/*` and
   `meet-pro/*` must be kept at the same version in both. This workspace uses `nodeLinker: hoisted`
   with one lockfile across CE and PRO, so a version mismatch on a shared dependency silently installs
   two copies side by side instead of erroring, which can break TypeScript structural typing (hit this
@@ -200,6 +206,28 @@ Single suites (each domain's `CLAUDE.md` documents what they cover):
 ```
 
 Flags on any command: `--skip-install`, `--skip-typings` (typings already built), `--skip-build`.
+
+## PRO edition
+
+PRO lives in the private repository cloned at `./meet-pro` and runs through the same `./meet.sh` with
+`--pro`; without it every command acts on CE. `meet-pro/CLAUDE.md` holds how PRO extends CE and loads
+when a file under `meet-pro/` is touched.
+
+```bash
+./meet.sh clone-pro                    # once: clones meet-pro into ./meet-pro (a worktree too), then ./meet.sh install
+./meet.sh doctor                       # pro-backend / pro-frontend lines: is the PRO build up to date
+./meet.sh build --pro                  # CE typings, backend and webcomponent, then PRO typings, backend and frontend
+./meet.sh dev --pro                    # PRO watchers (never asks for the edition when --pro or --ce is given)
+./meet.sh stack up <name> --pro        # isolated PRO backend (after build --pro); stack run / down as for CE
+./meet.sh stack run <name> -- ./meet.sh test-e2e-frontend --skip-install -- <specs>   # CE suites on PRO
+./meet.sh start --prod --pro           # run the built PRO backend
+./meet.sh verify --pro                 # PRO's definition of done: format, shared versions, PRO OpenSpec, build
+./meet.sh build-docker <image> --pro   # PRO Docker image (meet-pro/docker/Dockerfile)
+```
+
+PRO is committed and pushed from `meet-pro/` (branch `master`, its own pull requests and its own CI,
+which checks out CE `main` or the `ce-ref:` a PRO pull request names in its description). Its specs live in
+`meet-pro/openspec/`; run the OpenSpec CLI from `meet-pro/` for them.
 
 ## Before calling a change done
 

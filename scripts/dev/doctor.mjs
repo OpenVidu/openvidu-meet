@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { Resolver } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { findProDependencyDrift } from './pro-deps.mjs';
 import {
 	deploymentDir,
@@ -84,11 +84,7 @@ const checkToolVersions = () => {
 
 	if (!pnpmVersion) {
 		results.push(
-			fail(
-				'pnpm',
-				`not found, pinned ${pnpmPin}`,
-				`corepack enable && corepack prepare pnpm@${pnpmPin} --activate`
-			)
+			fail('pnpm', `not found, pinned ${pnpmPin}`, './meet.sh install (installs it with Corepack, no sudo)')
 		);
 	} else if (pnpmVersion !== pnpmPin) {
 		const fixNote = `corepack prepare pnpm@${pnpmPin} --activate`;
@@ -230,20 +226,18 @@ const missingChunks = (frontendDirectory) =>
 	);
 
 const checkBuiltBundle = (name, directory, sources, fix) => {
-	const output = pathOf('meet-ce/backend/public', directory);
+	const output = pathOf(directory);
 
-	if (!isDirectory(output)) return warn(name, `meet-ce/backend/public/${directory} is missing`, fix);
+	if (!isDirectory(output)) return warn(name, `${directory} is missing`, fix);
 
-	if (directory === 'frontend' && missingChunks(output).length > 0) {
+	if (directory.endsWith('/frontend') && missingChunks(output).length > 0) {
 		return fail(name, `index.html references ${missingChunks(output).length} missing chunks (broken bundle)`, fix);
 	}
 
 	const built = newestMtime(output);
 	const stale = sources.some(({ path, include }) => newestMtime(pathOf(path), include) > built);
 
-	return stale
-		? warn(name, `meet-ce/backend/public/${directory} is older than its sources`, fix)
-		: ok(name, 'up to date');
+	return stale ? warn(name, `${directory} is older than its sources`, fix) : ok(name, 'up to date');
 };
 
 const notSpec = (name) => !name.endsWith('.spec.ts');
@@ -251,7 +245,7 @@ const notSpec = (name) => !name.endsWith('.spec.ts');
 const checkFrontendBundle = () =>
 	checkBuiltBundle(
 		'frontend-bundle',
-		'frontend',
+		'meet-ce/backend/public/frontend',
 		[
 			{ path: 'meet-ce/frontend/src', include: notSpec },
 			{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
@@ -262,13 +256,37 @@ const checkFrontendBundle = () =>
 const checkWebcomponentBundle = () =>
 	checkBuiltBundle(
 		'wc-bundle',
-		'webcomponent',
+		'meet-ce/backend/public/webcomponent',
 		[
 			{ path: 'meet-ce/frontend/webcomponent/src', include: notSpec },
 			{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
 		],
 		'./meet.sh build-webcomponent'
 	);
+
+const checkProBuild = () => {
+	if (!isDirectory(pathOf('meet-pro'))) return [];
+
+	const fix = './meet.sh build --pro --skip-install';
+
+	return [
+		checkBuiltBundle(
+			'pro-backend',
+			'meet-ce/backend/dist',
+			[{ path: 'meet-ce/backend/src', include: notSpec }],
+			fix
+		),
+		checkBuiltBundle(
+			'pro-frontend',
+			'meet-pro/backend/public/frontend',
+			[
+				{ path: 'meet-pro/frontend/src', include: notSpec },
+				{ path: 'meet-ce/frontend/projects/shared-meet-components', include: notSpec }
+			],
+			fix
+		)
+	];
+};
 
 const CONTAINERS = [
 	{ name: 'mongo', required: true, breaks: 'the backend does not boot' },
@@ -280,8 +298,11 @@ const CONTAINERS = [
 	{ name: 'ingress', breaks: 'broadcast sinks' }
 ];
 
-const START_OPENVIDU =
-	'start-openvidu  (cd ~/CODEURJC/openvidu-local-deployment/community && ./configure_lan_private_ip_linux.sh && docker compose up)';
+const START_OPENVIDU = existsSync(deploymentDir())
+	? `start-openvidu  (cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up)`
+	: `git clone -b development https://github.com/OpenVidu/openvidu-local-deployment ${dirname(deploymentDir())} ` +
+		'(or set OPENVIDU_LOCAL_DEPLOYMENT_DIR to its community folder), remove its openvidu-meet service, then ' +
+		`cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up`;
 
 const checkContainers = (running) => {
 	if (!running)
@@ -505,6 +526,7 @@ const main = async () => {
 		checkTypings(),
 		checkFrontendBundle(),
 		checkWebcomponentBundle(),
+		checkProBuild(),
 		checkContainers(running),
 		checkLanIp(running),
 		checkLocalDevDomain(running),
