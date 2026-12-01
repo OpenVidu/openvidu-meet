@@ -287,10 +287,7 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 .input-container {
 	display: flex;
 	align-items: flex-end;
-	gap: 4px;
-	padding: 4px;
-	border-radius: var(--ov-surface-radius);
-	background-color: $subtle-surface;
+	gap: 8px;
 	color: var(--ov-text-surface-color);
 }
 
@@ -300,12 +297,13 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 	min-width: 0;
 	height: 44px;
 	max-height: 110px;
-	padding: 11px 10px;
+	padding: 11px 16px;
 	border: none;
+	border-radius: 22px;
 	outline: none;
 	resize: none;
 	overflow-y: auto;
-	background-color: transparent;
+	background-color: $subtle-surface;
 	box-shadow: none;
 	color: var(--ov-text-surface-color);
 	font-family: 'Roboto', 'RobotoDraft', Helvetica, Arial, sans-serif;
