@@ -63,7 +63,17 @@ const PRO_BUILD = [
 		cmd: ['pnpm', '--filter', '@openvidu-meet-pro/backend', 'run', '--if-present', 'test:types'],
 		after: ['ce-backend', 'typings']
 	},
-	{ id: 'frontend', cmd: ['pnpm', 'run', 'build:pro-frontend'] }
+	{ id: 'frontend', cmd: ['pnpm', 'run', 'build:pro-frontend'] },
+	{
+		id: 'frontend-test',
+		cmd: ['pnpm', '--filter', 'openvidu-meet-pro-frontend', 'run', '--if-present', 'test:unit'],
+		after: ['typings']
+	},
+	{
+		id: 'frontend-e2e-types',
+		cmd: ['pnpm', '--filter', 'openvidu-meet-pro-frontend', 'run', '--if-present', 'test:types:e2e'],
+		after: ['typings']
+	}
 ];
 // What the PRO edition imports from CE: a change there can break the PRO build.
 const PRO_INPUTS = [

@@ -9,6 +9,12 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 ## 3.11.0 (unreleased)
 
+### Improved
+
+#### Integration
+
+- **Cross-origin access:** The server exposes `Content-Disposition` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
+
 ## 3.10.0
 
 This release adds live broadcasts, locked rooms with a waiting room, raise hand and reactions, and moves the meeting's

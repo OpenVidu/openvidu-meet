@@ -1,6 +1,6 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DatePipe } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDividerModule } from '@angular/material/divider';
@@ -23,8 +23,9 @@ import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { decodeToken } from '../../../../shared/utils/token.utils';
 import { AuthService } from '../../../auth/services/auth.service';
+import { DEFAULT_LAYOUT_OPTIONS, RECORDING_LAYOUT_OPTIONS } from '../../../rooms/models/layout-option.model';
 import { RoomMemberService } from '../../../room-members/services/room-member.service';
-import { RecordingVideoPlayerComponent } from '../../components/recording-video-player/recording-video-player.component';
+import { RecordingPlayerOutletDirective } from '../../components/recording-player-outlet/recording-player-outlet.directive';
 import { RecordingService } from '../../services/recording.service';
 import { RecordingUiUtils } from '../../utils/ui';
 import { LoggerService } from '../../../../shared/services/logger.service';
@@ -42,7 +43,7 @@ import type { ILogger } from '../../../../shared/models/logger.model';
 		DatePipe,
 		RouterModule,
 		BreadcrumbComponent,
-		RecordingVideoPlayerComponent,
+		RecordingPlayerOutletDirective,
 		TranslatePipe
 	],
 	templateUrl: './recording-detail.component.html',
@@ -61,9 +62,12 @@ export class RecordingDetailComponent implements OnInit {
 	protected readonly loggerService = inject(LoggerService);
 	protected readonly log: ILogger = this.loggerService.get('OpenVidu Meet - RecordingDetailComponent');
 
+	private readonly layoutOptions = [...DEFAULT_LAYOUT_OPTIONS, ...inject(RECORDING_LAYOUT_OPTIONS)];
+
 	recordingId = signal<string>('');
 	recording = signal<MeetRecordingInfo | undefined>(undefined);
-	recordingUrl = signal<string | undefined>(undefined);
+
+	layoutOption = computed(() => this.layoutOptions.find(({ value }) => value === this.recording()?.layout));
 
 	currentUserRole = signal<MeetUserRole | undefined>(undefined);
 	canDeleteRecording = signal(false);
@@ -132,10 +136,6 @@ export class RecordingDetailComponent implements OnInit {
 					this.canDeleteRecording.set(false);
 					this.canDownloadRecording.set(false);
 				}
-			}
-
-			if (RecordingUiUtils.isPlayable(recording.status)) {
-				this.recordingUrl.set(this.recordingService.getRecordingMediaUrl(this.recordingId()));
 			}
 		} catch (error) {
 			this.log.e('Error loading recording details:', error);

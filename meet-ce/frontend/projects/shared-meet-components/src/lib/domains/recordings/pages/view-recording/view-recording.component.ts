@@ -18,7 +18,7 @@ import { RuntimeConfigService } from '../../../../shared/services/runtime-config
 import { AuthService } from '../../../auth/services/auth.service';
 import { ViewportService } from '../../../meeting/openvidu-components';
 import { RoomMemberContextService } from '../../../room-members/services/room-member-context.service';
-import { RecordingVideoPlayerComponent } from '../../components/recording-video-player/recording-video-player.component';
+import { RecordingPlayerOutletDirective } from '../../components/recording-player-outlet/recording-player-outlet.directive';
 import { RecordingEntryService } from '../../services/recording-entry.service';
 import { RecordingService } from '../../services/recording.service';
 import { RecordingUiUtils } from '../../utils/ui';
@@ -34,7 +34,7 @@ import { RecordingUiUtils } from '../../utils/ui';
 		DatePipe,
 		MatProgressSpinnerModule,
 		MatTooltipModule,
-		RecordingVideoPlayerComponent,
+		RecordingPlayerOutletDirective,
 		TranslatePipe
 	]
 })
@@ -64,7 +64,6 @@ export class ViewRecordingComponent implements OnInit {
 	recordingId = '';
 	recordingSecret?: string;
 	recording = signal<MeetRecordingInfo | undefined>(undefined);
-	recordingUrl = signal<string | undefined>(undefined);
 	isAuthenticated = signal(false);
 
 	canRetrieveRecordings = computed(() => this.roomMemberContextService.permissions()?.recordingList ?? false);
@@ -103,12 +102,6 @@ export class ViewRecordingComponent implements OnInit {
 		try {
 			const recording = await this.recordingService.getRecording(this.recordingId, this.recordingSecret);
 			this.recording.set(recording);
-
-			if (RecordingUiUtils.isPlayable(recording.status)) {
-				this.recordingUrl.set(
-					this.recordingService.getRecordingMediaUrl(this.recordingId, this.recordingSecret)
-				);
-			}
 		} catch (error) {
 			console.error('Error fetching recording:', error);
 			this.hasError.set(true);

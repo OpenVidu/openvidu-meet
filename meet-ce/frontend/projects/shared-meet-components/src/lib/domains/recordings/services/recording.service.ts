@@ -1,4 +1,4 @@
-import { inject, Service } from '@angular/core';
+import { inject, Service, untracked } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MeetRecordingFilters, MeetRecordingInfo, MeetRecordingsSummary } from '@openvidu-meet/typings';
 import { HttpService } from '../../../shared/services/http.service';
@@ -133,6 +133,22 @@ export class RecordingService {
 	}
 
 	/**
+	 * Builds the URL of a resource of a recording, carrying the access parameters the server checks
+	 * (`recordingSecret`, `accessToken` and `roomMemberToken`)
+	 *
+	 * @param recordingId - The ID of the recording
+	 * @param path - The path of the resource under the recording, without a leading slash (e.g. `media`)
+	 * @param recordingSecret - Optional recording secret for accessing the resource
+	 * @return The URL to access the resource
+	 */
+	getRecordingResourceUrl(recordingId: string, path: string, recordingSecret?: string): string {
+		const params = this.buildRecordingAccessParams(recordingSecret);
+		return this.runtimeConfigService.resolveUrl(
+			`${this.RECORDINGS_API}/${recordingId}/${path}?${params.toString()}`
+		);
+	}
+
+	/**
 	 * Gets the media URL for a recording
 	 *
 	 * @param recordingId - The ID of the recording
@@ -140,8 +156,7 @@ export class RecordingService {
 	 * @return The URL to access the recording media
 	 */
 	getRecordingMediaUrl(recordingId: string, recordingSecret?: string): string {
-		const params = this.buildRecordingAccessParams(recordingSecret);
-		return this.runtimeConfigService.resolveUrl(`${this.RECORDINGS_API}/${recordingId}/media?${params.toString()}`);
+		return this.getRecordingResourceUrl(recordingId, 'media', recordingSecret);
 	}
 
 	/**
@@ -150,10 +165,7 @@ export class RecordingService {
 	 * `recordingPlay`), and it can only tell the intent apart on a dedicated endpoint.
 	 */
 	getRecordingDownloadUrl(recordingId: string, recordingSecret?: string): string {
-		const params = this.buildRecordingAccessParams(recordingSecret);
-		return this.runtimeConfigService.resolveUrl(
-			`${this.RECORDINGS_API}/${recordingId}/download?${params.toString()}`
-		);
+		return this.getRecordingResourceUrl(recordingId, 'download', recordingSecret);
 	}
 
 	private buildRecordingAccessParams(recordingSecret?: string): URLSearchParams {
@@ -176,7 +188,7 @@ export class RecordingService {
 			params.append('accessToken', accessToken);
 		}
 
-		const roomMemberToken = this.roomMemberContextService.roomMemberToken();
+		const roomMemberToken = untracked(this.roomMemberContextService.roomMemberToken);
 
 		if (roomMemberToken) {
 			params.append('roomMemberToken', roomMemberToken);
@@ -229,9 +241,13 @@ export class RecordingService {
 	 * Plays a recording by opening the recording route in a new tab
 	 *
 	 * @param recordingId - The ID of the recording to play
+	 * @param recordingSecret - Optional recording secret the new tab opens the recording with
 	 */
-	async playRecording(recordingId: string) {
-		this.navigationService.openInNewTab(`/recording/${recordingId}`, this.meetingContextService.roomSecret());
+	async playRecording(recordingId: string, recordingSecret?: string) {
+		this.navigationService.openInNewTab(`/recording/${recordingId}`, {
+			secret: this.meetingContextService.roomSecret(),
+			recordingSecret
+		});
 	}
 
 	/**
@@ -271,11 +287,18 @@ export class RecordingService {
 		}
 
 		const objectUrl = URL.createObjectURL(await response.blob());
-		this.clickDownloadLink(objectUrl, filename);
+		this.clickDownloadLink(objectUrl, this.filenameFrom(response) ?? filename);
 
 		// Defer revocation so the browser has captured the blob for the download.
 		// FIXME: This may lead to increased memory usage if the user triggers many downloads in a short period of time.
 		setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+	}
+
+	private filenameFrom(response: Response): string | undefined {
+		const header = response.headers.get('Content-Disposition') ?? '';
+		const encoded = header.match(/filename\*=[^']*'[^']*'([^;]+)/i)?.[1].trim();
+
+		return encoded ? decodeURIComponent(encoded) : header.match(/filename="?([^";]+)"?/i)?.[1].trim();
 	}
 
 	private clickDownloadLink(href: string, filename: string): void {

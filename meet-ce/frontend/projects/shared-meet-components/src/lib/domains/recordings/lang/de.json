@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "Beim Laden des Videos ist ein Fehler aufgetreten. Bitte überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "REFRESH": "Aktualisieren",
       "STILL_PROCESSING": "Die Aufnahme wird noch verarbeitet. Bitte schauen Sie in ein paar Minuten wieder vorbei.",
-      "NOT_AVAILABLE": "Diese Aufnahme ist nicht zur Wiedergabe verfügbar."
+      "NOT_AVAILABLE": "Diese Aufnahme ist nicht zur Wiedergabe verfügbar.",
+      "UNSUPPORTED_LAYOUT_TITLE": "Diese Aufnahme kann hier nicht wiedergegeben werden",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "Diese Aufnahme hat ein Layout, das nur Meet wiedergeben kann. Öffnen Sie sie in Meet, um sie anzusehen.",
+      "OPEN_IN_MEET": "In Meet öffnen"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Zurück zum Raum",

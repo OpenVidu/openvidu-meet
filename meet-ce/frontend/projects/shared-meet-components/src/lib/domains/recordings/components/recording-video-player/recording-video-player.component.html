@@ -38,6 +38,20 @@
 			</div>
 		</div>
 	}
+	<!-- Unsupported Layout State -->
+	@else if (isUnsupportedLayout()) {
+		<div class="video-unavailable-container">
+			<div class="unavailable-content">
+				<mat-icon class="status-icon">open_in_new</mat-icon>
+				<h3>{{ 'RECORDINGS.PLAYER.UNSUPPORTED_LAYOUT_TITLE' | translate }}</h3>
+				<p>{{ 'RECORDINGS.PLAYER.UNSUPPORTED_LAYOUT_MESSAGE' | translate }}</p>
+				<button mat-raised-button color="primary" (click)="openInMeet()">
+					<mat-icon>open_in_new</mat-icon>
+					<span>{{ 'RECORDINGS.PLAYER.OPEN_IN_MEET' | translate }}</span>
+				</button>
+			</div>
+		</div>
+	}
 	<!-- Video Unavailable State -->
 	@else {
 		<div class="video-unavailable-container">

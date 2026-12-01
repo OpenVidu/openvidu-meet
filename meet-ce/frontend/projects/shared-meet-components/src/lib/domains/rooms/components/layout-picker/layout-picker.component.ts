@@ -3,36 +3,9 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MeetRecordingLayout } from '@openvidu-meet/typings';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { ThemeService } from '../../../../shared/services/theme.service';
+import { DEFAULT_LAYOUT_OPTIONS, LayoutOption } from '../../models/layout-option.model';
 
-interface LayoutOption {
-	value: MeetRecordingLayout;
-	titleKey: string;
-	descriptionKey: string;
-	image: string;
-}
-
-const LAYOUT_OPTIONS: LayoutOption[] = [
-	{
-		value: MeetRecordingLayout.GRID,
-		titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.GRID_TITLE',
-		descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.GRID_DESC',
-		image: 'grid'
-	},
-	{
-		value: MeetRecordingLayout.SPEAKER,
-		titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.SPEAKER_TITLE',
-		descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.SPEAKER_DESC',
-		image: 'speaker'
-	},
-	{
-		value: MeetRecordingLayout.SINGLE_SPEAKER,
-		titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.SINGLE_SPEAKER_TITLE',
-		descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.SINGLE_SPEAKER_DESC',
-		image: 'single_speaker'
-	}
-];
-
-/** The layouts a composed stream of the meeting can take, as tiles bound to one form control. */
+/** The layouts a composed stream can take, as tiles bound to one form control. */
 @Component({
 	selector: 'ov-layout-picker',
 	imports: [ReactiveFormsModule, TranslatePipe],
@@ -44,10 +17,9 @@ export class LayoutPickerComponent {
 
 	private readonly theme = inject(ThemeService).currentTheme;
 
-	readonly options = computed(() =>
-		LAYOUT_OPTIONS.map((option) => ({
-			...option,
-			imageUrl: `./assets/layouts/${option.image}_${this.theme()}.png`
-		}))
+	readonly options = input<LayoutOption[]>(DEFAULT_LAYOUT_OPTIONS);
+
+	readonly tiles = computed(() =>
+		this.options().map((option) => ({ ...option, imageUrl: option.image[this.theme()] }))
 	);
 }

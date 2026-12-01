@@ -10,6 +10,7 @@ import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import { E2eeExclusionWarningComponent } from '../../../../components/e2ee-exclusion-warning/e2ee-exclusion-warning.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { DEFAULT_LAYOUT_OPTIONS, RECORDING_LAYOUT_OPTIONS } from '../../../../models/layout-option.model';
 import { RecordingFormGroup, RecordingFormValue, RecordingTrigger } from '../../../../models/wizard-forms.model';
 import { WizardStepId } from '../../../../models/wizard.model';
 import { RoomWizardStateService } from '../../../../services/wizard-state.service';
@@ -38,6 +39,8 @@ interface TriggerOption {
 export class RecordingConfigComponent {
 	private wizardService = inject(RoomWizardStateService);
 	private readonly translateService = inject(TranslateService);
+
+	readonly layoutOptions = [...DEFAULT_LAYOUT_OPTIONS, ...inject(RECORDING_LAYOUT_OPTIONS)];
 
 	recordingForm: RecordingFormGroup;
 

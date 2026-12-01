@@ -124,7 +124,10 @@
       "PLAYBACK_ERROR_MESSAGE": "Une erreur s'est produite lors du chargement de la vidéo. Veuillez vérifier votre connexion et réessayer.",
       "REFRESH": "Actualiser",
       "STILL_PROCESSING": "L'enregistrement est toujours en cours de traitement. Veuillez revenir dans quelques minutes.",
-      "NOT_AVAILABLE": "Cet enregistrement n'est pas disponible à la lecture."
+      "NOT_AVAILABLE": "Cet enregistrement n'est pas disponible à la lecture.",
+      "UNSUPPORTED_LAYOUT_TITLE": "Cet enregistrement ne peut pas être lu ici",
+      "UNSUPPORTED_LAYOUT_MESSAGE": "Cet enregistrement a une disposition que seul Meet peut lire. Ouvrez-le dans Meet pour le regarder.",
+      "OPEN_IN_MEET": "Ouvrir dans Meet"
     },
     "ROOM_RECORDINGS": {
       "BACK_TO_ROOM": "Retour à la salle",

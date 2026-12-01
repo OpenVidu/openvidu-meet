@@ -97,15 +97,20 @@ export class NavigationService {
 	 * applied.
 	 *
 	 * @param path - The internal app path to open (e.g. `/recording/<id>`)
-	 * @param secret - Optional secret to forward as a query param in webcomponent mode
+	 * @param query - Optional secrets to forward as query params: `secret` (e.g. a room secret) only in
+	 *   webcomponent mode, `recordingSecret` in every mode
 	 * @param features - Optional `window.open` features string (e.g. `noopener,noreferrer`)
 	 */
-	openInNewTab(path: string, secret?: string, features?: string): void {
-		if (this.runtimeConfigService.isWebcomponentMode()) {
-			const queryParams = new URLSearchParams();
+	openInNewTab(path: string, query: { secret?: string; recordingSecret?: string } = {}, features?: string): void {
+		const queryParams = new URLSearchParams();
 
-			if (secret) {
-				queryParams.set('secret', secret);
+		if (query.recordingSecret) {
+			queryParams.set('recordingSecret', query.recordingSecret);
+		}
+
+		if (this.runtimeConfigService.isWebcomponentMode()) {
+			if (query.secret) {
+				queryParams.set('secret', query.secret);
 			}
 
 			const accessToken = this.tokenStorageService.getAccessToken();
@@ -119,12 +124,12 @@ export class NavigationService {
 			if (refreshToken) {
 				queryParams.set(REFRESH_TOKEN_QUERY_PARAM, refreshToken);
 			}
+		}
 
-			const queryString = queryParams.toString();
+		const queryString = queryParams.toString();
 
-			if (queryString) {
-				path += `?${queryString}`;
-			}
+		if (queryString) {
+			path += `${path.includes('?') ? '&' : '?'}${queryString}`;
 		}
 
 		// resolveUrl applies the deployment base path in SPA mode and the remote Meet

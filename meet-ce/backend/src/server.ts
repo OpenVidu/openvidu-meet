@@ -61,7 +61,7 @@ const createApp = ({ extendApi }: MeetServerExtensions = {}) => {
 			cors({
 				origin: MEET_ENV.SERVER_CORS_ORIGIN,
 				credentials: true,
-				exposedHeaders: ['RateLimit']
+				exposedHeaders: ['RateLimit', 'Content-Disposition']
 			})
 		);
 	}

@@ -164,7 +164,9 @@ export class MeetingComponent implements OnInit, OnDestroy {
 			return;
 		}
 
-		this.navigationService.openInNewTab(`/room/${roomId}/recordings`, this.meetingContextService.roomSecret());
+		this.navigationService.openInNewTab(`/room/${roomId}/recordings`, {
+			secret: this.meetingContextService.roomSecret()
+		});
 	}
 
 	onParticipantConnected(event: any): void {
