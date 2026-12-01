@@ -22,7 +22,13 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 #### UI
 
-- **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see no earlier messages, the messages of the meeting in progress or also those of earlier meetings, as the room is set, 20 at a time on scrolling up and each meeting under its date. The room wizard gains a "Save the room's chat" toggle and the question "People who join the meeting see" in the Meeting step. Messages of senders who no longer have access to the room are labelled "Former member". Messages of anonymous participants are labelled "Anonymous" in every room.
+- **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see no earlier messages, the messages of the meeting in progress or also those of earlier meetings, as the room is set, 20 at a time on scrolling up and each meeting under a dated divider. The room wizard gains a "Save the room's chat" toggle and the question "People who join the meeting see" in the Meeting step. Messages of senders who no longer have access to the room are labelled "Former member". Messages of anonymous participants are labelled "Anonymous" in every room.
+
+### Improved
+
+#### UI
+
+- **Chat panel:** Says whether messages are saved, shows a notice among the messages when someone joins an encrypted meeting with a different key, and no longer jumps to new messages while a participant reads earlier ones.
 
 ### Improved
 

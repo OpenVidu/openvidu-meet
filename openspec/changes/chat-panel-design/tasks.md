@@ -38,11 +38,11 @@ requirements they add.
 
 ## 2. Release surfaces
 
-- [ ] 2.1 `CHANGELOG.md`, `Improved` → UI, one line, since following the conversation and the different-key banner
+- [x] 2.1 `CHANGELOG.md`, `Improved` → UI, one line, since following the conversation and the different-key banner
       are released behavior: "**Chat panel:** Says whether messages are saved, shows a notice among the messages when
       someone joins an encrypted meeting with a different key, and no longer jumps to new messages while a participant
       reads earlier ones." The "Saved chat" entry is reworded if it quotes the chip
-- [ ] 2.2 openvidu.io on `next`: `docs/meet/features/meetings/e2e-encryption.md` (lines 22 and 75, the different-key
+- [x] 2.2 openvidu.io on `next`: `docs/meet/features/meetings/e2e-encryption.md` (lines 22 and 75, the different-key
       notice in the chat) and `docs/meet/features/meetings/configuration.md` (line 58, the date chip becomes a divider)
 - [ ] 2.3 Recapture with `meet-docs-sync` the openvidu.io screenshots that show the chat panel
 - [ ] 2.4 Archive after `chat-history-across-meetings`
