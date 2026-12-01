@@ -5,6 +5,7 @@ import type {
 	MeetRecordingField,
 	MeetRecordingInfo,
 	MeetRecordingLayout,
+	MeetRoomConfig,
 	MeetRoomField,
 	MeetRoomMemberPermissions,
 	ProjectedMeetRoom
@@ -156,14 +157,16 @@ export class RecordingService {
 	/**
 	 * Starts the room's recording when its config declares `autoStart` and the meeting's live state
 	 * meets the configured threshold. Triggered by a join or by a promotion to moderator.
+	 *
+	 * @param config - The room's config when the caller already read it in this event
 	 */
 	async startAutoRecordingIfNeeded(
 		{ name: roomId, sid: meetingId }: Room,
-		candidate: ParticipantInfo
+		candidate: ParticipantInfo,
+		config?: MeetRoomConfig
 	): Promise<void> {
 		try {
-			const room = await this.getRoom(roomId, ['config']);
-			const { recording, e2ee } = room.config;
+			const { recording, e2ee } = config ?? (await this.getRoom(roomId, ['config'])).config;
 
 			if (!recording.enabled || !recording.autoStart || e2ee.enabled) return;
 

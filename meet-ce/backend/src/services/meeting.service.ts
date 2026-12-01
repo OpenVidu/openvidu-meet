@@ -301,7 +301,7 @@ export class MeetingService {
 	}
 
 	protected async ensureHandEnabled(roomId: string): Promise<void> {
-		const config = await this.roomService.getRequestRoomConfig(roomId);
+		const { config } = await this.roomService.getRequestRoom(roomId, ['config']);
 
 		if (!config.raiseHand.enabled) {
 			throw errorHandDisabled(roomId);
@@ -320,7 +320,7 @@ export class MeetingService {
 	): Promise<void> {
 		const attributes = raised ? raisedHandAttributes(Date.now()) : loweredHandAttributes(origin);
 		const updated = await this.livekitService.updateParticipant(roomId, participant.identity, { attributes });
-		const roomName = await this.roomService.getRequestRoomName(roomId);
+		const { roomName } = await this.roomService.getRequestRoom(roomId, ['roomName']);
 		const payload = MeetParticipantHelper.toParticipantHandChangedPayload(roomId, roomName, updated, origin);
 		this.webhookDispatcherService.sendParticipantHandChangedWebhook(payload);
 	}
@@ -338,8 +338,8 @@ export class MeetingService {
 	 */
 	async sendParticipantReaction(roomId: string, participantIdentity: string, reaction: MeetReaction): Promise<void> {
 		await this.inActiveMeeting(roomId, async () => {
-			const [config, senderInMeeting] = await Promise.all([
-				this.roomService.getRequestRoomConfig(roomId),
+			const [{ config }, senderInMeeting] = await Promise.all([
+				this.roomService.getRequestRoom(roomId, ['config']),
 				this.isInMeeting(roomId, participantIdentity)
 			]);
 

@@ -1,4 +1,10 @@
-import type { MeetRoomField, MeetRoomMemberPermissions, MeetUser, ProjectedMeetRoom } from '@openvidu-meet/typings';
+import type {
+	MeetRoom,
+	MeetRoomField,
+	MeetRoomMemberPermissions,
+	MeetUser,
+	ProjectedMeetRoom
+} from '@openvidu-meet/typings';
 import { MeetUserRole } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { MeetRoomMemberHelper } from '../helpers/room-member.helper.js';
@@ -220,12 +226,22 @@ export class RoomAccessService {
 	 * @throws The `404` room not found error when the room does not exist
 	 */
 	async canUserAccessRoom(roomId: string, user: MeetUser): Promise<boolean> {
-		const room = await this.roomRepository.findByRoomId(roomId, ['owner', 'access']);
+		const room = await this.roomRepository.findByRoomId(roomId, ['roomId', 'owner', 'access']);
 
 		if (!room) {
 			throw errorRoomNotFound(roomId);
 		}
 
+		return this.canUserAccessFetchedRoom(room, user);
+	}
+
+	/**
+	 * {@link canUserAccessRoom} for a room the request has already read.
+	 */
+	async canUserAccessFetchedRoom(
+		room: Pick<MeetRoom, 'roomId' | 'owner' | 'access'>,
+		user: MeetUser
+	): Promise<boolean> {
 		if (user.role === MeetUserRole.ADMIN) {
 			// Admins can access all rooms
 			return true;
@@ -241,7 +257,7 @@ export class RoomAccessService {
 			return true;
 		}
 
-		const member = await this.roomMemberRepository.findByRoomAndMemberId(roomId, user.userId, ['memberId']);
+		const member = await this.roomMemberRepository.findByRoomAndMemberId(room.roomId, user.userId, ['memberId']);
 		return !!member;
 	}
 }

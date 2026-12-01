@@ -497,6 +497,9 @@ describe('the validators, against a change made in the same millisecond as the t
 				expect(roomRepository.findByRoomId).toHaveBeenCalledWith('room-1', [
 					'roomId',
 					'roomName',
+					'status',
+					'owner',
+					'roles',
 					'rolesUpdatedAt',
 					'config',
 					'access'

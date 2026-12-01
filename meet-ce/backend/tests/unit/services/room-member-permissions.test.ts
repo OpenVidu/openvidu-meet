@@ -16,6 +16,7 @@ import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import type { ParticipantMeetingMetadata } from '../../../src/helpers/participant.helper.js';
 import { MeetRoomMemberHelper } from '../../../src/helpers/room-member.helper.js';
 import { errorParticipantNotFound } from '../../../src/models/error.model.js';
+import type { RequestRoomSnapshot } from '../../../src/models/request-context.model.js';
 import type {
 	WaitingEntry,
 	WaitingReturnResult,
@@ -529,9 +530,23 @@ describe('RoomMemberService.generateRoomMemberToken in a locked room', () => {
 		status,
 		ended
 	});
+	const room = () => ({
+		roomId: ROOM_ID,
+		roomName: 'Room',
+		status: MeetRoomStatus.OPEN,
+		roles: { moderator: { permissions: MeetRoomMemberHelper.allPermissions() } },
+		access: { lock: { enabled: lockedEnabled } },
+		config: {
+			e2ee: { enabled: false },
+			chat: { enabled: true },
+			maxParticipants: 2
+		},
+		rolesUpdatedAt: 0,
+		owner: 'owner-1'
+	});
 	const join = (options: { waitingTicket?: string; participantName?: string } = {}, previousToken?: string) =>
 		memberService.generateRoomMemberToken(
-			ROOM_ID,
+			room() as unknown as RequestRoomSnapshot,
 			{ secret: 'link', joinMeeting: true, participantName: 'Ana', ...options },
 			previousToken
 		);
@@ -543,19 +558,6 @@ describe('RoomMemberService.generateRoomMemberToken in a locked room', () => {
 		wait = null;
 		consumed = { entry };
 		returned = { entry, waitedSeconds: 0 };
-		const room = () => ({
-			roomId: ROOM_ID,
-			roomName: 'Room',
-			status: MeetRoomStatus.OPEN,
-			roles: { moderator: { permissions: MeetRoomMemberHelper.allPermissions() } },
-			access: { lock: { enabled: lockedEnabled } },
-			config: {
-				e2ee: { enabled: false },
-				chat: { enabled: true },
-				maxParticipants: 2
-			},
-			rolesUpdatedAt: 0
-		});
 
 		memberService = new JoinStepsRoomMemberService(
 			...([

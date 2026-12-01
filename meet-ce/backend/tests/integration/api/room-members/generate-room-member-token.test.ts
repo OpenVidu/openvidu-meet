@@ -618,6 +618,37 @@ describe('Room Members API Tests', () => {
 			expectMeetError(response, errorRoomNotFound('non-existent-room-id'));
 		});
 
+		it('should answer that the room does not exist to an identified guest secret of a room that does not exist', async () => {
+			const response = await generateRoomMemberTokenRequest('non-existent-room-id', {
+				secret: 'guest-abc-0123456789'
+			});
+			expectMeetError(response, errorRoomNotFound('non-existent-room-id'));
+		});
+
+		it('should give a signed-in user without access to the room only what the recording link grants', async () => {
+			const noUserAccessRoom = await setupSingleRoom(false, 'NO_USER_ACCESS', undefined, {
+				user: { enabled: false },
+				anonymous: { recording: { enabled: true } }
+			});
+			const userData = await setupUser({
+				userId: `usr_${Date.now()}`,
+				name: 'Outsider',
+				password: 'password123',
+				role: MeetUserRole.ROOM_MEMBER
+			});
+
+			const response = await generateRoomMemberTokenRequest(
+				noUserAccessRoom.room.roomId,
+				{ secret: noUserAccessRoom.recordingSecret! },
+				userData.accessToken
+			);
+			expectValidRoomMemberTokenResponse(response, {
+				roomId: noUserAccessRoom.room.roomId,
+				badge: MeetRoomMemberUIBadge.OTHER,
+				permissions: recordingReadOnlyPermissions
+			});
+		});
+
 		it('should combine permissions when using ADMIN access token and recording secret', async () => {
 			expect(roomData.recordingSecret).toBeDefined();
 			const response = await generateRoomMemberTokenRequest(

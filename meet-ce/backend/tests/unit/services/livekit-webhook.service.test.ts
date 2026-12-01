@@ -803,8 +803,8 @@ describe('LivekitWebhookService participant presence and meeting state', () => {
 	const broadcasts = [{ broadcastId: 'EG_2' }, { broadcastId: 'EG_3' }];
 
 	class AlwaysCurrentTokenService extends LivekitWebhookService {
-		protected override async hasRevokedToken(): Promise<boolean> {
-			return false;
+		protected override async checkTokenCurrency() {
+			return {};
 		}
 	}
 

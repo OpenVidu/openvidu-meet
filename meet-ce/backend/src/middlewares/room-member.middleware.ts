@@ -2,7 +2,8 @@ import type { MeetRoomMemberTokenOptions } from '@openvidu-meet/typings';
 import { MeetUserRole } from '@openvidu-meet/typings';
 import type { NextFunction, Request, Response } from 'express';
 import { container } from '../config/dependency-injector.config.js';
-import { errorInsufficientPermissions, errorRoomNotFound } from '../models/error.model.js';
+import { errorInsufficientPermissions } from '../models/error.model.js';
+import { REQUEST_ROOM_FIELDS } from '../models/request-context.model.js';
 import { RequestSessionService } from '../services/request-session.service.js';
 import { RoomAccessService } from '../services/room-access.service.js';
 import { RoomService } from '../services/room.service.js';
@@ -82,7 +83,8 @@ export const setupRoomMemberTokenAuthentication = (req: Request, res: Response, 
 };
 
 /**
- * Middleware to authorize the generation of a room member token.
+ * Middleware to authorize the generation of a room member token. It reads the room once, answers 404 when it does
+ * not exist, and leaves it in `res.locals.room` for the token generation.
  *
  * - If a secret is provided, it is left to the token generation, which resolves and validates it.
  * - If no secret is provided, it checks if the authenticated user has permissions to access the room (admin, owner, or member).
@@ -91,29 +93,17 @@ export const authorizeRoomMemberTokenGeneration = async (req: Request, res: Resp
 	const { roomId } = req.params as Record<string, string>;
 	const { secret } = req.body as MeetRoomMemberTokenOptions;
 
-	const roomService = container.get(RoomService);
-	const roomExists = await roomService.meetRoomExists(roomId);
-
-	// Fail fast if room does not exist
-	if (!roomExists) {
-		const error = errorRoomNotFound(roomId);
-		return rejectRequestFromMeetError(res, error);
-	}
-
-	if (secret) {
-		return next();
-	}
-
-	const user = container.get(RequestSessionService).getAuthenticatedUser();
-
-	if (!user) {
-		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
-	}
-
 	try {
-		const canAccess = await container.get(RoomAccessService).canUserAccessRoom(roomId, user);
+		const room = await container.get(RoomService).getMeetRoom(roomId, REQUEST_ROOM_FIELDS);
+		res.locals.room = room;
 
-		if (!canAccess) {
+		if (secret) {
+			return next();
+		}
+
+		const user = container.get(RequestSessionService).getAuthenticatedUser();
+
+		if (!user || !(await container.get(RoomAccessService).canUserAccessFetchedRoom(room, user))) {
 			return rejectRequestFromMeetError(res, errorInsufficientPermissions());
 		}
 
