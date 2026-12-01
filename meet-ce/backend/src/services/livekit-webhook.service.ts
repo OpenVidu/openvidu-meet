@@ -14,6 +14,7 @@ import { MeetRoomHelper } from '../helpers/room.helper.js';
 import type { EgressWebhookAction } from '../models/egress.model.js';
 import { EGRESS_LOST_ERROR } from '../models/egress.model.js';
 import { RedisKeyName } from '../models/redis.model.js';
+import type { RequestRoomSnapshot } from '../models/request-context.model.js';
 import { RecordingRepository } from '../repositories/recording.repository.js';
 import { RoomMemberRepository } from '../repositories/room-member.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
@@ -177,10 +178,12 @@ export class LivekitWebhookService {
 
 		await this.waitingParticipantService.joined(room.name, participant.identity);
 
-		if (await this.removeSessionWithRevokedToken(room, participant)) return;
+		const { removed, meetRoom } = await this.removeSessionWithRevokedToken(room, participant);
+
+		if (removed) return;
 
 		// The room's recording may be configured to start by itself.
-		void this.recordingService.startAutoRecordingIfNeeded(room, participant);
+		void this.recordingService.startAutoRecordingIfNeeded(room, participant, meetRoom?.config);
 
 		try {
 			const roomName = await this.roomService.getMeetRoomName(room);
@@ -219,15 +222,22 @@ export class LivekitWebhookService {
 	 * joined. A session whose metadata the server updated since it joined is judged by that metadata, and a session
 	 * whose token cannot be checked is kept.
 	 *
-	 * @returns Whether the session was removed
+	 * @returns Whether the session was removed, and the Meet room its token was checked against, when it was read
 	 */
-	protected async removeSessionWithRevokedToken(room: Room, joined: ParticipantInfo): Promise<boolean> {
+	protected async removeSessionWithRevokedToken(
+		room: Room,
+		joined: ParticipantInfo
+	): Promise<{ removed: boolean; meetRoom?: RequestRoomSnapshot | null }> {
 		try {
-			if (!(await this.hasRevokedToken(joined))) return false;
+			const { room: meetRoom, outdatedReason } = await this.checkTokenCurrency(joined);
+
+			if (!outdatedReason) return { removed: false, meetRoom };
 
 			const participant = await this.livekitService.getParticipant(room.name, joined.identity);
 
-			if (participant.sid !== joined.sid || !(await this.hasRevokedToken(participant))) return false;
+			if (participant.sid !== joined.sid || !(await this.checkTokenCurrency(participant)).outdatedReason) {
+				return { removed: false, meetRoom };
+			}
 
 			await this.redisService.set(
 				`${RedisKeyName.REVOKED_TOKEN_SESSION}${joined.sid}`,
@@ -238,24 +248,25 @@ export class LivekitWebhookService {
 			this.logger.info(
 				`Removed participant '${joined.identity}' from room '${room.name}': it joined with a revoked room member token`
 			);
-			return true;
+			return { removed: true };
 		} catch (error) {
 			this.logger.warn(
 				`Could not check the room member token participant '${joined.identity}' joined room '${room.name}' with:`,
 				error
 			);
-			return false;
+			return { removed: false };
 		}
 	}
 
-	/** Whether the participant carries Meet metadata that a change made after it was issued revoked. */
-	protected async hasRevokedToken(participant: ParticipantInfo): Promise<boolean> {
+	/**
+	 * {@link TokenService.checkRoomMemberTokenCurrency} for the Meet metadata the participant carries, when it carries
+	 * any.
+	 */
+	protected async checkTokenCurrency(
+		participant: ParticipantInfo
+	): Promise<{ room?: RequestRoomSnapshot | null; outdatedReason?: string }> {
 		const metadata = MeetParticipantHelper.parseMeetingMetadata(participant);
-
-		if (!metadata) return false;
-
-		const { outdatedReason } = await this.tokenService.checkRoomMemberTokenCurrency(metadata, participant.identity);
-		return !!outdatedReason;
+		return metadata ? this.tokenService.checkRoomMemberTokenCurrency(metadata, participant.identity) : {};
 	}
 
 	/**

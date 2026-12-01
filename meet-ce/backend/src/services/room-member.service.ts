@@ -3,14 +3,12 @@ import type {
 	LiveKitPermissions,
 	MeetWaitingTicketResponse,
 	MeetRoom,
-	MeetRoomField,
 	MeetRoomMember,
 	MeetRoomMemberField,
 	MeetRoomMemberOptions,
 	MeetRoomMemberPermissions,
 	MeetRoomMemberTokenMetadata,
 	MeetRoomMemberTokenOptions,
-	ProjectedMeetRoom,
 	ProjectedMeetRoomMember
 } from '@openvidu-meet/typings';
 import {
@@ -57,6 +55,7 @@ import {
 	errorWaitEnded,
 	OpenViduMeetError
 } from '../models/error.model.js';
+import type { RequestRoomSnapshot } from '../models/request-context.model.js';
 import type { ParticipantWait } from '../models/waiting-participant.model.js';
 import { RoomMemberRepository } from '../repositories/room-member.repository.js';
 import { UserRepository } from '../repositories/user.repository.js';
@@ -92,18 +91,6 @@ interface ResolvedPermissionSource {
 
 /** What a token request answers: a token, or the ticket of the wait of a participant who has to wait. */
 export type RoomMemberTokenAnswer = { token: string } | MeetWaitingTicketResponse;
-
-const ROOM_TO_JOIN_FIELDS = [
-	'roomId',
-	'roomName',
-	'status',
-	'roles',
-	'config',
-	'access',
-	'rolesUpdatedAt'
-] as const satisfies readonly MeetRoomField[];
-
-type RoomToJoin = ProjectedMeetRoom<typeof ROOM_TO_JOIN_FIELDS>;
 
 /**
  * Service for managing room members and meeting participants.
@@ -425,13 +412,13 @@ export class RoomMemberService {
 	 * Generates a room member token, or, for a participant who has to wait to join a locked room, the
 	 * ticket of their wait.
 	 *
-	 * @param roomId - The room identifier
+	 * @param room - The room, as the request read it
 	 * @param tokenOptions - Options for token generation
 	 * @param previousToken - An optional existing token to regenerate from, ignored with a `waitingTicket`
 	 * @returns A promise that resolves to the generated token or to the ticket of the wait
 	 */
 	async generateRoomMemberToken(
-		roomId: string,
+		room: RequestRoomSnapshot,
 		tokenOptions: MeetRoomMemberTokenOptions,
 		previousToken?: string
 	): Promise<RoomMemberTokenAnswer> {
@@ -444,10 +431,10 @@ export class RoomMemberService {
 			waitingTicket
 		} = tokenOptions;
 
-		const [secretSource, authenticatedSource, room] = await Promise.all([
-			secret ? this.resolvePermissionSourceFromSecret(roomId, secret) : Promise.resolve(undefined),
-			this.resolvePermissionSourceFromAuthenticatedUser(roomId),
-			this.roomService.getMeetRoom(roomId, ['roles', 'config'])
+		const { roomId } = room;
+		const [secretSource, authenticatedSource] = await Promise.all([
+			secret ? this.resolvePermissionSourceFromSecret(room, secret) : Promise.resolve(undefined),
+			this.resolvePermissionSourceFromAuthenticatedUser(room)
 		]);
 
 		if (!secretSource && !authenticatedSource) {
@@ -480,7 +467,7 @@ export class RoomMemberService {
 		tokenMetadata.livekitUrl = MEET_ENV.LIVEKIT_URL;
 
 		if (waitingTicket) {
-			return this.joinWithWaitingTicket(roomId, waitingTicket, tokenMetadata);
+			return this.joinWithWaitingTicket(room, waitingTicket, tokenMetadata);
 		}
 
 		const boundName =
@@ -502,7 +489,7 @@ export class RoomMemberService {
 			if (tokenContext.participantIdentity && tokenContext.participantName) {
 				return {
 					token: await this.regenerateJoinToken(
-						roomId,
+						room,
 						tokenMetadata,
 						tokenContext.participantName,
 						tokenContext.participantIdentity
@@ -511,24 +498,23 @@ export class RoomMemberService {
 			}
 		}
 
-		return this.generateTokenForJoiningMeeting(roomId, tokenMetadata, resolvedParticipantName);
+		return this.generateTokenForJoiningMeeting(room, tokenMetadata, resolvedParticipantName);
 	}
 
 	/**
 	 * Answers a participant asking to join a meeting: a join token, or the ticket of a new wait when the
 	 * locked room makes them wait. A wait reserves, creates and counts nothing.
 	 *
-	 * @param roomId - The ID of the room
+	 * @param room - The room to join
 	 * @param tokenMetadata - The metadata to include in the token
 	 * @param participantName - The name of the participant
 	 * @returns A promise that resolves to the join token or to the ticket of the wait
 	 */
 	protected async generateTokenForJoiningMeeting(
-		roomId: string,
+		room: RequestRoomSnapshot,
 		tokenMetadata: MeetRoomMemberTokenMetadata,
 		participantName?: string
 	): Promise<RoomMemberTokenAnswer> {
-		const room = await this.getRoomToJoin(roomId);
 		this.assertCanJoin(room, tokenMetadata);
 		const name = this.requireParticipantName(participantName);
 		const participantIdentity = this.createParticipantIdentity(tokenMetadata, name);
@@ -559,12 +545,12 @@ export class RoomMemberService {
 	 * the `409` wait ended error, and the usual errors of a join
 	 */
 	protected async joinWithWaitingTicket(
-		roomId: string,
+		room: RequestRoomSnapshot,
 		waitingTicket: string,
 		tokenMetadata: MeetRoomMemberTokenMetadata
 	): Promise<RoomMemberTokenAnswer> {
 		const wait = await this.waitingParticipantService.findWait(waitingTicket);
-		const answer = this.waitingParticipantAdmissionPolicy.answerTicket(wait, roomId, tokenMetadata);
+		const answer = this.waitingParticipantAdmissionPolicy.answerTicket(wait, room.roomId, tokenMetadata);
 
 		if (answer.kind === 'forbidden') throw errorInsufficientPermissions();
 
@@ -575,7 +561,6 @@ export class RoomMemberService {
 		if (answer.kind === 'waiting') return this.waitingParticipantService.ticketOf(waitingTicket, wait!.participant);
 
 		Object.assign(tokenMetadata, { externalId, metadata });
-		const room = await this.getRoomToJoin(roomId);
 		this.assertCanJoin(room, tokenMetadata);
 
 		if (answer.kind === 'rejoin') {
@@ -607,12 +592,12 @@ export class RoomMemberService {
 	 * applying their current permissions to their LiveKit participant.
 	 */
 	protected async regenerateJoinToken(
-		roomId: string,
+		room: RequestRoomSnapshot,
 		tokenMetadata: MeetRoomMemberTokenMetadata,
 		participantName: string,
 		participantIdentity: string
 	): Promise<string> {
-		const room = await this.getRoomToJoin(roomId);
+		const { roomId } = room;
 		this.assertCanJoin(room, tokenMetadata);
 		this.logger.verbose(
 			`Regenerating room member token for participant '${participantIdentity}' in room '${roomId}'`
@@ -628,14 +613,10 @@ export class RoomMemberService {
 		return this.mintJoinToken(room, tokenMetadata, participant.name || participantName, participantIdentity);
 	}
 
-	protected getRoomToJoin(roomId: string): Promise<RoomToJoin> {
-		return this.roomService.getMeetRoom(roomId, ROOM_TO_JOIN_FIELDS);
-	}
-
 	/**
 	 * @throws The `409` room closed error, or the `403` error when the participant may not join meetings
 	 */
-	protected assertCanJoin(room: RoomToJoin, tokenMetadata: MeetRoomMemberTokenMetadata): void {
+	protected assertCanJoin(room: RequestRoomSnapshot, tokenMetadata: MeetRoomMemberTokenMetadata): void {
 		if (room.status === MeetRoomStatus.CLOSED) {
 			throw errorRoomClosed(room.roomId);
 		}
@@ -668,7 +649,7 @@ export class RoomMemberService {
 		return `${identityPrefix}-${uid(15)}`;
 	}
 
-	protected async isMeetingFull(room: RoomToJoin): Promise<boolean> {
+	protected async isMeetingFull(room: RequestRoomSnapshot): Promise<boolean> {
 		const { maxParticipants } = room.config;
 		return (
 			!!maxParticipants && (await this.meetingService.countStandardParticipants(room.roomId)) >= maxParticipants
@@ -678,7 +659,7 @@ export class RoomMemberService {
 	/**
 	 * @throws The `409` meeting full error when the meeting has as many participants as the room allows
 	 */
-	protected async assertCapacity(room: RoomToJoin): Promise<void> {
+	protected async assertCapacity(room: RequestRoomSnapshot): Promise<void> {
 		if (await this.isMeetingFull(room)) throw errorMeetingFull(room.roomId);
 	}
 
@@ -687,7 +668,7 @@ export class RoomMemberService {
 	 * LiveKit room, which starts the meeting, and mints the join token, running `beforeMint` right before it.
 	 */
 	protected async joinMeeting(
-		room: RoomToJoin,
+		room: RequestRoomSnapshot,
 		tokenMetadata: MeetRoomMemberTokenMetadata,
 		participantName: string,
 		participantIdentity: string,
@@ -726,7 +707,7 @@ export class RoomMemberService {
 	}
 
 	protected mintJoinToken(
-		room: RoomToJoin,
+		room: RequestRoomSnapshot,
 		tokenMetadata: MeetRoomMemberTokenMetadata,
 		participantName: string,
 		participantIdentity: string
@@ -843,21 +824,21 @@ export class RoomMemberService {
 	 * Resolves permission source from a room secret: the secret of an identified guest's access URL when it starts
 	 * with 'guest-', and otherwise one of the room's anonymous access secrets.
 	 *
-	 * @param roomId - The ID of the room
+	 * @param room - The room
 	 * @param secret - The secret provided for access
 	 * @returns The resolved permission source for the secret
 	 * @throws Error if the secret is invalid, if it is not the secret of an identified guest's access URL,
 	 * or if anonymous access for the corresponding role is disabled
 	 */
 	protected async resolvePermissionSourceFromSecret(
-		roomId: string,
+		room: RequestRoomSnapshot,
 		secret: string
 	): Promise<ResolvedPermissionSource> {
 		if (secret.startsWith('guest-')) {
-			return this.resolveIdentifiedGuestBySecret(roomId, secret);
+			return this.resolveIdentifiedGuestBySecret(room.roomId, secret);
 		}
 
-		return this.resolveAnonymousAccessBySecret(roomId, secret);
+		return this.resolveAnonymousAccessBySecret(room, secret);
 	}
 
 	/**
@@ -901,13 +882,15 @@ export class RoomMemberService {
 	 *
 	 * Grants what the secret's link grants (see {@link MeetRoomHelper.anonymousLinkPermissions}).
 	 *
-	 * @param roomId - The ID of the room
+	 * @param room - The room
 	 * @param secret - The secret provided for anonymous access
 	 * @returns The resolved permission source for the anonymous user
 	 * @throws Error if the secret is invalid or if anonymous access for the corresponding role is disabled
 	 */
-	protected async resolveAnonymousAccessBySecret(roomId: string, secret: string): Promise<ResolvedPermissionSource> {
-		const { roles, access } = await this.roomService.getMeetRoom(roomId, ['roles', 'access']);
+	protected resolveAnonymousAccessBySecret(
+		{ roomId, roles, access }: RequestRoomSnapshot,
+		secret: string
+	): ResolvedPermissionSource {
 		const { moderatorSecret, speakerSecret, recordingSecret } = MeetRoomHelper.extractSecretsFromRoom(access);
 
 		const anonymousRole: MeetRoomMemberRole | 'recording' | undefined =
@@ -936,11 +919,11 @@ export class RoomMemberService {
 	 * Resolves permission source for an authenticated user by checking their role, room ownership, and membership.
 	 * Users without a member record may still get permissions based on user access settings.
 	 *
-	 * @param roomId - The ID of the room
+	 * @param room - The room
 	 * @returns The resolved permission source for the authenticated user, or undefined if no access
 	 */
 	protected async resolvePermissionSourceFromAuthenticatedUser(
-		roomId: string
+		room: RequestRoomSnapshot
 	): Promise<ResolvedPermissionSource | undefined> {
 		const user = this.requestSessionService.getAuthenticatedUser();
 
@@ -949,7 +932,7 @@ export class RoomMemberService {
 		}
 
 		const isAdmin = user.role === MeetUserRole.ADMIN;
-		const isOwner = await this.roomService.isRoomOwner(roomId, user.userId);
+		const isOwner = room.owner === user.userId;
 
 		if (isAdmin || isOwner) {
 			// Admins and room owner get all permissions without needing a member record in the database
@@ -961,7 +944,7 @@ export class RoomMemberService {
 			};
 		}
 
-		const member = await this.getRoomMember(roomId, user.userId, ['name', 'effectivePermissions']);
+		const member = await this.getRoomMember(room.roomId, user.userId, ['name', 'effectivePermissions']);
 
 		if (member) {
 			return {
@@ -974,16 +957,14 @@ export class RoomMemberService {
 
 		// If user is not a member, they may still have access if user access is enabled,
 		// granting them the speaker role permissions as a default for users without a member record.
-		const { access, roles } = await this.roomService.getMeetRoom(roomId, ['access', 'roles']);
-
-		if (!access.user.enabled) {
+		if (!room.access.user.enabled) {
 			return undefined;
 		}
 
 		return {
 			userId: user.userId,
 			name: user.name,
-			permissions: roles.speaker.permissions
+			permissions: room.roles.speaker.permissions
 		};
 	}
 
@@ -1515,12 +1496,11 @@ export class RoomMemberService {
 	}
 
 	/**
-	 * Cleans up expired participant name reservations for a meeting.
-	 * This can be called during room cleanup or periodically.
+	 * Releases every participant name reserved in a room, when its meeting ends.
 	 *
 	 * @param roomId - The room identifier
 	 */
 	async cleanupParticipantNames(roomId: string): Promise<void> {
-		await this.participantNameService.cleanupExpiredReservations(roomId);
+		await this.participantNameService.releaseAllNames(roomId);
 	}
 }

@@ -9,7 +9,6 @@ import {
 import { NavigationErrorReason } from '../../../shared/models/navigation.model';
 import { NavigationService } from '../../../shared/services/navigation.service';
 import { decodeToken } from '../../../shared/utils/token.utils';
-import { AuthService } from '../../auth/services/auth.service';
 import { RoomMemberService } from './room-member.service';
 import { LoggerService } from '../../../shared/services/logger.service';
 import { MeetStorageService } from '../../../shared/services/storage.service';
@@ -21,7 +20,6 @@ export const ACCESS_DENIED_STATUSES = [401, 403, 404];
 export class RoomMemberContextService {
 	protected roomMemberService = inject(RoomMemberService);
 	protected navigationService = inject(NavigationService);
-	protected authService = inject(AuthService);
 	protected loggerService = inject(LoggerService);
 	protected log = this.loggerService.get('OpenVidu Meet - RoomMemberContextService');
 	private readonly meetStorageService = inject(MeetStorageService);
@@ -172,17 +170,6 @@ export class RoomMemberContextService {
 		tokenOptions: MeetRoomMemberTokenOptions,
 		headers?: Record<string, string>
 	): Promise<{ token: string } | MeetWaitingTicketResponse> {
-		// Best effort: keep access token fresh for authenticated users before generating room member tokens.
-		const isAuthenticated = await this.authService.isUserAuthenticated();
-
-		if (isAuthenticated) {
-			try {
-				await this.authService.refreshToken();
-			} catch {
-				// Ignore refresh failures here. Generation can still succeed for anonymous/secret-based flows.
-			}
-		}
-
 		const answer = await this.roomMemberService.requestJoinToken(roomId, tokenOptions, headers);
 
 		if ('waitingTicket' in answer) return answer;

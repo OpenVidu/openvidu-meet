@@ -48,7 +48,10 @@ describe('ParticipantNameService', () => {
 	// Every room this suite reserves names in starts with testRoomId, so one prefix per key family clears it all
 	async function cleanupTestData() {
 		try {
-			for (const pattern of [`ov_meet:room_participants:${testRoomId}*`]) {
+			for (const pattern of [
+				`ov_meet:room_participants:${testRoomId}*`,
+				`ov_meet:room_participant_names:${testRoomId}*`
+			]) {
 				const keys = await redisService.getKeys(pattern);
 
 				if (keys.length > 0) {
@@ -278,25 +281,30 @@ describe('ParticipantNameService', () => {
 		});
 	});
 
-	describe('getReservedNames', () => {
-		it('should return all reserved names in a room in lowercase', async () => {
-			const names = ['Grace', 'Henry', 'Iris'];
+	describe('releaseAllNames', () => {
+		it('frees every name of the room, suffixed ones included, and no name of another room', async () => {
+			const otherRoomId = `${testRoomId}-other`;
+			const reserved = [await reserve(testRoomId, 'Grace'), await reserve(testRoomId, 'Grace')];
+			await reserve(otherRoomId, 'Grace');
 
-			// Reserve multiple names
-			for (const name of names) {
-				await reserve(testRoomId, name);
+			await participantNameService.releaseAllNames(testRoomId);
+
+			for (const name of reserved) {
+				expect(await participantNameService.isNameReserved(testRoomId, name)).toBe(false);
 			}
 
-			const reservedNames = await participantNameService.getReservedNames(testRoomId);
-
-			for (const name of names) {
-				expect(reservedNames).toContain(name.toLowerCase());
-			}
+			expect(await participantNameService.isNameReserved(otherRoomId, 'Grace')).toBe(true);
+			expect(await reserve(testRoomId, 'Grace')).toBe('Grace');
 		});
 
-		it('should return empty array when no names are reserved', async () => {
-			const reservedNames = await participantNameService.getReservedNames(testRoomId);
-			expect(reservedNames).toEqual([]);
+		it('frees a name reserved again after the previous meeting ended', async () => {
+			await reserve(testRoomId, 'Henry');
+			await participantNameService.releaseAllNames(testRoomId);
+			await reserve(testRoomId, 'Henry');
+
+			await participantNameService.releaseAllNames(testRoomId);
+
+			expect(await participantNameService.isNameReserved(testRoomId, 'Henry')).toBe(false);
 		});
 	});
 

@@ -383,9 +383,14 @@ export class RedisService extends EventEmitter {
 		}
 	}
 
-	/** Writes one field of a Redis hash. */
-	async setHashField(key: string, field: string, value: string): Promise<void> {
+	/** Writes one field of a Redis hash and, with `ttlMs`, (re)applies the TTL of the whole hash atomically. */
+	async setHashField(key: string, field: string, value: string, ttlMs?: number): Promise<void> {
 		try {
+			if (ttlMs !== undefined) {
+				await this.client.multi().hset(key, field, value).pexpire(key, ttlMs).exec();
+				return;
+			}
+
 			await this.client.hset(key, field, value);
 		} catch (error) {
 			this.logger.error(`Error writing field '${field}' of hash '${key}' in Redis`, error);

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { MeetRoom, MeetRoomAccess, MeetRoomAccessConfig, MeetRoomConfig } from '@openvidu-meet/typings';
+import type {
+	MeetRoom,
+	MeetRoomAccess,
+	MeetRoomAccessConfig,
+	MeetRoomConfig,
+	MeetRoomRoles
+} from '@openvidu-meet/typings';
 import {
 	MeetingEndAction,
 	MeetRoomDeletionErrorCode,
@@ -14,11 +20,11 @@ import { RequestSessionService } from '../../../src/services/request-session.ser
 import { RoomService } from '../../../src/services/room.service.js';
 
 /**
- * A request authenticated with a room member token has already read its room in the validator, so a
- * check that only gates a feature on that room's config takes it from there. Any other request, or a
- * check on another room, still reads the room from MongoDB.
+ * A request authenticated with a room member token has already read its room in the validator, so the fields of
+ * that room it asks for come from there when the room holds every one of them. Any other request, a room that
+ * lacks a field, or another room, still reads the room from MongoDB.
  */
-describe('RoomService.getRequestRoomConfig and getRequestRoomName', () => {
+describe('RoomService.getRequestRoom', () => {
 	const sharedConfig = { reactions: { enabled: true } } as MeetRoomConfig;
 	const storedConfig = { reactions: { enabled: false } } as MeetRoomConfig;
 
@@ -26,11 +32,17 @@ describe('RoomService.getRequestRoomConfig and getRequestRoomName', () => {
 	let requestSessionService: RequestSessionService;
 	let roomService: RoomService;
 
+	const configOf = async (roomId: string) => (await roomService.getRequestRoom(roomId, ['config'])).config;
+	const nameOf = async (roomId: string) => (await roomService.getRequestRoom(roomId, ['roomName'])).roomName;
+
 	const inRequestValidatedAgainst = <T>(roomId: string, read: () => Promise<T>) =>
 		requestSessionService.run(() => {
 			requestSessionService.setRoom({
 				roomId,
 				roomName: 'Shared name',
+				status: MeetRoomStatus.OPEN,
+				owner: 'owner-1',
+				roles: {} as MeetRoomRoles,
 				rolesUpdatedAt: 0,
 				config: sharedConfig,
 				access: {} as MeetRoomAccess
@@ -54,21 +66,21 @@ describe('RoomService.getRequestRoomConfig and getRequestRoomName', () => {
 	});
 
 	it('takes the config of the room the request was validated against without reading it again', async () => {
-		const config = await inRequestValidatedAgainst('room-1', () => roomService.getRequestRoomConfig('room-1'));
+		const config = await inRequestValidatedAgainst('room-1', () => configOf('room-1'));
 
 		expect(config).toBe(sharedConfig);
 		expect(findByRoomId).not.toHaveBeenCalled();
 	});
 
 	it('reads the config of any other room', async () => {
-		const config = await inRequestValidatedAgainst('room-2', () => roomService.getRequestRoomConfig('room-1'));
+		const config = await inRequestValidatedAgainst('room-2', () => configOf('room-1'));
 
 		expect(config).toBe(storedConfig);
 		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['config']);
 	});
 
 	it('reads the config when no room member token authenticated the request', async () => {
-		const config = await requestSessionService.run(() => roomService.getRequestRoomConfig('room-1'));
+		const config = await requestSessionService.run(() => configOf('room-1'));
 
 		expect(config).toBe(storedConfig);
 		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['config']);
@@ -77,20 +89,37 @@ describe('RoomService.getRequestRoomConfig and getRequestRoomName', () => {
 	it('answers 404 for a room that does not exist', async () => {
 		findByRoomId.mockResolvedValue(null);
 
-		await expect(
-			inRequestValidatedAgainst('room-2', () => roomService.getRequestRoomConfig('room-1'))
-		).rejects.toMatchObject({ statusCode: 404 });
+		await expect(inRequestValidatedAgainst('room-2', () => configOf('room-1'))).rejects.toMatchObject({
+			statusCode: 404
+		});
 	});
 
 	it('takes the name of the room the request was validated against without reading it again', async () => {
-		const name = await inRequestValidatedAgainst('room-1', () => roomService.getRequestRoomName('room-1'));
+		const name = await inRequestValidatedAgainst('room-1', () => nameOf('room-1'));
 
 		expect(name).toBe('Shared name');
 		expect(findByRoomId).not.toHaveBeenCalled();
 	});
 
+	it('gives only the fields asked for of the room the request was validated against', async () => {
+		const room = await inRequestValidatedAgainst('room-1', () =>
+			roomService.getRequestRoom('room-1', ['roomId', 'roomName'])
+		);
+
+		expect(room).toEqual({ roomId: 'room-1', roomName: 'Shared name' });
+		expect(findByRoomId).not.toHaveBeenCalled();
+	});
+
+	it('reads the room when the room the request was validated against lacks a field asked for', async () => {
+		await inRequestValidatedAgainst('room-1', () =>
+			roomService.getRequestRoom('room-1', ['config', 'creationDate'])
+		);
+
+		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['config', 'creationDate']);
+	});
+
 	it('reads the name of any other room', async () => {
-		const name = await inRequestValidatedAgainst('room-2', () => roomService.getRequestRoomName('room-1'));
+		const name = await inRequestValidatedAgainst('room-2', () => nameOf('room-1'));
 
 		expect(name).toBe('Stored name');
 		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['roomName']);

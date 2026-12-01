@@ -8,18 +8,23 @@ import type {
 } from '@openvidu-meet/typings';
 
 /**
- * The fields the room member token validator reads from the room it validates the token against.
+ * The fields of the room a request reads once, when it validates a room member token or generates one, for every
+ * later step of the request.
  */
 export const REQUEST_ROOM_FIELDS = [
 	'roomId',
 	'roomName',
+	'status',
+	'owner',
+	'roles',
 	'rolesUpdatedAt',
 	'config',
 	'access'
 ] as const satisfies readonly MeetRoomField[];
 
 /**
- * The room a room member token was validated against, as read once by the validator for the rest of its request.
+ * The room a request read once, the one its room member token was validated against or the one it generates a room
+ * member token for.
  */
 export type RequestRoomSnapshot = ProjectedMeetRoom<typeof REQUEST_ROOM_FIELDS>;
 
