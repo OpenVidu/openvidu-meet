@@ -523,8 +523,15 @@ describe('ChatPanelComponent', () => {
 			expect(loadEarlier).toHaveBeenCalledTimes(1);
 		});
 
-		it('does not ask for earlier messages while the participant is not at the top', () => {
-			container().scrollTop = 150;
+		it('asks for earlier messages once the participant is within one screen of the top', () => {
+			container().scrollTop = container().clientHeight - 10;
+			container().dispatchEvent(new Event('scroll'));
+
+			expect(loadEarlier).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not ask for earlier messages while the participant is more than one screen from the top', () => {
+			container().scrollTop = container().clientHeight + 10;
 			container().dispatchEvent(new Event('scroll'));
 
 			expect(loadEarlier).not.toHaveBeenCalled();

@@ -41,8 +41,6 @@ interface ChatRow {
 	divider?: string;
 }
 
-/** How close to the top of the list, in pixels, the participant must scroll to ask for earlier messages. */
-const EARLIER_MESSAGES_SCROLL_THRESHOLD_PX = 24;
 /** How far from the end of the list, in pixels, the participant still counts as reading the newest message. */
 const AT_END_TOLERANCE_PX = 4;
 
@@ -195,7 +193,9 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	ngAfterViewInit() {
 		this.scrollToBottom();
-		afterNextRender(() => this.chatInput()?.nativeElement.focus(), { injector: this.injector });
+		afterNextRender(() => this.chatInput()?.nativeElement.focus({ preventScroll: true }), {
+			injector: this.injector
+		});
 	}
 
 	/**
@@ -238,7 +238,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	onScroll(): void {
 		const chatScroll = this.chatScroll()?.nativeElement;
 
-		if (chatScroll && chatScroll.scrollTop <= EARLIER_MESSAGES_SCROLL_THRESHOLD_PX) {
+		if (chatScroll && chatScroll.scrollTop <= chatScroll.clientHeight) {
 			void this.chatService.loadEarlier();
 		}
 
