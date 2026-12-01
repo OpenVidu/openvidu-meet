@@ -115,7 +115,7 @@ show_help() {
   echo -e "             ${NC} --only <ids>   Only these checks (format, openspec, openapi, agents, affected, static, backend-unit, frontend-unit, wc-unit)"
   echo -e "             ${NC} --list         Print what would run and why"
   echo -e "             ${NC} --fix          Format the files the format check would fail"
-  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build"
+  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build, backend unit tests"
   echo
   echo -e "  ${BLUE}affected${NC}"
   echo "    Say which integration and e2e tests the current change needs to run locally, with the commands"
