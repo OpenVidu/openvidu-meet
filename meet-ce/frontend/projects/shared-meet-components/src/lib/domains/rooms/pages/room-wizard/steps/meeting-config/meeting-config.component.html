@@ -199,30 +199,14 @@
 													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_INCORRECT_KEY' | translate
 												}}</span>
 											</li>
-											<li>
-												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_RECORDING_PREFIX' | translate
+											<li id="e2ee-restriction-features">
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_PREFIX' | translate
 												}}<b>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_RECORDING_BOLD' | translate
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_BOLD' | translate
 												}}</b
 												>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_RECORDING_SUFFIX' | translate
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_SUFFIX' | translate
 												}}
-											</li>
-											<li>
-												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CAPTIONS_PREFIX' | translate
-												}}<b>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CAPTIONS_BOLD' | translate
-												}}</b
-												>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CAPTIONS_SUFFIX' | translate
-												}}
-											</li>
-											<li id="e2ee-restriction-chat-not-saved">
-												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_PREFIX' | translate
-												}}<b>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_BOLD' | translate
-												}}</b
-												>{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_SUFFIX' | translate }}
 											</li>
 										</ul>
 									</div>
@@ -348,7 +332,6 @@
 
 						<div class="feature-row sub-feature-row history-row" id="room-feature-chat-history">
 							<div class="feature-info">
-								<mat-icon class="feature-icon">forum</mat-icon>
 								<div class="feature-text">
 									<span class="feature-label">{{
 										'ROOMS.WIZARD.MEETING.CHAT_HISTORY' | translate
@@ -359,14 +342,9 @@
 										[disabled]="!chatEnabled || !chatPersistEnabled"
 										(change)="onChatHistoryChange($event)"
 									>
-										<mat-radio-button [value]="chatHistory.NONE">
-											<span class="history-option">
-												{{ 'ROOMS.WIZARD.MEETING.CHAT_HISTORY_NONE' | translate }}
-												<span class="feature-description">{{
-													'ROOMS.WIZARD.MEETING.CHAT_HISTORY_NONE_DESC' | translate
-												}}</span>
-											</span>
-										</mat-radio-button>
+										<mat-radio-button [value]="chatHistory.NONE">{{
+											'ROOMS.WIZARD.MEETING.CHAT_HISTORY_NONE' | translate
+										}}</mat-radio-button>
 										<mat-radio-button [value]="chatHistory.CURRENT_MEETING">{{
 											'ROOMS.WIZARD.MEETING.CHAT_HISTORY_CURRENT_MEETING' | translate
 										}}</mat-radio-button>

@@ -234,7 +234,9 @@ test.describe('Room wizard E2E Tests', () => {
 
 		await expect(captions).toHaveAttribute('aria-checked', 'false');
 		await expect(captions).toBeDisabled();
-		await expect(e2eeRestrictions).toContainText('Live captions are unavailable while encryption is enabled.');
+		await expect(e2eeRestrictions).toContainText(
+			'Recording, live captions and chat saving are unavailable while encryption is enabled.'
+		);
 		await expect(page.locator('#captions-e2ee-warning')).toContainText(
 			'Live captions are unavailable while end-to-end encryption is enabled.'
 		);
@@ -286,8 +288,8 @@ test.describe('Room wizard E2E Tests', () => {
 		await setFeature(page, 'room-feature-e2ee', true);
 
 		await expectChatPersist(page, { enabled: false, on: false });
-		await expect(page.locator('#e2ee-restriction-chat-not-saved')).toContainText(
-			'Chat messages are not saved while encryption is enabled.'
+		await expect(page.locator('#e2ee-restriction-features')).toContainText(
+			'Recording, live captions and chat saving are unavailable while encryption is enabled.'
 		);
 	});
 
@@ -360,17 +362,14 @@ test.describe('Room wizard E2E Tests', () => {
 		}
 	};
 
-	test('chat history: a new room answers what was said in this meeting, with the help line of the first answer', async ({
-		page
-	}) => {
+	test('chat history: a new room answers messages from the current meeting', async ({ page }) => {
 		await openWizardAtMeeting(page);
 
 		await expectChatHistory(page, { answer: MeetChatHistory.CURRENT_MEETING, enabled: true });
 		await expect(page.locator('#room-feature-chat-history')).toContainText('People who join the meeting see');
-		await expect(page.locator('#room-feature-chat-history')).toContainText('No earlier messages');
-		await expect(page.locator('#room-feature-chat-history')).toContainText(
-			'As without saving: only what is written while they are in the meeting; reloading clears it'
-		);
+		await expect(page.locator('#room-feature-chat-history')).toContainText('No messages from before they joined');
+		await expect(page.locator('#room-feature-chat-history')).toContainText('Messages from the current meeting');
+		await expect(page.locator('#room-feature-chat-history')).toContainText('Messages from all meetings');
 	});
 
 	test('chat history: turning saving off disables the question and keeps its answer', async ({ page }) => {

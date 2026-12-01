@@ -11,9 +11,9 @@ the review deck "Chat · Fases 1 a 5"; the rest are the user's answers in the se
   `current_meeting` (what was said in the current meeting) or `all_meetings` (also earlier meetings), in snake_case like
   the other room config values; the question is disabled while saving is off; labels say what the participant notices:
   the user, 2026-11-26. The three answers stay: the user, 2026-11-30.
-- The `none` answer reads "No earlier messages" ("Ningún mensaje anterior") with a help line saying it behaves as
-  without saving, since the user found "Only new messages" confusing:
-  the user, 2026-11-30.
+- The answers read "No messages from before they joined" ("Ningún mensaje anterior a su entrada"), "Messages from the
+  current meeting" and "Messages from all meetings", with no help line, and the wizard question has no icon:
+  the user, 2026-12-01.
 - Without saving, the question is disabled and nothing is shown, whatever its value: the user, 2026-11-30.
 - `none` with saving on: a participant who joins or reloads sees nothing sent before they joined, neither
   other participants' messages nor their own; no unconfirmed message is sent to them either. Messages are still
@@ -51,8 +51,8 @@ the review deck "Chat · Fases 1 a 5"; the rest are the user's answers in the se
 - `chat.history` keeps its value while saving or chat is off, as `chat.persist` keeps its value while chat is off.
 - The typings enum is `MeetChatHistory`; the internal history response marks a former member with
   `participant.formerMember: true` (the internal API carries no compatibility promise).
-- English labels: "People who join the meeting see", "No earlier messages" (with the help line "As without saving: only what is written while they are in the meeting; reloading clears it"), "What was said in this meeting", "Also earlier
-  meetings", "Former member", "Today", "Yesterday".
+- English labels: "People who join the meeting see", "No messages from before they joined", "Messages from the current meeting",
+  "Messages from all meetings", "Former member", "Today", "Yesterday".
 
 ## Why
 

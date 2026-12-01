@@ -114,15 +114,15 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 		await press('room-feature-e2ee');
 
 		expectPersist(false, false);
-		expect(element().querySelector('#e2ee-restriction-chat-not-saved')!.textContent).toContain(
-			'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_CHAT_BOLD'
+		expect(element().querySelector('#e2ee-restriction-features')!.textContent).toContain(
+			'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_PREFIX'
 		);
 	});
 
 	it('shows no chat restriction while encryption is off', async () => {
 		await render();
 
-		expect(element().querySelector('#e2ee-restriction-chat-not-saved')).toBeNull();
+		expect(element().querySelector('#e2ee-restriction-features')).toBeNull();
 	});
 
 	it('is enabled and on again when encryption is turned off from this step', async () => {

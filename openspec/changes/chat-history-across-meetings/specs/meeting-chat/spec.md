@@ -347,7 +347,7 @@ While the chat panel is closed, a message from another participant SHALL raise a
 
 ### Requirement: Chat saving toggle in the room wizard
 
-The console room wizard's Meeting step SHALL show a "Save the room's chat" toggle bound to `config.chat.persist`, nested under the chat toggle and disabled keeping its value while chat is off, and under it the question "People who join the meeting see" bound to `config.chat.history`, with the answers "No earlier messages" (`none`), with the help line "As without saving: only what is written while they are in the meeting; reloading clears it", "What was said in this meeting" (`current_meeting`) and "Also earlier meetings" (`all_meetings`), disabled keeping its value while saving or chat is off. While end-to-end encryption is on, the saving toggle SHALL be disabled and off, the question disabled, and the restrictions the wizard lists for encryption SHALL say that chat messages are not saved; turning encryption off again, from any step of the wizard, SHALL restore the toggle's value.
+The console room wizard's Meeting step SHALL show a "Save the room's chat" toggle bound to `config.chat.persist`, nested under the chat toggle and disabled keeping its value while chat is off, and under it the question "People who join the meeting see" bound to `config.chat.history`, with the answers "No messages from before they joined" (`none`), "Messages from the current meeting" (`current_meeting`) and "Messages from all meetings" (`all_meetings`), disabled keeping its value while saving or chat is off. While end-to-end encryption is on, the saving toggle SHALL be disabled and off, the question disabled, and the restrictions the wizard lists for encryption SHALL say that chat messages are not saved; turning encryption off again, from any step of the wizard, SHALL restore the toggle's value.
 
 #### Scenario: Chat turned off disables the saving toggle
 
@@ -360,13 +360,13 @@ The console room wizard's Meeting step SHALL show a "Save the room's chat" toggl
 
 - **GIVEN** a room manager on the Meeting step of the wizard for a new room
 - **WHEN** they read the chat options
-- **THEN** "Save the room's chat" is on and "People who join the meeting see" answers "What was said in this meeting"
+- **THEN** "Save the room's chat" is on and "People who join the meeting see" answers "Messages from the current meeting"
 
 #### Scenario: Saving turned off disables the question
 
-- **GIVEN** a wizard with "Save the room's chat" on and "Also earlier meetings" chosen
+- **GIVEN** a wizard with "Save the room's chat" on and "Messages from all meetings" chosen
 - **WHEN** the room manager turns saving off
-- **THEN** the question is disabled and keeps "Also earlier meetings"
+- **THEN** the question is disabled and keeps "Messages from all meetings"
 
 #### Scenario: Encryption turned on
 
@@ -397,4 +397,4 @@ The console room wizard's Meeting step SHALL show a "Save the room's chat" toggl
 
 - **GIVEN** a room with `config.chat.persist` false and `config.chat.history` `all_meetings`
 - **WHEN** its owner opens it in the wizard
-- **THEN** "Save the room's chat" is off and the question, disabled, answers "Also earlier meetings"
+- **THEN** "Save the room's chat" is off and the question, disabled, answers "Messages from all meetings"

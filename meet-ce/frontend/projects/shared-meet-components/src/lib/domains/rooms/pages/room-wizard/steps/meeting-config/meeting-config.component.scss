@@ -58,23 +58,9 @@
 		margin-left: calc(var(--ov-meet-spacing-xl) * 2);
 	}
 
-	.history-option {
-		display: flex;
-		flex-direction: column;
-	}
-
 	.history-options {
 		display: flex;
 		flex-direction: column;
-
-		// Material centers the circle on the whole label; a two-line option keeps it on its first line
-		::ng-deep .mdc-form-field {
-			align-items: flex-start;
-
-			.mdc-label {
-				padding-block: 10px;
-			}
-		}
 	}
 
 	.limit-field {
