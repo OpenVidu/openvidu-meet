@@ -77,7 +77,10 @@ hard it looks. Ask in this order and stop at the first yes:
 
 ## The OpenSpec change (`spec` tasks)
 
-A `spec` task is an OpenSpec change from its proposal to its archive; no other level opens one:
+A `spec` task is an OpenSpec change from its proposal to its archive; no other level opens one. A new
+feature starts earlier, in its definition deck (the `feature-deck` skill): its screens, public API,
+architecture and open questions are decided there, phase by phase, and a feature without a deck gets
+no OpenSpec change.
 
 1. `/opsx:explore` (optional) to investigate, then `/opsx:propose <change-name>`: writes
    `openspec/changes/<change-name>/` with `proposal.md`, delta specs, `design.md` and `tasks.md`.
