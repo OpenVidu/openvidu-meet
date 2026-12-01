@@ -243,6 +243,24 @@ describe('ChatPanelComponent', () => {
 			expect(element('.send-hint')).not.toBeNull();
 		});
 
+		it('grows the input one line at a time up to four lines, starting as tall as the send button', async () => {
+			create();
+			await render();
+			const input = element('#chat-input');
+
+			const heightWith = async (text: string) => {
+				fixture.componentInstance.message.set(text);
+				await render();
+
+				return input.getBoundingClientRect().height;
+			};
+
+			expect(await heightWith('')).toBe(element('#send-btn').getBoundingClientRect().height);
+			expect(await heightWith('one\ntwo')).toBe(66);
+			expect(await heightWith('1\n2\n3\n4\n5\n6')).toBe(110);
+			expect(await heightWith('')).toBe(44);
+		});
+
 		it('shows the read-only notice, and no input, to a participant who cannot write', async () => {
 			canWrite.set(false);
 			create();

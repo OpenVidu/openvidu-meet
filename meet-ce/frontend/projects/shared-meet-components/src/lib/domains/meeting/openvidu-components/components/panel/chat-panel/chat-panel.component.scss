@@ -296,11 +296,15 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 
 .input-container textarea {
 	flex-grow: 1;
+	box-sizing: border-box;
 	min-width: 0;
-	padding: 10px;
+	height: 44px;
+	max-height: 110px;
+	padding: 11px 10px;
 	border: none;
 	outline: none;
 	resize: none;
+	overflow-y: auto;
 	background-color: transparent;
 	box-shadow: none;
 	color: var(--ov-text-surface-color);

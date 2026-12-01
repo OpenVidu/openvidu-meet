@@ -122,12 +122,12 @@
 				<textarea
 					#chatInput
 					[attr.maxlength]="maxMessageLength"
-					rows="2"
+					rows="1"
 					placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
 					autocomplete="off"
 					(keypress)="eventKeyPress($event)"
-					[ngModel]="message()"
-					(ngModelChange)="message.set($event)"
+					[value]="message()"
+					(input)="message.set($any($event.target).value)"
 					id="chat-input"
 				></textarea>
 				<button

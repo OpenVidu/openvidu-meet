@@ -12,7 +12,6 @@ import {
 	untracked,
 	viewChild
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -51,7 +50,6 @@ const AT_END_TOLERANCE_PX = 4;
 @Component({
 	selector: 'ov-chat-panel',
 	imports: [
-		FormsModule,
 		MatButtonModule,
 		MatIconModule,
 		MatProgressSpinnerModule,
@@ -77,6 +75,21 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly message = signal<string>('');
+	/** The input grows with its text, one line at a time, up to its max-height, and scrolls beyond it. */
+	private readonly fitInputEffect = effect(() => {
+		this.message();
+		const input: HTMLTextAreaElement | undefined = this.chatInput()?.nativeElement;
+
+		if (!input) return;
+
+		afterNextRender(
+			() => {
+				input.style.height = 'auto';
+				input.style.height = `${input.scrollHeight}px`;
+			},
+			{ injector: this.injector }
+		);
+	});
 	/**
 	 * @ignore
 	 */
