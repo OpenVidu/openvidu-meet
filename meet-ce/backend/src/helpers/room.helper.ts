@@ -22,6 +22,7 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import { addHttpResponseMetadata, applyHttpFieldFiltering, buildFieldsForDbQuery } from './field-filter.helper.js';
 import { RecordingHelper } from './recording.helper.js';
+import { MeetParticipantHelper } from './participant.helper.js';
 import { MeetRoomMemberHelper } from './room-member.helper.js';
 
 type MeetRoomAnonymousLink = keyof MeetRoomAnonymousUsers;
@@ -230,9 +231,13 @@ export class MeetRoomHelper {
 
 	/**
 	 * The metadata of the LiveKit room the chat saver's join creates when the meeting it was joining has
-	 * closed. It is never a Meet meeting, so it carries no mark of Meet's.
+	 * closed. It is never a Meet meeting, so it carries no mark of Meet's, and it carries the chat saver's
+	 * internal service mark, which the OpenVidu analytics read to leave the room out.
 	 */
-	static readonly CHAT_SAVER_ROOM_METADATA = JSON.stringify({ createdBy: MeetRoomHelper.CHAT_SAVER_CREATOR });
+	static readonly CHAT_SAVER_ROOM_METADATA = JSON.stringify({
+		createdBy: MeetRoomHelper.CHAT_SAVER_CREATOR,
+		...MeetParticipantHelper.CHAT_SAVER_ATTRIBUTES
+	});
 
 	/**
 	 * Whether a LiveKit room's metadata is the one a chat saver's join gives the room it creates.

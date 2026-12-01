@@ -89,7 +89,7 @@ neither reaches the Meet participant events or webhooks.
 A trigger that arrives while `ensureSaver` runs for the same room is not dropped: the room is checked once more when
 that run ends, since the run may have read the room before the departure that trigger reports.
 
-The saver's token carries a LiveKit room configuration with the metadata `{ "createdBy": "meet.chatStore" }` and
+The saver's token carries a LiveKit room configuration with the metadata `{ "createdBy": "meet.chatStore", "openvidu.internal": "meet" }` and
 `emptyTimeout: 1`. LiveKit applies it only when the saver's join creates the room (the meeting closed between the check
 and the join) and closes that room by itself about a second later, which disconnects the saver (see the trial). The
 saver never deletes it: its delete by name could hit the room of a meeting starting in that second. While it lives it is

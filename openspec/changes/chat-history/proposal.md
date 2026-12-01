@@ -64,7 +64,8 @@ the session that opened this change.
   recording: the user, 2026-11-26, after the trial showed that kind `egress` marks the room `activeRecording` and a
   hidden standard participant counts as an attendee in the dashboard. Its identity is `meet.chatStore` and its one
   attribute `openvidu.internal: meet`, which marks it as an internal service the OpenVidu analytics leave out, so the
-  dashboard does not show it at all; Meet recognizes it by identity, kind, `hidden` and that attribute: the user,
+  dashboard does not show it at all, and the LiveKit room its join may create carries the same mark in its metadata,
+  so the analytics leave that room out from its creation; Meet recognizes it by identity, kind, `hidden` and that attribute: the user,
   2026-12-01.
 - The saver is ensured when the media server room starts, on every standard participant's join, on its own departure
   while participants remain, and once at startup; replicas racing to join resolve by identity, with no lock: the user,
