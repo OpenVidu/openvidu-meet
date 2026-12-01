@@ -17,7 +17,7 @@ import {
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
-import { ParticipantService } from '../participant/participant.service';
+import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
 import { AssetsService } from '../../../../../shared/services/assets.service';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
@@ -88,11 +88,14 @@ export class ChatService {
 	private readonly messages = signal<ChatMessage[]>([]);
 	private readonly newMessages = signal(0);
 	private readonly nextPageToken = signal<string | undefined>(undefined);
+	private readonly loadingPage = signal(false);
 
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
 	/** How many messages arrived live, not loaded and not quiet, in the meeting so far. */
 	readonly newMessageCount = this.newMessages.asReadonly();
+	/** Whether a page of the history is loading, the first one included. */
+	readonly loadingHistory = this.loadingPage.asReadonly();
 	/** Whether the history holds messages older than the ones shown. */
 	readonly hasEarlierMessages = computed(() => this.nextPageToken() !== undefined);
 	/** The metadata of the meeting's LiveKit room, which carries the room config the meeting started with. */
@@ -107,7 +110,7 @@ export class ChatService {
 	 */
 	readonly savesChat = computed(() => parseMeetingSavesChat(this.metadata()));
 	/** Whether a participant who joins finds the saved messages, which `chat.history` `none` turns off. */
-	private readonly showsHistory = computed(
+	readonly showsHistory = computed(
 		() => this.savesChat() && parseMeetingChatHistory(this.metadata()) !== MeetChatHistory.NONE
 	);
 	/** When the meeting started, in server time. */
@@ -121,7 +124,8 @@ export class ChatService {
 	private held: ChatMessage[] = [];
 	private gap?: ConnectionGap;
 	private readingChat = false;
-	private loadingEarlier = false;
+	private noticedDifferentKeys = new Set<string>();
+	private joinNoticed = false;
 	/** Changes when the meeting ends, so an answer that arrives later is discarded. */
 	private epoch = 0;
 
@@ -144,6 +148,12 @@ export class ChatService {
 				void this.loadFirstPage();
 			}
 		});
+	});
+	private readonly differentKeyEffect = effect(() => {
+		const participants = this.participantService.differentKeyParticipants();
+		const canRead = this.uiConfig.chatPanelButtonSignal();
+
+		if (canRead) untracked(() => this.noticeDifferentKeys(participants));
 	});
 	private readonly unconfirmedLimitEffect = effect(() => {
 		if (!this.uiConfig.chatPanelButtonSignal() || !this.uiConfig.chatInputEnabledSignal()) {
@@ -259,16 +269,12 @@ export class ChatService {
 	async loadEarlier(): Promise<void> {
 		const token = this.nextPageToken();
 
-		if (token === undefined || this.loadingEarlier) return;
-
-		this.loadingEarlier = true;
+		if (token === undefined || this.loadingPage()) return;
 
 		try {
 			await this.prependPage(token);
 		} catch (error) {
 			this.log.w('Could not load earlier chat messages:', error);
-		} finally {
-			this.loadingEarlier = false;
 		}
 	}
 
@@ -314,6 +320,9 @@ export class ChatService {
 		this.messages.set([]);
 		this.newMessages.set(0);
 		this.nextPageToken.set(undefined);
+		this.loadingPage.set(false);
+		this.noticedDifferentKeys.clear();
+		this.joinNoticed = false;
 		this.held = [];
 		this.gap = undefined;
 		this.readingChat = false;
@@ -346,6 +355,23 @@ export class ChatService {
 		this.messages.update((shown) => [...shown, message]);
 
 		if (!quiet) this.newMessages.update((count) => count + 1);
+	}
+
+	/** Adds the notice of each participant who joined with another key, and one for all of those present at the join. */
+	private noticeDifferentKeys(participants: DifferentKeyParticipant[]) {
+		for (const { identity, presentAtJoin } of participants) {
+			if (this.noticedDifferentKeys.has(identity)) continue;
+
+			this.noticedDifferentKeys.add(identity);
+
+			if (presentAtJoin && this.joinNoticed) continue;
+
+			this.joinNoticed ||= presentAtJoin;
+			this.append(
+				{ isLocal: false, participantName: '', message: '', sentAt: Date.now(), notice: 'different-key' },
+				true
+			);
+		}
 	}
 
 	private receive(message: ChatMessage, forwarded: boolean) {
@@ -444,12 +470,19 @@ export class ChatService {
 	/** Puts a page of the history above the messages shown, unless the meeting ended while it loaded. */
 	private async prependPage(pageToken?: string) {
 		const epoch = this.epoch;
-		const { messages, next } = await this.fetchPage(pageToken);
 
-		if (epoch !== this.epoch) return;
+		this.loadingPage.set(true);
 
-		this.nextPageToken.set(next);
-		this.messages.update((shown) => [...this.notShown(messages, shown), ...shown]);
+		try {
+			const { messages, next } = await this.fetchPage(pageToken);
+
+			if (epoch !== this.epoch) return;
+
+			this.nextPageToken.set(next);
+			this.messages.update((shown) => [...this.notShown(messages, shown), ...shown]);
+		} finally {
+			if (epoch === this.epoch) this.loadingPage.set(false);
+		}
 	}
 
 	/** The messages stored since the panel last showed what `gap` holds, newest first. */

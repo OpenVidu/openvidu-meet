@@ -364,6 +364,44 @@ test.describe('E2EE E2E Tests', () => {
 			}
 		});
 
+		test('should add a notice with no name between the messages of those who share the key when someone joins with a different one', async ({
+			browser
+		}) => {
+			const accessUrl = await createE2eeRoom();
+			const [alice, bob, eve] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+
+			try {
+				await Promise.all([
+					openMeeting(alice, accessUrl, { e2eeKey: 'shared-key-123', name: 'Alice' }),
+					openMeeting(bob, accessUrl, { e2eeKey: 'shared-key-123', name: 'Bob' })
+				]);
+				await Promise.all([waitForRemoteStream(alice, 1), waitForRemoteStream(bob, 1)]);
+				await Promise.all([toggleChatPanel(alice), toggleChatPanel(bob)]);
+				await sendChatMessage(alice, 'hello');
+				await expectChatMessageCount(bob, 1);
+
+				await openMeeting(eve, accessUrl, { e2eeKey: 'another-key-456', name: 'Eve' });
+				await toggleChatPanel(eve);
+				const notice = bob.locator('#chat-container .chat-notice');
+				await expect(notice).toHaveCount(1);
+				await sendChatMessage(alice, 'hi');
+
+				await expect(
+					bob.locator('.messages-container > .message, .messages-container > .chat-notice')
+				).toHaveText([
+					/hello/,
+					/Chat notice.*Someone joined with a different encryption key\. You won't receive their messages and they won't see yours/,
+					/hi/
+				]);
+				await expect(notice).not.toContainText('Eve');
+				await expect(alice.locator('#chat-container .chat-notice')).toHaveCount(1);
+				await expect(eve.locator('#chat-container .message')).toHaveCount(0);
+				await expect(eve.locator('#chat-container .chat-notice')).toHaveCount(1);
+			} finally {
+				await Promise.all([alice.close(), bob.close(), eve.close()]);
+			}
+		});
+
 		test('should send the microphone without redundant audio', async ({ page }) => {
 			const accessUrl = await createE2eeRoom();
 

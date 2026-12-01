@@ -11,7 +11,7 @@ import { ChatSender } from '../../models/chat.model';
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
-import { ParticipantService } from '../participant/participant.service';
+import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
 import { ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
@@ -44,6 +44,7 @@ describe('ChatService', () => {
 	let sendText: jasmine.Spy;
 	let getRequest: jasmine.Spy;
 	let remoteParticipants: { identity: string; canReadChat: boolean }[];
+	const differentKey = signal<DifferentKeyParticipant[]>([]);
 	let stored: MeetChatHistoryMessage[];
 	let metadata: string;
 	let meetingSid: string;
@@ -86,6 +87,7 @@ describe('ChatService', () => {
 		notificationService.showNotification.and.returnValue(NOTICE_ID);
 		sendText = jasmine.createSpy('sendText').and.resolveTo();
 		remoteParticipants = [];
+		differentKey.set([]);
 		stored = [];
 		meetingSid = 'RM_1';
 		myIdentity = 'me';
@@ -116,6 +118,7 @@ describe('ChatService', () => {
 					provide: ParticipantService,
 					useValue: {
 						remoteParticipants: () => remoteParticipants,
+						differentKeyParticipants: differentKey,
 						sendText,
 						getMyName: () => 'Me',
 						getMyIdentity: () => myIdentity
@@ -255,6 +258,80 @@ describe('ChatService', () => {
 
 			expect(getRequest).not.toHaveBeenCalled();
 			expect(service.chatMessages()[0].messageId).toBeUndefined();
+		});
+
+		describe('different-key notices', () => {
+			const notices = () => service.chatMessages().filter(({ notice }) => notice);
+
+			const joinWithOtherKey = (identity: string, presentAtJoin = false) => {
+				differentKey.update((joined) => [...joined, { identity, presentAtJoin }]);
+				TestBed.tick();
+			};
+
+			it('adds one notice, with its time, after the messages shown when a participant joins with another key', () => {
+				const now = spyOn(Date, 'now');
+
+				now.and.returnValue(1_000);
+				service.addRemoteMessage('hello', alice);
+				now.and.returnValue(2_000);
+				joinWithOtherKey('eve');
+				now.and.returnValue(3_000);
+				service.addRemoteMessage('hi', alice);
+
+				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
+					'hello',
+					'different-key',
+					'hi'
+				]);
+				expect(notices()[0].sentAt).toBe(2_000);
+				expect(notices()[0].participantName).toBe('');
+			});
+
+			it('raises no new-message notice, sound or unread count', () => {
+				joinWithOtherKey('eve');
+
+				expect(notices().length).toBe(1);
+				expect(service.newMessageCount()).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('adds a notice for each participant who joins with another key, at each join', () => {
+				joinWithOtherKey('eve');
+				service.addRemoteMessage('between', alice);
+				joinWithOtherKey('mallory');
+
+				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
+					'different-key',
+					'between',
+					'different-key'
+				]);
+			});
+
+			it('adds a single notice for the participants who were already there when the local participant joined', () => {
+				joinWithOtherKey('eve', true);
+				joinWithOtherKey('mallory', true);
+
+				expect(notices().length).toBe(1);
+			});
+
+			it('adds no second notice when the same participant is seen again', () => {
+				joinWithOtherKey('eve');
+				differentKey.set([{ identity: 'eve', presentAtJoin: false }]);
+				TestBed.tick();
+
+				expect(notices().length).toBe(1);
+			});
+
+			it('forgets the notices of the meeting it clears, and adds them again in the next one', () => {
+				joinWithOtherKey('eve');
+
+				service.clear();
+				differentKey.set([]);
+				TestBed.tick();
+				joinWithOtherKey('eve');
+
+				expect(notices().length).toBe(1);
+			});
 		});
 
 		it('keeps a message that arrives before the chat appears and shows it quietly once it does', () => {
@@ -613,6 +690,56 @@ describe('ChatService', () => {
 					'internal-api/v1/meetings/room1/chat/messages?maxItems=20',
 					{ 'x-ov-skip-auth-recovery': 'true' }
 				);
+			});
+
+			it('says a page is loading from the request of the first one until it is shown or fails', async () => {
+				let answer!: (page: unknown) => void;
+				getRequest.and.returnValue(new Promise((resolve) => (answer = resolve)));
+
+				start(SAVES);
+				expect(service.loadingHistory()).toBeTrue();
+
+				answer({ items: [], pagination: { isTruncated: false, maxItems: 20 } });
+				await settle();
+				expect(service.loadingHistory()).toBeFalse();
+			});
+
+			it('stops saying a page is loading when it fails', async () => {
+				getRequest.and.rejectWith(new HttpErrorResponse({ status: 500 }));
+
+				start(SAVES);
+				expect(service.loadingHistory()).toBeTrue();
+
+				await settle();
+				expect(service.loadingHistory()).toBeFalse();
+			});
+
+			it('stops saying a page of earlier messages is loading when it cannot be loaded', async () => {
+				for (let i = 1; i <= 30; i++) store(saved(`message-${i}`, alice));
+
+				start(SAVES);
+				await settle();
+				getRequest.and.rejectWith(new HttpErrorResponse({ status: 500 }));
+
+				const loading = service.loadEarlier();
+				expect(service.loadingHistory()).toBeTrue();
+
+				await loading;
+				expect(service.loadingHistory()).toBeFalse();
+				expect(texts().length).toBe(20);
+			});
+
+			it('says a page of earlier messages is loading until it is shown', async () => {
+				for (let i = 1; i <= 30; i++) store(saved(`message-${i}`, alice));
+
+				start(SAVES);
+				await settle();
+
+				const loading = service.loadEarlier();
+				expect(service.loadingHistory()).toBeTrue();
+
+				await loading;
+				expect(service.loadingHistory()).toBeFalse();
 			});
 
 			it('loads earlier messages above the ones shown, 20 at a time, until the history ends', async () => {

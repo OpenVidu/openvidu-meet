@@ -216,11 +216,35 @@ export const expectFormerMemberLabelAt = async (page: Page, index: number, forme
 };
 
 /**
- * Asserts the chat shows exactly these meeting chips, in this order.
+ * Asserts the chat shows exactly these dividers between meetings, in this order.
  */
-export const expectMeetingChips = async (page: Page, chips: (string | RegExp)[]): Promise<void> => {
-	await expect(page.locator('.meeting-chip')).toHaveText(chips);
+export const expectMeetingDividers = async (page: Page, dividers: (string | RegExp)[]): Promise<void> => {
+	await expect(page.locator('.meeting-divider')).toHaveText(dividers);
 };
+
+/**
+ * Scrolls the message list of the chat to its top.
+ */
+export const scrollChatToTop = (page: Page): Promise<void> =>
+	page.locator('.messages-container').evaluate((list) => void (list.scrollTop = 0));
+
+/**
+ * Asserts the message list of the chat is at its end, which is where the newest message is.
+ */
+export const expectChatAtEnd = async (page: Page): Promise<void> => {
+	await expect
+		.poll(() =>
+			page
+				.locator('.messages-container')
+				.evaluate((list) => Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop))
+		)
+		.toBeLessThanOrEqual(3);
+};
+
+/**
+ * The button that offers the newest messages to a participant scrolled up in the chat.
+ */
+export const newChatMessagesButton = (page: Page) => page.locator('#chat-container .new-messages-button');
 
 /**
  * The unread count of the chat button, which is absent while nothing is unread.

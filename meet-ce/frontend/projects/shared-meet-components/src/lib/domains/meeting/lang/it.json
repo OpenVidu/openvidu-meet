@@ -81,18 +81,28 @@
 		"CHAT": {
 			"TITLE": "Chat",
 			"YOU": "Tu",
-			"SUBTITLE": "I messaggi verranno rimossi alla fine della riunione",
-			"NOT_SAVED": "I messaggi non vengono salvati e verranno rimossi alla fine della riunione",
+			"NOT_SAVED": "I messaggi vengono rimossi alla fine della riunione",
 			"ANONYMOUS": "Anonimo",
 			"FORMER_MEMBER": "Ex membro",
 			"TODAY": "Oggi",
 			"YESTERDAY": "Ieri",
-			"PLACEHOLDER": "Invia un messaggio...",
+			"PLACEHOLDER": "Invia un messaggio",
 			"SEND": "Invia",
-			"WRITE_DISABLED": "Non hai il permesso di inviare messaggi",
+			"WRITE_DISABLED": "Puoi leggere la chat, ma in questa stanza non hai il permesso di inviare messaggi.",
 			"MESSAGE_SENT_NOTIFICATION": "{name} messaggio inviato",
 			"OPEN_CHAT": "APRI",
-			"ENCRYPTION_KEY_MISMATCH": "Ci sono partecipanti connessi con una chiave di crittografia diversa. Non riceverai i loro messaggi."
+			"SAVED": "I messaggi di questa stanza verranno salvati",
+			"ENCRYPTED_TITLE": "Crittografia end-to-end.",
+			"ENCRYPTED_BODY": "Solo le persone di questa riunione possono leggere questi messaggi. Non vengono salvati quando termina.",
+			"LOADING_EARLIER": "Caricamento dei messaggi precedenti",
+			"EMPTY": "Ancora nessun messaggio",
+			"EMPTY_HINT": "Ciò che viene scritto qui sarà visto da chi si unirà più tardi.",
+			"NEW_MESSAGES": "{count, plural, one {# nuovo messaggio} other {# nuovi messaggi}}",
+			"SEND_HINT": "Premi Invio per inviare",
+			"NOTICE": "Avviso della chat",
+			"DIFFERENT_KEY": "Qualcuno è entrato con un'altra chiave di crittografia. Non riceverai i suoi messaggi e non vedrà i tuoi.",
+			"MEETING_OF": "Riunione del {date}",
+			"BACK": "Torna alla riunione"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Attività"

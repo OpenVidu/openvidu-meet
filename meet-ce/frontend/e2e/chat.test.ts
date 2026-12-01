@@ -12,7 +12,8 @@ import {
 	expectChatMessageTexts,
 	expectFirstMessageSender,
 	expectFormerMemberLabelAt,
-	expectMeetingChips,
+	expectChatAtEnd,
+	expectMeetingDividers,
 	expectNoChat,
 	expectNoUnreadChatMessages,
 	expectOwnChatMessageAt,
@@ -22,6 +23,8 @@ import {
 	recordChatAlerts,
 	recordDataChannelMessages,
 	sendChatMessage,
+	newChatMessagesButton,
+	scrollChatToTop,
 	toggleChatPanel,
 	trackChatHistoryRequests,
 	trackRoomMemberToken,
@@ -108,21 +111,23 @@ test.describe('Chat E2E Tests', () => {
 		await expectChatMessageCount(page, 0);
 	});
 
-	test('should auto-scroll when receiving new messages with chat panel open', async ({ browser }) => {
-		const senderName = `sender`;
-		const receiverName = `receiver`;
-		const { byName, removeAllParticipants } = await joinParticipants(browser, {
-			roomId,
-			accessUrl,
-			participants: [
-				{ name: receiverName, headless: false },
-				{ name: senderName, headless: true }
-			]
-		});
-		const senderPage = byName[senderName];
-		const receiverPage = byName[receiverName];
+	test.describe('Reading while messages arrive', () => {
+		const senderName = 'sender';
+		const receiverName = 'receiver';
 
-		try {
+		/** A receiver with the chat open, holding enough messages that its list scrolls. */
+		const joinWithLongChat = async (browser: Browser) => {
+			const joined = await joinParticipants(browser, {
+				roomId,
+				accessUrl,
+				participants: [
+					{ name: receiverName, headless: false },
+					{ name: senderName, headless: true }
+				]
+			});
+			const senderPage = joined.byName[senderName];
+			const receiverPage = joined.byName[receiverName];
+
 			await Promise.all([toggleChatPanel(receiverPage), toggleChatPanel(senderPage)]);
 
 			for (let i = 0; i < 45; i++) {
@@ -130,48 +135,62 @@ test.describe('Chat E2E Tests', () => {
 			}
 
 			await expectChatMessageCount(receiverPage, 45);
+			await expectChatAtEnd(receiverPage);
 
-			const scrollState = await receiverPage.evaluate(() => {
-				const container = document.querySelector('.messages-container') as HTMLElement | null;
+			return { senderPage, receiverPage, removeAllParticipants: joined.removeAllParticipants };
+		};
 
-				if (!container) {
-					return null;
-				}
+		test('should follow new messages at the end of the list and not offer the button', async ({ browser }) => {
+			const { senderPage, receiverPage, removeAllParticipants } = await joinWithLongChat(browser);
 
-				container.scrollTop = 0;
+			try {
+				await sendChatMessage(senderPage, 'newest-message');
 
-				return {
-					scrollTop: container.scrollTop,
-					scrollHeight: container.scrollHeight,
-					clientHeight: container.clientHeight
-				};
-			});
+				await expectChatMessageCount(receiverPage, 46);
+				await expectChatAtEnd(receiverPage);
+				await expect(newChatMessagesButton(receiverPage)).toHaveCount(0);
+			} finally {
+				await removeAllParticipants();
+			}
+		});
 
-			expect(scrollState).not.toBeNull();
-			expect(scrollState!.scrollHeight).toBeGreaterThan(scrollState!.clientHeight);
-			expect(scrollState!.scrollTop).toBe(0);
+		test('should keep the list where a participant scrolled up, count the new messages and show them from a button', async ({
+			browser
+		}) => {
+			const { senderPage, receiverPage, removeAllParticipants } = await joinWithLongChat(browser);
 
-			await sendChatMessage(senderPage, 'newest-message');
+			try {
+				await scrollChatToTop(receiverPage);
+				await sendChatMessage(senderPage, 'newest-message-1');
+				await sendChatMessage(senderPage, 'newest-message-2');
 
-			await expect
-				.poll(
-					async () => {
-						return await receiverPage.evaluate(() => {
-							const container = document.querySelector('.messages-container') as HTMLElement | null;
+				await expect(newChatMessagesButton(receiverPage)).toHaveText(/2 new messages/);
+				expect(await receiverPage.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
 
-							if (!container) {
-								return Number.POSITIVE_INFINITY;
-							}
+				await newChatMessagesButton(receiverPage).click();
 
-							return Math.abs(container.scrollHeight - container.clientHeight - container.scrollTop);
-						});
-					},
-					{ timeout: 8_000 }
-				)
-				.toBeLessThanOrEqual(3);
-		} finally {
-			await removeAllParticipants();
-		}
+				await expectChatAtEnd(receiverPage);
+				await expect(newChatMessagesButton(receiverPage)).toHaveCount(0);
+				await expect(receiverPage.getByText('newest-message-2', { exact: true })).toBeInViewport();
+			} finally {
+				await removeAllParticipants();
+			}
+		});
+
+		test('should scroll to the message a participant sends while scrolled up', async ({ browser }) => {
+			const { receiverPage, removeAllParticipants } = await joinWithLongChat(browser);
+
+			try {
+				await scrollChatToTop(receiverPage);
+				await sendChatMessage(receiverPage, 'hello');
+
+				await expectChatAtEnd(receiverPage);
+				await expect(receiverPage.getByText('hello', { exact: true })).toBeInViewport();
+				await expect(newChatMessagesButton(receiverPage)).toHaveCount(0);
+			} finally {
+				await removeAllParticipants();
+			}
+		});
 	});
 
 	test('should send an URL message and render it as link', async ({ page }) => {
@@ -331,7 +350,7 @@ test.describe('Chat E2E Tests', () => {
 			return [first, second] as const;
 		};
 
-		test('should say in the panel of a room that does not save its chat that messages are removed at the end of the meeting, and not in the panel of one that does', async ({
+		test('should say in the panel of a room that does not save its chat that messages are removed when the meeting ends, and in the one of a room that does that they will be saved', async ({
 			browser
 		}) => {
 			const unsaved = await createUnsavedRoom();
@@ -340,10 +359,52 @@ test.describe('Chat E2E Tests', () => {
 
 			await Promise.all([toggleChatPanel(saving.page), toggleChatPanel(notSaving.page)]);
 
-			await expect(notSaving.page.locator('#chat-container .text-info')).toHaveText(
-				/removed at the end of the meeting/i
+			await expect(notSaving.page.locator('#chat-container .storage-notice')).toContainText(
+				'Messages are removed when the meeting ends'
 			);
-			await expect(saving.page.locator('#chat-container .text-info')).toHaveCount(0);
+			await expect(saving.page.locator('#chat-container .storage-notice')).toContainText(
+				'Messages in this room will be saved'
+			);
+		});
+
+		test('should say there are no messages yet, and who will see what is written, in the panel of a room that saves its chat', async ({
+			browser
+		}) => {
+			const alice = await join(browser, accessUrl, 'alice', { history: true });
+			await alice.historyLoaded;
+			await toggleChatPanel(alice.page);
+
+			await expect(alice.page.locator('#chat-container .empty-title')).toHaveText('No messages yet');
+			await expect(alice.page.locator('#chat-container .empty-hint')).toHaveText(
+				'What is written here will be seen by people who join later'
+			);
+		});
+
+		test('should not offer an empty panel to a room that does not save its chat', async ({ browser }) => {
+			const unsaved = await createUnsavedRoom();
+			const alice = await join(browser, unsaved.accessUrl, 'alice');
+			await toggleChatPanel(alice.page);
+
+			await expect(alice.page.locator('#chat-container .empty-state')).toHaveCount(0);
+		});
+
+		test('should show the back arrow, in place of the close button, of a chat that takes the width of a phone', async ({
+			browser
+		}) => {
+			const alice = await join(browser, accessUrl, 'alice');
+			await alice.page.setViewportSize({ width: 390, height: 844 });
+			await alice.page.locator('.fab-menu-trigger').click();
+			await alice.page.locator('.panel-menu-item', { hasText: 'chat' }).click();
+
+			const panel = alice.page.locator('#chat-container');
+			await expect(panel.locator('.panel-back-button')).toBeVisible();
+			await expect(panel.locator('.panel-close-button')).toBeHidden();
+			expect((await panel.boundingBox())!.width).toBeGreaterThanOrEqual(390 - 16 - 1);
+
+			await panel.locator('.panel-back-button').click();
+
+			await expect(panel).toHaveCount(0);
+			await expect(alice.page.locator('#layout-container')).toBeVisible();
 		});
 
 		test('should show a late joiner the messages sent before they entered', async ({ browser }) => {
@@ -414,7 +475,6 @@ test.describe('Chat E2E Tests', () => {
 			await toggleChatPanel(carol.page);
 			await expectChatMessageTexts(carol.page, texts.slice(10));
 
-			const list = carol.page.locator('.messages-container');
 			const anchor = carol.page.getByText('message-11', { exact: true });
 			const distanceFromTop = () =>
 				anchor.evaluate((element) => {
@@ -427,11 +487,13 @@ test.describe('Chat E2E Tests', () => {
 				await pageHeld;
 				await route.continue();
 			});
-			await list.evaluate((element) => (element.scrollTop = 0));
+			await scrollChatToTop(carol.page);
+			await expect(carol.page.locator('#chat-container .loading-earlier')).toHaveText('Loading earlier messages');
 			const before = await distanceFromTop();
 
 			releasePage();
 			await expectChatMessageTexts(carol.page, texts);
+			await expect(carol.page.locator('#chat-container .loading-earlier')).toHaveCount(0);
 			await expect.poll(async () => Math.abs((await distanceFromTop()) - before)).toBeLessThanOrEqual(2);
 		});
 
@@ -701,7 +763,7 @@ test.describe('Chat E2E Tests', () => {
 				await waitForChatStored(room.roomId, reader.roomMemberToken, texts);
 			};
 
-			test('should show a participant who joins no earlier messages, and not say they are removed', async ({
+			test('should show a participant who joins no earlier messages, and say that messages will be saved', async ({
 				browser
 			}) => {
 				const room = await createHistoryRoom(MeetChatHistory.NONE);
@@ -720,8 +782,21 @@ test.describe('Chat E2E Tests', () => {
 				await sendChatMessage(alice.page, 'after');
 
 				await expectChatMessageTexts(carol.page, ['after']);
-				await expect(carol.page.locator('#chat-container .text-info')).toHaveCount(0);
+				await expect(carol.page.locator('#chat-container .storage-notice')).toContainText(
+					'Messages in this room will be saved'
+				);
 				expect(historyRequests()).toBe(0);
+			});
+
+			test('should say there are no messages yet and nothing about who will see what is written, with none', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.NONE);
+				const alice = await join(browser, room.accessUrl, 'alice');
+				await toggleChatPanel(alice.page);
+
+				await expect(alice.page.locator('#chat-container .empty-title')).toHaveText('No messages yet');
+				await expect(alice.page.locator('#chat-container .empty-hint')).toHaveCount(0);
 			});
 
 			test('should load no history and show a message sent during a connection loss at most once, with none', async ({
@@ -824,7 +899,7 @@ test.describe('Chat E2E Tests', () => {
 				});
 			}
 
-			test("should show the messages of an earlier meeting above the current meeting's, each under a chip", async ({
+			test("should show the messages of an earlier meeting above the current meeting's, each under a divider", async ({
 				browser
 			}) => {
 				const room = await createHistoryRoom(MeetChatHistory.ALL_MEETINGS);
@@ -845,7 +920,7 @@ test.describe('Chat E2E Tests', () => {
 				await toggleChatPanel(carol.page);
 
 				await expectChatMessageTexts(carol.page, ['hello', 'hi']);
-				await expectMeetingChips(carol.page, [/^Today \u00b7 \d{2}:\d{2}$/, /^Today \u00b7 \d{2}:\d{2}$/]);
+				await expectMeetingDividers(carol.page, [/^Today \u00b7 \d{2}:\d{2}$/, /^Today \u00b7 \d{2}:\d{2}$/]);
 			});
 
 			test('should put the date of an earlier meeting over its messages and "Today" over the current meeting\'s', async ({
@@ -892,7 +967,7 @@ test.describe('Chat E2E Tests', () => {
 				await toggleChatPanel(carol.page);
 
 				await expectChatMessageTexts(carol.page, ['hello', 'hi']);
-				await expectMeetingChips(carol.page, [date, 'Today']);
+				await expectMeetingDividers(carol.page, [`Meeting of ${date}`, 'Today']);
 			});
 
 			test('should show the messages of a member removed from the room after an earlier meeting as those of a former member', async ({
@@ -954,7 +1029,9 @@ test.describe('Chat E2E Tests', () => {
 
 			const carol = await join(browser, encrypted.accessUrl, 'carol', { e2eeKey });
 			await toggleChatPanel(carol.page);
-			await expect(carol.page.locator('#chat-container .text-info')).toHaveText(/not saved/i);
+			await expect(carol.page.locator('#chat-container .encrypted-notice')).toContainText(
+				'They are not saved when it ends'
+			);
 			await sendChatMessage(alice.page, 'after');
 
 			await expectChatMessageTexts(carol.page, ['after']);

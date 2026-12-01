@@ -1,93 +1,147 @@
 <div class="panel-container" id="chat-container">
 	<div class="panel-header-container">
+		@if (coversMeeting()) {
+			<button
+				class="panel-back-button"
+				mat-icon-button
+				matTooltip="{{ 'PANEL.CHAT.BACK' | translate }}"
+				(click)="close()"
+			>
+				<mat-icon>arrow_back</mat-icon>
+			</button>
+		}
 		<h3 class="panel-title">{{ 'PANEL.CHAT.TITLE' | translate }}</h3>
-		<button
-			class="panel-close-button"
-			mat-icon-button
-			matTooltip="{{ 'PANEL.CLOSE' | translate }}"
-			(click)="close()"
-		>
-			<mat-icon>close</mat-icon>
-		</button>
+		@if (!coversMeeting()) {
+			<button
+				class="panel-close-button"
+				mat-icon-button
+				matTooltip="{{ 'PANEL.CLOSE' | translate }}"
+				(click)="close()"
+			>
+				<mat-icon>close</mat-icon>
+			</button>
+		}
 	</div>
 
-	@if (hasEncryptionKeyMismatch()) {
-		<div class="encryption-warning">
-			<mat-icon>warning</mat-icon>
-			<p>{{ 'PANEL.CHAT.ENCRYPTION_KEY_MISMATCH' | translate }}</p>
-		</div>
-	}
-
 	@if (isEncrypted()) {
-		<div class="text-container">
-			<p class="text-info">{{ 'PANEL.CHAT.NOT_SAVED' | translate }}</p>
-		</div>
-	} @else if (!savesChat()) {
-		<div class="text-container">
-			<p class="text-info">{{ 'PANEL.CHAT.SUBTITLE' | translate }}</p>
-		</div>
+		<p class="encrypted-notice">
+			<mat-icon>verified_user</mat-icon>
+			<span>
+				<strong>{{ 'PANEL.CHAT.ENCRYPTED_TITLE' | translate }}</strong>
+				{{ 'PANEL.CHAT.ENCRYPTED_BODY' | translate }}
+			</span>
+		</p>
+	} @else if (savesChat()) {
+		<p class="storage-notice">
+			<mat-icon>history</mat-icon>
+			{{ 'PANEL.CHAT.SAVED' | translate }}
+		</p>
+	} @else {
+		<p class="storage-notice">
+			<mat-icon>schedule</mat-icon>
+			{{ 'PANEL.CHAT.NOT_SAVED' | translate }}
+		</p>
 	}
 
-	<div class="messages-container" #chatScroll (scroll)="onScroll()">
-		@for (row of rows(); track row.message) {
-			@let data = row.message;
-			@if (row.chip) {
-				<div class="meeting-chip">
-					<span>{{ row.chip }}</span>
+	<div class="messages-area">
+		<div class="messages-container" #chatScroll (scroll)="onScroll()">
+			@if (loadingEarlier()) {
+				<p class="loading-earlier" role="status">
+					<mat-spinner [diameter]="16" />
+					{{ 'PANEL.CHAT.LOADING_EARLIER' | translate }}
+				</p>
+			}
+			@if (isEmpty()) {
+				<div class="empty-state">
+					<mat-icon>chat_bubble_outline</mat-icon>
+					<p class="empty-title">{{ 'PANEL.CHAT.EMPTY' | translate }}</p>
+					@if (showsHistory()) {
+						<p class="empty-hint">{{ 'PANEL.CHAT.EMPTY_HINT' | translate }}</p>
+					}
 				</div>
 			}
-			<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
-				@if (!data.isLocal) {
-					<ov-participant-avatar
-						class="message-avatar"
-						variant="panel"
-						[nickname]="data.participantName"
-						[color]="avatarColor(data)"
-					/>
+			@for (row of rows(); track row.message) {
+				@let data = row.message;
+				@if (row.divider) {
+					<div class="meeting-divider" role="separator">
+						<span>{{ row.divider }}</span>
+					</div>
 				}
-				<div class="msg-detail">
-					<div class="participant-name-container">
-						<p>
-							{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
-							<span class="message-time">&middot; {{ data.sentAt | date: 'HH:mm' }}</span>
-							@if (data.anonymous && !data.isLocal) {
-								<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
-							}
-							@if (data.formerMember) {
-								<span class="former-member-label">{{ 'PANEL.CHAT.FORMER_MEMBER' | translate }}</span>
-							}
-						</p>
+				@if (data.notice) {
+					<div class="chat-notice" role="status">
+						<span class="chat-notice-title">
+							<mat-icon>error_outline</mat-icon>
+							{{ 'PANEL.CHAT.NOTICE' | translate }} &middot; {{ data.sentAt | date: 'HH:mm' }}
+						</span>
+						<p>{{ 'PANEL.CHAT.DIFFERENT_KEY' | translate }}</p>
 					</div>
-					<div class="chat-message">
-						<p [innerHTML]="data.message | linkify"></p>
+				} @else {
+					<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
+						@if (!data.isLocal) {
+							<ov-participant-avatar
+								class="message-avatar"
+								variant="panel"
+								[nickname]="data.participantName"
+								[color]="avatarColor(data)"
+							/>
+						}
+						<div class="msg-detail">
+							<div class="participant-name-container">
+								<p>
+									{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
+									<span class="message-time">&middot; {{ data.sentAt | date: 'HH:mm' }}</span>
+									@if (data.anonymous && !data.isLocal) {
+										<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
+									}
+									@if (data.formerMember) {
+										<span class="former-member-label">{{
+											'PANEL.CHAT.FORMER_MEMBER' | translate
+										}}</span>
+									}
+								</p>
+							</div>
+							<div class="chat-message">
+								<p [innerHTML]="data.message | linkify"></p>
+							</div>
+						</div>
 					</div>
-				</div>
-			</div>
+				}
+			}
+		</div>
+		@if (newMessagesBelow() > 0) {
+			<button class="new-messages-button" type="button" (click)="showNewMessages()">
+				{{ 'PANEL.CHAT.NEW_MESSAGES' | translate: { count: newMessagesBelow() } }}
+				<mat-icon>arrow_downward</mat-icon>
+			</button>
 		}
 	</div>
 
 	@if (canWrite()) {
-		<div class="input-container">
-			<textarea
-				#chatInput
-				[attr.maxlength]="maxMessageLength"
-				rows="4"
-				placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
-				autocomplete="off"
-				(keypress)="eventKeyPress($event)"
-				[ngModel]="message()"
-				(ngModelChange)="message.set($event)"
-				id="chat-input"
-				[class.vertical-align]="!message()"
-			></textarea>
-			<button
-				mat-icon-button
-				id="send-btn"
-				(click)="sendMessage()"
-				matTooltip="{{ 'PANEL.CHAT.SEND' | translate }}"
-			>
-				<mat-icon>send</mat-icon>
-			</button>
+		<div class="composer">
+			<div class="input-container">
+				<textarea
+					#chatInput
+					[attr.maxlength]="maxMessageLength"
+					rows="2"
+					placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
+					autocomplete="off"
+					(keypress)="eventKeyPress($event)"
+					[ngModel]="message()"
+					(ngModelChange)="message.set($event)"
+					id="chat-input"
+				></textarea>
+				<button
+					mat-icon-button
+					id="send-btn"
+					(click)="sendMessage()"
+					matTooltip="{{ 'PANEL.CHAT.SEND' | translate }}"
+				>
+					<mat-icon>send</mat-icon>
+				</button>
+			</div>
+			@if (!coversMeeting()) {
+				<p class="send-hint">{{ 'PANEL.CHAT.SEND_HINT' | translate }}</p>
+			}
 		</div>
 	} @else {
 		<div class="read-only-notice" id="chat-read-only-notice">

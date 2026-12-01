@@ -1,6 +1,8 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { SidenavMode } from '../../../models/layout/layout.model';
+import { PanelType } from '../../../models/panel.model';
 import { ChatMessage } from '../../../models/chat.model';
 import { ChatService } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
@@ -24,6 +26,11 @@ describe('ChatPanelComponent', () => {
 	let fixture: ComponentFixture<ChatPanelComponent>;
 	let messages: WritableSignal<ChatMessage[]>;
 	let savesChat: WritableSignal<boolean>;
+	let showsHistory: WritableSignal<boolean>;
+	let loadingHistory: WritableSignal<boolean>;
+	let canWrite: WritableSignal<boolean>;
+	let sidenavMode: WritableSignal<SidenavMode>;
+	let togglePanel: jasmine.Spy;
 	let encrypted: boolean;
 	let remoteParticipants: { identity: string; colorProfile: string }[];
 	let loadEarlier: jasmine.Spy;
@@ -45,6 +52,11 @@ describe('ChatPanelComponent', () => {
 	beforeEach(() => {
 		messages = signal([]);
 		savesChat = signal(false);
+		showsHistory = signal(true);
+		loadingHistory = signal(false);
+		canWrite = signal(true);
+		sidenavMode = signal(SidenavMode.SIDE);
+		togglePanel = jasmine.createSpy('togglePanel');
 		encrypted = false;
 		remoteParticipants = [];
 		loadEarlier = jasmine.createSpy('loadEarlier').and.resolveTo();
@@ -55,18 +67,28 @@ describe('ChatPanelComponent', () => {
 				provideZonelessChangeDetection(),
 				{
 					provide: TranslateService,
-					useValue: { translate: (key: string) => key, translationsLoaded: signal(0), locale: 'en' }
+					useValue: {
+						translate: (key: string, params?: Record<string, unknown>) =>
+							params ? `${key} ${Object.values(params).join(' ')}` : key,
+						translationsLoaded: signal(0),
+						locale: 'en'
+					}
 				},
 				{
 					provide: ChatService,
 					useValue: {
 						chatMessages: messages,
 						savesChat,
+						showsHistory,
+						loadingHistory,
 						loadEarlier,
 						meetingStartDate: () => currentMeetingStart
 					}
 				},
-				{ provide: PanelService, useValue: { isChatPanelOpened: () => true, togglePanel: () => {} } },
+				{
+					provide: PanelService,
+					useValue: { isChatPanelOpened: () => true, togglePanel, sidenavMode }
+				},
 				{
 					provide: E2eeService,
 					useValue: {
@@ -78,11 +100,10 @@ describe('ChatPanelComponent', () => {
 				{
 					provide: ParticipantService,
 					useValue: {
-						hasRemoteEncryptionErrorsSignal: () => false,
 						remoteParticipants: () => remoteParticipants
 					}
 				},
-				{ provide: MeetingUiConfigService, useValue: { chatInputEnabledSignal: signal(true) } }
+				{ provide: MeetingUiConfigService, useValue: { chatInputEnabledSignal: canWrite } }
 			]
 		});
 	});
@@ -156,36 +177,163 @@ describe('ChatPanelComponent', () => {
 			expect(colors).toEqual(['rgb(1, 2, 3)', 'rgb(213, 218, 224)']);
 		});
 
-		it('says that messages are not saved in an encrypted room', async () => {
-			encrypted = true;
-			create();
-			await render();
-
-			expect(element('.text-info').textContent).toContain('PANEL.CHAT.NOT_SAVED');
-			expect(element('.text-info').textContent).not.toContain('PANEL.CHAT.SUBTITLE');
-		});
-
 		it('says that messages are removed at the end of a meeting that does not save them', async () => {
 			create();
 			await render();
 
-			expect(element('.text-info').textContent).toContain('PANEL.CHAT.SUBTITLE');
+			expect(element('.storage-notice').textContent).toContain('PANEL.CHAT.NOT_SAVED');
+			expect(element('.storage-notice').textContent).not.toContain('PANEL.CHAT.SAVED');
 		});
 
-		it('says nothing about the end of the meeting when it saves the messages', async () => {
+		it('says that messages will be saved in a meeting that saves them, whatever its history', async () => {
+			savesChat.set(true);
+			showsHistory.set(false);
+			create();
+			await render();
+
+			expect(element('.storage-notice').textContent).toContain('PANEL.CHAT.SAVED');
+			expect(element('.storage-notice').textContent).not.toContain('PANEL.CHAT.NOT_SAVED');
+		});
+
+		it('shows the end-to-end encryption notice, and no other, in an encrypted meeting', async () => {
+			encrypted = true;
+			create();
+			await render();
+
+			expect(element('.encrypted-notice').textContent).toContain('PANEL.CHAT.ENCRYPTED_TITLE');
+			expect(element('.encrypted-notice').textContent).toContain('PANEL.CHAT.ENCRYPTED_BODY');
+			expect(element('.storage-notice')).toBeNull();
+		});
+
+		it('shows a different-key notice among the messages, with its time, apart from the messages', async () => {
+			messages.set([
+				message('hello'),
+				message('', { participantName: '', sentAt: at(17, 41), notice: 'different-key' }),
+				message('hi')
+			]);
+			create();
+			await render();
+
+			const rows = [...container().children].map((row) => row.className);
+
+			expect(rows).toEqual(['message left', 'chat-notice', 'message left']);
+			expect(element('.chat-notice').textContent!.replace(/\s+/g, ' ')).toContain(
+				'PANEL.CHAT.NOTICE \u00b7 17:41'
+			);
+			expect(element('.chat-notice').textContent).toContain('PANEL.CHAT.DIFFERENT_KEY');
+		});
+
+		it('shows the send hint under the input of a participant who can write', async () => {
+			create();
+			await render();
+
+			expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
+		});
+
+		it('shows the send hint only while the panel sits beside the meeting', async () => {
+			sidenavMode.set(SidenavMode.OVER);
+			create();
+			await render();
+
+			expect(element('.send-hint')).toBeNull();
+
+			sidenavMode.set(SidenavMode.SIDE);
+			await render();
+
+			expect(element('.send-hint')).not.toBeNull();
+		});
+
+		it('shows the read-only notice, and no input, to a participant who cannot write', async () => {
+			canWrite.set(false);
+			create();
+			await render();
+
+			expect(element('#chat-read-only-notice').textContent).toContain('PANEL.CHAT.WRITE_DISABLED');
+			expect(element('#chat-input')).toBeNull();
+			expect(element('.send-hint')).toBeNull();
+		});
+	});
+
+	describe('header', () => {
+		it('offers the close button while the panel sits beside the meeting', async () => {
+			create();
+			await render();
+
+			expect(element('.panel-back-button')).toBeNull();
+
+			element('.panel-close-button').click();
+
+			expect(togglePanel).toHaveBeenCalledOnceWith(PanelType.CHAT);
+		});
+
+		it('offers a back arrow, in place of the close button, while the panel covers the meeting', async () => {
+			sidenavMode.set(SidenavMode.OVER);
+			create();
+			await render();
+
+			expect(element('.panel-close-button')).toBeNull();
+
+			element('.panel-back-button').click();
+
+			expect(togglePanel).toHaveBeenCalledOnceWith(PanelType.CHAT);
+		});
+	});
+
+	describe('loading and empty states', () => {
+		it('says earlier messages are loading above the messages shown, and not once they are', async () => {
+			messages.set([message('hi')]);
+			loadingHistory.set(true);
+			create();
+			await render();
+
+			expect(container().firstElementChild!.textContent).toContain('PANEL.CHAT.LOADING_EARLIER');
+
+			loadingHistory.set(false);
+			await render();
+
+			expect(element('.loading-earlier')).toBeNull();
+		});
+
+		it('says no messages yet, and who will see what is written, in a meeting that saves its chat', async () => {
 			savesChat.set(true);
 			create();
 			await render();
 
-			expect(element('.text-info')).toBeNull();
+			expect(element('.empty-title').textContent).toContain('PANEL.CHAT.EMPTY');
+			expect(element('.empty-hint').textContent).toContain('PANEL.CHAT.EMPTY_HINT');
+		});
+
+		it('says nothing about who will see what is written when the meeting shows no history', async () => {
+			savesChat.set(true);
+			showsHistory.set(false);
+			create();
+			await render();
+
+			expect(element('.empty-title')).not.toBeNull();
+			expect(element('.empty-hint')).toBeNull();
+		});
+
+		it('shows no empty state while the first page loads, nor in a meeting that does not save its chat', async () => {
+			savesChat.set(true);
+			loadingHistory.set(true);
+			create();
+			await render();
+
+			expect(element('.empty-state')).toBeNull();
+
+			savesChat.set(false);
+			loadingHistory.set(false);
+			await render();
+
+			expect(element('.empty-state')).toBeNull();
 		});
 	});
 
 	describe('meetings and former members', () => {
 		const earlier = (id: string, start: number) => ({ meeting: { id, startDate: start } });
-		const chips = () =>
-			[...fixture.nativeElement.querySelectorAll('.meeting-chip')].map((chip) =>
-				(chip as HTMLElement).textContent!.trim()
+		const dividers = () =>
+			[...fixture.nativeElement.querySelectorAll('.meeting-divider')].map((divider) =>
+				(divider as HTMLElement).textContent!.trim()
 			);
 
 		beforeEach(() => {
@@ -193,7 +341,7 @@ describe('ChatPanelComponent', () => {
 			jasmine.clock().mockDate(new Date(at(17, 40)));
 		});
 
-		it('puts the date of an earlier meeting and "Today" over the messages of each, once per meeting', async () => {
+		it('puts a divider with the date of an earlier meeting and "Today" over the messages of each, once per meeting', async () => {
 			messages.set([
 				message('hello', earlier('RM_0', new Date(2026, 10, 11, 10, 0).getTime())),
 				message('hello again', earlier('RM_0', new Date(2026, 10, 11, 10, 0).getTime())),
@@ -203,18 +351,18 @@ describe('ChatPanelComponent', () => {
 			create();
 			await render();
 
-			expect(chips()).toEqual(['Nov 11', 'PANEL.CHAT.TODAY']);
-			expect(fixture.nativeElement.querySelector('.meeting-chip + .message .chat-message').textContent).toContain(
-				'hello'
-			);
+			expect(dividers()).toEqual(['PANEL.CHAT.MEETING_OF Nov 11', 'PANEL.CHAT.TODAY']);
+			expect(
+				fixture.nativeElement.querySelector('.meeting-divider + .message .chat-message').textContent
+			).toContain('hello');
 		});
 
-		it('adds the start time to the chips of two meetings that started the same day', async () => {
+		it('adds the start time to the dividers of two meetings that started the same day', async () => {
 			messages.set([message('hello', earlier('RM_0', at(10, 0))), message('hi')]);
 			create();
 			await render();
 
-			expect(chips()).toEqual(['PANEL.CHAT.TODAY \u00b7 10:00', 'PANEL.CHAT.TODAY \u00b7 16:30']);
+			expect(dividers()).toEqual(['PANEL.CHAT.TODAY \u00b7 10:00', 'PANEL.CHAT.TODAY \u00b7 16:30']);
 		});
 
 		it('reads "Yesterday", and adds the year to a date that is not of this year', async () => {
@@ -226,15 +374,19 @@ describe('ChatPanelComponent', () => {
 			create();
 			await render();
 
-			expect(chips()).toEqual(['Nov 11, 2025', 'PANEL.CHAT.YESTERDAY', 'PANEL.CHAT.TODAY']);
+			expect(dividers()).toEqual([
+				'PANEL.CHAT.MEETING_OF Nov 11, 2025',
+				'PANEL.CHAT.YESTERDAY',
+				'PANEL.CHAT.TODAY'
+			]);
 		});
 
-		it('shows no chip when only the current meeting is shown', async () => {
+		it('shows no divider when only the current meeting is shown', async () => {
 			messages.set([message('hi'), message('hi again')]);
 			create();
 			await render();
 
-			expect(chips()).toEqual([]);
+			expect(dividers()).toEqual([]);
 		});
 
 		it('labels the messages of a sender who is no longer a member, and not the others', async () => {
@@ -297,15 +449,63 @@ describe('ChatPanelComponent', () => {
 			expect(top('message-20')).toBeCloseTo(before, 0);
 		});
 
-		it('scrolls to the bottom when a message is added after the last one', async () => {
-			container().scrollTop = 0;
+		const atBottom = () => container().scrollTop + container().clientHeight >= container().scrollHeight - 1;
+		const newMessagesButton = () => element('.new-messages-button');
 
+		it('follows the conversation, with no new-messages button, while the participant is at the end', async () => {
 			messages.update((shown) => [...shown, message('message-31')]);
 			await render();
 
-			expect(container().scrollTop + container().clientHeight).toBeGreaterThanOrEqual(
-				container().scrollHeight - 1
-			);
+			expect(atBottom()).toBeTrue();
+			expect(newMessagesButton()).toBeNull();
+		});
+
+		it('keeps the list where the participant scrolled when others write, counts their messages and shows the newest ones on request', async () => {
+			container().scrollTop = 0;
+
+			messages.update((shown) => [...shown, message('message-31'), message('message-32')]);
+			await render();
+
+			expect(container().scrollTop).toBe(0);
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 2');
+
+			newMessagesButton().click();
+			await render();
+
+			expect(atBottom()).toBeTrue();
+			expect(newMessagesButton()).toBeNull();
+		});
+
+		it('removes the new-messages button when the participant scrolls to the end', async () => {
+			container().scrollTop = 0;
+			messages.update((shown) => [...shown, message('message-31')]);
+			await render();
+
+			container().scrollTop = container().scrollHeight;
+			container().dispatchEvent(new Event('scroll'));
+			await render();
+
+			expect(newMessagesButton()).toBeNull();
+		});
+
+		it('scrolls to the end for a message the participant sends, with no new-messages button', async () => {
+			container().scrollTop = 0;
+
+			messages.update((shown) => [...shown, message('hello', { isLocal: true })]);
+			await render();
+
+			expect(atBottom()).toBeTrue();
+			expect(newMessagesButton()).toBeNull();
+		});
+
+		it('does not count a notice as a new message, nor moves the list for it', async () => {
+			container().scrollTop = 0;
+
+			messages.update((shown) => [...shown, message('', { notice: 'different-key' })]);
+			await render();
+
+			expect(container().scrollTop).toBe(0);
+			expect(newMessagesButton()).toBeNull();
 		});
 
 		it('stays where the participant scrolled right after the panel opened', () => {

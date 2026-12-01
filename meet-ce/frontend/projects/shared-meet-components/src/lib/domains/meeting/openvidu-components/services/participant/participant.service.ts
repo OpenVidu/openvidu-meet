@@ -9,6 +9,27 @@ import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.servic
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { MeetStorageService } from '../../../../../shared/services/storage.service';
 
+/** Name shown for a participant whose name could not be decrypted. */
+const MASKED_PARTICIPANT_NAME = '******';
+
+/** Whether a name can be an encrypted one; a name that cannot is a plain name. */
+const isBase64 = (text: string): boolean => {
+	try {
+		atob(text);
+
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** A remote participant who joined with another encryption key. */
+export interface DifferentKeyParticipant {
+	identity: string;
+	/** Whether the participant was already in the meeting when the local participant joined. */
+	presentAtJoin: boolean;
+}
+
 @Service()
 export class ParticipantService {
 	private readonly meetingLiveKitService = inject(MeetingLiveKitService);
@@ -35,14 +56,23 @@ export class ParticipantService {
 	 */
 	remoteParticipants: Signal<ParticipantModel[]>;
 	private _remoteParticipants: WritableSignal<ParticipantModel[]> = signal<ParticipantModel[]>([]);
+	/** The identities of the remote participants already in the meeting when the local one joined; unknown until then. */
+	private readonly presentAtJoin = signal<ReadonlySet<string> | undefined>(undefined);
 	private readonly participants = computed(() => {
 		const local = this._localParticipant();
 		return local ? [local, ...this._remoteParticipants()] : this._remoteParticipants();
 	});
 	readonly totalParticipantsSignal = computed(() => this.participants().length);
-	readonly hasRemoteEncryptionErrorsSignal = computed(() =>
-		this._remoteParticipants().some((participant) => participant.hasEncryptionError)
-	);
+	/** The remote participants whose name could not be decrypted, so they joined with another key. */
+	readonly differentKeyParticipants = computed<DifferentKeyParticipant[]>(() => {
+		const present = this.presentAtJoin();
+
+		return present
+			? this._remoteParticipants()
+					.filter((participant) => participant.isNameUndecryptable)
+					.map(({ identity }) => ({ identity, presentAtJoin: present.has(identity) }))
+			: [];
+	});
 	/**
 	 * The participants with a raised hand, the local one included, in the order they raised it. Every
 	 * client derives it from the same server-written attribute, so the queue reads the same everywhere.
@@ -80,6 +110,7 @@ export class ParticipantService {
 	clear(): void {
 		this._localParticipant.set(undefined);
 		this._remoteParticipants.set([]);
+		this.presentAtJoin.set(undefined);
 		this.streamLayoutService.clearAllViewState();
 	}
 
@@ -100,6 +131,11 @@ export class ParticipantService {
 	 */
 	async connect(): Promise<void> {
 		await this.meetingLiveKitService.connect();
+		this.presentAtJoin.set(
+			new Set(
+				[...this.meetingLiveKitService.getRoom().remoteParticipants.values()].map(({ identity }) => identity)
+			)
+		);
 		this.setLocalParticipant(this.meetingLiveKitService.getRoom().localParticipant);
 
 		const localParticipant = this._localParticipant();
@@ -373,11 +409,13 @@ export class ParticipantService {
 		}
 
 		try {
-			const decryptedName = await this.e2eeService.decryptOrMask(originalName, participant.identity);
-			// setDecryptedName updates a signal — propagates reactively, no explicit update needed.
-			participant.setDecryptedName(decryptedName);
+			participant.setDecryptedName(await this.e2eeService.decrypt(originalName, participant.identity));
 		} catch (error) {
+			if (!isBase64(originalName)) return;
+
 			this.log.w('Failed to decrypt participant name:', error);
+			participant.markNameUndecryptable();
+			participant.setDecryptedName(MASKED_PARTICIPANT_NAME);
 		}
 	}
 }

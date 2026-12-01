@@ -22,7 +22,14 @@ export interface ChatMessage {
 	formerMember?: boolean;
 	/** The meeting a loaded message was sent in; absent for the current meeting's messages. */
 	meeting?: ChatMeeting;
+	/** Set on a notice the meeting adds among the messages, which has no sender and no text of its own. */
+	notice?: ChatNotice;
 }
+
+/**
+ * @internal
+ */
+export type ChatNotice = 'different-key';
 
 /**
  * @internal

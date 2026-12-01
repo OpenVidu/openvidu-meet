@@ -25,10 +25,10 @@ theme variables so the dark palette follows Meet's theme switch.
 - **Loading line and empty state.** `ChatService` exposes as a signal whether a page of the history is loading, the
   first one (`loadFirstPage`) included; the loading line shows for earlier pages and the empty state waits for it.
 - **Phone.** At 790 px or narrower (`SIDENAV_WIDTH_LIMIT_MODE`) the header shows a back arrow in place of the close
-  button; both call the same close. The panel already takes the full width above the toolbar there, and keeps it.
+  button; both call the same close. The panel already takes the full width above the toolbar there, and keeps it. The send hint is hidden in that mode.
 
 ## Risks / Trade-offs
 
 - Reading the name-decryption result needs `ParticipantService` to keep whether the mask was used; today it only keeps
   the resulting string. Comparing with the mask text would break if a participant chose `******` as their name.
-- The divider label "Meeting of 11 Nov" uses the interface language's short date, which differs per language.
+- The divider label "Meeting of Nov 11" uses the interface language's short date, which differs per language.

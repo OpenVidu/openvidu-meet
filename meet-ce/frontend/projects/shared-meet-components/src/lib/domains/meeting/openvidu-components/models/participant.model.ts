@@ -169,6 +169,7 @@ export class ParticipantModel {
 	private readonly _speaking = signal(false);
 	private readonly _hasEncryptionError = signal(false);
 	private readonly _decryptedName = signal<string | undefined>(undefined);
+	private readonly _nameUndecryptable = signal(false);
 	private readonly _connectionQuality = signal<ConnectionQuality>(ConnectionQuality.Unknown);
 	/**
 	 * Revision counter — bumped via bump() whenever the underlying LiveKit participant object is
@@ -619,6 +620,21 @@ export class ParticipantModel {
 	 */
 	setDecryptedName(decryptedName: string | undefined) {
 		this._decryptedName.set(decryptedName);
+	}
+
+	/**
+	 * Whether the name of this participant could not be decrypted, which tells it joined with another encryption key.
+	 */
+	get isNameUndecryptable(): boolean {
+		return this._nameUndecryptable();
+	}
+
+	/**
+	 * Marks the name of this participant as one that could not be decrypted.
+	 * @internal
+	 */
+	markNameUndecryptable() {
+		this._nameUndecryptable.set(true);
 	}
 
 	/**

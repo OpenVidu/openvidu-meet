@@ -93,7 +93,7 @@ In a meeting 790 px wide or narrower, the chat panel SHALL take the full width a
 
 ### Requirement: Sending messages
 
-A participant who can write SHALL send a message with the send button or the Enter key, and the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent.
+A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent.
 
 #### Scenario: Enter sends
 
@@ -103,7 +103,7 @@ A participant who can write SHALL send a message with the send button or the Ent
 
 #### Scenario: Send hint
 
-- **GIVEN** a participant who can write
+- **GIVEN** a participant who can write, in a meeting 1280 px wide
 - **WHEN** they open the chat panel
 - **THEN** the hint "Press Enter to send" shows under the input
 
@@ -165,7 +165,7 @@ With `chat.history` `all_meetings`, the chat panel SHALL show above the messages
 
 - **GIVEN** a room with `chat.history` `all_meetings` whose meeting of 11 November exchanged `hello`, and a meeting today where `hi` was sent
 - **WHEN** a participant joins today's meeting and scrolls up
-- **THEN** `hello` is under a divider reading "Meeting of 11 Nov" and `hi` under a divider reading "Today"
+- **THEN** `hello` is under a divider reading "Meeting of Nov 11" and `hi` under a divider reading "Today"
 
 #### Scenario: Two meetings on the same day
 

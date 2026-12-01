@@ -15,8 +15,10 @@ import {
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ChatMessage, MAX_CHAT_MESSAGE_LENGTH } from '../../../models/chat.model';
+import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
@@ -33,14 +35,16 @@ const FORMER_PARTICIPANT_AVATAR_COLOR = '#d5dae0';
 
 const DAY_MS = 86_400_000;
 
-/** A message of the list, under the chip of its meeting when it is the first one of it shown. */
+/** A message of the list, under the divider of its meeting when it is the first one of it shown. */
 interface ChatRow {
 	message: ChatMessage;
-	chip?: string;
+	divider?: string;
 }
 
 /** How close to the top of the list, in pixels, the participant must scroll to ask for earlier messages. */
 const EARLIER_MESSAGES_SCROLL_THRESHOLD_PX = 24;
+/** How far from the end of the list, in pixels, the participant still counts as reading the newest message. */
+const AT_END_TOLERANCE_PX = 4;
 
 /**
  *
@@ -52,6 +56,7 @@ const EARLIER_MESSAGES_SCROLL_THRESHOLD_PX = 24;
 		FormsModule,
 		MatButtonModule,
 		MatIconModule,
+		MatProgressSpinnerModule,
 		MatTooltipModule,
 		TranslatePipe,
 		LinkifyPipe,
@@ -104,7 +109,10 @@ export class ChatPanelComponent implements AfterViewInit {
 			const firstOfMeeting = index === 0 || messages[index - 1].meeting?.id !== meetingId;
 
 			return firstOfMeeting && start !== undefined
-				? { message, chip: this.meetingChip(start, days.filter((day) => day === dayOf(start)).length > 1) }
+				? {
+						message,
+						divider: this.meetingDivider(start, days.filter((day) => day === dayOf(start)).length > 1)
+					}
 				: { message };
 		});
 	});
@@ -112,6 +120,15 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * Whether the local participant may send messages (gated by the `chatWrite` permission).
 	 */
 	readonly canWrite = inject(MeetingUiConfigService).chatInputEnabledSignal;
+	/**
+	 * @ignore
+	 */
+	readonly newMessagesBelow = signal(0);
+	/**
+	 * Whether the panel covers the meeting, where a back arrow takes the place of the close button.
+	 * @ignore
+	 */
+	readonly coversMeeting = computed(() => this.panelService.sidenavMode() === SidenavMode.OVER);
 
 	private readonly chatService = inject(ChatService);
 	private readonly panelService = inject(PanelService);
@@ -128,25 +145,47 @@ export class ChatPanelComponent implements AfterViewInit {
 	/**
 	 * @ignore
 	 */
+	readonly showsHistory = this.chatService.showsHistory;
+	/**
+	 * @ignore
+	 */
 	readonly isEncrypted = (): boolean => this.e2eeService.isEnabled;
+	/**
+	 * @ignore
+	 */
+	readonly loadingEarlier = computed(() => this.chatService.loadingHistory() && this.messageList().length > 0);
+	/**
+	 * @ignore
+	 */
+	readonly isEmpty = computed(
+		() => this.savesChat() && !this.chatService.loadingHistory() && this.messageList().length === 0
+	);
 
 	/**
-	 * A message added after the last one shown scrolls to the bottom; one added before it, like a page of
-	 * earlier messages, keeps the list where the participant scrolled.
+	 * Messages added after the last one shown scroll to the bottom when the participant is reading it or sent
+	 * them, and are counted otherwise; ones added before it, like a page of earlier messages, keep the list
+	 * where the participant scrolled.
 	 */
 	private readonly scrollEffect = effect(() => {
-		const lastMessage = this.messageList().at(-1);
+		const messages = this.messageList();
 
 		untracked(() => {
-			const appended = lastMessage !== this.lastMessage;
-			this.lastMessage = lastMessage;
+			const previous = this.lastMessage;
+			this.lastMessage = messages.at(-1);
 
 			if (!this.panelService.isChatPanelOpened()) return;
 
-			if (appended) {
+			if (this.lastMessage === previous) {
+				this.keepScrollPosition();
+				return;
+			}
+
+			const added = messages.slice(previous ? messages.lastIndexOf(previous) + 1 : 0);
+
+			if (this.isAtEnd() || added.some(({ isLocal }) => isLocal)) {
 				this.scrollToBottom();
 			} else {
-				this.keepScrollPosition();
+				this.newMessagesBelow.update((count) => count + added.filter(({ notice }) => !notice).length);
 			}
 		});
 	});
@@ -202,6 +241,28 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (chatScroll && chatScroll.scrollTop <= EARLIER_MESSAGES_SCROLL_THRESHOLD_PX) {
 			void this.chatService.loadEarlier();
 		}
+
+		if (this.isAtEnd()) this.newMessagesBelow.set(0);
+	}
+
+	/**
+	 * @ignore
+	 */
+	showNewMessages(): void {
+		const chatScroll = this.chatScroll()?.nativeElement;
+
+		if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
+
+		this.newMessagesBelow.set(0);
+	}
+
+	private isAtEnd(): boolean {
+		const chatScroll = this.chatScroll()?.nativeElement;
+
+		return (
+			!chatScroll ||
+			chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight <= AT_END_TOLERANCE_PX
+		);
 	}
 
 	private scrollToBottom(): void {
@@ -235,10 +296,10 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * The day a meeting started, "Today", "Yesterday" or its date, with the time of day when another
-	 * meeting shown started on the same day.
+	 * The day a meeting started, "Today", "Yesterday" or "Meeting of" its date, with the time of day when
+	 * another meeting shown started on the same day.
 	 */
-	private meetingChip(start: number, withTime: boolean): string {
+	private meetingDivider(start: number, withTime: boolean): string {
 		const locale = this.translate.locale;
 		const now = new Date();
 		const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -248,11 +309,13 @@ export class ChatPanelComponent implements AfterViewInit {
 				? this.translate.translate('PANEL.CHAT.TODAY')
 				: daysAgo === 1
 					? this.translate.translate('PANEL.CHAT.YESTERDAY')
-					: new Intl.DateTimeFormat(locale, {
-							day: 'numeric',
-							month: 'short',
-							...(new Date(start).getFullYear() !== now.getFullYear() && { year: 'numeric' })
-						}).format(start);
+					: this.translate.translate('PANEL.CHAT.MEETING_OF', {
+							date: new Intl.DateTimeFormat(locale, {
+								day: 'numeric',
+								month: 'short',
+								...(new Date(start).getFullYear() !== now.getFullYear() && { year: 'numeric' })
+							}).format(start)
+						});
 
 		if (!withTime) return day;
 
@@ -267,15 +330,4 @@ export class ChatPanelComponent implements AfterViewInit {
 	close() {
 		this.panelService.togglePanel(PanelType.CHAT);
 	}
-
-	/**
-	 * @ignore
-	 */
-	hasEncryptionKeyMismatch = computed(() => {
-		if (!this.e2eeService.isEnabled) {
-			return false;
-		}
-
-		return this.participantService.hasRemoteEncryptionErrorsSignal();
-	});
 }

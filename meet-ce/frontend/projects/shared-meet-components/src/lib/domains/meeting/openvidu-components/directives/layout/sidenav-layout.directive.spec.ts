@@ -146,6 +146,18 @@ describe('SidenavLayoutDirective', () => {
 		expect(host.sidenavLayout().hasBackdrop()).toBeTrue();
 	});
 
+	it('tells the panel service which mode the sidenav is in', async () => {
+		createFixture();
+		await fixture.whenStable();
+
+		expect(panelService.sidenavMode()).toBe(SidenavMode.SIDE);
+
+		host.containerWidth.set(600);
+		fixture.detectChanges();
+
+		await waitFor(() => panelService.sidenavMode() === SidenavMode.OVER);
+	});
+
 	// Material gives no width while the drawer animates, so the directive follows the transition on
 	// a timer and stops when the drawer reports it arrived. Without that the grid keeps the size it
 	// had before the panel opened.

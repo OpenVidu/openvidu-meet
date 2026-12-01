@@ -25,10 +25,11 @@ sessions named below.
   button counting the new messages takes them to the end. The participant's own message still scrolls to the end:
   the user, 2026-12-01. This replaces "Open chat follows the conversation".
 - On a phone the chat panel keeps today's layout, full width above the meeting toolbar, and a back arrow replaces the
-  close button: the user, 2026-12-01.
+  close button: the user, 2026-12-01. The "Press Enter to send" hint is not shown there, as in the phone design the user
+  validated, 2026-12-01.
 - The empty panel of a room that saves its chat says "No messages yet" and, unless `chat.history` is `none`, "What is
   written here will be seen by people who join later": the user, 2026-12-01.
-- Meetings are separated by a centered line divider labelled "Meeting of 11 Nov", "Yesterday" or "Today", replacing the
+- Meetings are separated by a centered line divider labelled "Meeting of Nov 11", "Yesterday" or "Today", replacing the
   date chip of `chat-history-across-meetings`: the user's validation of the designs, 2026-12-01.
 - The "Room notice" system message of the canvas belongs to `chat-integration-api`, which adds system messages: the deck,
   phase 1.
@@ -63,7 +64,7 @@ not say when it happened. The validated designs fix these before phase 1 ships.
   what is written.
 - Scrolled up, new messages from others no longer move the list; an "N new messages" button takes the participant to the
   end.
-- The composer shows the hint "Press Enter to send".
+- The composer shows the hint "Press Enter to send", except on a phone, as in the validated phone design.
 - On a phone a back arrow replaces the close button of the chat panel.
 - The panel is restyled to the canvas, in light and dark theme, and the read-only notice reads "You can read the chat,
   but you are not allowed to send messages in this room".
