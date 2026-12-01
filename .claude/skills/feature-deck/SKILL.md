@@ -25,7 +25,10 @@ decision was taken.
   A screen with five things to say is five slides of the same screen, each mockup in the state its
   sentence describes: the option the slide explains is the one selected, the toggle it talks about
   is on or off as the text says, the label or message it names is the one shown and outlined. A
-  mockup never repeats one fixed state across slides that explain different options.
+  mockup never repeats one fixed state across slides that explain different options. Each state is
+  rendered from the validated Design artboard, changing only its state and content (a radio, a
+  toggle, a label, a crop on the element the slide is about); never new styles or hand-made HTML
+  mockups. A state the design does not cover gets a red "Por decidir" note asking for its design.
 - Decided things are written as plain statements of what the feature does, never as a decision card
   and never saying who decided; that goes to the OpenSpec proposal.
 - Each open question is a slide of its own, next to what it is about (the mockup or the code), with
