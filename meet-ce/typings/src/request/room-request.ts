@@ -47,10 +47,12 @@ export type MeetRoomConfigOptions = Partial<Omit<MeetRoomConfig, 'broadcast' | '
 };
 
 /**
- * Chat configuration as a request sends it. `persist` is optional: omitted, a new room saves its
- * chat and an update keeps the saved value. See {@link MeetChatConfig} for details.
+ * Chat configuration as a request sends it. `persist` and `history` are optional: omitted, a new
+ * room saves its chat and shows the current meeting's messages, and an update keeps the saved
+ * values. See {@link MeetChatConfig} for details.
  */
-export type MeetChatConfigOptions = Omit<MeetChatConfig, 'persist'> & Partial<Pick<MeetChatConfig, 'persist'>>;
+export type MeetChatConfigOptions = Omit<MeetChatConfig, 'persist' | 'history'> &
+	Partial<Pick<MeetChatConfig, 'persist' | 'history'>>;
 
 /**
  * Live broadcast configuration as a request sends it. The destination list is optional: omitted, a

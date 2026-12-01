@@ -1,14 +1,19 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
 import {
 	MEET_CHAT_SAVER_IDENTITY,
-	MeetChatMessage,
+	MeetChatHistory,
+	MeetChatHistoryMessage,
 	MeetChatStreamAttribute,
 	MeetParticipantType
 } from '@openvidu-meet/typings';
 import { ChatMessage, ChatSender } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
-import { parseMeetingSavesChat } from '../../../utils/room-metadata.utils';
+import {
+	parseMeetingChatHistory,
+	parseMeetingSavesChat,
+	parseMeetingStartDate
+} from '../../../utils/room-metadata.utils';
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
@@ -31,7 +36,7 @@ const HISTORY_PAGE_SIZE = 20;
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
 
 interface ChatHistoryPage {
-	items: MeetChatMessage[];
+	items: MeetChatHistoryMessage[];
 	pagination: { isTruncated: boolean; nextPageToken?: string; maxItems: number };
 }
 
@@ -90,15 +95,23 @@ export class ChatService {
 	readonly newMessageCount = this.newMessages.asReadonly();
 	/** Whether the history holds messages older than the ones shown. */
 	readonly hasEarlierMessages = computed(() => this.nextPageToken() !== undefined);
+	/** The metadata of the meeting's LiveKit room, which carries the room config the meeting started with. */
+	private readonly metadata = computed(() => {
+		this.meetingLiveKit.connectionState();
+
+		return this.meetingLiveKit.isInitialized() ? this.meetingLiveKit.getRoom().metadata : undefined;
+	});
 	/**
 	 * Whether the meeting saves its chat, by the room config its LiveKit room carries, which is fixed
 	 * for the meeting and readable once the connection is up.
 	 */
-	readonly savesChat = computed(() => {
-		this.meetingLiveKit.connectionState();
-
-		return this.meetingLiveKit.isInitialized() && parseMeetingSavesChat(this.meetingLiveKit.getRoom().metadata);
-	});
+	readonly savesChat = computed(() => parseMeetingSavesChat(this.metadata()));
+	/** Whether a participant who joins finds the saved messages, which `chat.history` `none` turns off. */
+	private readonly showsHistory = computed(
+		() => this.savesChat() && parseMeetingChatHistory(this.metadata()) !== MeetChatHistory.NONE
+	);
+	/** When the meeting started, in server time. */
+	readonly meetingStartDate = computed(() => parseMeetingStartDate(this.metadata()));
 
 	private messageSound?: HTMLAudioElement;
 	private shownId: number | undefined;
@@ -127,7 +140,7 @@ export class ChatService {
 
 			if (this.gap) {
 				void this.connectionRestored();
-			} else if (inMeeting && this.savesChat()) {
+			} else if (inMeeting && this.showsHistory()) {
 				void this.loadFirstPage();
 			}
 		});
@@ -223,7 +236,7 @@ export class ChatService {
 	 * who starts reading the chat, since they never received them.
 	 */
 	async forwardUnconfirmedTo(identity: string): Promise<void> {
-		if (!this.savesChat()) return;
+		if (!this.showsHistory()) return;
 
 		for (const { messageId, text } of this.unconfirmed.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
 			try {
@@ -317,7 +330,7 @@ export class ChatService {
 	}
 
 	private startGap() {
-		if (this.gap || !this.savesChat()) return;
+		if (this.gap || !this.showsHistory()) return;
 
 		const identity = this.participantService.getMyIdentity();
 		const unconfirmed = new Set(this.unconfirmed.map(({ messageId }) => messageKey(identity, messageId)));
@@ -474,24 +487,27 @@ export class ChatService {
 
 		if (pageToken !== undefined) query.set('nextPageToken', pageToken);
 
-		const [{ items, pagination }, sent] = await Promise.all([
+		const [{ items, pagination }, sent, currentMeetingId] = await Promise.all([
 			this.httpService.getRequest<ChatHistoryPage>(
 				`${HttpService.INTERNAL_API_PATH_PREFIX}/meetings/${roomId}/chat/messages?${query}`,
 				{ [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' }
 			),
-			this.sentKeys()
+			this.sentKeys(),
+			this.meetingLiveKit.getRoom().getSid()
 		]);
 		const myIdentity = this.participantService.getMyIdentity();
 
 		return {
-			messages: items.map(({ participant, messageId, text, sendDate }) => ({
+			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate }) => ({
 				isLocal: participant.identity === myIdentity || sent.has(messageKey(participant.identity, messageId)),
 				participantName: participant.name ?? '',
 				message: text,
 				sentAt: sendDate,
 				messageId,
 				identity: participant.identity,
-				anonymous: participant.type === MeetParticipantType.ANONYMOUS
+				anonymous: participant.type === MeetParticipantType.ANONYMOUS,
+				...(participant.formerMember && { formerMember: true }),
+				...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
 			})),
 			next: pagination.isTruncated ? pagination.nextPageToken : undefined
 		};

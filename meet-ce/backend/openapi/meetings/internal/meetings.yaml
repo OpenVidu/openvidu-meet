@@ -44,17 +44,23 @@
         operationId: chatListMessages
         summary: List the saved chat messages of the meeting
         description: >
-            Returns the chat messages saved in the meeting in progress, newest first, so the chat panel of a
-            participant who joins, reloads or reconnects shows what was said. Earlier meetings of the room are
-            never returned.
+            Returns the chat messages saved in the room that the meeting in progress shows, newest first, so the
+            chat panel of a participant who joins, reloads or reconnects shows what was said. With
+            `config.chat.history` `current_meeting` they are the meeting's own; with `all_meetings` the pages go on
+            into the room's earlier meetings, until its first saved message; with `none` the page is empty.
+
+            A message whose sender no longer has access to the room carries `participant.formerMember`: an
+            identified guest whose room member was removed, a deleted user account, or a user who is neither a
+            member, the owner nor an administrator while the room's user access is off.
 
             Only a participant who is in the meeting reads it: the room member token they joined with must
             hold `chatRead` and the media server must list their identity in the meeting. A token that does not
             join, a participant who is waiting or who left, a room with no meeting in progress and a token of
             another room answer `403`; a participant a moderator kicked holds a revoked token and gets `401`.
 
-            The page is empty when the meeting does not save its chat: the room's `config.chat.persist` was
-            off, or its `config.e2ee.enabled` on, when the meeting started.
+            The page is empty when the meeting does not save its chat (the room's `config.chat.persist` was
+            off, or its `config.e2ee.enabled` on, when the meeting started) and when `config.chat.history` was
+            `none`.
         tags:
             - Internal API - Meetings
         security:

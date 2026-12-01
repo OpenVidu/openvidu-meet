@@ -89,6 +89,8 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 MeetChatMessageSchema.index({ roomId: 1, 'participant.identity': 1, messageId: 1 }, { unique: true });
 // The history of a meeting, paged by when the messages were stored
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 });
+// The history of a room across its meetings
+MeetChatMessageSchema.index({ roomId: 1, sendDate: 1, _id: 1 });
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

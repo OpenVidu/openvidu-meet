@@ -153,12 +153,27 @@
 	color: var(--ov-text-secondary-color);
 }
 
-.participant-name-container .anonymous-label {
+.participant-name-container .anonymous-label,
+.participant-name-container .former-member-label {
 	margin-left: 4px;
 	padding: 1px 6px;
 	border-radius: var(--ov-surface-radius);
 	background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, var(--ov-surface-color));
 	font-size: 11px;
+}
+
+.meeting-chip {
+	display: flex;
+	justify-content: center;
+	padding: 10px 0 4px;
+
+	span {
+		padding: 2px 12px;
+		border-radius: 999px;
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, var(--ov-surface-color));
+		color: var(--ov-text-secondary-color);
+		font-size: 12px;
+	}
 }
 
 .chat-message {

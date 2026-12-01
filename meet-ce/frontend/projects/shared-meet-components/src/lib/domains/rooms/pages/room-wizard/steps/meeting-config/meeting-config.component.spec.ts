@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MeetRoomOptions } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetRoomOptions } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { WizardStepId } from '../../../../models/wizard.model';
 import { RoomWizardStateService } from '../../../../services/wizard-state.service';
@@ -9,7 +9,8 @@ import { MeetingConfigComponent } from './meeting-config.component';
 /**
  * The Meeting step's "Save the room's chat" switch is bound to `config.chat.persist`. It follows the
  * chat switch and end-to-end encryption, which saves nothing, and gets its value back whenever
- * encryption goes off again, whichever step turned it off.
+ * encryption goes off again, whichever step turned it off. The question under it, bound to
+ * `config.chat.history`, is enabled only while saving is.
  */
 describe('MeetingConfigComponent (saving the room chat)', () => {
 	let wizardService: RoomWizardStateService;
@@ -49,6 +50,25 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 		expect(persistSwitch().getAttribute('aria-checked')).withContext('on').toBe(String(checked));
 		expect(persistSwitch().disabled).withContext('disabled').toBe(!enabled);
 		expect(savedPersist()).withContext('saved').toBe(checked);
+	};
+
+	const historyInput = (value: MeetChatHistory): HTMLInputElement =>
+		element().querySelector(`#room-feature-chat-history input[type="radio"][value="${value}"]`)!;
+
+	const chooseHistory = async (value: MeetChatHistory): Promise<void> => {
+		historyInput(value).click();
+		await settle();
+	};
+
+	const expectHistory = (answer: MeetChatHistory, enabled: boolean) => {
+		for (const value of Object.values(MeetChatHistory)) {
+			expect(historyInput(value).checked)
+				.withContext(`${value} chosen`)
+				.toBe(value === answer);
+			expect(historyInput(value).disabled).withContext(`${value} disabled`).toBe(!enabled);
+		}
+
+		expect(wizardService.roomOptions().config?.chat?.history).withContext('saved').toBe(answer);
 	};
 
 	// The Recording step is another page: the Meeting step is opened again afterwards.
@@ -160,5 +180,63 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 		await render(true, { roomName: 'Existing room', config: { chat: { enabled: true, persist: false } } });
 
 		expectPersist(false, true);
+	});
+
+	describe('the question "People who join the meeting see"', () => {
+		it('answers what was said in this meeting in a new room', async () => {
+			await render();
+
+			expectHistory(MeetChatHistory.CURRENT_MEETING, true);
+		});
+
+		it('saves the answer chosen', async () => {
+			await render();
+
+			await chooseHistory(MeetChatHistory.ALL_MEETINGS);
+			expectHistory(MeetChatHistory.ALL_MEETINGS, true);
+
+			await chooseHistory(MeetChatHistory.NONE);
+			expectHistory(MeetChatHistory.NONE, true);
+		});
+
+		it('is disabled and keeps its answer while saving is off, and enabled again when it is on', async () => {
+			await render();
+			await chooseHistory(MeetChatHistory.ALL_MEETINGS);
+
+			await press('room-feature-chat-persist');
+			expectHistory(MeetChatHistory.ALL_MEETINGS, false);
+
+			await press('room-feature-chat-persist');
+			expectHistory(MeetChatHistory.ALL_MEETINGS, true);
+		});
+
+		it('is disabled and keeps its answer while chat is off', async () => {
+			await render();
+			await chooseHistory(MeetChatHistory.NONE);
+
+			await press('room-feature-chat');
+
+			expectHistory(MeetChatHistory.NONE, false);
+		});
+
+		it('is disabled while encryption is on, and enabled again, with its answer, when it is off', async () => {
+			await render();
+			await chooseHistory(MeetChatHistory.ALL_MEETINGS);
+
+			await press('room-feature-e2ee');
+			expectHistory(MeetChatHistory.ALL_MEETINGS, false);
+
+			await press('room-feature-e2ee');
+			expectHistory(MeetChatHistory.ALL_MEETINGS, true);
+		});
+
+		it('shows the saved answer of an edited room, disabled while the room does not save', async () => {
+			await render(true, {
+				roomName: 'Existing room',
+				config: { chat: { enabled: true, persist: false, history: MeetChatHistory.ALL_MEETINGS } }
+			});
+
+			expectHistory(MeetChatHistory.ALL_MEETINGS, false);
+		});
 	});
 });

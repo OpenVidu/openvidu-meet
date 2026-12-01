@@ -1,5 +1,7 @@
+import { MeetChatHistory } from '@openvidu-meet/typings';
 import {
 	hasReachedMeetingEnd,
+	parseMeetingChatHistory,
 	parseMeetingEndDate,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
@@ -116,5 +118,26 @@ describe('parseMeetingSavesChat', () => {
 		expect(parseMeetingSavesChat(undefined)).toBeFalse();
 		expect(parseMeetingSavesChat('{"createdBy":"openvidu-meet"}')).toBeFalse();
 		expect(parseMeetingSavesChat('not json at all')).toBeFalse();
+	});
+});
+
+describe('parseMeetingChatHistory', () => {
+	const metadataOf = (config: unknown): string =>
+		JSON.stringify({ createdBy: 'openvidu-meet', roomOptions: { config } });
+
+	it('reads the history the meeting started with', () => {
+		for (const history of [MeetChatHistory.NONE, MeetChatHistory.CURRENT_MEETING, MeetChatHistory.ALL_MEETINGS]) {
+			expect(parseMeetingChatHistory(metadataOf({ chat: { enabled: true, persist: true, history } }))).toBe(
+				history
+			);
+		}
+	});
+
+	it('is the current meeting for a meeting that carries none', () => {
+		expect(parseMeetingChatHistory(metadataOf({ chat: { enabled: true, persist: true } }))).toBe(
+			MeetChatHistory.CURRENT_MEETING
+		);
+		expect(parseMeetingChatHistory(undefined)).toBe(MeetChatHistory.CURRENT_MEETING);
+		expect(parseMeetingChatHistory('not json at all')).toBe(MeetChatHistory.CURRENT_MEETING);
 	});
 });

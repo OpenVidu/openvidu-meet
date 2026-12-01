@@ -1,5 +1,10 @@
 import type { MeetDeprecatedPermissionKey, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
-import { MeetRecordingEncodingPreset, MeetRecordingLayout, normalizePermissions } from '@openvidu-meet/typings';
+import {
+	MeetChatHistory,
+	MeetRecordingEncodingPreset,
+	MeetRecordingLayout,
+	normalizePermissions
+} from '@openvidu-meet/typings';
 import { uid as secureUid } from 'uid/secure';
 import { MEET_ENV } from '../environment.js';
 import type { SchemaMigrationMap, SchemaTransform } from '../models/migration.model.js';
@@ -17,6 +22,7 @@ const roomMigrationV7ToV8Name = generateSchemaMigrationName(meetRoomCollectionNa
 const roomMigrationV8ToV9Name = generateSchemaMigrationName(meetRoomCollectionName, 8, 9);
 const roomMigrationV9ToV10Name = generateSchemaMigrationName(meetRoomCollectionName, 9, 10);
 const roomMigrationV10ToV11Name = generateSchemaMigrationName(meetRoomCollectionName, 10, 11);
+const roomMigrationV11ToV12Name = generateSchemaMigrationName(meetRoomCollectionName, 11, 12);
 
 const roomMigrationV1ToV2Transform: SchemaTransform<MeetRoomDocument> = (room) => {
 	room.config.captions = { enabled: true };
@@ -194,6 +200,12 @@ const roomMigrationV10ToV11Transform: SchemaTransform<MeetRoomDocument> = (room)
 	return room;
 };
 
+// v12 adds what people who join a meeting see of the saved chat: the current meeting's messages.
+const roomMigrationV11ToV12Transform: SchemaTransform<MeetRoomDocument> = (room) => {
+	room.config.chat.history = MeetChatHistory.CURRENT_MEETING;
+	return room;
+};
+
 /**
  * Schema migrations for MeetRoom.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -208,5 +220,6 @@ export const roomMigrations: SchemaMigrationMap<MeetRoomDocument> = new Map([
 	[roomMigrationV7ToV8Name, roomMigrationV7ToV8Transform],
 	[roomMigrationV8ToV9Name, roomMigrationV8ToV9Transform],
 	[roomMigrationV9ToV10Name, roomMigrationV9ToV10Transform],
-	[roomMigrationV10ToV11Name, roomMigrationV10ToV11Transform]
+	[roomMigrationV10ToV11Name, roomMigrationV10ToV11Transform],
+	[roomMigrationV11ToV12Name, roomMigrationV11ToV12Transform]
 ]);

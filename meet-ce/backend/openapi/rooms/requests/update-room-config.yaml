@@ -24,5 +24,6 @@ content:
                 chat:
                     enabled: true
                     persist: true
+                    history: current_meeting
                 virtualBackground:
                     enabled: true

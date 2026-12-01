@@ -11,7 +11,7 @@ content:
                     type: array
                     description: >
                         The messages of the page, newest first: the first item is the last message the server stored.
-                        Empty when the meeting does not save its chat.
+                        Empty when the meeting does not save its chat or its room's `config.chat.history` is `none`.
                     items:
                         $ref: '../../schemas/meet-chat-message.yaml'
                 pagination:
@@ -40,6 +40,18 @@ content:
                       identity: 'alice_smith'
                       name: 'Alice Smith'
                       type: user
+                - messageId: '5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
+                  roomId: 'room-123'
+                  meetingId: 'RM_z9Y8x7W6v5U4'
+                  channel: all
+                  sendDate: 1619990000000
+                  meetingStartDate: 1619989000000
+                  text: 'See you next week'
+                  participant:
+                      identity: 'diego_ruiz'
+                      name: 'Diego Ruiz'
+                      type: identified_guest
+                      formerMember: true
             pagination:
                 isTruncated: false
                 maxItems: 20

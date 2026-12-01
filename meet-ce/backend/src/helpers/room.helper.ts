@@ -9,7 +9,12 @@ import type {
 	MeetRoomOptions,
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
-import { MEET_ROOM_EXTRA_FIELDS, MEET_ROOM_FIELDS, MeetRecordingAutoStartMode } from '@openvidu-meet/typings';
+import {
+	MEET_ROOM_EXTRA_FIELDS,
+	MEET_ROOM_FIELDS,
+	MeetChatHistory,
+	MeetRecordingAutoStartMode
+} from '@openvidu-meet/typings';
 import type { Room } from 'livekit-server-sdk';
 import ms from 'ms';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
@@ -264,6 +269,17 @@ export class MeetRoomHelper {
 	static metadataSavesChat(metadata?: string): boolean {
 		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
 		return !!config?.chat?.enabled && !!config.chat.persist && !config.e2ee?.enabled;
+	}
+
+	/**
+	 * What a participant who joins the meeting a LiveKit room hosts sees of its saved chat: the setting the
+	 * meeting started with, which its metadata carries. A meeting that started before the setting existed
+	 * shows its own messages.
+	 *
+	 * @param metadata - The raw LiveKit room metadata.
+	 */
+	static metadataChatHistory(metadata?: string): MeetChatHistory {
+		return this.extractRoomOptionsFromMetadata(metadata)?.config?.chat?.history ?? MeetChatHistory.CURRENT_MEETING;
 	}
 
 	/**

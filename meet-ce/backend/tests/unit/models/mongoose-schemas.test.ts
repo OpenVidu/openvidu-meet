@@ -60,6 +60,7 @@ const roomPaths = {
 	'config.chat': 'Embedded required',
 	'config.chat.enabled': 'Boolean required',
 	'config.chat.persist': 'Boolean required',
+	'config.chat.history': 'String required',
 	'config.recording': 'Embedded required',
 	'config.recording.enabled': 'Boolean required',
 	'config.recording.autoStart': 'String',
@@ -285,6 +286,7 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 		[
 			[{ roomId: 1, 'participant.identity': 1, messageId: 1 }, { unique: true }],
 			[{ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 }, {}],
+			[{ roomId: 1, sendDate: 1, _id: 1 }, {}],
 			[{ schemaVersion: 1 }, {}]
 		]
 	],

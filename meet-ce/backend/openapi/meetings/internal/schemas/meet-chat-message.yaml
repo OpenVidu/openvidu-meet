@@ -65,3 +65,11 @@ properties:
                 example: user
                 description: >
                     How the sender joined the meeting, or `system` for a message no participant sent.
+            formerMember:
+                type: boolean
+                enum:
+                    - true
+                example: true
+                description: >
+                    Present, and `true`, when the sender no longer has access to the room. Worked out when the
+                    messages are served; the stored message is never rewritten.

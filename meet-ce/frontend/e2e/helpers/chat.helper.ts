@@ -1,3 +1,4 @@
+import { MeetSignalType } from '@openvidu-meet/typings';
 import { expect, type Page } from '@playwright/test';
 import { getChatHistory } from './meet-api.helper';
 
@@ -208,6 +209,20 @@ export const expectChatMessageFromAt = async (
 };
 
 /**
+ * Asserts whether the message at {@link index} carries the "Former member" label.
+ */
+export const expectFormerMemberLabelAt = async (page: Page, index: number, former: boolean): Promise<void> => {
+	await expect(page.locator('.message').nth(index).locator('.former-member-label')).toHaveCount(former ? 1 : 0);
+};
+
+/**
+ * Asserts the chat shows exactly these meeting chips, in this order.
+ */
+export const expectMeetingChips = async (page: Page, chips: (string | RegExp)[]): Promise<void> => {
+	await expect(page.locator('.meeting-chip')).toHaveText(chips);
+};
+
+/**
  * The unread count of the chat button, which is absent while nothing is unread.
  */
 export const expectNoUnreadChatMessages = async (page: Page): Promise<void> => {
@@ -305,3 +320,44 @@ export const chatAlerts = (page: Page): Promise<{ notices: number; sounds: numbe
 	page.evaluate(
 		() => (window as unknown as { __chatAlerts: { notices: number; sounds: number; unread: number } }).__chatAlerts
 	);
+
+/**
+ * Counts, from now on, the requests the page makes for the chat history, which is what tells that the client did
+ * not ask for it, whatever the chat shows.
+ */
+export const trackChatHistoryRequests = (page: Page): (() => number) => {
+	let count = 0;
+
+	page.on('request', (request) => {
+		if (/\/chat\/messages\?/.test(request.url())) count++;
+	});
+
+	return () => count;
+};
+
+/**
+ * Makes the page ignore the server's confirmations that it stored a message, from before the page loads, so every
+ * message its participant sends stays unconfirmed, as when the server cannot store it.
+ */
+export const ignoreChatSavedConfirmations = async (page: Page): Promise<void> => {
+	await page.addInitScript((topic: string) => {
+		const onmessage = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onmessage')!;
+
+		Object.defineProperty(RTCDataChannel.prototype, 'onmessage', {
+			...onmessage,
+			set(this: RTCDataChannel, handler: ((event: MessageEvent) => unknown) | null) {
+				onmessage.set!.call(
+					this,
+					handler &&
+						((event: MessageEvent) => {
+							const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : undefined;
+
+							if (bytes && new TextDecoder().decode(bytes).includes(topic)) return;
+
+							return handler.call(this, event);
+						})
+				);
+			}
+		});
+	}, MeetSignalType.MEET_CHAT_MESSAGE_SAVED);
+};

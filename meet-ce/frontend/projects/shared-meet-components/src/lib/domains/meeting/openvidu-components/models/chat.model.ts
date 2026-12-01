@@ -18,6 +18,19 @@ export interface ChatMessage {
 	identity?: string;
 	/** Whether the sender joined with a shared link of the room. */
 	anonymous?: boolean;
+	/** Whether the sender no longer has access to the room. */
+	formerMember?: boolean;
+	/** The meeting a loaded message was sent in; absent for the current meeting's messages. */
+	meeting?: ChatMeeting;
+}
+
+/**
+ * @internal
+ */
+export interface ChatMeeting {
+	id: string;
+	/** Milliseconds since epoch. */
+	startDate: number;
 }
 
 /**

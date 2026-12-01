@@ -18,11 +18,11 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 #### Integration
 
-- **Saved chat:** Added the `config.chat.persist` room setting to save the chat of a room's meetings on the server. Rooms created through the REST API save their chat unless `chat.persist` is `false`; rooms that existed before the upgrade keep not saving. Nothing is saved in rooms with end-to-end encryption. See the [Room configuration schema][3.11-room-config].
+- **Saved chat:** Added the `config.chat.persist` room setting to save the chat of a room's meetings on the server, and `config.chat.history` to choose what people who join see: no earlier messages, the current meeting or also earlier meetings (`current_meeting` by default; rooms that existed before the upgrade take it too). Rooms created through the REST API save their chat unless `chat.persist` is `false`; rooms that existed before the upgrade keep not saving. Nothing is saved in rooms with end-to-end encryption. See the [Room configuration schema][3.11-room-config].
 
 #### UI
 
-- **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see the messages of the meeting in progress, 20 at a time on scrolling up. The room wizard gains a "Save the room's chat" toggle in the Meeting step. Messages of anonymous participants are labelled "Anonymous" in every room.
+- **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see no earlier messages, the messages of the meeting in progress or also those of earlier meetings, as the room is set, 20 at a time on scrolling up and each meeting under its date. The room wizard gains a "Save the room's chat" toggle and the question "People who join the meeting see" in the Meeting step. Messages of senders who no longer have access to the room are labelled "Former member". Messages of anonymous participants are labelled "Anonymous" in every room.
 
 ### Improved
 

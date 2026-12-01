@@ -1,5 +1,6 @@
 import type { MeetRoom } from '@openvidu-meet/typings';
 import {
+	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingLayout,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -144,6 +145,11 @@ const MeetChatConfigSchema = new Schema(
 		},
 		persist: {
 			type: Boolean,
+			required: true
+		},
+		history: {
+			type: String,
+			enum: Object.values(MeetChatHistory),
 			required: true
 		}
 	},

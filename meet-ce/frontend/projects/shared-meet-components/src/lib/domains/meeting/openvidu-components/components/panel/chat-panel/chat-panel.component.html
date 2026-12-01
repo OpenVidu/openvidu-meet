@@ -29,7 +29,13 @@
 	}
 
 	<div class="messages-container" #chatScroll (scroll)="onScroll()">
-		@for (data of messageList(); track data) {
+		@for (row of rows(); track row.message) {
+			@let data = row.message;
+			@if (row.chip) {
+				<div class="meeting-chip">
+					<span>{{ row.chip }}</span>
+				</div>
+			}
 			<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
 				@if (!data.isLocal) {
 					<ov-participant-avatar
@@ -46,6 +52,9 @@
 							<span class="message-time">&middot; {{ data.sentAt | date: 'HH:mm' }}</span>
 							@if (data.anonymous && !data.isLocal) {
 								<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
+							}
+							@if (data.formerMember) {
+								<span class="former-member-label">{{ 'PANEL.CHAT.FORMER_MEMBER' | translate }}</span>
 							}
 						</p>
 					</div>

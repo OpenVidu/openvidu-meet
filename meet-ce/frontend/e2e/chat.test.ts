@@ -1,4 +1,4 @@
-import { MeetRoomMemberRole } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetRoomMemberRole } from '@openvidu-meet/typings';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
 	chatAlerts,
@@ -11,15 +11,19 @@ import {
 	expectChatMessageTextAt,
 	expectChatMessageTexts,
 	expectFirstMessageSender,
+	expectFormerMemberLabelAt,
+	expectMeetingChips,
 	expectNoChat,
 	expectNoUnreadChatMessages,
 	expectOwnChatMessageAt,
+	ignoreChatSavedConfirmations,
 	openChatFromNotification,
 	receivedDataChannelText,
 	recordChatAlerts,
 	recordDataChannelMessages,
 	sendChatMessage,
 	toggleChatPanel,
+	trackChatHistoryRequests,
 	trackRoomMemberToken,
 	waitForChatHistoryResponse,
 	waitForChatStored
@@ -665,6 +669,274 @@ test.describe('Chat E2E Tests', () => {
 
 			await expectChatMessageTexts(carol.page, ['see you']);
 			await expectChatMessageFromAt(carol.page, 0, 'diego', false);
+			await expectFormerMemberLabelAt(carol.page, 0, true);
+		});
+
+		test.describe('What people who join see', () => {
+			const createHistoryRoom = async (history: MeetChatHistory) => {
+				const { room, accessUrl: url } = await createRoomAndGetAnonymousAccessUrl({
+					config: { chat: { enabled: true, persist: true, history } }
+				});
+				createdRoomIds.push(room.roomId);
+
+				return { roomId: room.roomId, accessUrl: url };
+			};
+
+			const startNextMeeting = async (room: { roomId: string }) => {
+				await endMeeting(room.roomId);
+				await waitForNoActiveMeeting(room.roomId);
+			};
+
+			/** The history setting only decides what a joiner reads, so a reader of the next meeting reads the stored messages with it on. */
+			const waitForNoneRoomChatStored = async (
+				browser: Browser,
+				room: { roomId: string; accessUrl: string },
+				texts: string[]
+			) => {
+				await startNextMeeting(room);
+				await updateRoomConfig(room.roomId, {
+					chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS }
+				});
+				const reader = await join(browser, room.accessUrl, 'reader');
+				await waitForChatStored(room.roomId, reader.roomMemberToken, texts);
+			};
+
+			test('should show a participant who joins no earlier messages, and not say they are removed', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.NONE);
+				const [alice, bob] = await joinPair(browser, room.accessUrl, ['alice', 'bob']);
+				await sendChatMessage(alice.page, 'hello');
+				await expectChatMessageTexts(bob.page, ['hello']);
+
+				let historyRequests!: () => number;
+				const carol = await join(browser, room.accessUrl, 'carol', {
+					before: async (page) => {
+						historyRequests = trackChatHistoryRequests(page);
+					}
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 2), waitForRemoteStream(carol.page, 2)]);
+				await toggleChatPanel(carol.page);
+				await sendChatMessage(alice.page, 'after');
+
+				await expectChatMessageTexts(carol.page, ['after']);
+				await expect(carol.page.locator('#chat-container .text-info')).toHaveCount(0);
+				expect(historyRequests()).toBe(0);
+			});
+
+			test('should load no history and show a message sent during a connection loss at most once, with none', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const room = await createHistoryRoom(MeetChatHistory.NONE);
+				let historyRequests!: () => number;
+				const viewer = await join(browser, room.accessUrl, 'viewer', {
+					before: async (page) => {
+						historyRequests = trackChatHistoryRequests(page);
+					}
+				});
+				const alice = await join(browser, room.accessUrl, 'alice');
+				await Promise.all([waitForRemoteStream(viewer.page, 1), waitForRemoteStream(alice.page, 1)]);
+				await Promise.all([toggleChatPanel(viewer.page), toggleChatPanel(alice.page)]);
+
+				const outage = await cutNetwork(viewer.page);
+				await outage.clientResuming;
+				await sendChatMessage(alice.page, 'missed you');
+				expect(await outage.restore()).toBe('reconnect');
+				await waitForRemoteStream(viewer.page, 1);
+				await sendChatMessage(alice.page, 'after');
+
+				await expect(viewer.page.locator('.chat-message p', { hasText: 'after' })).toBeVisible();
+				const texts = await viewer.page.locator('.chat-message p').allTextContents();
+				expect(texts.filter((text) => text === 'missed you').length).toBeLessThanOrEqual(1);
+				expect(historyRequests()).toBe(0);
+				await waitForNoneRoomChatStored(browser, room, ['missed you', 'after']);
+			});
+
+			test('should not show a participant who reloads the page their own earlier messages, with none', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.NONE);
+				const [alice, bob] = await joinPair(browser, room.accessUrl, ['alice', 'bob']);
+				await sendChatMessage(alice.page, 'hello');
+				await expectChatMessageTexts(bob.page, ['hello']);
+
+				const historyRequests = trackChatHistoryRequests(alice.page);
+				await reopenPrejoin(alice.page, room.accessUrl);
+				await clickJoinMeeting(alice.page);
+				await toggleChatPanel(alice.page);
+				await waitForRemoteStream(alice.page, 1);
+				await sendChatMessage(bob.page, 'after');
+
+				await expectChatMessageTexts(alice.page, ['after']);
+				expect(historyRequests()).toBe(0);
+				await waitForNoneRoomChatStored(browser, room, ['hello', 'after']);
+			});
+
+			test('should show a participant granted chatRead no earlier messages, with none', async ({ browser }) => {
+				const room = await createHistoryRoom(MeetChatHistory.NONE);
+				const reader = await createRoomMember(room.roomId, {
+					name: 'reader',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatRead: false }
+				});
+				const alice = await join(browser, room.accessUrl, 'alice');
+				let historyRequests!: () => number;
+				const readerJoined = await join(browser, reader.accessUrl, 'reader', {
+					before: async (page) => {
+						historyRequests = trackChatHistoryRequests(page);
+					}
+				});
+				await expectNoChat(readerJoined.page);
+				await toggleChatPanel(alice.page);
+				await sendChatMessage(alice.page, 'hello');
+
+				await updateRoomMemberPermissions(room.roomId, reader.memberId, {
+					customPermissions: { chatRead: true }
+				});
+				await expectChatAvailable(readerJoined.page);
+				await toggleChatPanel(readerJoined.page);
+
+				await expectChatMessageTexts(readerJoined.page, []);
+				expect(historyRequests()).toBe(0);
+			});
+
+			for (const [history, expected] of [
+				[MeetChatHistory.NONE, ['live']],
+				[MeetChatHistory.CURRENT_MEETING, ['pending', 'live']]
+			] as const) {
+				test(`should show a participant who joins while a message is being saved ${expected.length === 1 ? 'nothing of it' : 'it'}, with ${history}`, async ({
+					browser
+				}) => {
+					const room = await createHistoryRoom(history);
+					const alice = await join(browser, room.accessUrl, 'alice', {
+						before: ignoreChatSavedConfirmations
+					});
+					await toggleChatPanel(alice.page);
+					await sendChatMessage(alice.page, 'pending');
+
+					const carol = await join(browser, room.accessUrl, 'carol');
+					await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(carol.page, 1)]);
+					await toggleChatPanel(carol.page);
+					await sendChatMessage(alice.page, 'live');
+
+					await expectChatMessageTexts(carol.page, [...expected]);
+				});
+			}
+
+			test("should show the messages of an earlier meeting above the current meeting's, each under a chip", async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.ALL_MEETINGS);
+				const alice = await join(browser, room.accessUrl, 'alice');
+				await toggleChatPanel(alice.page);
+				await sendChatMessage(alice.page, 'hello');
+				await waitForChatStored(room.roomId, alice.roomMemberToken, ['hello']);
+				await startNextMeeting(room);
+
+				const bob = await join(browser, room.accessUrl, 'bob', { history: true });
+				await bob.historyLoaded;
+				await toggleChatPanel(bob.page);
+				await sendChatMessage(bob.page, 'hi');
+				await waitForChatStored(room.roomId, bob.roomMemberToken, ['hello', 'hi']);
+
+				const carol = await join(browser, room.accessUrl, 'carol', { history: true });
+				await carol.historyLoaded;
+				await toggleChatPanel(carol.page);
+
+				await expectChatMessageTexts(carol.page, ['hello', 'hi']);
+				await expectMeetingChips(carol.page, [/^Today \u00b7 \d{2}:\d{2}$/, /^Today \u00b7 \d{2}:\d{2}$/]);
+			});
+
+			test('should put the date of an earlier meeting over its messages and "Today" over the current meeting\'s', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.ALL_MEETINGS);
+				const alice = await join(browser, room.accessUrl, 'alice');
+				await toggleChatPanel(alice.page);
+				await sendChatMessage(alice.page, 'hello');
+				await waitForChatStored(room.roomId, alice.roomMemberToken, ['hello']);
+				await startNextMeeting(room);
+				const bob = await join(browser, room.accessUrl, 'bob', { history: true });
+				await bob.historyLoaded;
+				await toggleChatPanel(bob.page);
+				await sendChatMessage(bob.page, 'hi');
+				await waitForChatStored(room.roomId, bob.roomMemberToken, ['hello', 'hi']);
+
+				const fiveDaysAgo = new Date();
+				fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
+				const date = await bob.page.evaluate(
+					(start) =>
+						new Intl.DateTimeFormat('en', {
+							day: 'numeric',
+							month: 'short',
+							...(new Date(start).getFullYear() !== new Date().getFullYear() && { year: 'numeric' })
+						}).format(start),
+					fiveDaysAgo.getTime()
+				);
+				const carol = await join(browser, room.accessUrl, 'carol', {
+					history: true,
+					before: (page) =>
+						page.route(/\/chat\/messages\?/, async (route) => {
+							const response = await route.fetch();
+							const body = await response.json();
+
+							for (const item of body.items) {
+								if (item.text === 'hello') item.meetingStartDate = fiveDaysAgo.getTime();
+							}
+
+							await route.fulfill({ response, json: body });
+						})
+				});
+				await carol.historyLoaded;
+				await toggleChatPanel(carol.page);
+
+				await expectChatMessageTexts(carol.page, ['hello', 'hi']);
+				await expectMeetingChips(carol.page, [date, 'Today']);
+			});
+
+			test('should show the messages of a member removed from the room after an earlier meeting as those of a former member', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.ALL_MEETINGS);
+				const diego = await createRoomMember(room.roomId, {
+					name: 'diego',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const diegoPage = await join(browser, diego.accessUrl, 'diego');
+				await toggleChatPanel(diegoPage.page);
+				await sendChatMessage(diegoPage.page, 'figures soon');
+				await waitForChatStored(room.roomId, diegoPage.roomMemberToken, ['figures soon']);
+				await startNextMeeting(room);
+				await deleteRoomMember(room.roomId, diego.memberId);
+
+				const carol = await join(browser, room.accessUrl, 'carol', { history: true });
+				await carol.historyLoaded;
+				await toggleChatPanel(carol.page);
+
+				await expectChatMessageTexts(carol.page, ['figures soon']);
+				await expectChatMessageFromAt(carol.page, 0, 'diego', false);
+				await expectFormerMemberLabelAt(carol.page, 0, true);
+			});
+
+			test('should show a member who joins a later meeting their own messages of the earlier one as their own', async ({
+				browser
+			}) => {
+				const room = await createHistoryRoom(MeetChatHistory.ALL_MEETINGS);
+				const bob = await createRoomMember(room.roomId, { name: 'bob', baseRole: MeetRoomMemberRole.SPEAKER });
+				const first = await join(browser, bob.accessUrl, 'bob');
+				await toggleChatPanel(first.page);
+				await sendChatMessage(first.page, 'hello');
+				await waitForChatStored(room.roomId, first.roomMemberToken, ['hello']);
+				await startNextMeeting(room);
+
+				const again = await join(browser, bob.accessUrl, 'bob', { history: true });
+				await again.historyLoaded;
+				await toggleChatPanel(again.page);
+
+				await expectChatMessageTexts(again.page, ['hello']);
+				await expectOwnChatMessageAt(again.page, 0);
+			});
 		});
 
 		test('should show a late joiner of an encrypted room no earlier messages and say that messages are not saved', async ({

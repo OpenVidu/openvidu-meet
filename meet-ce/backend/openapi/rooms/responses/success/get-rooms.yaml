@@ -115,6 +115,7 @@ content:
                               chat:
                                   enabled: true
                                   persist: true
+                                  history: current_meeting
                               virtualBackground:
                                   enabled: true
                               e2ee:
@@ -225,6 +226,7 @@ content:
                               chat:
                                   enabled: false
                                   persist: true
+                                  history: current_meeting
                               virtualBackground:
                                   enabled: false
                               e2ee:
@@ -324,6 +326,7 @@ content:
                               chat:
                                   enabled: true
                                   persist: true
+                                  history: current_meeting
                               virtualBackground:
                                   enabled: true
                               e2ee:
@@ -347,6 +350,7 @@ content:
                               chat:
                                   enabled: false
                                   persist: true
+                                  history: current_meeting
                               virtualBackground:
                                   enabled: false
                               e2ee:

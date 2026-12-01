@@ -90,6 +90,19 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
+	 * Returns a page of the messages of all the meetings of a room, newest first.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param options - The page size and the token of the page to continue from
+	 */
+	findByRoom(
+		roomId: string,
+		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
+	): Promise<PaginatedResult<MeetChatMessage>> {
+		return this.findMany({ roomId }, { ...options, sortField: 'sendDate', sortOrder: SortOrder.DESC });
+	}
+
+	/**
 	 * Removes all the messages of a room.
 	 * Does not fail if the room has none.
 	 *

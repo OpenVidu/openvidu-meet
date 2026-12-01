@@ -16,7 +16,7 @@ import {
 	MeetRoomModel
 } from '../../../../src/models/mongoose-schemas/room.schema.js';
 import { MigrationService } from '../../../../src/services/migration.service.js';
-import { startTestServer } from '../../../helpers/request-helpers.js';
+import { getRoomConfig, startTestServer, updateRoomConfig } from '../../../helpers/request-helpers.js';
 
 // Legacy document builders used by integration tests.
 // When ROOM_SCHEMA_VERSION increases, add one builder per legacy version that
@@ -207,7 +207,7 @@ const expectMigratedRoomToCurrentVersion = (migratedRoom: Record<string, unknown
 		owner: MEET_ENV.INITIAL_ADMIN_USER,
 		creationDate: expect.any(Number),
 		config: {
-			chat: { enabled: true, persist: false },
+			chat: { enabled: true, persist: false, history: 'current_meeting' },
 			recording: {
 				enabled: true,
 				layout: MeetRecordingLayout.GRID,
@@ -373,6 +373,17 @@ const buildLegacyRoomV10 = (roomId: string) => {
 			speaker: { permissions: expectedCurrentSpeakerPermissions }
 		},
 		access: { ...roomV9.access, lock: { enabled: false } }
+	};
+};
+
+// v11 is what the chat saving builds store: v10 with saving, without the history setting.
+const buildLegacyRoomV11 = (roomId: string) => {
+	const roomV10 = buildLegacyRoomV10(roomId);
+
+	return {
+		...roomV10,
+		schemaVersion: 11,
+		config: { ...roomV10.config, chat: { enabled: true, persist: false } }
 	};
 };
 
@@ -585,6 +596,14 @@ describe('Room Schema Migrations', () => {
 
 			expect(migratedRoom.config.chat).toEqual({ enabled: true, persist: false });
 		});
+
+		it('should show the current meeting to those who join a room that exists, from v11 to v12', () => {
+			const transform = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 11, 12))!;
+
+			const migratedRoom = transform(buildLegacyRoomV11('room-v11') as unknown as MeetRoomDocument);
+
+			expect(migratedRoom.config.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
+		});
 	});
 
 	describe('Room Migration Transforms (live captions)', () => {
@@ -626,7 +645,8 @@ describe('Room Schema Migrations', () => {
 			{ fromVersion: 3, buildDocument: buildLegacyRoomV3 },
 			{ fromVersion: 7, buildDocument: buildLegacyRoomV7 },
 			{ fromVersion: 9, buildDocument: buildLegacyRoomV9 },
-			{ fromVersion: 10, buildDocument: buildLegacyRoomV10 }
+			{ fromVersion: 10, buildDocument: buildLegacyRoomV10 },
+			{ fromVersion: 11, buildDocument: buildLegacyRoomV11 }
 		])(
 			'should migrate a legacy room document from v$fromVersion to the current version',
 			async ({ buildDocument }) => {
@@ -641,6 +661,22 @@ describe('Room Schema Migrations', () => {
 				expectMigratedRoomToCurrentVersion(migratedRoom as Record<string, unknown>, roomId);
 			}
 		);
+
+		it('should show the current meeting once saving is turned on in a room that existed before the setting', async () => {
+			const roomId = `legacy-room-history-${Date.now()}`;
+			testRoomIds.push(roomId);
+			await MeetRoomModel.collection.insertOne(buildLegacyRoomV11(roomId));
+			await migrationService.runMigrations();
+
+			const update = await updateRoomConfig(roomId, { chat: { enabled: true, persist: true } });
+
+			expect(update.status).toBe(200);
+			expect((await getRoomConfig(roomId)).body.chat).toEqual({
+				enabled: true,
+				persist: true,
+				history: 'current_meeting'
+			});
+		});
 
 		it('should migrate every legacy room when there are more of them than one batch holds', async () => {
 			const roomIds = Array.from({ length: 120 }, (_, index) => `legacy-batch-room-${Date.now()}-${index}`);

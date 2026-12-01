@@ -12,6 +12,7 @@ import {
 	MeetWaitingParticipantKnockedPayload,
 	MeetParticipantLeftPayload,
 	MeetParticipantModerationAction,
+	MeetChatHistory,
 	MeetParticipantRoleChangedPayload,
 	MeetRecordingEncodingPreset,
 	MeetRecordingInfo,
@@ -89,7 +90,7 @@ describe('Webhook Integration Tests', () => {
 			layout: MeetRecordingLayout.GRID,
 			encoding: MeetRecordingEncodingPreset.H264_720P_30
 		},
-		chat: { enabled: true, persist: true },
+		chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 		virtualBackground: { enabled: true },
 		e2ee: { enabled: false },
 		broadcast: {

@@ -27,6 +27,7 @@ describe('ChatPanelComponent', () => {
 	let encrypted: boolean;
 	let remoteParticipants: { identity: string; colorProfile: string }[];
 	let loadEarlier: jasmine.Spy;
+	let currentMeetingStart: number | undefined;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const container = () => element('.messages-container');
@@ -47,15 +48,24 @@ describe('ChatPanelComponent', () => {
 		encrypted = false;
 		remoteParticipants = [];
 		loadEarlier = jasmine.createSpy('loadEarlier').and.resolveTo();
+		currentMeetingStart = at(16, 30);
 
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
 				{
 					provide: TranslateService,
-					useValue: { translate: (key: string) => key, translationsLoaded: signal(0) }
+					useValue: { translate: (key: string) => key, translationsLoaded: signal(0), locale: 'en' }
 				},
-				{ provide: ChatService, useValue: { chatMessages: messages, savesChat, loadEarlier } },
+				{
+					provide: ChatService,
+					useValue: {
+						chatMessages: messages,
+						savesChat,
+						loadEarlier,
+						meetingStartDate: () => currentMeetingStart
+					}
+				},
 				{ provide: PanelService, useValue: { isChatPanelOpened: () => true, togglePanel: () => {} } },
 				{
 					provide: E2eeService,
@@ -171,19 +181,84 @@ describe('ChatPanelComponent', () => {
 		});
 	});
 
+	describe('meetings and former members', () => {
+		const earlier = (id: string, start: number) => ({ meeting: { id, startDate: start } });
+		const chips = () =>
+			[...fixture.nativeElement.querySelectorAll('.meeting-chip')].map((chip) =>
+				(chip as HTMLElement).textContent!.trim()
+			);
+
+		beforeEach(() => {
+			jasmine.clock().install();
+			jasmine.clock().mockDate(new Date(at(17, 40)));
+		});
+
+		it('puts the date of an earlier meeting and "Today" over the messages of each, once per meeting', async () => {
+			messages.set([
+				message('hello', earlier('RM_0', new Date(2026, 10, 11, 10, 0).getTime())),
+				message('hello again', earlier('RM_0', new Date(2026, 10, 11, 10, 0).getTime())),
+				message('hi'),
+				message('hi again')
+			]);
+			create();
+			await render();
+
+			expect(chips()).toEqual(['Nov 11', 'PANEL.CHAT.TODAY']);
+			expect(fixture.nativeElement.querySelector('.meeting-chip + .message .chat-message').textContent).toContain(
+				'hello'
+			);
+		});
+
+		it('adds the start time to the chips of two meetings that started the same day', async () => {
+			messages.set([message('hello', earlier('RM_0', at(10, 0))), message('hi')]);
+			create();
+			await render();
+
+			expect(chips()).toEqual(['PANEL.CHAT.TODAY \u00b7 10:00', 'PANEL.CHAT.TODAY \u00b7 16:30']);
+		});
+
+		it('reads "Yesterday", and adds the year to a date that is not of this year', async () => {
+			messages.set([
+				message('last year', earlier('RM_0', new Date(2025, 10, 11, 10, 0).getTime())),
+				message('yesterday', earlier('RM_1', new Date(2026, 10, 29, 10, 0).getTime())),
+				message('hi')
+			]);
+			create();
+			await render();
+
+			expect(chips()).toEqual(['Nov 11, 2025', 'PANEL.CHAT.YESTERDAY', 'PANEL.CHAT.TODAY']);
+		});
+
+		it('shows no chip when only the current meeting is shown', async () => {
+			messages.set([message('hi'), message('hi again')]);
+			create();
+			await render();
+
+			expect(chips()).toEqual([]);
+		});
+
+		it('labels the messages of a sender who is no longer a member, and not the others', async () => {
+			messages.set([
+				message('see you', { participantName: 'Diego', formerMember: true }),
+				message('welcome', { anonymous: true })
+			]);
+			create();
+			await render();
+
+			const labels = [...fixture.nativeElement.querySelectorAll('.message')].map((row: HTMLElement) =>
+				row.querySelector('.former-member-label')?.textContent?.trim()
+			);
+
+			expect(labels).toEqual(['PANEL.CHAT.FORMER_MEMBER', undefined]);
+		});
+	});
+
 	describe('scrolling', () => {
 		/**
-		 * The panel's own layout gives the list no height in a test, so it is given one that overflows, and
-		 * the browser's own scroll anchoring is off, as in browsers without it.
+		 * The panel's own layout gives the list no height in a test, so it is given one that overflows before
+		 * the panel renders, and the browser's own scroll anchoring is off, as in browsers without it.
 		 */
-		const fixHeight = () => {
-			Object.assign(container().style, {
-				height: '200px',
-				flex: 'none',
-				display: 'block',
-				overflowAnchor: 'none'
-			});
-		};
+		let listStyle: HTMLStyleElement;
 
 		const top = (text: string): number => {
 			const bubble = [...fixture.nativeElement.querySelectorAll('.chat-message')].find((el: HTMLElement) =>
@@ -195,12 +270,16 @@ describe('ChatPanelComponent', () => {
 
 		beforeEach(async () => {
 			jasmine.clock().install();
+			listStyle = document.createElement('style');
+			listStyle.textContent =
+				'.messages-container { height: 200px !important; flex: none !important; display: block !important; overflow-anchor: none !important; }';
+			document.head.appendChild(listStyle);
 			messages.set(numbered(11, 30));
 			create();
-			fixHeight();
 			await render();
-			jasmine.clock().tick(100);
 		});
+
+		afterEach(() => listStyle.remove());
 
 		it('starts at the newest message', () => {
 			expect(container().scrollTop + container().clientHeight).toBeGreaterThanOrEqual(
@@ -223,11 +302,18 @@ describe('ChatPanelComponent', () => {
 
 			messages.update((shown) => [...shown, message('message-31')]);
 			await render();
-			jasmine.clock().tick(20);
 
 			expect(container().scrollTop + container().clientHeight).toBeGreaterThanOrEqual(
 				container().scrollHeight - 1
 			);
+		});
+
+		it('stays where the participant scrolled right after the panel opened', () => {
+			container().scrollTop = 0;
+
+			jasmine.clock().tick(1000);
+
+			expect(container().scrollTop).toBe(0);
 		});
 
 		it('asks for earlier messages when the participant scrolls to the top', () => {

@@ -180,7 +180,7 @@ describe('E2EE Room Configuration Tests', () => {
 			const response = await updateRoomConfig(room.roomId, { e2ee: { enabled: true } });
 
 			expect(response.status).toBe(200);
-			expect(response.body.chat).toEqual({ enabled: true, persist: false });
+			expect(response.body.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
 			expect(await savesChat(room.roomId)).toBe(false);
 		});
 
@@ -190,7 +190,7 @@ describe('E2EE Room Configuration Tests', () => {
 			const response = await updateRoomConfig(room.roomId, { chat: { enabled: true, persist: true } });
 
 			expect(response.status).toBe(200);
-			expect(response.body.chat).toEqual({ enabled: true, persist: false });
+			expect(response.body.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
 			expect(await savesChat(room.roomId)).toBe(false);
 		});
 

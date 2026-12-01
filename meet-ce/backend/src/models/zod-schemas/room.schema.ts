@@ -21,6 +21,7 @@ import {
 	MEET_ROOM_EXTRA_FIELDS,
 	MEET_ROOM_FIELDS,
 	MEET_ROOM_SORT_FIELDS,
+	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingEncodingPreset,
 	MeetRecordingLayout,
@@ -85,7 +86,8 @@ const RecordingConfigSchema: z.ZodType<MeetRecordingConfig> = z.object({
 
 const ChatConfigSchema: z.ZodType<MeetChatConfigOptions> = z.object({
 	enabled: z.boolean(),
-	persist: z.boolean().optional()
+	persist: z.boolean().optional(),
+	history: z.enum(MeetChatHistory).optional()
 });
 
 const VirtualBackgroundConfigSchema: z.ZodType<MeetVirtualBackgroundConfig> = z.object({
@@ -209,6 +211,7 @@ const CreateRoomConfigSchema: z.ZodType<MeetRoomConfigOptions> = z
 		data.broadcast.layout ??= MeetRecordingLayout.GRID;
 		data.broadcast.encoding ??= MeetRecordingEncodingPreset.H264_720P_30;
 		data.chat.persist ??= true;
+		data.chat.history ??= MeetChatHistory.CURRENT_MEETING;
 
 		MeetRoomHelper.disableFeaturesExcludedByE2EE(data);
 		return data;
@@ -328,7 +331,7 @@ export const RoomOptionsSchema: z.ZodType<MeetRoomOptions> = z.object({
 			layout: MeetRecordingLayout.GRID,
 			encoding: MeetRecordingEncodingPreset.H264_720P_30
 		},
-		chat: { enabled: true, persist: true },
+		chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 		virtualBackground: { enabled: true },
 		e2ee: { enabled: false },
 		captions: { enabled: true },

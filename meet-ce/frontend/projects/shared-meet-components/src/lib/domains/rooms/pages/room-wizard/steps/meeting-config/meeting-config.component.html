@@ -345,6 +345,38 @@
 								class="feature-toggle"
 							/>
 						</div>
+
+						<div class="feature-row sub-feature-row history-row" id="room-feature-chat-history">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">forum</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{
+										'ROOMS.WIZARD.MEETING.CHAT_HISTORY' | translate
+									}}</span>
+									<mat-radio-group
+										class="history-options"
+										[value]="chatHistoryValue"
+										[disabled]="!chatEnabled || !chatPersistEnabled"
+										(change)="onChatHistoryChange($event)"
+									>
+										<mat-radio-button [value]="chatHistory.NONE">
+											<span class="history-option">
+												{{ 'ROOMS.WIZARD.MEETING.CHAT_HISTORY_NONE' | translate }}
+												<span class="feature-description">{{
+													'ROOMS.WIZARD.MEETING.CHAT_HISTORY_NONE_DESC' | translate
+												}}</span>
+											</span>
+										</mat-radio-button>
+										<mat-radio-button [value]="chatHistory.CURRENT_MEETING">{{
+											'ROOMS.WIZARD.MEETING.CHAT_HISTORY_CURRENT_MEETING' | translate
+										}}</mat-radio-button>
+										<mat-radio-button [value]="chatHistory.ALL_MEETINGS">{{
+											'ROOMS.WIZARD.MEETING.CHAT_HISTORY_ALL_MEETINGS' | translate
+										}}</mat-radio-button>
+									</mat-radio-group>
+								</div>
+							</div>
+						</div>
 					</div>
 
 					<!-- Virtual Backgrounds -->

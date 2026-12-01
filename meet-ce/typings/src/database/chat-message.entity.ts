@@ -57,3 +57,23 @@ export interface MeetChatMessage {
 	 */
 	participant: MeetChatMessageParticipant;
 }
+
+/**
+ * A saved chat message as the meeting's chat history serves it.
+ */
+export interface MeetChatHistoryMessage extends MeetChatMessage {
+	/**
+	 * Who sent the message. See {@link MeetChatHistoryMessageParticipant}.
+	 */
+	participant: MeetChatHistoryMessageParticipant;
+}
+
+/**
+ * Who sent a served chat message, with whether they still have access to the room.
+ */
+export interface MeetChatHistoryMessageParticipant extends MeetChatMessageParticipant {
+	/**
+	 * Present when the sender no longer has access to the room.
+	 */
+	formerMember?: true;
+}

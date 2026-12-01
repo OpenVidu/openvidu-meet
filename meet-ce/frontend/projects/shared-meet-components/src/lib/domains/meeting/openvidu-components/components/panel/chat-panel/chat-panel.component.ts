@@ -20,6 +20,7 @@ import { ChatMessage, MAX_CHAT_MESSAGE_LENGTH } from '../../../models/chat.model
 import { PanelType } from '../../../models/panel.model';
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
+import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { ChatService } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
@@ -29,6 +30,14 @@ import { ParticipantAvatarComponent } from '../../participant-avatar/participant
 
 /** Avatar color of a sender who is no longer in the meeting. */
 const FORMER_PARTICIPANT_AVATAR_COLOR = '#d5dae0';
+
+const DAY_MS = 86_400_000;
+
+/** A message of the list, under the chip of its meeting when it is the first one of it shown. */
+interface ChatRow {
+	message: ChatMessage;
+	chip?: string;
+}
 
 /** How close to the top of the list, in pixels, the participant must scroll to ask for earlier messages. */
 const EARLIER_MESSAGES_SCROLL_THRESHOLD_PX = 24;
@@ -74,6 +83,32 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	readonly messageList = computed(() => this.chatService.chatMessages());
 	/**
+	 * @ignore
+	 */
+	readonly rows = computed<ChatRow[]>(() => {
+		this.translate.translationsLoaded();
+
+		const messages = this.messageList();
+
+		if (!messages.some(({ meeting }) => meeting)) return messages.map((message) => ({ message }));
+
+		const starts = new Map<string | undefined, number | undefined>(
+			messages.map(({ meeting }) => [meeting?.id, meeting?.startDate ?? this.chatService.meetingStartDate()])
+		);
+		const dayOf = (start: number) => new Date(start).toDateString();
+		const days = [...starts.values()].filter((start) => start !== undefined).map(dayOf);
+
+		return messages.map((message, index) => {
+			const meetingId = message.meeting?.id;
+			const start = starts.get(meetingId);
+			const firstOfMeeting = index === 0 || messages[index - 1].meeting?.id !== meetingId;
+
+			return firstOfMeeting && start !== undefined
+				? { message, chip: this.meetingChip(start, days.filter((day) => day === dayOf(start)).length > 1) }
+				: { message };
+		});
+	});
+	/**
 	 * Whether the local participant may send messages (gated by the `chatWrite` permission).
 	 */
 	readonly canWrite = inject(MeetingUiConfigService).chatInputEnabledSignal;
@@ -82,6 +117,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly panelService = inject(PanelService);
 	private readonly e2eeService = inject(E2eeService);
 	private readonly participantService = inject(ParticipantService);
+	private readonly translate = inject(TranslateService);
 	private readonly injector = inject(Injector);
 	private lastMessage?: ChatMessage;
 
@@ -119,10 +155,8 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	ngAfterViewInit() {
-		setTimeout(() => {
-			this.scrollToBottom();
-			this.chatInput()?.nativeElement.focus();
-		}, 100);
+		this.scrollToBottom();
+		afterNextRender(() => this.chatInput()?.nativeElement.focus(), { injector: this.injector });
 	}
 
 	/**
@@ -170,21 +204,12 @@ export class ChatPanelComponent implements AfterViewInit {
 		}
 	}
 
-	/**
-	 * @ignore
-	 */
-	scrollToBottom(): void {
-		const chatScroll = this.chatScroll();
+	private scrollToBottom(): void {
+		const chatScroll = this.chatScroll()?.nativeElement;
 
 		if (!chatScroll) return;
 
-		setTimeout(() => {
-			try {
-				chatScroll.nativeElement.scrollTop = chatScroll.nativeElement.scrollHeight;
-			} catch {
-				// The panel can be torn down before the timeout fires; nothing to scroll then.
-			}
-		}, 20);
+		afterNextRender(() => (chatScroll.scrollTop = chatScroll.scrollHeight), { injector: this.injector });
 	}
 
 	/**
@@ -207,6 +232,33 @@ export class ChatPanelComponent implements AfterViewInit {
 			},
 			{ injector: this.injector }
 		);
+	}
+
+	/**
+	 * The day a meeting started, "Today", "Yesterday" or its date, with the time of day when another
+	 * meeting shown started on the same day.
+	 */
+	private meetingChip(start: number, withTime: boolean): string {
+		const locale = this.translate.locale;
+		const now = new Date();
+		const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+		const daysAgo = Math.round((startOfDay(now) - startOfDay(new Date(start))) / DAY_MS);
+		const day =
+			daysAgo === 0
+				? this.translate.translate('PANEL.CHAT.TODAY')
+				: daysAgo === 1
+					? this.translate.translate('PANEL.CHAT.YESTERDAY')
+					: new Intl.DateTimeFormat(locale, {
+							day: 'numeric',
+							month: 'short',
+							...(new Date(start).getFullYear() !== now.getFullYear() && { year: 'numeric' })
+						}).format(start);
+
+		if (!withTime) return day;
+
+		const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+		return `${day} \u00b7 ${time.format(start)}`;
 	}
 
 	/**

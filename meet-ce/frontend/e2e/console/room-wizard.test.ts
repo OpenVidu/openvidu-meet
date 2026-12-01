@@ -1,4 +1,5 @@
 import {
+	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingLayout,
 	MeetRoomMemberRole,
@@ -331,6 +332,90 @@ test.describe('Room wizard E2E Tests', () => {
 		await gotoMeeting(page);
 
 		await expectChatPersist(page, { enabled: true, on: false });
+	});
+
+	// ── What people who join the meeting see ────────────────────────────────────
+
+	const historyAnswer = (page: Page, history: MeetChatHistory) =>
+		page.locator(`#room-feature-chat-history input[type="radio"][value="${history}"]`);
+
+	const expectChatHistory = async (
+		page: Page,
+		state: { answer: MeetChatHistory; enabled: boolean }
+	): Promise<void> => {
+		for (const history of Object.values(MeetChatHistory)) {
+			const radio = historyAnswer(page, history);
+
+			if (history === state.answer) {
+				await expect(radio).toBeChecked();
+			} else {
+				await expect(radio).not.toBeChecked();
+			}
+
+			if (state.enabled) {
+				await expect(radio).toBeEnabled();
+			} else {
+				await expect(radio).toBeDisabled();
+			}
+		}
+	};
+
+	test('chat history: a new room answers what was said in this meeting, with the help line of the first answer', async ({
+		page
+	}) => {
+		await openWizardAtMeeting(page);
+
+		await expectChatHistory(page, { answer: MeetChatHistory.CURRENT_MEETING, enabled: true });
+		await expect(page.locator('#room-feature-chat-history')).toContainText('People who join the meeting see');
+		await expect(page.locator('#room-feature-chat-history')).toContainText('No earlier messages');
+		await expect(page.locator('#room-feature-chat-history')).toContainText(
+			'As without saving: only what is written while they are in the meeting; reloading clears it'
+		);
+	});
+
+	test('chat history: turning saving off disables the question and keeps its answer', async ({ page }) => {
+		await openWizardAtMeeting(page);
+		await historyAnswer(page, MeetChatHistory.ALL_MEETINGS).check();
+
+		await setFeature(page, 'room-feature-chat-persist', false);
+
+		await expectChatHistory(page, { answer: MeetChatHistory.ALL_MEETINGS, enabled: false });
+
+		await setFeature(page, 'room-feature-chat-persist', true);
+
+		await expectChatHistory(page, { answer: MeetChatHistory.ALL_MEETINGS, enabled: true });
+	});
+
+	test('chat history: editing a room shows its saved answer, disabled while the room does not save its chat', async ({
+		page
+	}) => {
+		const room = await createRoom({
+			roomName: 'wizard-chat-history-edit',
+			config: { chat: { enabled: true, persist: false, history: MeetChatHistory.ALL_MEETINGS } }
+		});
+		createdRoomIds.push(room.roomId);
+
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
+		await gotoMeeting(page);
+
+		await expectChatPersist(page, { enabled: true, on: false });
+		await expectChatHistory(page, { answer: MeetChatHistory.ALL_MEETINGS, enabled: false });
+	});
+
+	test('chat history: the answer chosen reaches the created room', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await page.locator('input[formcontrolname="roomName"]').fill('wizard-chat-history-create');
+		await gotoMeeting(page);
+		await historyAnswer(page, MeetChatHistory.NONE).check();
+
+		await gotoRoomAccess(page);
+		await page.locator('#wizard-finish-btn').click();
+
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		expect((await getRoomConfig(roomId)).chat.history).toBe(MeetChatHistory.NONE);
 	});
 
 	test('re-enabling a feature restores its role permissions', async ({ page }) => {

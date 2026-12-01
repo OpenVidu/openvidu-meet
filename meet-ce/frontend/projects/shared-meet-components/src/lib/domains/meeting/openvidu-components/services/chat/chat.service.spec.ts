@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { MeetChatMessage, MeetParticipantType } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetChatHistoryMessage, MeetParticipantType } from '@openvidu-meet/typings';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
 import { AssetsService } from '../../../../../shared/services/assets.service';
 import { HttpService } from '../../../../../shared/services/http.service';
@@ -14,12 +14,16 @@ import { PanelService } from '../panel/panel.service';
 import { ParticipantService } from '../participant/participant.service';
 import { ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 
-const roomMetadata = (persist: boolean) =>
+const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
+const roomMetadata = (persist: boolean, history?: MeetChatHistory) =>
 	JSON.stringify({
 		createdBy: 'openvidu-meet',
-		roomOptions: { config: { chat: { enabled: true, persist }, e2ee: { enabled: false } } }
+		startDate: MEETING_START,
+		roomOptions: { config: { chat: { enabled: true, persist, history }, e2ee: { enabled: false } } }
 	});
 const SAVES = roomMetadata(true);
+const SAVES_NO_HISTORY = roomMetadata(true, MeetChatHistory.NONE);
+const SAVES_ALL_MEETINGS = roomMetadata(true, MeetChatHistory.ALL_MEETINGS);
 const DOES_NOT_SAVE = roomMetadata(false);
 const SAVER = 'meet.chatSaver';
 
@@ -40,7 +44,7 @@ describe('ChatService', () => {
 	let sendText: jasmine.Spy;
 	let getRequest: jasmine.Spy;
 	let remoteParticipants: { identity: string; canReadChat: boolean }[];
-	let stored: MeetChatMessage[];
+	let stored: MeetChatHistoryMessage[];
 	let metadata: string;
 	let meetingSid: string;
 	let storage: Map<string, unknown>;
@@ -49,7 +53,12 @@ describe('ChatService', () => {
 	const chatInput = signal(true);
 	const sessionActive = signal(true);
 
-	const saved = (text: string, sender: ChatSender, messageId = text): MeetChatMessage => ({
+	const saved = (
+		text: string,
+		sender: ChatSender,
+		messageId = text,
+		meeting: Partial<MeetChatHistoryMessage> = {}
+	): MeetChatHistoryMessage => ({
 		messageId,
 		roomId: 'room1',
 		meetingId: meetingSid,
@@ -61,9 +70,10 @@ describe('ChatService', () => {
 			identity: sender.identity,
 			name: sender.name,
 			type: sender.isAnonymous ? MeetParticipantType.ANONYMOUS : MeetParticipantType.USER
-		}
+		},
+		...meeting
 	});
-	const store = (...messages: MeetChatMessage[]) => stored.push(...messages);
+	const store = (...messages: MeetChatHistoryMessage[]) => stored.push(...messages);
 
 	function configure() {
 		chatPanelButton.set(true);
@@ -856,6 +866,164 @@ describe('ChatService', () => {
 				expect(texts()).toEqual(['before', 'later']);
 				expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
 			});
+		});
+	});
+
+	describe('in a meeting that saves its chat with no earlier messages', () => {
+		beforeEach(() => {
+			jasmine.clock().install();
+			configure();
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+		});
+
+		it('loads no history on joining or reloading, and shows no stored message, the own ones included', async () => {
+			storage.set('chatSent-room1', { meetingId: 'RM_1', sent: [['mine', 'me']] });
+			store(saved('hello', alice), saved('mine', { identity: 'me', name: 'Me', isAnonymous: false }));
+
+			start(SAVES_NO_HISTORY);
+			await settle();
+
+			expect(getRequest).not.toHaveBeenCalled();
+			expect(texts()).toEqual([]);
+			expect(service.hasEarlierMessages()).toBeFalse();
+		});
+
+		it('loads no history when chatRead is revoked and granted again', async () => {
+			start(SAVES_NO_HISTORY);
+			chatPanelButton.set(false);
+			TestBed.tick();
+
+			chatPanelButton.set(true);
+			TestBed.tick();
+			await settle();
+
+			expect(getRequest).not.toHaveBeenCalled();
+		});
+
+		it('still sends each message to the saver, with an id, until it is confirmed, and still saves', async () => {
+			start(SAVES_NO_HISTORY);
+
+			await service.sendMessage('hello');
+			const [, { destinationIdentities, attributes }] = sendText.calls.argsFor(0);
+			sendText.calls.reset();
+			jasmine.clock().tick(5_000);
+			await settle();
+
+			expect(service.savesChat()).toBeTrue();
+			expect(destinationIdentities).toEqual(['reader', SAVER]);
+			expect(attributes['meet.messageId']).toEqual(jasmine.any(String));
+			expect(sendText).toHaveBeenCalledOnceWith('hello', {
+				topic: 'chat',
+				destinationIdentities: [SAVER],
+				attributes
+			});
+		});
+
+		it('forwards no unconfirmed message to a participant who starts reading the chat', async () => {
+			start(SAVES_NO_HISTORY);
+			await service.sendMessage('pending');
+			sendText.calls.reset();
+
+			await service.forwardUnconfirmedTo('carol');
+
+			expect(sendText).not.toHaveBeenCalled();
+		});
+
+		it('notifies a message received after a reconnection, once, loading nothing', async () => {
+			start(SAVES_NO_HISTORY);
+			service.connectionLost();
+
+			service.addRemoteMessage('missed you', alice, { 'meet.messageId': 'm1' });
+			await service.connectionRestored();
+
+			expect(getRequest).not.toHaveBeenCalled();
+			expect(texts()).toEqual(['missed you']);
+			expect(service.newMessageCount()).toBe(1);
+			expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('in a meeting that saves its chat with earlier meetings', () => {
+		const EARLIER_START = new Date(2026, 10, 11, 10, 0).getTime();
+		const earlier = { meetingId: 'RM_0', meetingStartDate: EARLIER_START };
+
+		beforeEach(() => {
+			jasmine.clock().install();
+			configure();
+		});
+
+		it('tells the messages of an earlier meeting by the meeting, and not the ones of the current meeting', async () => {
+			store(saved('old', alice, 'old', earlier), saved('new', alice));
+
+			start(SAVES_ALL_MEETINGS);
+			await settle();
+
+			expect(service.chatMessages().map(({ message, meeting }) => [message, meeting])).toEqual([
+				['old', { id: 'RM_0', startDate: EARLIER_START }],
+				['new', undefined]
+			]);
+			expect(service.meetingStartDate()).toBe(MEETING_START);
+		});
+
+		it('loads earlier pages across the meetings until the first saved message', async () => {
+			for (let i = 1; i <= 15; i++) store(saved(`old-${i}`, alice, `old-${i}`, earlier));
+
+			for (let i = 1; i <= 10; i++) store(saved(`new-${i}`, alice));
+
+			start(SAVES_ALL_MEETINGS);
+			await settle();
+
+			expect(texts().length).toBe(20);
+			expect(service.hasEarlierMessages()).toBeTrue();
+
+			await service.loadEarlier();
+
+			expect(texts()).toEqual([
+				...Array.from({ length: 15 }, (_, i) => `old-${i + 1}`),
+				...Array.from({ length: 10 }, (_, i) => `new-${i + 1}`)
+			]);
+			expect(service.hasEarlierMessages()).toBeFalse();
+		});
+
+		it('shows as the own the messages a member sent in an earlier meeting', async () => {
+			store(saved('hello', { identity: 'me', name: 'Me', isAnonymous: false }, 'hello', earlier));
+
+			start(SAVES_ALL_MEETINGS);
+			await settle();
+
+			expect(service.chatMessages()[0].isLocal).toBeTrue();
+		});
+
+		it("shows the messages an anonymous participant sent in an earlier meeting as another participant's", async () => {
+			store(saved('hello', dave, 'hello', earlier));
+
+			start(SAVES_ALL_MEETINGS);
+			await settle();
+
+			expect(service.chatMessages()[0]).toEqual(jasmine.objectContaining({ isLocal: false, anonymous: true }));
+		});
+
+		it('marks the messages of a sender who no longer has access to the room, in any history', async () => {
+			const diego: ChatSender = { identity: 'diego', name: 'Diego', isAnonymous: false };
+			store(
+				saved('see you', diego, 'see you', {
+					participant: {
+						identity: 'diego',
+						name: 'Diego',
+						type: MeetParticipantType.IDENTIFIED_GUEST,
+						formerMember: true
+					}
+				}),
+				saved('welcome', alice)
+			);
+
+			start(SAVES);
+			await settle();
+
+			expect(service.chatMessages().map(({ message, formerMember }) => [message, formerMember])).toEqual([
+				['see you', true],
+				['welcome', undefined]
+			]);
 		});
 	});
 });

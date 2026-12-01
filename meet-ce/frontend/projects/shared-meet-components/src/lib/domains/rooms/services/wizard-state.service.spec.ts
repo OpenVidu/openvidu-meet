@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
 	MEET_PERMISSION_KEYS,
+	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingLayout,
 	MeetRoomMemberPermissions
@@ -601,7 +602,7 @@ describe('RoomWizardStateService.initializeWizard (the room it proposes)', () =>
 		expect(service.roomOptions().config).toEqual({
 			recording: { enabled: true, layout: MeetRecordingLayout.GRID },
 			broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
-			chat: { enabled: true, persist: true },
+			chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 			virtualBackground: { enabled: true },
 			e2ee: { enabled: false },
 			captions: { enabled: true },

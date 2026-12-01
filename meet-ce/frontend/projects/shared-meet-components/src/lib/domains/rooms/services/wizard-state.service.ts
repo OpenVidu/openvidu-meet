@@ -3,6 +3,7 @@ import { AbstractControl, FormBuilder, FormControl, ValidationErrors, Validators
 import {
 	MEET_ROOM_MEMBER_PERMISSIONS_FIELDS,
 	MeetBroadcastDestination,
+	MeetChatHistory,
 	MeetRecordingLayout,
 	MeetRoomConfig,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -90,7 +91,7 @@ const DEFAULT_CONFIG: MeetRoomConfig = {
 		layout: MeetRecordingLayout.GRID
 	},
 	broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
-	chat: { enabled: true, persist: true },
+	chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 	virtualBackground: { enabled: true },
 	e2ee: { enabled: false },
 	captions: { enabled: true },
@@ -309,6 +310,7 @@ export class RoomWizardStateService {
 				formGroup: this.formBuilder.group({
 					chatEnabled: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.enabled),
 					chatPersistEnabled: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.persist!),
+					chatHistory: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.history!),
 					virtualBackgroundEnabled: this.formBuilder.nonNullable.control(
 						initialRoomOptions.config!.virtualBackground!.enabled
 					),

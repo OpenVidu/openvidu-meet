@@ -4,8 +4,9 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatRadioChange, MatRadioModule } from '@angular/material/radio';
 import { MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MeetRoomOptions } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetRoomOptions } from '@openvidu-meet/typings';
 import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import {
 	MAX_DURATION_MINUTES_LIMIT,
@@ -25,6 +26,7 @@ import { RoomWizardStateService } from '../../../../services';
 		MatFormFieldModule,
 		MatIconModule,
 		MatInputModule,
+		MatRadioModule,
 		MatSlideToggleModule,
 		TranslatePipe
 	],
@@ -33,6 +35,8 @@ import { RoomWizardStateService } from '../../../../services';
 })
 export class MeetingConfigComponent {
 	private wizardService = inject(RoomWizardStateService);
+
+	readonly chatHistory = MeetChatHistory;
 
 	readonly minParticipantsLimit = MIN_PARTICIPANTS_LIMIT;
 	readonly maxParticipantsLimit = MAX_PARTICIPANTS_LIMIT;
@@ -63,7 +67,8 @@ export class MeetingConfigComponent {
 			config: {
 				chat: {
 					enabled: formValue.chatEnabled ?? false,
-					persist: formValue.chatPersistEnabled ?? false
+					persist: formValue.chatPersistEnabled ?? false,
+					history: formValue.chatHistory ?? MeetChatHistory.CURRENT_MEETING
 				},
 				virtualBackground: {
 					enabled: formValue.virtualBackgroundEnabled ?? false
@@ -126,6 +131,10 @@ export class MeetingConfigComponent {
 		this.meetingForm.patchValue({ chatPersistEnabled: event.checked });
 	}
 
+	onChatHistoryChange(event: MatRadioChange): void {
+		this.meetingForm.patchValue({ chatHistory: event.value });
+	}
+
 	onVirtualBackgroundToggleChange(event: MatSlideToggleChange): void {
 		const isEnabled = event.checked;
 		this.meetingForm.patchValue({ virtualBackgroundEnabled: isEnabled });
@@ -150,6 +159,10 @@ export class MeetingConfigComponent {
 
 	get chatPersistEnabled(): boolean {
 		return this.meetingForm.value.chatPersistEnabled ?? false;
+	}
+
+	get chatHistoryValue(): MeetChatHistory {
+		return this.meetingForm.value.chatHistory ?? MeetChatHistory.CURRENT_MEETING;
 	}
 
 	get virtualBackgroundEnabled(): boolean {

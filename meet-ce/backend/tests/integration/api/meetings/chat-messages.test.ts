@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
-import { MeetParticipantType, MeetRoomDeletionPolicyWithMeeting, MeetUserRole } from '@openvidu-meet/typings';
+import {
+	MeetChatHistory,
+	MeetParticipantType,
+	MeetRoomDeletionPolicyWithMeeting,
+	MeetRoomMemberRole,
+	MeetUserRole
+} from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
 import { randomUUID } from 'node:crypto';
@@ -14,26 +20,31 @@ import type { ChatMessageToSave } from '../../../../src/repositories/chat-messag
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { expectErrorResponse, expectMeetError } from '../../../helpers/assertion-helpers.js';
+import { ChatClient, RESEND_INTERVAL_MS } from '../../../helpers/chat-client.js';
 import { disconnectFakeParticipants, joinFakeParticipant } from '../../../helpers/livekit-cli-helpers.js';
 import {
 	bulkDeleteRooms,
+	createRoomMember,
 	createUser,
 	deleteAllRooms,
 	deleteRoom,
+	deleteRoomMember,
 	deleteUser,
 	endMeeting,
 	generateRoomMemberToken,
 	kickParticipant,
 	listChatMessages,
 	startTestServer,
+	updateRoomAccessConfig,
 	updateRoomConfig,
 	updateRoomRoles
 } from '../../../helpers/request-helpers.js';
-import { setupSingleRoom } from '../../../helpers/test-scenarios.js';
+import { setupSingleRoom, setupTestUsersForRoom } from '../../../helpers/test-scenarios.js';
 import { waitForMeetingToEnd, waitForMeetingToStart, waitForRoomToDelete } from '../../../helpers/wait-helpers.js';
 import { RoomData } from '../../../interfaces/scenarios.js';
 
 const savingChat = { chat: { enabled: true, persist: true } };
+const RESENDS_WHILE_UNCONFIRMED = 8;
 const alice = { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER };
 
 describe('Meetings API Tests', () => {
@@ -186,6 +197,218 @@ describe('Meetings API Tests', () => {
 
 				expect(response.status).toBe(400);
 				expect(response.body).toEqual({ error: 'Bad Request', message: 'Invalid pagination token' });
+			});
+		});
+
+		describe('what the history shows', () => {
+			const textsOf = (body: { items: { text: string }[] }) => body.items.map((item) => item.text);
+			const savingWith = (history: MeetChatHistory) =>
+				setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: true, history } });
+
+			it('should serve no message, though messages are stored, with history none', async () => {
+				roomData = await savingWith(MeetChatHistory.NONE);
+				const reader = await joinMeeting(roomData, 'Reader');
+				await saveMessages(roomData.room.roomId, await meetingSid(roomData.room.roomId), ['hello']);
+
+				const response = await listChatMessages(roomData.room.roomId, reader.token);
+
+				expect(response.status).toBe(200);
+				expect(response.body).toEqual({ items: [], pagination: { isTruncated: false, maxItems: 20 } });
+				expect(await storedMessages(roomData.room.roomId)).toBe(1);
+			});
+
+			it('should serve the earlier meetings too, each message with its meeting, with history all_meetings', async () => {
+				roomData = await savingWith(MeetChatHistory.ALL_MEETINGS);
+				const reader = await joinMeeting(roomData, 'Reader');
+				const sid = await meetingSid(roomData.room.roomId);
+				await saveMessages(roomData.room.roomId, 'RM_earlier_meeting', ['hello']);
+				await saveMessages(roomData.room.roomId, sid, ['hi']);
+
+				const response = await listChatMessages(roomData.room.roomId, reader.token);
+
+				expect(textsOf(response.body)).toEqual(['hi', 'hello']);
+				expect(response.body.items.map((item: { meetingId: string }) => item.meetingId)).toEqual([
+					sid,
+					'RM_earlier_meeting'
+				]);
+			});
+
+			it('should page into the earlier meeting, in order, with the token continuing across it', async () => {
+				roomData = await savingWith(MeetChatHistory.ALL_MEETINGS);
+				const reader = await joinMeeting(roomData, 'Reader');
+				const old = Array.from({ length: 15 }, (_, index) => `old-${index + 1}`);
+				const current = Array.from({ length: 10 }, (_, index) => `new-${index + 1}`);
+				await saveMessages(roomData.room.roomId, 'RM_earlier_meeting', old);
+				await saveMessages(roomData.room.roomId, await meetingSid(roomData.room.roomId), current);
+
+				const first = await listChatMessages(roomData.room.roomId, reader.token);
+				const second = await listChatMessages(roomData.room.roomId, reader.token, {
+					nextPageToken: first.body.pagination.nextPageToken
+				});
+
+				expect(textsOf(first.body)).toEqual([...[...current].reverse(), ...[...old].reverse()].slice(0, 20));
+				expect(first.body.pagination).toMatchObject({ isTruncated: true, maxItems: 20 });
+				expect(textsOf(second.body)).toEqual(['old-5', 'old-4', 'old-3', 'old-2', 'old-1']);
+				expect(second.body.pagination.isTruncated).toBe(false);
+			});
+
+			it('should not serve what an earlier meeting exchanged while it did not save its chat, though saving is on now', async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: false } });
+				const { roomId } = roomData.room;
+				const token = await generateRoomMemberToken(roomId, {
+					secret: roomData.speakerSecret,
+					joinMeeting: true,
+					participantName: 'Sender'
+				});
+				const sender = await ChatClient.connect(token.replace(/^Bearer\s+/i, ''));
+				await waitForMeetingToStart(roomId);
+				const messageId = randomUUID();
+				for (let resend = 0; resend < RESENDS_WHILE_UNCONFIRMED; resend++) {
+					await sender.send('before', { messageId });
+					await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+				}
+				await sender.disconnect();
+				await endMeeting(roomId, roomData.moderatorToken);
+				await waitForMeetingToEnd(roomId);
+				const update = await updateRoomConfig(roomId, {
+					chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS }
+				});
+				expect(update.status).toBe(200);
+				const reader = await joinMeeting(roomData, 'Reader');
+
+				const response = await listChatMessages(roomId, reader.token);
+
+				expect(response.status).toBe(200);
+				expect(textsOf(response.body)).not.toContain('before');
+				expect(await storedMessages(roomId)).toBe(0);
+			});
+
+			describe('former members', () => {
+				const formerMemberOf = async (roomId: string, token: string, text: string) => {
+					const response = await listChatMessages(roomId, token);
+					const found = response.body.items.find((item: { text: string }) => item.text === text);
+
+					return found.participant.formerMember;
+				};
+
+				it.each([MeetChatHistory.CURRENT_MEETING, MeetChatHistory.ALL_MEETINGS])(
+					'should label the messages of an identified guest whose member was removed, with history %s',
+					async (history) => {
+						roomData = await savingWith(history);
+						const { roomId } = roomData.room;
+						const guest = await createRoomMember(roomId, {
+							name: 'diego',
+							baseRole: MeetRoomMemberRole.SPEAKER
+						});
+						expect(guest.status).toBe(201);
+						const diego = {
+							identity: guest.body.memberId,
+							name: 'diego',
+							type: MeetParticipantType.IDENTIFIED_GUEST
+						};
+						const reader = await joinMeeting(roomData, 'Reader');
+						const sid = await meetingSid(roomId);
+						await chatMessageRepository.save(message(roomId, sid, 'see you', diego));
+						expect(await formerMemberOf(roomId, reader.token, 'see you')).toBeUndefined();
+
+						expect((await deleteRoomMember(roomId, guest.body.memberId)).status).toBe(200);
+
+						expect(await formerMemberOf(roomId, reader.token, 'see you')).toBe(true);
+						const stored = await MeetChatMessageModel.findOne({ roomId, text: 'see you' }).lean();
+						expect(stored?.participant).toEqual(diego);
+					}
+				);
+
+				it('should label the messages of a user whose account was deleted', async () => {
+					roomData = await savingWith(MeetChatHistory.ALL_MEETINGS);
+					const { roomId } = roomData.room;
+					const evaId = `eva_${Date.now()}`;
+					expect(
+						(
+							await createUser({
+								userId: evaId,
+								name: 'Eva',
+								role: MeetUserRole.ROOM_MEMBER,
+								password: 'password123'
+							})
+						).status
+					).toBe(201);
+					expect(
+						(await createRoomMember(roomId, { userId: evaId, baseRole: MeetRoomMemberRole.SPEAKER })).status
+					).toBe(201);
+					const reader = await joinMeeting(roomData, 'Reader');
+					await chatMessageRepository.save(
+						message(roomId, 'RM_earlier_meeting', 'see you', {
+							identity: evaId,
+							name: 'Eva',
+							type: MeetParticipantType.USER
+						})
+					);
+					expect(await formerMemberOf(roomId, reader.token, 'see you')).toBeUndefined();
+
+					expect((await deleteUser(evaId)).status).toBe(200);
+
+					expect(await formerMemberOf(roomId, reader.token, 'see you')).toBe(true);
+				});
+
+				it('should never label the room owner, who is not one of its members', async () => {
+					roomData = await setupTestUsersForRoom(await savingWith(MeetChatHistory.ALL_MEETINGS));
+					const { roomId } = roomData.room;
+					const owner = roomData.users!.roomManagerOwner.user;
+					const reader = await joinMeeting(roomData, 'Reader');
+					await chatMessageRepository.save(
+						message(roomId, 'RM_earlier_meeting', 'welcome', {
+							identity: owner.userId,
+							name: owner.name,
+							type: MeetParticipantType.USER
+						})
+					);
+
+					expect(await formerMemberOf(roomId, reader.token, 'welcome')).toBeUndefined();
+				});
+
+				it('should label a user who is not a member only while the room user access is off', async () => {
+					roomData = await savingWith(MeetChatHistory.ALL_MEETINGS);
+					const { roomId } = roomData.room;
+					const inesId = `ines_${Date.now()}`;
+					await createUser({
+						userId: inesId,
+						name: 'Ines',
+						role: MeetUserRole.ROOM_MEMBER,
+						password: 'password123'
+					});
+					expect((await updateRoomAccessConfig(roomId, { user: { enabled: true } })).status).toBe(200);
+					const reader = await joinMeeting(roomData, 'Reader');
+					await chatMessageRepository.save(
+						message(roomId, 'RM_earlier_meeting', 'hello', {
+							identity: inesId,
+							name: 'Ines',
+							type: MeetParticipantType.USER
+						})
+					);
+					expect(await formerMemberOf(roomId, reader.token, 'hello')).toBeUndefined();
+
+					const moderatorToken = await generateRoomMemberToken(roomId, { secret: roomData.moderatorSecret });
+					expect((await endMeeting(roomId, moderatorToken)).status).toBe(200);
+					expect((await updateRoomAccessConfig(roomId, { user: { enabled: false } })).status).toBe(200);
+					const nextReader = await joinMeeting(roomData, 'Next reader');
+
+					expect(await formerMemberOf(roomId, nextReader.token, 'hello')).toBe(true);
+				});
+
+				it('should never label an anonymous sender', async () => {
+					roomData = await savingWith(MeetChatHistory.ALL_MEETINGS);
+					const reader = await joinMeeting(roomData, 'Reader');
+					await chatMessageRepository.save(
+						message(roomData.room.roomId, 'RM_earlier_meeting', 'hi', {
+							identity: 'dave-1',
+							name: 'dave',
+							type: MeetParticipantType.ANONYMOUS
+						})
+					);
+
+					expect(await formerMemberOf(roomData.room.roomId, reader.token, 'hi')).toBeUndefined();
+				});
 			});
 		});
 

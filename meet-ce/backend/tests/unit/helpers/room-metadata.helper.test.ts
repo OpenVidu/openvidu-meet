@@ -192,3 +192,20 @@ describe('MeetRoomHelper.metadataSavesChat', () => {
 		expect(MeetRoomHelper.metadataSavesChat('not json')).toBe(false);
 	});
 });
+
+describe('MeetRoomHelper.metadataChatHistory', () => {
+	const historyWith = (chat: unknown) =>
+		MeetRoomHelper.metadataChatHistory(
+			JSON.stringify({ createdBy: 'openvidu-meet', roomOptions: { roomName: 'Room', config: { chat } } })
+		);
+
+	it.each(['none', 'current_meeting', 'all_meetings'])('reads %s from the meeting config', (history) => {
+		expect(historyWith({ enabled: true, persist: true, history })).toBe(history);
+	});
+
+	it('shows the current meeting when the meeting started before the setting existed', () => {
+		expect(historyWith({ enabled: true, persist: true })).toBe('current_meeting');
+		expect(MeetRoomHelper.metadataChatHistory(undefined)).toBe('current_meeting');
+		expect(MeetRoomHelper.metadataChatHistory('not json')).toBe('current_meeting');
+	});
+});
