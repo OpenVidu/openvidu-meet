@@ -4,13 +4,15 @@ OpenVidu Meet is a fully featured, self-hosted video conferencing application: a
 
 It can also be **embedded** into third-party web applications — either as the `<openvidu-meet>` web component or inside an `<iframe>` — so the host application can build its own business layer on top of the meeting.
 
-This repository contains the **Community Edition (CE)**. The **Professional Edition (PRO)** lives in a separate private repository and extends CE rather than forking it.
+This repository contains the **Community Edition (CE)**. The **Professional Edition (PRO)** lives in a separate private repository and extends CE rather than forking it. With access to it, `./meet.sh clone-pro` clones it into `./meet-pro` and every command runs it with `--pro` (see its README).
 
 ## Prerequisites
 
 - **Node.js** `24.15.0` or later.
-- **pnpm** `11.29.0` (pinned by `packageManager` in `package.json`). `./meet.sh` offers to install it if it is missing.
-- **Backing services** (LiveKit, MongoDB, Redis and S3-compatible storage). The simplest way to run them is the [OpenVidu local deployment](https://github.com/OpenVidu/openvidu-local-deployment), which the backend defaults already match.
+- **pnpm** `11.29.0` (pinned by `packageManager` in `package.json`). When it is missing, `./meet.sh` installs that version with Corepack, without sudo.
+- **Docker**, for the backing services (LiveKit, MongoDB, Redis and S3-compatible storage). The simplest way to run them is the [OpenVidu local deployment](https://github.com/OpenVidu/openvidu-local-deployment) (branch `development`), cloned next to this repository; the backend defaults already match it.
+
+`./meet.sh doctor` checks all of them and prints the fix of each problem.
 
 > [!TIP]
 > Disable the `openvidu-meet` container of the local deployment so your local build is the one being used.

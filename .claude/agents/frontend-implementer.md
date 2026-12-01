@@ -59,3 +59,9 @@ it: that work needs an OpenSpec change.
 Short, no code: the tasks done and the ones not done with the reason; the files changed; each command of
 the proof with its exit status and, on failure, the failing test names; what you saw in the running app;
 anything you did not verify. A claim without its command is not accepted by the caller.
+
+## PRO edition
+
+When the brief says PRO edition, the work is in `meet-pro/frontend/` (read `meet-pro/CLAUDE.md` first) and
+composes library components through CE's seams, never a copy of a CE file; a missing seam is reported, not
+added on the side. The proof is `./meet.sh verify --pro` and the tests on `./meet.sh stack up <name> --pro`.

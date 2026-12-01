@@ -228,13 +228,21 @@ const isMainModule = (): boolean => {
 	return importMetaUrl === processArgv1;
 };
 
-if (isMainModule()) {
+/**
+ * Starts the server. An edition that extends this backend passes the function that registers its own
+ * services, which calls `registerDependencies()` before rebinding or adding to the container.
+ */
+const startMeetServer = async (registerServices: () => void = registerDependencies) => {
 	checkModuleEnabled();
-	registerDependencies();
+	registerServices();
 	registerProcessErrorHandlers();
 	const app = createApp();
 	await initializeEagerServices();
 	startServer(app);
+};
+
+if (isMainModule()) {
+	await startMeetServer();
 }
 
-export { createApp, registerDependencies };
+export { createApp, registerDependencies, startMeetServer };

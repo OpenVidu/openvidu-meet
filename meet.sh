@@ -14,30 +14,32 @@ SKIP_INSTALL=${SKIP_INSTALL:-false}
 SKIP_BUILD=${SKIP_BUILD:-false}
 SKIP_TYPINGS=${SKIP_TYPINGS:-false}
 BASE_HREF=${BASE_HREF:-/}
+EDITION=${EDITION:-}
 
-# Function to check if pnpm is installed
+# pnpm at the version `packageManager` pins. When it is missing, Corepack (shipped with Node 24) installs
+# it into a folder of the user, without a prompt or sudo, so a new machine, an agent or CI never stops here.
 check_pnpm() {
-  if ! command -v pnpm >/dev/null 2>&1; then
-    printf "${RED}Error: pnpm is not installed.${NC}\n"
-    printf "${YELLOW}pnpm is required to run this script.${NC}\n\n"
-    printf "Would you like to install pnpm globally? (y/n): "
-    read REPLY
-    case "$REPLY" in
-      [Yy]*)
-        printf "${BLUE}Installing pnpm globally (requires sudo)...${NC}\n"
-        if sudo npm install -g pnpm; then
-          printf "${GREEN}pnpm installed successfully!${NC}\n"
-        else
-          printf "${RED}Failed to install pnpm. Please install it manually.${NC}\n"
-          exit 1
-        fi
-        ;;
-      *)
-        printf "${YELLOW}pnpm installation cancelled. Please install it manually and try again.${NC}\n"
-        exit 1
-        ;;
-    esac
+  local bin_dir="$HOME/.local/share/openvidu-meet/bin"
+
+  if command -v pnpm >/dev/null 2>&1; then
+    return 0
   fi
+
+  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+  if [ ! -x "$bin_dir/pnpm" ]; then
+    if ! command -v corepack >/dev/null 2>&1; then
+      printf "${RED}Error: pnpm is not installed and this Node.js has no Corepack. Install Node.js 24 or pnpm $(node -p "require('./package.json').packageManager.split('@')[1]") (https://pnpm.io/installation).${NC}\n"
+      exit 1
+    fi
+
+    printf "${YELLOW}pnpm is not installed: installing the pinned version with Corepack into $bin_dir${NC}\n"
+    mkdir -p "$bin_dir"
+    corepack enable pnpm --install-directory "$bin_dir" || exit 1
+    printf "${YELLOW}Add $bin_dir to your PATH to use pnpm outside meet.sh.${NC}\n"
+  fi
+
+  export PATH="$bin_dir:$PATH"
 }
 
 
@@ -47,6 +49,7 @@ parse_global_flags() {
   SKIP_BUILD=false
   SKIP_TYPINGS=false
   BASE_HREF="/"
+  EDITION=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -65,6 +68,12 @@ parse_global_flags() {
         ;;
       --base-href=*)
         BASE_HREF="${1#*=}"
+        ;;
+      --pro)
+        EDITION=pro
+        ;;
+      --ce)
+        EDITION=ce
         ;;
       *)
         # Unknown argument, ignore
@@ -88,6 +97,8 @@ show_help() {
   echo -e "  ${YELLOW}--skip-build${NC}      Skip build steps (for testing only)"
   echo -e "  ${YELLOW}--skip-typings${NC}    Skip typings build (when already built)"
   echo -e "  ${YELLOW}--base-href <path>${NC} Set base href for frontend build (default: /)"
+  echo -e "  ${YELLOW}--pro${NC}             Act on the PRO edition (./meet-pro, see clone-pro) in build, start, dev, stack up"
+  echo "                     and build-docker; without it they act on CE"
   echo
   echo -e "${GREEN}Commands:${NC}"
   echo
@@ -104,6 +115,7 @@ show_help() {
   echo -e "             ${NC} --only <ids>   Only these checks (format, openspec, openapi, agents, affected, static, backend-unit, frontend-unit, wc-unit)"
   echo -e "             ${NC} --list         Print what would run and why"
   echo -e "             ${NC} --fix          Format the files the format check would fail"
+  echo -e "             ${NC} --pro          Verify the PRO edition (./meet-pro): format, shared versions, OpenSpec, build"
   echo
   echo -e "  ${BLUE}affected${NC}"
   echo "    Say which integration and e2e tests the current change needs to run locally, with the commands"
@@ -113,11 +125,13 @@ show_help() {
   echo
   echo -e "  ${BLUE}stack up|run|env|list|down <name>${NC}"
   echo "    Isolated backend on the shared Docker deployment: its own port, Mongo database, Redis DB and S3 subbucket"
-  echo -e "    ${YELLOW}Usage:${NC} stack up <name> [--primary] [--testapp] | stack run <name> -- <command> | stack env <name> | stack list | stack down <name>"
+  echo -e "    ${YELLOW}Usage:${NC} stack up <name> [--primary] [--testapp] [--pro] | stack run <name> -- <command> | stack env <name> | stack list | stack down <name>"
   echo "    --testapp also starts the webcomponent testapp and its webhook bridge on ports of their own, wired to the stack"
+  echo "    --pro runs the PRO backend (meet-pro/backend) instead of the CE one; build it first with 'build --pro'"
   echo
   echo -e "  ${BLUE}build${NC}"
   echo "    Build all project components (typings, frontend, backend, webcomponent)"
+  echo "    --pro builds the PRO edition: CE typings, backend and webcomponent, then the PRO typings, backend and frontend"
   echo
   echo -e "  ${BLUE}build-typings${NC}"
   echo "    Build only the shared typings"
@@ -165,11 +179,14 @@ show_help() {
   echo -e "  ${BLUE}dev${NC}"
   echo "    Start development mode with watchers"
   echo -e "    ${YELLOW}Options:${NC} --testapp            Include testapp + webhook bridge (:5080/:5081) and webcomponent watcher"
+  echo -e "             ${NC} --pro | --ce         Edition to run; without either it asks when meet-pro is cloned and"
+  echo "                                  stdin is a terminal, and runs CE otherwise"
   echo
   echo -e "  ${BLUE}start${NC}"
   echo "    Start OpenVidu Meet in production or CI mode"
   echo -e "    ${YELLOW}Options:${NC} --prod    Start in production mode"
   echo -e "            ${NC} --ci      Start in CI mode"
+  echo -e "            ${NC} --pro     Start the PRO backend (its frontend must be built: build --pro)"
   echo
   echo -e "  ${BLUE}start-testapp${NC}"
   echo "    Start the webcomponent testapp (Angular UI + webhook bridge on :5080/:5081)"
@@ -185,8 +202,8 @@ show_help() {
   echo "    Stamp the real git commit + build date into the backend's info.json (GET /info)."
   echo "    No-op outside a git checkout. Also run automatically by 'build', 'start' and 'build-docker'."
   echo
-  echo -e "  ${BLUE}build-docker${NC} <image-name> [--demos]"
-  echo "    Build Docker image (use --demos for demo deployment)"
+  echo -e "  ${BLUE}build-docker${NC} <image-name> [--demos] [--pro]"
+  echo "    Build Docker image (use --demos for demo deployment, --pro for the PRO edition)"
   echo
   echo -e "  ${BLUE}help${NC}"
   echo "    Show this help message"
@@ -236,9 +253,11 @@ install_with_meet_pro() {
   git diff --quiet HEAD -- pnpm-lock.yaml pnpm-workspace.yaml package.json testapp/package.json \
     ':(glob)meet-ce/**/package.json' 2>/dev/null || ce_dependencies_changed=true
 
+  local status=0
+
   committed_lockfile=$(mktemp)
   cp pnpm-lock.yaml "$committed_lockfile"
-  pnpm install --no-frozen-lockfile
+  pnpm install --no-frozen-lockfile || status=$?
 
   if [ "$ce_dependencies_changed" = false ]; then
     cp "$committed_lockfile" pnpm-lock.yaml
@@ -247,6 +266,7 @@ install_with_meet_pro() {
   fi
 
   rm -f "$committed_lockfile"
+  return "$status"
 }
 
 # Stamps the real git commit + build date into the backend's info.json (surfaced by GET
@@ -256,16 +276,29 @@ install_with_meet_pro() {
 # just absent — system-info.utils.ts falls back to 'unknown' when it can't read it. It sits
 # next to the backend's package.json, outside src/, so it isn't part of the TypeScript compile
 # and this can run at any point in the pipeline, not just right before tsc.
-stamp_backend_info() {
-  local info_file="meet-ce/backend/info.json"
+require_meet_pro() {
+  if [ ! -f meet-pro/backend/package.json ]; then
+    echo -e "${RED}Error: --pro needs the meet-pro repository at ./meet-pro. Run './meet.sh clone-pro' first.${NC}"
+    exit 1
+  fi
+}
 
-  if ! git rev-parse HEAD >/dev/null 2>&1; then
+stamp_backend_info() {
+  local backend_dir="meet-ce/backend"
+
+  if [ "$EDITION" = "pro" ]; then
+    backend_dir="meet-pro/backend"
+  fi
+
+  local info_file="$backend_dir/info.json"
+
+  if ! git -C "$backend_dir" rev-parse HEAD >/dev/null 2>&1; then
     return 0
   fi
 
   local git_commit
   local build_date
-  git_commit=$(git rev-parse HEAD)
+  git_commit=$(git -C "$backend_dir" rev-parse HEAD)
   build_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
   cat > "$info_file" <<EOF
@@ -311,9 +344,16 @@ build_project() {
 
   stamp_backend_info
 
-  echo -e "${GREEN}Building all components...${NC}"
   export BASE_HREF
-  pnpm run build
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    echo -e "${GREEN}Building the PRO edition...${NC}"
+    pnpm run build:pro
+  else
+    echo -e "${GREEN}Building all components...${NC}"
+    pnpm run build
+  fi
 
   echo
   echo -e "${GREEN}✓ Build completed successfully!${NC}"
@@ -543,24 +583,35 @@ start() {
     exit 1
   fi
 
+  local backend_dir="meet-ce/backend"
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    backend_dir="meet-pro/backend"
+  fi
+
   if [ "$SKIP_BUILD" != true ]; then
     echo -e "${BLUE}Building backend...${NC}"
     install_dependencies
     build_typings
     stamp_backend_info
     pnpm run build:backend
+
+    if [ "$EDITION" = "pro" ]; then
+      pnpm run build:pro-typings
+      pnpm run build:pro-backend
+    fi
   fi
 
-  # Run from the backend directory so dotenv resolves '.env.test' / '.env.dev'
-  # relative to it (matches the previous 'pnpm --filter ... run start' behavior).
+  # Run from the backend directory so dotenv resolves '.env.test' / '.env.dev' relative to it.
   case "$MODE" in
     prod)
       echo -e "${BLUE}Starting in production mode...${NC}"
-      cd meet-ce/backend && NODE_ENV=production node dist/src/server.js
+      cd "$backend_dir" && NODE_ENV=production node dist/src/server.js
       ;;
     ci)
       echo -e "${BLUE}Starting in CI mode...${NC}"
-      cd meet-ce/backend && NODE_ENV=ci node dist/src/server.js
+      cd "$backend_dir" && NODE_ENV=ci node dist/src/server.js
       ;;
   esac
 }
@@ -748,40 +799,45 @@ set_version() {
 
 # Clone private meet-pro repository into repository root
 clone_meet_pro() {
-  # Allow override of repo URL via environment variable
-  REPO_URL=${MEET_PRO_REPO_URL:-git@github.com:OpenVidu/openvidu-meet-pro.git}
-  TARGET_DIR="meet-pro"
+  local ssh_url="git@github.com:OpenVidu/openvidu-meet-pro.git"
+  local https_url="https://github.com/OpenVidu/openvidu-meet-pro.git"
+  local repo_url="${MEET_PRO_REPO_URL:-}"
+  local target_dir="meet-pro"
 
   echo -e "${BLUE}=====================================${NC}"
   echo -e "${BLUE}   Cloning meet-pro (private)${NC}"
   echo -e "${BLUE}=====================================${NC}"
   echo
 
-  if [ -d "$TARGET_DIR" ]; then
-    echo -e "${YELLOW}Directory '$TARGET_DIR' already exists. Skipping clone.${NC}"
+  if [ -d "$target_dir" ]; then
+    echo -e "${YELLOW}Directory '$target_dir' already exists. Skipping clone.${NC}"
     return 0
   fi
 
-  echo -e "${GREEN}Attempting to clone '$REPO_URL' into ./$TARGET_DIR...${NC}"
-  # Use shallow clone to be quicker by default
-  if git clone "$REPO_URL" "$TARGET_DIR"; then
-    echo
-    echo -e "${GREEN}✓ Repository cloned into ./$TARGET_DIR${NC}"
-    return 0
-  else
-    echo
-    echo -e "${RED}✗ Failed to clone repository '$REPO_URL'.${NC}"
-    echo -e "${YELLOW}This repository is private and requires appropriate access (SSH key or HTTPS credentials).${NC}"
-    echo
-    echo -e "${BLUE}Suggestions:${NC}"
-    echo -e "  - Ensure your SSH key is added to your GitHub account and ssh-agent is running (for SSH URL)."
-    echo -e "    Example: ssh-add ~/.ssh/id_rsa"
-    echo -e "  - Or set MEET_PRO_REPO_URL to an HTTPS URL that contains credentials (not recommended for security)."
-    echo -e "    Example: export MEET_PRO_REPO_URL=\"https://<token>@github.com/OpenVidu/openvidu-meet-pro.git\""
-    echo -e "  - If you still can't clone, verify you have access to 'OpenVidu/openvidu-meet-pro' on GitHub.${NC}"
-    echo
-    return 1
+  # SSH when this machine has a key GitHub accepts, HTTPS with the git credentials (or gh) otherwise.
+  if [ -z "$repo_url" ]; then
+    if GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" git ls-remote "$ssh_url" HEAD >/dev/null 2>&1; then
+      repo_url="$ssh_url"
+    else
+      repo_url="$https_url"
+    fi
   fi
+
+  echo -e "${GREEN}Cloning '$repo_url' into ./$target_dir...${NC}"
+
+  if GIT_TERMINAL_PROMPT=0 git clone "$repo_url" "$target_dir"; then
+    echo
+    echo -e "${GREEN}✓ Repository cloned into ./$target_dir. Next: ./meet.sh install${NC}"
+    return 0
+  fi
+
+  echo
+  echo -e "${RED}✗ Failed to clone '$repo_url'.${NC}"
+  echo -e "${YELLOW}OpenVidu/openvidu-meet-pro is private: your GitHub account needs access to it, and git needs credentials:${NC}"
+  echo "  - an SSH key added to your GitHub account (ssh -T git@github.com must greet you), or"
+  echo "  - the GitHub CLI: gh auth login && gh auth setup-git"
+  echo "  MEET_PRO_REPO_URL overrides the URL."
+  return 1
 }
 
 # Build Docker image
@@ -815,6 +871,12 @@ build_docker() {
   # Prepare metadata
   local final_image_name="$image_name"
   local base_href="/"
+  local dockerfile="meet-ce/docker/Dockerfile"
+
+  if [ "$EDITION" = "pro" ]; then
+    require_meet_pro
+    dockerfile="meet-pro/docker/Dockerfile"
+  fi
   if [ "$is_demos" = true ]; then
     final_image_name="${image_name}-demos"
     base_href="/openvidu-meet/"
@@ -835,7 +897,7 @@ build_docker() {
   stamp_backend_info
 
   export BUILDKIT_PROGRESS=plain
-  if docker build --pull --no-cache --rm=true -f meet-ce/docker/Dockerfile -t "$final_image_name" --build-arg BASE_HREF="$base_href" .; then
+  if docker build --pull --no-cache --rm=true -f "$dockerfile" -t "$final_image_name" --build-arg BASE_HREF="$base_href" .; then
     echo
     echo -e "${GREEN}✓ Docker image '$final_image_name' built successfully!${NC}"
   else
@@ -858,6 +920,12 @@ main() {
 
   command="$1"
   shift
+
+  case "$command" in
+    help|--help|-h|clone-pro) ;;
+    doctor) PATH="$HOME/.local/share/openvidu-meet/bin:$PATH" ;;
+    *) check_pnpm ;;
+  esac
 
   # Parse global flags
   parse_global_flags "$@"

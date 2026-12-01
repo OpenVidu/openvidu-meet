@@ -27,11 +27,23 @@ check_meet_pro_exists() {
 
 # Helper: Prompt user to select edition (CE or PRO)
 select_edition() {
-  # This function performs interactive selection and stores the
-  # result in the global variable SELECTED_EDITION. It intentionally
-  # does not write the selection to stdout so callers can invoke it
-  # directly (not via command substitution) and see prompts in the terminal.
+  # Stores the result in SELECTED_EDITION rather than printing it, so the prompt reaches the terminal.
+  if [ -n "$EDITION" ]; then
+    if [ "$EDITION" = "pro" ]; then
+      require_meet_pro
+    fi
+
+    SELECTED_EDITION="$EDITION"
+    return
+  fi
+
   if ! check_meet_pro_exists; then
+    SELECTED_EDITION="ce"
+    return
+  fi
+
+  if [ ! -t 0 ]; then
+    echo -e "${YELLOW}meet-pro is cloned but stdin is not a terminal: running CE (pass --pro or --ce to choose).${NC}"
     SELECTED_EDITION="ce"
     return
   fi
@@ -70,6 +82,13 @@ add_common_dev_commands() {
 }
 
 add_testapp_commands() {
+  local edition="$1"
+  local wc_public_dir=""
+
+  if [ "$edition" = "pro" ]; then
+    wc_public_dir="MEET_BACKEND_PUBLIC_DIR=$(pwd)/meet-pro/backend/public "
+  fi
+
   # Testapp (Angular UI + webhook bridge on :5080/:5081)
   CMD_NAMES+=("testapp")
   CMD_COLORS+=("bgMagenta.white")
@@ -78,7 +97,7 @@ add_testapp_commands() {
   # The testapp loads the webcomponent bundle the backend serves, so it must be rebuilt alongside
   CMD_NAMES+=("webcomponent")
   CMD_COLORS+=("bgBlue.white")
-  CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:webcomponent'")
+  CMD_COMMANDS+=("${wc_public_dir}node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:webcomponent'")
 }
 
 # Helper: Add CE-specific commands (backend, frontend)
@@ -99,36 +118,24 @@ add_ce_commands() {
   CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:frontend'")
 }
 
-# Helper: Add PRO-specific commands (shared-meet-components, backend-pro, backend-ce-watch, frontend-pro)
+# Helper: Add PRO-specific commands. The PRO frontend compiles the library from source like CE, and the PRO
+# backend runs on the CE backend's dist, so the CE backend is rebuilt on change.
 add_pro_commands() {
-  local shared_meet_components_path="meet-ce/frontend/projects/shared-meet-components/dist/package.json"
+  CMD_NAMES+=("typings-pro")
+  CMD_COLORS+=("bgGreen.black")
+  CMD_COMMANDS+=("./scripts/dev/watch-typings.sh pro @openvidu-meet-pro/typings")
 
-  # frontend-pro resolves the library from its compiled dist, whereas the CE frontend compiles it from source.
-  # Removing the previous build's package.json makes frontend-pro wait for a fresh one.
-  rm -f "${shared_meet_components_path}"
-  CMD_NAMES+=("shared-meet-components")
-  CMD_COLORS+=("bgYellow.dark")
-  CMD_COMMANDS+=("pnpm --filter @openvidu-meet/frontend run lib:serve")
-
-  # Run backend-pro
-  CMD_NAMES+=("backend-pro")
-  CMD_COLORS+=("cyan")
-  CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:pro-backend'")
-
-  # Watch backend-ce
   CMD_NAMES+=("backend-ce-watch")
   CMD_COLORS+=("bgCyan.white")
   CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run --filter @openvidu-meet/backend build:watch'")
 
-  # Run frontend-pro after shared-meet-components are ready
+  CMD_NAMES+=("backend-pro")
+  CMD_COLORS+=("cyan")
+  CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:pro-backend'")
+
   CMD_NAMES+=("frontend-pro")
   CMD_COLORS+=("magenta")
-  CMD_COMMANDS+=("wait-on ${shared_meet_components_path} && sleep 1 && node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:pro-frontend'")
-
-  # Typings watcher for PRO edition. It generates the typings-ready.flag file when done for other watchers to wait on.
-  CMD_NAMES+=("typings-pro")
-  CMD_COLORS+=("bgGreen.black")
-  CMD_COMMANDS+=("./scripts/dev/watch-typings.sh pro")
+  CMD_COMMANDS+=("node ./scripts/dev/watch-with-typings-guard.mjs 'pnpm run dev:pro-frontend'")
 }
 
 # Helper: Launch all development watchers using concurrently
@@ -160,6 +167,8 @@ dev() {
       --testapp)
         include_testapp=true
         ;;
+      --pro|--ce)
+        ;;
       --skip-install|--skip-build|--skip-typings)
         ;;
       --webcomponent)
@@ -167,7 +176,7 @@ dev() {
         exit 1
         ;;
       *)
-        echo -e "${RED}Error: Unknown option '$arg' for 'dev'. Supported: --testapp${NC}"
+        echo -e "${RED}Error: Unknown option '$arg' for 'dev'. Supported: --testapp, --pro, --ce${NC}"
         exit 1
         ;;
     esac
@@ -194,7 +203,7 @@ dev() {
   add_common_dev_commands
 
   if [ "$include_testapp" = true ]; then
-    add_testapp_commands
+    add_testapp_commands "$edition"
   fi
 
   # Add edition-specific commands

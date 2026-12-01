@@ -28,9 +28,11 @@ import {
 
 // A named, isolated set of backend resources (HTTP port, Mongo database, Redis DB, S3 subbucket) on the shared
 // Docker stack, recorded in a registry shared by every checkout so no session reuses or deletes another's data.
-//   up <name> [--primary] [--testapp]  start this checkout's backend on the stack (--primary takes :6080 when it is
+//   up <name> [--primary] [--testapp] [--pro]
+//                                      start this checkout's backend on the stack (--primary takes :6080 when it is
 //                                      free; --testapp also starts the testapp and its webhook bridge on ports of
-//                                      their own and points the stack's Meet webhook at them)
+//                                      their own and points the stack's Meet webhook at them; --pro runs the PRO
+//                                      backend of ./meet-pro, which needs `./meet.sh build --pro` first)
 //   run <name> -- <command>            run a command (jest, playwright) with the stack environment; a suite where a
 //                                      meeting starts needs `up` first, because only a listening backend receives
 //                                      LiveKit's webhooks
@@ -70,7 +72,7 @@ const SERVICES = [
 		pidKey: 'pid',
 		portKey: 'port',
 		logSuffix: '',
-		cwd: 'meet-ce/backend',
+		cwd: (entry) => (entry.edition === 'pro' ? 'meet-pro/backend' : 'meet-ce/backend'),
 		command: () => binary('tsx'),
 		args: () => ['./src/server.ts'],
 		env: { NODE_ENV: 'ci' },
@@ -81,7 +83,7 @@ const SERVICES = [
 		pidKey: 'bridgePid',
 		portKey: 'bridgePort',
 		logSuffix: '.bridge',
-		cwd: 'testapp',
+		cwd: () => 'testapp',
 		command: () => process.execPath,
 		args: () => ['scripts/webhook-bridge.js'],
 		env: {},
@@ -92,7 +94,7 @@ const SERVICES = [
 		pidKey: 'testappPid',
 		portKey: 'testappPort',
 		logSuffix: '.testapp',
-		cwd: 'testapp',
+		cwd: () => 'testapp',
 		command: () => binary('ng'),
 		args: (entry) => ['serve', '--port', String(entry.testappPort), '--no-prebundle'],
 		env: { NG_CLI_ANALYTICS: 'false' },
@@ -376,7 +378,7 @@ const start = (entry, service) => {
 	const command = service.command();
 	const log = openSync(logPath(entry.name, service), 'w');
 	const child = spawn(command, service.args(entry), {
-		cwd: join(repoRoot, service.cwd),
+		cwd: join(repoRoot, service.cwd(entry)),
 		env: { ...callerEnv(), ...stackEnv(entry), ...service.env },
 		detached: true,
 		stdio: ['ignore', log, log]
@@ -445,7 +447,13 @@ const pointWebhookAtTestapp = async (entry) => {
 
 const up = async (name, flags) => {
 	const testapp = flags.includes('--testapp');
-	let entry = await allocate(name, { primary: flags.includes('--primary'), testapp });
+	const edition = flags.includes('--pro') ? 'pro' : 'ce';
+
+	if (edition === 'pro' && !existsSync(join(repoRoot, 'meet-pro/backend/public/frontend/index.html'))) {
+		throw new StackError('--pro needs a built PRO edition: run ./meet.sh build --pro (./meet.sh clone-pro first)');
+	}
+
+	let entry = { ...(await allocate(name, { primary: flags.includes('--primary'), testapp })), edition };
 	const wanted = servicesOf(entry).filter((service) => testapp || service === BACKEND);
 	const stopped = wanted.filter((service) => !isRunning(entry, service));
 
@@ -528,7 +536,7 @@ const list = () => {
 		entries.some((entry) => entry.mongoDb === backend.mongoDb && String(entry.port) === backend.port);
 	const lines = entries.map(
 		(entry) =>
-			`${entry.name}  ${describeServices(entry)}  mongo ${entry.mongoDb}  redis ${entry.redisDb}  s3 ${entry.s3Subbucket}/  ${entry.checkout ?? '-'}`
+			`${entry.name}  ${(entry.edition ?? 'ce').toUpperCase()}  ${describeServices(entry)}  mongo ${entry.mongoDb}  redis ${entry.redisDb}  s3 ${entry.s3Subbucket}/  ${entry.checkout ?? '-'}`
 	);
 
 	for (const backend of backends.filter((entry) => !owned(entry))) {
@@ -622,7 +630,7 @@ const main = async () => {
 
 	if (!['up', 'run', 'env', 'list', 'down'].includes(command)) {
 		throw new StackError(
-			'usage: stack up <name> [--primary] [--testapp] | run <name> -- <command...> | env <name> | list | down <name>'
+			'usage: stack up <name> [--primary] [--testapp] [--pro] | run <name> -- <command...> | env <name> | list | down <name>'
 		);
 	}
 
