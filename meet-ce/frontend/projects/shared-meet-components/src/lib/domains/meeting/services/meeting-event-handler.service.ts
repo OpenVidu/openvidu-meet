@@ -707,7 +707,7 @@ export class MeetingEventHandlerService {
 		system
 	}: ChatMessage): Promise<void> {
 		const room = this.meetingState.lkRoom();
-		const meetingStartDate = parseMeetingStartDate(room?.metadata);
+		const meetingStartDate = this.chatService.meetingStartDate();
 		const sender = [room?.localParticipant, ...(room?.remoteParticipants.values() ?? [])].find(
 			(participant) => participant?.identity === identity
 		);
@@ -719,9 +719,15 @@ export class MeetingEventHandlerService {
 				}
 			: system && { type: 'system' as const };
 
-		if (!this.runtimeConfigService.isEmbeddedMode() || !room || !messageId || !participant) return;
-
-		if (meetingStartDate === undefined) return;
+		if (
+			!this.runtimeConfigService.isEmbeddedMode() ||
+			!room ||
+			!messageId ||
+			!participant ||
+			meetingStartDate === undefined
+		) {
+			return;
+		}
 
 		this.eventBus.emit({
 			event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED,

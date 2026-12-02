@@ -52,7 +52,7 @@ properties:
         description: Text of the message.
     participant:
         type: object
-        description: Who sent the message, as the media server reported them when the message was stored.
+        description: Who sent the message.
         required:
             - type
         properties:

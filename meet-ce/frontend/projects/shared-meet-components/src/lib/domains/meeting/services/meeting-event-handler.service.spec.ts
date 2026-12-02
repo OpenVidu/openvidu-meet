@@ -53,6 +53,7 @@ import {
 	RoomEvent
 } from '../openvidu-components';
 import { ChatService } from '../openvidu-components/services/chat/chat.service';
+import { parseMeetingStartDate } from '../utils/room-metadata.utils';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -222,7 +223,13 @@ describe('MeetingEventHandlerService', () => {
 				{ provide: ScreenShareService, useValue: screenShare },
 				{ provide: RuntimeConfigService, useValue: { isEmbeddedMode: () => isEmbeddedMode } },
 				{ provide: MeetingEventsService, useValue: { meetSignals$: meetSignals.asObservable() } },
-				{ provide: ChatService, useValue: { newMessage$: chatMessages.asObservable() } },
+				{
+					provide: ChatService,
+					useValue: {
+						newMessage$: chatMessages.asObservable(),
+						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
+					}
+				},
 				{ provide: MeetingContextService, useValue: meetingContextStub },
 				{
 					provide: MeetingStateService,

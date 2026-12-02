@@ -172,6 +172,16 @@ describe('ChatSystemMessageService.send', () => {
 		expect(sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
 	});
 
+	it('fails, as nothing was stored or delivered, when listing the participants fails in a meeting that does not save', async () => {
+		const { service, sendChatSystemMessageSignal } = build({
+			meeting: { sid: 'RM_1', metadata: NOT_SAVING, creationTime: 7n },
+			participants: new Error('LiveKit down')
+		});
+
+		await expect(service.send(ROOM_ID, 'hello')).rejects.toBeDefined();
+		expect(sendChatSystemMessageSignal).not.toHaveBeenCalled();
+	});
+
 	it('gives each call a new message id', async () => {
 		const { service } = build();
 

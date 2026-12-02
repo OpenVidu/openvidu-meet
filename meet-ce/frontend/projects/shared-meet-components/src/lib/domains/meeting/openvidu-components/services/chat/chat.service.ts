@@ -433,7 +433,7 @@ export class ChatService {
 			await this.participantService.sendText(text, {
 				topic: DataTopic.CHAT,
 				destinationIdentities,
-				...(messageId !== undefined && { attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId } })
+				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId }
 			});
 		}
 	}

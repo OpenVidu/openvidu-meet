@@ -68,24 +68,27 @@ export class ChatSystemMessageService {
 			this.webhookDispatcher.sendChatMessageReceivedWebhook(stored);
 		}
 
-		await this.deliver(sent);
+		try {
+			await this.deliver(sent);
+		} catch (error) {
+			if (!stored) throw error;
+
+			this.logger.warn(
+				`Could not deliver the stored system message '${sent.messageId}' of room '${roomId}'`,
+				error
+			);
+		}
+
 		return sent;
 	}
 
 	protected async deliver(message: MeetChatMessage): Promise<void> {
-		try {
-			const readers = (await this.livekitService.listRoomParticipants(message.roomId))
-				.filter((participant) => MeetParticipantHelper.parseMeetingMetadata(participant)?.permissions.chatRead)
-				.map(({ identity }) => identity);
+		const readers = (await this.livekitService.listRoomParticipants(message.roomId))
+			.filter((participant) => MeetParticipantHelper.parseMeetingMetadata(participant)?.permissions.chatRead)
+			.map(({ identity }) => identity);
 
-			if (readers.length > 0) {
-				await this.frontendEventService.sendChatSystemMessageSignal(readers, message);
-			}
-		} catch (error) {
-			this.logger.warn(
-				`Could not deliver the system message '${message.messageId}' of room '${message.roomId}'`,
-				error
-			);
+		if (readers.length > 0) {
+			await this.frontendEventService.sendChatSystemMessageSignal(readers, message);
 		}
 	}
 }

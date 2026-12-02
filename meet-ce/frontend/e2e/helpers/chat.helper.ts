@@ -264,14 +264,16 @@ export const expectSystemChatMessage = async (page: Page, text: string): Promise
 	await expect(line.locator('.message-time')).toHaveText(/^\d{2}:\d{2}$/);
 	await expect(line.locator('ov-participant-avatar, .participant-name-container')).toHaveCount(0);
 
-	const [lineBox, listBox] = await Promise.all([
-		line.boundingBox(),
-		page.locator('.messages-container').boundingBox()
-	]);
-	const lineCentre = lineBox!.x + lineBox!.width / 2;
-	const listCentre = listBox!.x + listBox!.width / 2;
+	await expect(async () => {
+		const [lineBox, listBox] = await Promise.all([
+			line.boundingBox(),
+			page.locator('.messages-container').boundingBox()
+		]);
+		const lineCentre = lineBox!.x + lineBox!.width / 2;
+		const listCentre = listBox!.x + listBox!.width / 2;
 
-	expect(Math.abs(lineCentre - listCentre)).toBeLessThanOrEqual(8);
+		expect(Math.abs(lineCentre - listCentre)).toBeLessThanOrEqual(8);
+	}).toPass();
 };
 
 /**
