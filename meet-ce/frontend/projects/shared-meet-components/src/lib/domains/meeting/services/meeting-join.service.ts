@@ -7,8 +7,8 @@ import { RuntimeConfigService } from '../../../shared/services/runtime-config.se
 import { AuthService } from '../../auth/services/auth.service';
 import { RecordingService } from '../../recordings/services/recording.service';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
-import { RoomService } from '../../rooms/services/room.service';
 import { MeetingContextService } from './meeting-context.service';
+import { MeetingEntryService } from './meeting-entry.service';
 import { JoinScreenState } from '../utils/meeting-entry-flow.utils';
 import { JoinRequest } from './join-token.service';
 import { RoomAccessLinkService } from './room-access-link.service';
@@ -20,9 +20,9 @@ import { LoggerService } from '../../../shared/services/logger.service';
  */
 @Injectable()
 export class MeetingJoinService {
-	protected roomService = inject(RoomService);
 	protected accessLinkService = inject(RoomAccessLinkService);
 	protected meetingContextService = inject(MeetingContextService);
+	protected meetingEntry = inject(MeetingEntryService);
 	protected recordingService = inject(RecordingService);
 	protected authService = inject(AuthService);
 	protected roomMemberContextService = inject(RoomMemberContextService);
@@ -149,10 +149,7 @@ export class MeetingJoinService {
 			});
 
 			const room = await this.withTimeout(
-				this.roomService.getRoom(roomId, {
-					fields: ['roomId', 'roomName', 'status', 'config', 'access'],
-					extraFields: ['config']
-				}),
+				this.meetingEntry.takeJoinScreenRoom(roomId),
 				12000,
 				'Timeout loading room data'
 			);
