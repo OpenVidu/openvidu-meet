@@ -167,7 +167,7 @@ export class ChatService {
 		if (canRead) untracked(() => this.noticeDifferentKeys(participants));
 	});
 	private readonly unconfirmedLimitEffect = effect(() => {
-		if (!this.uiConfig.chatPanelButtonSignal() || !this.uiConfig.chatInputEnabledSignal()) {
+		if (!this.canSend()) {
 			untracked(() => this.dropUnconfirmed());
 		}
 	});
@@ -192,11 +192,6 @@ export class ChatService {
 			anonymous: sender.isAnonymous
 		};
 
-		if (!this.uiConfig.chatPanelButtonSignal()) {
-			this.held.push(received);
-			return;
-		}
-
 		this.receive(received, attributes[MeetChatStreamAttribute.FORWARDED] === 'true');
 	}
 
@@ -206,21 +201,10 @@ export class ChatService {
 	 * when it appears.
 	 */
 	addSystemMessage({ messageId, text }: MeetChatMessage): void {
-		const received: ChatMessage = {
-			isLocal: false,
-			participantName: '',
-			message: text,
-			sentAt: Date.now(),
-			messageId,
-			system: true
-		};
-
-		if (!this.uiConfig.chatPanelButtonSignal()) {
-			this.held.push(received);
-			return;
-		}
-
-		this.receive(received, false);
+		this.receive(
+			{ isLocal: false, participantName: '', message: text, sentAt: Date.now(), messageId, system: true },
+			false
+		);
 	}
 
 	/**
@@ -413,6 +397,11 @@ export class ChatService {
 	}
 
 	private receive(message: ChatMessage, forwarded: boolean) {
+		if (!this.uiConfig.chatPanelButtonSignal()) {
+			this.held.push(message);
+			return;
+		}
+
 		const key = keyOf(message);
 
 		if (key !== undefined && this.messages().some((shown) => keyOf(shown) === key)) return;
