@@ -44,5 +44,8 @@ requirements they add.
       reads earlier ones." The "Saved chat" entry is reworded if it quotes the chip
 - [x] 2.2 openvidu.io on `next`: `docs/meet/features/meetings/e2e-encryption.md` (lines 22 and 75, the different-key
       notice in the chat) and `docs/meet/features/meetings/configuration.md` (line 58, the date chip becomes a divider)
-- [ ] 2.3 Recapture with `meet-docs-sync` the openvidu.io screenshots that show the chat panel
-- [ ] 2.4 Archive after `chat-history-across-meetings`
+- [x] 2.4 Archive after `chat-history-across-meetings`
+
+## Workflow follow-up
+
+- Left after the archive (2026-12-02), before the release (the user: screenshots go last): 2.3 Recapture with `meet-docs-sync` the openvidu.io screenshots that show the chat panel

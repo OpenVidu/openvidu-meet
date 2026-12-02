@@ -161,7 +161,7 @@ In a meeting of a room that saves its chat, a participant holding `chatRead` who
 - **WHEN** `carol`, holding `chatRead`, joins the meeting and opens the chat panel
 - **THEN** the panel shows `hello` labelled `alice` followed by `hi alice` labelled `bob`
 
-#### Scenario: Earlier meeting not shown
+#### Scenario: Earlier meeting
 
 - **GIVEN** a room that saves its chat with `chat.history` `current_meeting`, whose previous meeting exchanged `hello` and ended
 - **WHEN** a participant joins the next meeting and opens the chat panel

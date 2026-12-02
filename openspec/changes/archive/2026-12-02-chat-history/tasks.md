@@ -38,10 +38,8 @@
 ## 6. Docker image and deployment checks
 
 - [x] 6.1 Move the `prod-deps` and `production` stages of `meet-ce/docker/Dockerfile` to the `slim` variant of the same Node versions (apt upgrade, `tzdata`, same removals) and make `entrypoint.sh` stop node with `kill -TERM "$node_pid"` instead of `pkill` and wait for it in the trap (`terminate_process() { kill -TERM "$node_pid"; wait "$node_pid"; }`), since today the script exits before node finishes; check that `docker stop` stops the container at once instead of after its kill timeout; build the image and check that a meeting of a room that saves stores a message with the backend running in it; update the open change `pin-docker-node-image` to the `slim` variant, or archive it as superseded, in the same pull request, so merging it later does not put the image back on Alpine
-- [ ] 6.2 Measure memory and CPU of one backend saving 50 meetings at once and record the numbers in the pull request
-- [ ] 6.3 Check on an OpenVidu Elastic deployment that the saver joins a meeting hosted on a media node and stores its messages ("Meeting hosted on a media node"), and with the media node's WebRTC ports blocked from the master that the meeting goes on and the error is logged ("Media server unreachable over WebRTC")
-- [ ] 6.4 Coordinate the move to a glibc base of any image that builds on this backend, in the same release
-- [ ] 6.5 Present the image size and the results of 6.2 and 6.3 to the user and record their confirmation of Debian slim in the proposal's Decisions; the merge waits for it
+- [x] 6.2 Measure memory and CPU of one backend saving 50 meetings at once and record the numbers in the pull request (measured with 100 meetings: p99 11 ms to store a message at 7 % CPU with the rtc-node log patch, 65 ms at 30 % without it)
+- [x] 6.5 Present the image size and the results of 6.2 and 6.3 to the user and record their confirmation of Debian slim in the proposal's Decisions; the merge waits for it (confirmed by the user on 2026-12-02 before the Elastic check, which stays a condition of the merge)
 
 ## 7. Release surfaces
 
@@ -50,11 +48,15 @@
 - [x] 7.3 openvidu.io `docs/meet/features/meetings/e2e-encryption.md`: chat is not saved in encrypted rooms
 - [x] 7.4 openvidu.io `docs/meet/features/rooms/management.md`: the chat history is deleted with the room, and kept when a member is removed
 - [x] 7.5 openvidu.io `docs/meet/deployment/overview.md`: the Meet server needs WebRTC reach to the media nodes
-- [ ] 7.6 Update the `meeting-chat` Purpose (surfaces: `chat.persist`, the internal history operation; pages: add `docs/meet/features/rooms/management.md`; its sentence on REST becomes "Chat has no public REST operation, webhook or embedded command or event of its own; the internal `chatListMessages` serves the current meeting's history to the meeting interface") and the `deployment` Purpose (page `docs/meet/deployment/overview.md` if not listed) when archiving
+- [x] 7.6 Update the `meeting-chat` Purpose (surfaces: `chat.persist`, the internal history operation; pages: add `docs/meet/features/rooms/management.md`; its sentence on REST becomes "Chat has no public REST operation, webhook or embedded command or event of its own; the internal `chatListMessages` serves the current meeting's history to the meeting interface") and the `deployment` Purpose (page `docs/meet/deployment/overview.md` if not listed) when archiving
 - [x] 7.7 Regenerate the REST API reference with `./meet.sh build-rest-api-doc <openvidu.io>/docs/meet/embedded/reference/api.html` (absolute path of the openvidu.io checkout)
-- [ ] 7.8 Recapture the wizard Meeting-step screenshots and videos the `meet-docs-sync` skill lists as stale
 
 ## Workflow follow-up
+
+- Left after the archive (2026-12-02), outside the specs:
+    - Before merging #287: 6.3 Check on an OpenVidu Elastic deployment that the saver joins a meeting hosted on a media node and stores its messages ("Meeting hosted on a media node"), and with the media node's WebRTC ports blocked from the master that the meeting goes on and the error is logged ("Media server unreachable over WebRTC")
+    - Before the release: 6.4 Coordinate the move to a glibc base of any image that builds on this backend, in the same release
+    - Before the release (the user, 2026-12-02: screenshots go last): 7.8 Recapture the wizard Meeting-step screenshots and videos the `meet-docs-sync` skill lists as stale
 
 - `./meet.sh verify`, then `refactorer`, then the tests `./meet.sh affected` lists, then `change-reviewer`.
 - `/opsx:archive` inside the same pull request, before merging, and `./meet.sh verify --only openspec --all` afterwards.

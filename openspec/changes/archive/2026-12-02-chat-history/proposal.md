@@ -104,8 +104,9 @@ the session that opened this change.
 - Before merging, one backend saving 50 meetings is measured and the saver is checked on an OpenVidu Elastic deployment:
   the user, 2026-11-26.
 - The hidden participant runs in the backend with `@livekit/rtc-node`, which ships only glibc binaries; the production
-  image moves from Alpine to Debian slim (+16 MB to download, measured): accepted by the user for now, 2026-11-26, to
-  try the mechanism; to be confirmed with the trial's results before merging.
+  image moves from Alpine to Debian slim, measured at about +28 MB to download and +124 MB on disk (+16 MB and +76 MB
+  for the base, the rest for `@livekit/rtc-node`): accepted by the user for now, 2026-11-26, to try the mechanism, and
+  confirmed by the user on 2026-12-02 as the price of saving the chat with a server-side participant that scales.
 
 ## Assumptions
 

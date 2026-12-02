@@ -32,4 +32,4 @@
 - [x] 5.2 openvidu.io `docs/meet/features/meetings/configuration.md` on `next`: the "People who join the meeting see" setting, its answers and its default
 - [x] 5.3 openvidu.io `docs/meet/features/rooms/management.md`: messages of a removed member stay, labelled "Former member"
 - [x] 5.4 Regenerate the REST API reference with `./meet.sh build-rest-api-doc <openvidu.io>/docs/meet/embedded/reference/api.html`
-- [ ] 5.5 Update the `meeting-chat` Purpose at archive time (surface: `chat.history`) and archive after `chat-history`
+- [x] 5.5 Update the `meeting-chat` Purpose at archive time (surface: `chat.history`) and archive after `chat-history`
