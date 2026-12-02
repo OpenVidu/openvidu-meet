@@ -1,6 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { handRaiseDateOf, MeetRoomMemberTokenMetadata, MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
-import type { RemoteParticipant, Room, TrackPublication } from '../services/livekit';
+import type { LocalAudioTrack, LocalVideoTrack, RemoteParticipant, Room, TrackPublication } from '../services/livekit';
 import {
 	AudioCaptureOptions,
 	ConnectionQuality,
@@ -14,6 +14,7 @@ import {
 	VideoCaptureOptions
 } from '../services/livekit';
 import { DeviceType } from './device.model';
+import type { LocalDevice } from './local-device.model';
 import { ScreenZoomState } from './screen-zoom.model';
 
 export interface ParticipantLeftEvent {
@@ -66,8 +67,10 @@ export interface ParticipantStream {
 	participant: ParticipantModel;
 	/** Primary source of this stream (Camera or ScreenShare). */
 	source: Track.Source;
-	/** Video track publication, undefined when no video is published (avatar will be shown). */
-	videoTrack: TrackPublication | undefined;
+	/** Video track, undefined when there is none (avatar will be shown). The local camera has one before it is published. */
+	videoTrack: Track | undefined;
+	/** Whether {@link videoTrack} is delivering video: present and not muted. */
+	isVideoLive: boolean;
 	/** Associated audio track publication, undefined when no audio is published. */
 	audioTrack: TrackPublication | undefined;
 	/** True when this is the camera/mic stream. */
@@ -106,6 +109,20 @@ export interface ParticipantProperties {
 	 * The room in which the participant is located, applicable only for local participants.
 	 */
 	room?: Room;
+
+	/**
+	 * The local camera, applicable only for local participants: until it is published the participant's
+	 * own tile shows it from here.
+	 * @internal
+	 */
+	localCamera?: LocalDevice<LocalVideoTrack>;
+
+	/**
+	 * The local microphone, applicable only for local participants: until it is published the
+	 * participant's own state reads from here.
+	 * @internal
+	 */
+	localMicrophone?: LocalDevice<LocalAudioTrack>;
 
 	/**
 	 * The color profile associated with the participant.
@@ -156,6 +173,8 @@ export class ParticipantModel {
 	private participant: LocalParticipant | RemoteParticipant;
 	private room: Room | undefined;
 	private viewState: ParticipantViewStateReader | undefined;
+	private localCamera: LocalDevice<LocalVideoTrack> | undefined;
+	private localMicrophone: LocalDevice<LocalAudioTrack> | undefined;
 
 	// Reactive state. These signals replace plain boolean fields. Getters that read them are
 	// automatically tracked by Angular templates and effects, eliminating the need to clone
@@ -203,7 +222,6 @@ export class ParticipantModel {
 	readonly streams = computed(() => {
 		const allTracks = this.publications();
 
-		const cameraVideoTrack = allTracks.find((t) => t.source === Track.Source.Camera && t.kind === Track.Kind.Video);
 		const micAudioTrack = allTracks.find((t) => t.source === Track.Source.Microphone);
 		const screenVideoTrack = allTracks.find(
 			(t) => t.source === Track.Source.ScreenShare && t.kind === Track.Kind.Video
@@ -221,7 +239,7 @@ export class ParticipantModel {
 		result.push({
 			participant: this,
 			source: Track.Source.Camera,
-			videoTrack: cameraVideoTrack,
+			...this.cameraVideo(),
 			audioTrack: micAudioTrack,
 			isCameraStream: true,
 			isScreenStream: false,
@@ -237,7 +255,7 @@ export class ParticipantModel {
 			result.push({
 				participant: this,
 				source: Track.Source.ScreenShare,
-				videoTrack: screenVideoTrack,
+				...videoOf(screenVideoTrack),
 				audioTrack: screenAudioTrack,
 				isCameraStream: false,
 				isScreenStream: true,
@@ -257,6 +275,8 @@ export class ParticipantModel {
 		this.colorProfile = props.colorProfile ?? `hsl(${Math.random() * 360}, 100%, 80%)`;
 		this.room = props.room;
 		this.viewState = props.viewState;
+		this.localCamera = props.localCamera;
+		this.localMicrophone = props.localMicrophone;
 
 		this.updateModerationMetadata(props.participant.metadata);
 	}
@@ -317,7 +337,7 @@ export class ParticipantModel {
 	 */
 	get isCameraEnabled(): boolean {
 		this._revision(); // reactive: re-evaluates in effects/computed when bump() is called
-		return this.participant.isCameraEnabled;
+		return this.unpublishedLocalCamera()?.enabled() ?? this.participant.isCameraEnabled;
 	}
 
 	/**
@@ -325,7 +345,7 @@ export class ParticipantModel {
 	 */
 	get isMicrophoneEnabled(): boolean {
 		this._revision();
-		return this.participant.isMicrophoneEnabled;
+		return this.unpublishedLocalMicrophone()?.enabled() ?? this.participant.isMicrophoneEnabled;
 	}
 
 	/**
@@ -653,6 +673,25 @@ export class ParticipantModel {
 		return this.participant.getTrackPublications();
 	});
 
+	private readonly unpublishedLocalMicrophone = computed(() =>
+		this.publications().some((t) => t.source === Track.Source.Microphone) ? undefined : this.localMicrophone
+	);
+
+	private readonly cameraPublication = computed(() =>
+		this.publications().find((t) => t.source === Track.Source.Camera && t.kind === Track.Kind.Video)
+	);
+
+	/** The local camera stands in for its publication until it is published; it is the same track afterwards. */
+	private readonly unpublishedLocalCamera = computed(() => (this.cameraPublication() ? undefined : this.localCamera));
+
+	private cameraVideo(): Pick<ParticipantStream, 'videoTrack' | 'isVideoLive'> {
+		const device = this.unpublishedLocalCamera();
+
+		return device
+			? { videoTrack: device.track(), isVideoLive: !!device.track() && device.enabled() }
+			: videoOf(this.cameraPublication());
+	}
+
 	/**
 	 * Returns the persistent {@link ScreenZoomState} for the given screen stream, creating it on
 	 * first use and discarding state for any screen track that is no longer present. This keeps the
@@ -684,6 +723,11 @@ export class ParticipantModel {
 		this._isPromotedModerator.set(Boolean(parsedMetadata?.isPromotedModerator));
 	}
 }
+
+const videoOf = (publication: TrackPublication | undefined): Pick<ParticipantStream, 'videoTrack' | 'isVideoLive'> => ({
+	videoTrack: publication?.track,
+	isVideoLive: !!publication?.track && !publication.isMuted
+});
 
 /**
  * Parses the LiveKit connection metadata into a {@link MeetRoomMemberTokenMetadata}, returning

@@ -90,23 +90,23 @@ export class ParticipantService {
 	 */
 	setLocalParticipant(participant: LocalParticipant) {
 		const room = this.meetingLiveKitService.getRoom();
-		const newParticipant = this.newParticipant({ participant, room });
+		const newParticipant = this.newParticipant({
+			participant,
+			room,
+			localCamera: this.localMedia.camera,
+			localMicrophone: this.localMedia.microphone
+		});
 		this._localParticipant.set(newParticipant);
 	}
 
 	/**
-	 * Connects to the room and publishes the local devices.
+	 * Connects to the room and starts publishing the local devices, without waiting for them: the
+	 * meeting shows as soon as the participants in it are known.
 	 * @internal
 	 */
 	async connect(): Promise<void> {
 		await this.meetingLiveKitService.connect();
 		this.setLocalParticipant(this.meetingLiveKitService.getRoom().localParticipant);
-
-		const localParticipant = this._localParticipant();
-
-		if (localParticipant) {
-			await this.localMedia.publish(localParticipant);
-		}
 
 		this.log.d('Connected to room', this.meetingLiveKitService.getRoom());
 		this.meetingLiveKitService.getRoom().remoteParticipants.forEach((p) => {
@@ -116,6 +116,12 @@ export class ParticipantService {
 		// Auto-float on entry too, unless the user has explicitly docked their tile before.
 		if (this._remoteParticipants().length > 0 && this.meetStorageService.getLocalTileFloating() !== false) {
 			this.streamLayoutService.floatLocalCameraVideo(this._localParticipant());
+		}
+
+		const localParticipant = this._localParticipant();
+
+		if (localParticipant) {
+			void this.localMedia.publish(localParticipant);
 		}
 	}
 

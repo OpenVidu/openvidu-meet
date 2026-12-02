@@ -4,7 +4,17 @@ import {
 	MeetRoomMemberUIBadge,
 	raisedHandAttributes
 } from '@openvidu-meet/typings';
-import { LocalParticipant, RemoteParticipant, Track, TrackPublication } from '../services/livekit';
+import { signal } from '@angular/core';
+import {
+	LocalAudioTrack,
+	LocalParticipant,
+	LocalVideoTrack,
+	RemoteParticipant,
+	Track,
+	TrackEvent,
+	TrackPublication
+} from '../services/livekit';
+import { LocalDevice } from './local-device.model';
 import { ParticipantModel, ParticipantViewStateReader, raisedHandQueue } from './participant.model';
 
 interface FakePublicationInit {
@@ -18,7 +28,9 @@ const fakePublication = (init: FakePublicationInit): TrackPublication =>
 		trackSid: init.trackSid,
 		trackName: init.trackSid,
 		kind: init.kind,
-		source: init.source
+		source: init.source,
+		track: { sid: init.trackSid },
+		isMuted: false
 	}) as unknown as TrackPublication;
 
 const cameraPublication = (trackSid = 'TR_camera') =>
@@ -101,7 +113,7 @@ describe('ParticipantModel', () => {
 			const streams = participant.streams();
 
 			expect(streams.length).toBe(1);
-			expect(streams[0].videoTrack).toBe(camera);
+			expect(streams[0].videoTrack).toBe(camera.track);
 			expect(streams[0].audioTrack).toBe(mic);
 			expect(streams[0].streamId).toBe('camera-alice');
 		});
@@ -119,9 +131,9 @@ describe('ParticipantModel', () => {
 
 			const [cameraStream, screenStream] = participant.streams();
 
-			expect(cameraStream.videoTrack).toBe(camera);
+			expect(cameraStream.videoTrack).toBe(camera.track);
 			expect(cameraStream.audioTrack).toBe(mic);
-			expect(screenStream.videoTrack).toBe(screenVideo);
+			expect(screenStream.videoTrack).toBe(screenVideo.track);
 			expect(screenStream.audioTrack).toBe(screenAudio);
 		});
 
@@ -196,7 +208,7 @@ describe('ParticipantModel', () => {
 			expect(streams.length).toBe(2);
 			const screenStream = streams[1];
 			expect(screenStream.isScreenStream).toBeTrue();
-			expect(screenStream.videoTrack).toBe(screen);
+			expect(screenStream.videoTrack).toBe(screen.track);
 			expect(screenStream.audioTrack).toBe(screenAudio);
 			expect(screenStream.streamId).toBe('TR_screen');
 		});
@@ -228,6 +240,7 @@ describe('ParticipantModel', () => {
 			const after = participant.streams();
 			expect(after).not.toBe(before);
 			expect(after[0].videoTrack).toBeDefined();
+			expect(after[0].isVideoLive).toBeTrue();
 		});
 
 		it('keeps the same ScreenZoomState instance for a screen stream across recomputations', () => {
@@ -240,6 +253,142 @@ describe('ParticipantModel', () => {
 
 			expect(zoomBefore).toBeDefined();
 			expect(zoomAfter).toBe(zoomBefore);
+		});
+	});
+
+	describe('the local camera before it is published', () => {
+		class FakeCameraTrack {
+			isMuted = false;
+			mediaStreamTrack = { readyState: 'live' };
+			private readonly listeners = new Map<string, () => void>();
+
+			on(event: string, listener: () => void): this {
+				this.listeners.set(event, listener);
+				return this;
+			}
+
+			off(): this {
+				return this;
+			}
+
+			stop(): void {}
+
+			detach(): void {}
+
+			mute(): void {
+				this.isMuted = true;
+				this.listeners.get(TrackEvent.Muted)?.();
+			}
+		}
+
+		let track: FakeCameraTrack;
+		let camera: LocalDevice<LocalVideoTrack>;
+		let fake: FakeLiveKitParticipant;
+		let participant: ParticipantModel;
+
+		beforeEach(() => {
+			track = new FakeCameraTrack();
+			camera = new LocalDevice<LocalVideoTrack>(Track.Kind.Video, signal(true));
+			camera.attach(track as unknown as LocalVideoTrack);
+			camera.markAcquired();
+			fake = fakeLiveKitParticipant({ isLocal: true });
+			participant = new ParticipantModel({
+				participant: fake as unknown as LocalParticipant,
+				localCamera: camera
+			});
+		});
+
+		it('shows the camera as it is, with no avatar to fall back on', () => {
+			const [stream] = participant.streams();
+
+			expect(stream.videoTrack).toBe(track as unknown as Track);
+			expect(stream.isVideoLive).toBeTrue();
+			expect(participant.isCameraEnabled).toBeTrue();
+		});
+
+		it('reads a camera that is off as off', () => {
+			track.mute();
+
+			expect(participant.streams()[0].isVideoLive).toBeFalse();
+			expect(participant.isCameraEnabled).toBeFalse();
+		});
+
+		it('falls back to the avatar once a camera that could not be sent is dropped', () => {
+			camera.drop();
+
+			expect(participant.streams()[0].videoTrack).toBeUndefined();
+			expect(participant.streams()[0].isVideoLive).toBeFalse();
+			expect(participant.isCameraEnabled).toBeFalse();
+		});
+
+		it('keeps the very same track once the camera is published', () => {
+			const [before] = participant.streams();
+			const published = {
+				...cameraPublication(),
+				track,
+				isMuted: false
+			} as unknown as TrackPublication;
+			fake.publications = [published];
+			fake.isCameraEnabled = true;
+			participant.bump();
+
+			const [after] = participant.streams();
+
+			expect(after.videoTrack).toBe(before.videoTrack);
+			expect(after.isVideoLive).toBeTrue();
+			expect(participant.isCameraEnabled).toBeTrue();
+		});
+
+		it('follows the publication, not the device, once the camera is published', () => {
+			fake.publications = [cameraPublication()];
+			fake.isCameraEnabled = false;
+			participant.bump();
+
+			expect(participant.isCameraEnabled).toBeFalse();
+		});
+	});
+
+	describe('the local microphone before it is published', () => {
+		let track: Record<string, unknown>;
+		let microphone: LocalDevice<LocalAudioTrack>;
+		let fake: FakeLiveKitParticipant;
+		let participant: ParticipantModel;
+
+		beforeEach(() => {
+			track = {
+				isMuted: false,
+				mediaStreamTrack: { readyState: 'live' },
+				on: () => {},
+				off: () => {},
+				stop: () => {},
+				detach: () => {}
+			};
+			microphone = new LocalDevice<LocalAudioTrack>(Track.Kind.Audio, signal(true));
+			microphone.attach(track as unknown as LocalAudioTrack);
+			microphone.markAcquired();
+			fake = fakeLiveKitParticipant({ isLocal: true });
+			participant = new ParticipantModel({
+				participant: fake as unknown as LocalParticipant,
+				localMicrophone: microphone
+			});
+		});
+
+		it('reads the device, so the own tile does not show a muted microphone', () => {
+			expect(participant.isMicrophoneEnabled).toBeTrue();
+		});
+
+		it('reads a microphone that was dropped as off', () => {
+			microphone.drop();
+
+			expect(participant.isMicrophoneEnabled).toBeFalse();
+		});
+
+		it('follows the publication once the microphone is published', () => {
+			fake.publications = [micPublication()];
+			fake.isMicrophoneEnabled = false;
+			participant.bump();
+
+			expect(participant.isMicrophoneEnabled).toBeFalse();
 		});
 	});
 

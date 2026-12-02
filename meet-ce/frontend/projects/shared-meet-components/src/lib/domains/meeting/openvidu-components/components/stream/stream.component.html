@@ -37,7 +37,7 @@
 		}
 
 		<ov-video-element
-			[videoTrack]="$safeNavigationMigration(stream.videoTrack?.track)"
+			[videoTrack]="stream.videoTrack"
 			[isLocal]="stream.participant.isLocal"
 			[avatar]="avatarView()"
 			[zoomState]="stream.zoom"
