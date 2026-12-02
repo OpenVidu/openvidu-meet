@@ -474,6 +474,17 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 		.click();
 };
 
+/** Fills the text and clicks the testapp's `chatSendMessage()` button. */
+export const chatSendMessageCommand = async (page: Page, text: string): Promise<void> => {
+	await showControlsPanel(page, 'commands');
+	await page.getByTestId('input-chat-text').fill(text);
+	await page.getByTestId('btn-chat-send-message').click();
+};
+
+/** The `.event-chatMessageReceived` markers whose message says `text`. */
+export const chatMessageReceivedLocator = (page: Page, text: string): Locator =>
+	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED).filter({ hasText: `"text":${JSON.stringify(text)}` });
+
 /**
  * Clicks the testapp's `broadcastStart()` button without options: one broadcast per destination saved
  * in the room and not streamed to yet.

@@ -47,9 +47,10 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * The write is a pipeline upsert whose values are wrapped in `$literal`, since a pipeline reads
 	 * a string that starts with `$` (a text such as `$5 off`, a display name) as a field path.
 	 *
+	 * @returns The message as stored when this call stored it, undefined when it was already stored
 	 * @throws Any failure other than the message already being stored
 	 */
-	async save(message: ChatMessageToSave): Promise<void> {
+	async save(message: ChatMessageToSave): Promise<MeetChatMessage | undefined> {
 		const { roomId, participant, messageId } = message;
 		const values = { ...message, schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION };
 		const literals = Object.fromEntries(
@@ -57,13 +58,21 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		);
 
 		try {
-			await this.model
-				.updateOne(
+			const stored = await this.model
+				.findOneAndUpdate(
 					{ roomId, 'participant.identity': participant.identity, messageId, sendDate: { $exists: false } },
 					[{ $set: { ...literals, sendDate: { $toLong: '$$NOW' } } }],
-					{ upsert: true, updatePipeline: true }
+					{
+						upsert: true,
+						updatePipeline: true,
+						returnDocument: 'after',
+						lean: true,
+						projection: { _id: 0, __v: 0 }
+					}
 				)
 				.exec();
+
+			return stored ? this.toDomain(stored) : undefined;
 		} catch (error) {
 			if ((error as { code?: unknown }).code !== DUPLICATE_KEY_ERROR_CODE) {
 				this.logger.error(`Error saving chat message '${messageId}' of room '${roomId}':`, error);

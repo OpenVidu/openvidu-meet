@@ -12,6 +12,7 @@ import { addHttpResponseMetadata } from '../helpers/field-filter.helper.js';
 import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
 import { errorInsufficientPermissions } from '../models/error.model.js';
 import { ChatHistoryService } from '../services/chat-history.service.js';
+import { ChatSystemMessageService } from '../services/chat-system-message.service.js';
 import { LiveKitService } from '../services/livekit.service.js';
 import { WaitingParticipantService } from '../services/waiting-participants/waiting-participant.service.js';
 import { LoggerService } from '../services/logger.service.js';
@@ -203,6 +204,18 @@ export const sendParticipantReaction = async (req: Request, res: Response) => {
 		});
 	} catch (error) {
 		handleError(res, error, `sending reaction of participant '${participantIdentity}' in room '${roomId}'`);
+	}
+};
+
+export const sendChatSystemMessage = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const { text } = req.body as { text: string };
+
+	try {
+		const message = await container.get(ChatSystemMessageService).send(roomId, text);
+		res.status(201).json(message);
+	} catch (error) {
+		handleError(res, error, `sending a system message to the chat of room '${roomId}'`);
 	}
 };
 

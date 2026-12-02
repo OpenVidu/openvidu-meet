@@ -24,6 +24,7 @@ import { ChatSaverService } from '../../../../src/services/chat-saver.service.js
 import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { LoggerService } from '../../../../src/services/logger.service.js';
+import { WebhookDispatcherService } from '../../../../src/services/webhook-dispatcher.service.js';
 import { expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { ChatClient, RESEND_INTERVAL_MS } from '../../../helpers/chat-client.js';
 import { disconnectFakeParticipants } from '../../../helpers/livekit-cli-helpers.js';
@@ -35,6 +36,7 @@ import {
 	getFullPath,
 	getMeeting,
 	listChatMessages,
+	sendChatSystemMessage,
 	startBroadcasts,
 	startRecording,
 	startTestServer
@@ -204,6 +206,100 @@ describe('Chat saver Tests', () => {
 			expect(history.body.items).toMatchObject([{ messageId, text: 'hello' }]);
 		});
 
+		describe('chatMessageReceived webhook', () => {
+			const chatWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
+
+			it('is sent once for a message a participant sent, carrying it as stored', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { client } = await joinMeeting(room, 'Sender');
+				await waitForSaver(roomId);
+
+				const messageId = await client.sendUntilConfirmed('hello');
+
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{
+						roomId
+					}
+				);
+				const [message] = await stored(roomId);
+				expect(webhook.body.data).toEqual({
+					roomId,
+					meetingId: (await livekitService.getRoom(roomId)).sid,
+					meetingStartDate: expect.any(Number),
+					messageId,
+					channel: 'all',
+					sendDate: message.sendDate,
+					text: 'hello',
+					participant: { identity: client.identity, name: 'Sender', type: MeetParticipantType.ANONYMOUS }
+				});
+				expect(chatWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it('is sent for a system message that is saved', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				await joinMeeting(room, 'Reader');
+				await waitForSaver(roomId);
+
+				const response = await sendChatSystemMessage(roomId, { text: 'The session ends in 5 minutes' });
+
+				expect(response.status).toBe(201);
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{
+						roomId
+					}
+				);
+				expect(webhook.body.data).toEqual(response.body);
+				expect(webhook.body.data).toMatchObject({ participant: { type: 'system' } });
+				expect(chatWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it('is sent once for a message its sender sends again', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { client } = await joinMeeting(room, 'Sender');
+				await waitForSaver(roomId);
+
+				const messageId = await client.sendUntilConfirmed('hello');
+				await client.send('hello', { messageId });
+				await client.sendUntilConfirmed('and goodbye');
+
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) => body.event === MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					2
+				);
+				expect(chatWebhooksOf(roomId).map(({ body }) => (body.data as { text: string }).text)).toEqual([
+					'hello',
+					'and goodbye'
+				]);
+			});
+
+			it('is not sent for the messages of a room that does not save its chat', async () => {
+				const unsaved = await savingRoom({ chat: { enabled: true, persist: false } });
+				const { client } = await joinMeeting(unsaved, 'Sender');
+				await waitForMeetingToStart(unsaved.room.roomId);
+				const saved = await savingRoom();
+				await joinMeeting(saved, 'Reader');
+				await waitForSaver(saved.room.roomId);
+
+				await client.send('hello');
+				const system = await sendChatSystemMessage(unsaved.room.roomId, { text: 'notice' });
+				await sendChatSystemMessage(saved.room.roomId, { text: 'sentinel' });
+
+				expect(system.status).toBe(201);
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, {
+					roomId: saved.room.roomId
+				});
+				expect(chatWebhooksOf(unsaved.room.roomId)).toEqual([]);
+			});
+		});
+
 		it('joins no saver to a room that does not save its chat', async () => {
 			const room = await savingRoom({ chat: { enabled: true, persist: false } });
 			const { roomId } = room.room;
@@ -366,7 +462,8 @@ describe('Chat saver Tests', () => {
 				container.get(LoggerService),
 				livekitService,
 				container.get(FrontendEventService),
-				repository as ChatMessageRepository
+				repository as ChatMessageRepository,
+				container.get(WebhookDispatcherService)
 			);
 			const replica = { saver, roomIds: new Set<string>() };
 			replicas.push(replica);

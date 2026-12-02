@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { Room, TextStreamReader } from '@livekit/rtc-node';
-import type { MeetRoomMemberPermissions } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_SAVER_IDENTITY,
 	MEET_PERMISSION_KEYS,
@@ -91,7 +91,8 @@ describe('ChatSaverService', () => {
 		findParticipant: jest.Mock<() => Promise<Partial<ParticipantInfo> | undefined>>;
 	};
 	let frontendEventService: { sendChatMessageSavedSignal: jest.Mock<(...args: string[]) => Promise<void>> };
-	let chatMessageRepository: { save: jest.Mock<(message: unknown) => Promise<void>> };
+	let chatMessageRepository: { save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>> };
+	let webhookDispatcher: { sendChatMessageReceivedWebhook: jest.Mock<(message: MeetChatMessage) => void> };
 	let service: TestableChatSaverService;
 
 	beforeEach(() => {
@@ -101,12 +102,16 @@ describe('ChatSaverService', () => {
 			findParticipant: jest.fn(async () => undefined)
 		};
 		frontendEventService = { sendChatMessageSavedSignal: jest.fn(async (..._args: string[]) => {}) };
-		chatMessageRepository = { save: jest.fn(async () => {}) };
+		chatMessageRepository = {
+			save: jest.fn(async (message: unknown) => ({ ...(message as object), sendDate: 9000 }) as MeetChatMessage)
+		};
+		webhookDispatcher = { sendChatMessageReceivedWebhook: jest.fn() };
 		service = new TestableChatSaverService(
 			logger as unknown as LoggerService,
 			livekitService as never,
 			frontendEventService as never,
-			chatMessageRepository as never
+			chatMessageRepository as never,
+			webhookDispatcher as never
 		);
 	});
 
@@ -582,6 +587,40 @@ describe('ChatSaverService', () => {
 			expect(frontendEventService.sendChatMessageSavedSignal).toHaveBeenCalledTimes(1);
 		});
 
+		it('sends the chatMessageReceived webhook with the message as stored, once the write succeeds', async () => {
+			await receive('hello');
+
+			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
+			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledWith({
+				roomId: 'room-1',
+				meetingId: 'RM_meeting-1',
+				meetingStartDate: 5000,
+				messageId: MESSAGE_ID,
+				channel: 'all',
+				sendDate: 9000,
+				text: 'hello',
+				participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
+			});
+		});
+
+		it('sends no webhook for a message sent again, which is confirmed all the same', async () => {
+			chatMessageRepository.save.mockResolvedValueOnce(undefined);
+
+			await receive('hello');
+
+			expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+			expect(frontendEventService.sendChatMessageSavedSignal).toHaveBeenCalledWith('room-1', 'alice', MESSAGE_ID);
+		});
+
+		it('sends no webhook when the write fails or the text is refused', async () => {
+			chatMessageRepository.save.mockRejectedValueOnce(new Error('MongoDB down'));
+
+			await receive('hello');
+			await receive('x'.repeat(501));
+
+			expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		});
+
 		it('keeps the same message id of two senders apart', async () => {
 			room.remoteParticipants.set('bob', { name: 'Bob', metadata: memberMetadata() });
 
@@ -615,10 +654,10 @@ describe('ChatMessageRepository.save', () => {
 		participant: { identity: 'alice', name: '$$ROOT', type: MeetParticipantType.USER }
 	};
 	const repository = new ChatMessageRepository(logger as unknown as LoggerService);
-	let updateOne: jest.SpiedFunction<typeof MeetChatMessageModel.updateOne>;
+	let findOneAndUpdate: jest.SpiedFunction<typeof MeetChatMessageModel.findOneAndUpdate>;
 
 	const failingWith = (error: unknown) => {
-		updateOne.mockReturnValue({
+		findOneAndUpdate.mockReturnValue({
 			exec: async () => {
 				throw error;
 			}
@@ -627,17 +666,19 @@ describe('ChatMessageRepository.save', () => {
 
 	beforeEach(() => {
 		jest.clearAllMocks();
-		updateOne = jest.spyOn(MeetChatMessageModel, 'updateOne').mockReturnValue({ exec: async () => ({}) } as never);
+		findOneAndUpdate = jest
+			.spyOn(MeetChatMessageModel, 'findOneAndUpdate')
+			.mockReturnValue({ exec: async () => ({ ...message, sendDate: 9000, schemaVersion: 1 }) } as never);
 	});
 
 	afterEach(() => {
-		updateOne.mockRestore();
+		findOneAndUpdate.mockRestore();
 	});
 
 	it('wraps every value of the stage but the send date in $literal, and takes the send date from MongoDB', async () => {
 		await repository.save(message);
 
-		const [filter, pipeline, options] = updateOne.mock.calls[0] as unknown as [
+		const [filter, pipeline, options] = findOneAndUpdate.mock.calls[0] as unknown as [
 			Record<string, unknown>,
 			[{ $set: Record<string, unknown> }],
 			Record<string, unknown>
@@ -648,7 +689,7 @@ describe('ChatMessageRepository.save', () => {
 			messageId: MESSAGE_ID,
 			sendDate: { $exists: false }
 		});
-		expect(options).toEqual({ upsert: true, updatePipeline: true });
+		expect(options).toMatchObject({ upsert: true, updatePipeline: true, returnDocument: 'after' });
 		expect(pipeline).toHaveLength(1);
 		const { sendDate, ...values } = pipeline[0].$set;
 		expect(sendDate).toEqual({ $toLong: '$$NOW' });
@@ -661,7 +702,11 @@ describe('ChatMessageRepository.save', () => {
 		);
 	});
 
-	it('takes a message that is already stored as stored', async () => {
+	it('returns the message as stored, with the send date MongoDB gave it and no persistence field', async () => {
+		await expect(repository.save(message)).resolves.toEqual({ ...message, sendDate: 9000 });
+	});
+
+	it('returns nothing for a message that is already stored, a resend', async () => {
 		failingWith(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
 
 		await expect(repository.save(message)).resolves.toBeUndefined();

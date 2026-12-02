@@ -20,6 +20,7 @@ import { TaskSchedulerService } from '../services/task-scheduler.service.js';
 
 import { ChatHistoryService } from '../services/chat-history.service.js';
 import { ChatSaverService } from '../services/chat-saver.service.js';
+import { ChatSystemMessageService } from '../services/chat-system-message.service.js';
 import { ApiKeyService } from '../services/api-key.service.js';
 import { GlobalConfigService } from '../services/global-config.service.js';
 import { TokenService } from '../services/token.service.js';
@@ -168,6 +169,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(MeetingService).toSelf().inSingletonScope();
 	bind(ChatHistoryService).toSelf().inSingletonScope();
 	bind(ChatSaverService).toSelf().inSingletonScope();
+	bind(ChatSystemMessageService).toSelf().inSingletonScope();
 	bind(ParticipantNameService).toSelf().inSingletonScope();
 	bind(ParticipantTokenRevocationService).toSelf().inSingletonScope();
 	bind(UserTokenRevocationService).toSelf().inSingletonScope();

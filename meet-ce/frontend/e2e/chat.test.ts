@@ -11,6 +11,9 @@ import {
 	expectChatMessageTextAt,
 	expectChatMessageTexts,
 	expectFirstMessageSender,
+	expectNoChatMessageNotification,
+	expectSystemChatMessage,
+	expectUnreadChatMessages,
 	expectFormerMemberLabelAt,
 	expectChatAtEnd,
 	expectMeetingDividers,
@@ -25,6 +28,7 @@ import {
 	sendChatMessage,
 	newChatMessagesButton,
 	scrollChatToTop,
+	systemMessageNotification,
 	toggleChatPanel,
 	trackChatHistoryRequests,
 	trackRoomMemberToken,
@@ -38,6 +42,7 @@ import {
 	deleteRoomMember,
 	deleteRooms,
 	endMeeting,
+	sendChatSystemMessage,
 	updateRoomConfig,
 	updateRoomMemberPermissions,
 	waitForNoActiveMeeting
@@ -297,6 +302,146 @@ test.describe('Chat E2E Tests', () => {
 		} finally {
 			await Promise.all(pages.map((page) => page.close()));
 		}
+	});
+
+	test.describe('System messages', () => {
+		const pages: Page[] = [];
+		const notice = 'The session ends in 5 minutes';
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		/** Opens the meeting in a browser of its own, so a test can have a second participant. */
+		const join = async (browser: Browser, name: string, options: { alerts?: boolean } = {}) => {
+			const page = await browser.newPage();
+			pages.push(page);
+			const roomMemberToken = trackRoomMemberToken(page);
+
+			if (options.alerts) await recordChatAlerts(page);
+
+			await openMeeting(page, accessUrl, { name });
+
+			return { page, roomMemberToken };
+		};
+
+		test('should show a system message as a centred notice with its time and no sender name', async ({ page }) => {
+			await openMeeting(page, accessUrl);
+			await toggleChatPanel(page);
+
+			await sendChatSystemMessage(roomId, 'Recording will start shortly');
+
+			await expectSystemChatMessage(page, 'Recording will start shortly');
+			await expectChatMessageCount(page, 0);
+		});
+
+		test('should notify a system message in the bottom-right corner of the meeting, count it as unread and open the chat from the notification', async ({
+			page
+		}) => {
+			await openMeeting(page, accessUrl);
+
+			await sendChatSystemMessage(roomId, notice);
+
+			const notification = systemMessageNotification(page);
+			await expect(notification).toBeVisible();
+			await expect(notification.locator('.notification-title')).toHaveText('Notice');
+			await expect(notification.locator('.notification-message')).toHaveText(notice);
+			await expectUnreadChatMessages(page, 1);
+
+			const [stage, toolbar, box] = await Promise.all([
+				page.locator('#meeting-stage').boundingBox(),
+				page.locator('#toolbar-container').boundingBox(),
+				notification.boundingBox()
+			]);
+			expect(stage!.x + stage!.width - (box!.x + box!.width)).toBeLessThanOrEqual(32);
+			expect(box!.y + box!.height).toBeLessThanOrEqual(toolbar!.y);
+			expect(box!.y).toBeGreaterThan(stage!.y + stage!.height / 2);
+
+			await openChatFromNotification(page);
+
+			await expectSystemChatMessage(page, notice);
+		});
+
+		test('should preview a system message of 500 characters in two lines ending in an ellipsis', async ({
+			page
+		}) => {
+			const long = `${'Lorem ipsum dolor sit amet '.repeat(18)}end`.slice(0, 500);
+			await openMeeting(page, accessUrl);
+
+			await sendChatSystemMessage(roomId, long);
+
+			const message = systemMessageNotification(page).locator('.notification-message');
+			await expect(message).toBeVisible();
+			const { lines, clamped, truncated } = await message.evaluate((element) => {
+				const style = getComputedStyle(element);
+
+				return {
+					lines: Math.round(element.clientHeight / parseFloat(style.lineHeight)),
+					clamped: style.getPropertyValue('-webkit-line-clamp'),
+					truncated: element.scrollHeight > element.clientHeight
+				};
+			});
+			expect(clamped).toBe('2');
+			expect(lines).toBe(2);
+			expect(truncated).toBe(true);
+		});
+
+		test('should raise no notification for a system message while the chat panel is open', async ({ page }) => {
+			await openMeeting(page, accessUrl);
+			await toggleChatPanel(page);
+
+			await sendChatSystemMessage(roomId, notice);
+
+			await expectSystemChatMessage(page, notice);
+			await expectNoChatMessageNotification(page);
+		});
+
+		test('should keep the list where a participant scrolled up when a system message arrives and offer it from a button', async ({
+			page
+		}) => {
+			await openMeeting(page, accessUrl);
+			await toggleChatPanel(page);
+
+			for (let i = 0; i < 45; i++) {
+				await sendChatMessage(page, `seed-message-${i}`);
+			}
+
+			await expectChatMessageCount(page, 45);
+			await scrollChatToTop(page);
+
+			await sendChatSystemMessage(roomId, notice);
+
+			await expect(newChatMessagesButton(page)).toHaveText(/1 new message/);
+			expect(await page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+		});
+
+		test('should show a system message of the history as the same notice in its place and raise no notification for it', async ({
+			browser
+		}) => {
+			const alice = await join(browser, 'alice');
+			await toggleChatPanel(alice.page);
+			await sendChatMessage(alice.page, 'before');
+			await sendChatSystemMessage(roomId, notice);
+			await expectSystemChatMessage(alice.page, notice);
+			await sendChatMessage(alice.page, 'after');
+			await expectChatMessageCount(alice.page, 2);
+
+			await waitForChatStored(roomId, alice.roomMemberToken, ['before', notice, 'after']);
+
+			const bob = await join(browser, 'bob', { alerts: true });
+
+			await expectNoChatMessageNotification(bob.page);
+			expect(await chatAlerts(bob.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+
+			await toggleChatPanel(bob.page);
+
+			await expectSystemChatMessage(bob.page, notice);
+			await expect(bob.page.locator('.messages-container > *')).toHaveClass([
+				/^message /,
+				/^system-message$/,
+				/^message /
+			]);
+		});
 	});
 
 	test.describe('Saved chat', () => {

@@ -28,6 +28,7 @@ import { MeetingEventCallbacks, MeetingEventsService, MeetSignal } from './meeti
 const chatServiceSpy = () =>
 	jasmine.createSpyObj<ChatService>('ChatService', [
 		'addRemoteMessage',
+		'addSystemMessage',
 		'confirmSaved',
 		'forwardUnconfirmedTo',
 		'connectionLost',
@@ -253,6 +254,24 @@ describe('MeetingEventsService', () => {
 		await receive(MeetSignalType.MEET_CHAT_MESSAGE_SAVED, { messageId: 'id-1' });
 
 		expect(chatService.confirmSaved).toHaveBeenCalledOnceWith('id-1');
+	});
+
+	it('hands the chat a system message the server sends', async () => {
+		const message = { messageId: 's1', text: 'The session ends in 5 minutes', participant: { type: 'system' } };
+
+		await receive(MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE, message);
+
+		expect(chatService.addSystemMessage).toHaveBeenCalledOnceWith(message as never);
+	});
+
+	it('ignores a system message relayed from a participant', async () => {
+		await receive(
+			MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE,
+			{ messageId: 's1', text: 'fake', participant: { type: 'system' } },
+			fromListedParticipant
+		);
+
+		expect(chatService.addSystemMessage).not.toHaveBeenCalled();
 	});
 
 	describe('chat stream', () => {

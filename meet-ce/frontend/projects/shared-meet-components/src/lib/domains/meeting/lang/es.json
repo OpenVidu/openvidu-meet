@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, one {# mensaje nuevo} other {# mensajes nuevos}}",
 			"SEND_HINT": "Intro para enviar",
 			"NOTICE": "Aviso del chat",
+			"SYSTEM_MESSAGE_TITLE": "Aviso",
 			"DIFFERENT_KEY": "Alguien ha entrado con otra clave de cifrado. No recibirás sus mensajes y no verá los tuyos.",
 			"MEETING_OF": "Reunión del {date}",
 			"BACK": "Volver a la reunión"

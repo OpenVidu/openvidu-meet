@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
 	MeetChatHistory,
 	MeetParticipantType,
@@ -12,12 +12,17 @@ import { randomUUID } from 'node:crypto';
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import {
 	errorInsufficientPermissions,
+	errorChatDisabled,
 	errorInvalidToken,
+	errorLivekitNotAvailable,
+	errorNoActiveMeeting,
+	errorRoomNotFound,
 	errorUnauthorized
 } from '../../../../src/models/error.model.js';
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import type { ChatMessageToSave } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
+import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { expectErrorResponse, expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { ChatClient, RESEND_INTERVAL_MS } from '../../../helpers/chat-client.js';
@@ -34,6 +39,7 @@ import {
 	generateRoomMemberToken,
 	kickParticipant,
 	listChatMessages,
+	sendChatSystemMessage,
 	startTestServer,
 	updateRoomAccessConfig,
 	updateRoomConfig,
@@ -475,6 +481,223 @@ describe('Meetings API Tests', () => {
 				const response = await listChatMessages(roomData.room.roomId);
 
 				expectMeetError(response, errorUnauthorized());
+			});
+		});
+	});
+
+	describe('Chat System Message Tests', () => {
+		const clients: ChatClient[] = [];
+		let signal: jest.SpiedFunction<FrontendEventService['sendChatSystemMessageSignal']>;
+
+		/** Joins the meeting of the room as a connected client, whose token carries the permissions of its secret. */
+		const connect = async (room: RoomData, participantName: string, secret = room.speakerSecret) => {
+			const token = await generateRoomMemberToken(room.room.roomId, {
+				secret,
+				joinMeeting: true,
+				participantName
+			});
+			const client = await ChatClient.connect(token.replace(/^Bearer\s+/i, ''));
+			clients.push(client);
+			await waitForMeetingToStart(room.room.roomId);
+			return { token, client };
+		};
+
+		const receivers = () => signal.mock.calls.flatMap(([identities]) => identities);
+
+		beforeEach(() => {
+			signal = jest.spyOn(container.get(FrontendEventService), 'sendChatSystemMessageSignal');
+		});
+
+		afterEach(async () => {
+			jest.restoreAllMocks();
+			await Promise.all(clients.splice(0).map((client) => client.disconnect().catch(() => {})));
+		});
+
+		describe('in a room that saves its chat', () => {
+			beforeEach(async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', savingChat);
+			});
+
+			it('should deliver the message only to the participants holding chatRead', async () => {
+				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
+				const first = await connect(roomData, 'First', roomData.moderatorSecret);
+				const second = await connect(roomData, 'Second', roomData.moderatorSecret);
+				const third = await connect(roomData, 'Third');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, {
+					text: '  The session ends in 5 minutes '
+				});
+
+				expect(response.status).toBe(201);
+				expect(response.body).toEqual({
+					messageId: expect.any(String),
+					roomId: roomData.room.roomId,
+					meetingId: await meetingSid(roomData.room.roomId),
+					meetingStartDate: expect.any(Number),
+					channel: 'all',
+					sendDate: expect.any(Number),
+					text: 'The session ends in 5 minutes',
+					participant: { type: 'system' }
+				});
+				expect(await first.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
+				expect(await second.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
+				expect(receivers().sort()).toEqual([first.client.identity, second.client.identity].sort());
+				expect(third.client.systemMessages).toEqual([]);
+			});
+
+			it('should store the message, so a participant who joins afterwards finds it in the history', async () => {
+				await connect(roomData, 'Early');
+				const sent = await sendChatSystemMessage(roomData.room.roomId, {
+					text: 'Recording will start shortly'
+				});
+				const late = await joinMeeting(roomData, 'Late');
+
+				const history = await listChatMessages(roomData.room.roomId, late.token);
+
+				expect(sent.status).toBe(201);
+				expect(history.body.items).toEqual([sent.body]);
+				const [stored] = await MeetChatMessageModel.find({ roomId: roomData.room.roomId }).lean();
+				expect(stored.sendDate).toBe(sent.body.sendDate);
+			});
+
+			it('should answer 500 and deliver nothing when the message cannot be stored', async () => {
+				await connect(roomData, 'Reader');
+				jest.spyOn(chatMessageRepository, 'save').mockRejectedValueOnce(new Error('MongoDB is down'));
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+
+				expect(response.status).toBe(500);
+				expect(signal).not.toHaveBeenCalled();
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should send each call as a new message', async () => {
+				const { client } = await connect(roomData, 'Reader');
+
+				const first = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
+				const second = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
+
+				expect(first.body.messageId).not.toBe(second.body.messageId);
+				await client.waitUntilSystemMessage(first.body.messageId);
+				await client.waitUntilSystemMessage(second.body.messageId);
+				expect(await storedMessages(roomData.room.roomId)).toBe(2);
+			});
+		});
+
+		describe('in a room that does not save its chat', () => {
+			it('should deliver the message and keep it only among the participants of the meeting', async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: false } });
+				const { client } = await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+				const late = await joinMeeting(roomData, 'Late');
+
+				expect(response.status).toBe(201);
+				await client.waitUntilSystemMessage(response.body.messageId);
+				expect((await listChatMessages(roomData.room.roomId, late.token)).body.items).toEqual([]);
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should deliver the message in an encrypted meeting, storing nothing', async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', {
+					chat: { enabled: true, persist: true },
+					e2ee: { enabled: true }
+				});
+				const { client } = await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+
+				expect(response.status).toBe(201);
+				await client.waitUntilSystemMessage(response.body.messageId);
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should answer 201 and send no signal when no participant holds chatRead', async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: false } });
+				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
+				const { client } = await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+
+				expect(response.status).toBe(201);
+				expect(signal).not.toHaveBeenCalled();
+				expect(client.systemMessages).toEqual([]);
+			});
+		});
+
+		describe('refused requests', () => {
+			beforeEach(async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', savingChat);
+			});
+
+			it('should answer 404 without a meeting running, keeping nothing for a later meeting', async () => {
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+				const late = await joinMeeting(roomData, 'Late');
+
+				expectMeetError(response, errorNoActiveMeeting(roomData.room.roomId));
+				expect((await listChatMessages(roomData.room.roomId, late.token)).body.items).toEqual([]);
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should answer 404 for a room that does not exist', async () => {
+				const response = await sendChatSystemMessage('unknown-room', { text: 'hello' });
+
+				expectMeetError(response, errorRoomNotFound('unknown-room'));
+			});
+
+			it('should answer 409 and deliver nothing when the chat of the room is disabled', async () => {
+				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: false } });
+				await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+
+				expectMeetError(response, errorChatDisabled(roomData.room.roomId));
+				expect(signal).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['a blank text', { text: ' \n ' }],
+				['a text of 501 characters', { text: 'x'.repeat(501) }],
+				['no text', {}]
+			])('should answer 422 for %s and deliver nothing', async (_, body) => {
+				await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, body);
+
+				expect(response.status).toBe(422);
+				expect(signal).not.toHaveBeenCalled();
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should accept a text of 500 characters', async () => {
+				await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'x'.repeat(500) });
+
+				expect(response.status).toBe(201);
+			});
+
+			it('should answer 401 to a room member token holding chatWrite, and to no credential', async () => {
+				const { token } = await connect(roomData, 'Reader');
+
+				const withToken = await sendChatSystemMessage(
+					roomData.room.roomId,
+					{ text: 'hello' },
+					{ roomMemberToken: token }
+				);
+				const withoutCredential = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' }, 'none');
+
+				expectMeetError(withToken, errorUnauthorized());
+				expectMeetError(withoutCredential, errorUnauthorized());
+				expect(signal).not.toHaveBeenCalled();
+			});
+
+			it('should answer 503 when the media server refuses the connection', async () => {
+				jest.spyOn(livekitService, 'findRoomOrUnavailable').mockRejectedValueOnce(errorLivekitNotAvailable());
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+
+				expectMeetError(response, errorLivekitNotAvailable());
 			});
 		});
 	});

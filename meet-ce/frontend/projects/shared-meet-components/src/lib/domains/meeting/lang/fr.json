@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, one {# nouveau message} other {# nouveaux messages}}",
 			"SEND_HINT": "Appuyez sur Entrée pour envoyer",
 			"NOTICE": "Avis du chat",
+			"SYSTEM_MESSAGE_TITLE": "Avis",
 			"DIFFERENT_KEY": "Quelqu'un a rejoint avec une autre clé de chiffrement. Vous ne recevrez pas ses messages et il ne verra pas les vôtres.",
 			"MEETING_OF": "Réunion du {date}",
 			"BACK": "Retour à la réunion"

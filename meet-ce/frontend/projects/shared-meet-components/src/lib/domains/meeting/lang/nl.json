@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, one {# nieuw bericht} other {# nieuwe berichten}}",
 			"SEND_HINT": "Druk op Enter om te versturen",
 			"NOTICE": "Chatmelding",
+			"SYSTEM_MESSAGE_TITLE": "Melding",
 			"DIFFERENT_KEY": "Iemand is deelgenomen met een andere versleutelingssleutel. U ontvangt zijn berichten niet en hij ziet de uwe niet.",
 			"MEETING_OF": "Meeting van {date}",
 			"BACK": "Terug naar de meeting"

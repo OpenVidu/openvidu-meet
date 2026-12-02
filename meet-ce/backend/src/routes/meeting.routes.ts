@@ -11,6 +11,7 @@ import {
 	validateWaitingParticipantLeaveReq,
 	validateLowerAllHandsReq,
 	validateMuteParticipantMediaReq,
+	validateSendChatSystemMessageReq,
 	validateSendParticipantReactionReq,
 	validateUpdateParticipantHandReq,
 	validateUpdateParticipantRoleReq
@@ -99,6 +100,15 @@ meetingRouter.put(
 	validateUpdateParticipantHandReq,
 	withHandUpdatePermission,
 	meetingCtrl.updateParticipantHand
+);
+
+// Only the integrator's backend sends a system message, so only the API key is accepted.
+meetingRouter.post(
+	'/:roomId/chat/messages',
+	withAuth(apiKeyValidator),
+	withValidRoomId,
+	validateSendChatSystemMessageReq,
+	meetingCtrl.sendChatSystemMessage
 );
 
 // Waiting participant routes: they answer with no meeting running, since participants wait before it starts.

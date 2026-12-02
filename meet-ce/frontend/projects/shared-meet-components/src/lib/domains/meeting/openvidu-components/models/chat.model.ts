@@ -12,7 +12,7 @@ export interface ChatMessage {
 	message: string;
 	/** Milliseconds since epoch: the stored send date of a loaded message, the arrival or send time of a live one. */
 	sentAt: number;
-	/** Identifier the sender's client gave the message, present in meetings that save their chat. */
+	/** Identifier of the message: the sender's client gives it, the server gives it to a system message. */
 	messageId?: string;
 	/** Identity the sender had in the meeting. */
 	identity?: string;
@@ -22,6 +22,8 @@ export interface ChatMessage {
 	formerMember?: boolean;
 	/** The meeting a loaded message was sent in; absent for the current meeting's messages. */
 	meeting?: ChatMeeting;
+	/** Set on a message the integrator sent through the REST API, which no participant wrote. */
+	system?: true;
 	/** Set on a notice the meeting adds among the messages, which has no sender and no text of its own. */
 	notice?: ChatNotice;
 }

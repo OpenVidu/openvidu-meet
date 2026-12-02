@@ -18,7 +18,8 @@ import {
 	MeetRecordingUpdatedPayload,
 	MeetRoomMemberRole,
 	MeetSignalType,
-	participantRoleOf
+	participantRoleOf,
+	participantTypeOf
 } from '@openvidu-meet/typings';
 import type { EmbeddedParticipantHandChangedEvent } from '@openvidu-meet/typings';
 import type { NotificationOptions } from '../../../shared/models/notification.model';
@@ -45,6 +46,7 @@ import type {
 	RemoteParticipant,
 	Room
 } from '../openvidu-components';
+import type { ChatMessage } from '../openvidu-components/models/chat.model';
 import {
 	egressProgress,
 	isEgressInProgress,
@@ -59,6 +61,7 @@ import {
 	raisedHandQueue,
 	settleBroadcast
 } from '../openvidu-components';
+import { ChatService } from '../openvidu-components/services/chat/chat.service';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -135,6 +138,7 @@ export class MeetingEventHandlerService {
 	protected meetingEndingSoon = inject(MeetingEndingSoonService);
 	protected meetingHand = inject(MeetingHandService);
 	protected meetingReactions = inject(MeetingReactionsService);
+	protected chatService = inject(ChatService);
 
 	/**
 	 * Role changes and permission signals each replace the room member token, so they are applied one
@@ -152,6 +156,10 @@ export class MeetingEventHandlerService {
 					console.warn(`Failed to handle the '${meetSignal.topic}' signal`, error)
 				)
 			);
+
+		this.chatService.newMessage$
+			.pipe(takeUntilDestroyed())
+			.subscribe((message) => void this.emitChatMessageReceived(message));
 	}
 
 	// ============================================
@@ -686,6 +694,46 @@ export class MeetingEventHandlerService {
 				roomId: this.meetingContext.roomId() ?? '',
 				participant: toEmbeddedParticipantInfo(participant),
 				reaction
+			}
+		});
+	}
+
+	/** Tells the host about a chat message that is new to the local participant (embedded modes only). */
+	private async emitChatMessageReceived({
+		messageId,
+		message,
+		sentAt,
+		identity,
+		system
+	}: ChatMessage): Promise<void> {
+		const room = this.meetingState.lkRoom();
+		const meetingStartDate = parseMeetingStartDate(room?.metadata);
+		const sender = [room?.localParticipant, ...(room?.remoteParticipants.values() ?? [])].find(
+			(participant) => participant?.identity === identity
+		);
+		const participant = sender
+			? {
+					identity: sender.identity,
+					name: sender.name,
+					type: participantTypeOf(parseParticipantMetadata(sender.metadata) ?? {})
+				}
+			: system && { type: 'system' as const };
+
+		if (!this.runtimeConfigService.isEmbeddedMode() || !room || !messageId || !participant) return;
+
+		if (meetingStartDate === undefined) return;
+
+		this.eventBus.emit({
+			event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED,
+			payload: {
+				messageId,
+				roomId: this.meetingContext.roomId() ?? '',
+				meetingId: await room.getSid(),
+				channel: 'all',
+				sendDate: sentAt,
+				meetingStartDate,
+				text: message,
+				participant
 			}
 		});
 	}

@@ -1,4 +1,5 @@
 import { Room as RtcRoom } from '@livekit/rtc-node';
+import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { MEET_CHAT_SAVER_IDENTITY, MeetChatStreamAttribute, MeetSignalType } from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
@@ -12,6 +13,7 @@ const RESEND_DEADLINE_MS = 20_000;
 /** A participant of the meeting that sends chat as the browser does and hears the server confirm each message. */
 export class ChatClient {
 	readonly confirmed: string[] = [];
+	readonly systemMessages: MeetChatMessage[] = [];
 
 	private constructor(
 		readonly identity: string,
@@ -20,6 +22,10 @@ export class ChatClient {
 		room.on('dataReceived', (payload, _participant, _kind, topic) => {
 			if (topic === MeetSignalType.MEET_CHAT_MESSAGE_SAVED) {
 				this.confirmed.push((JSON.parse(new TextDecoder().decode(payload)) as { messageId: string }).messageId);
+			}
+
+			if (topic === MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE) {
+				this.systemMessages.push(JSON.parse(new TextDecoder().decode(payload)) as MeetChatMessage);
 			}
 		});
 	}
@@ -51,6 +57,13 @@ export class ChatClient {
 		await pollUntil(async () => this.confirmed.includes(messageId), {
 			errorMessage: `Message '${messageId}' was not confirmed`
 		});
+	}
+
+	async waitUntilSystemMessage(messageId: string): Promise<MeetChatMessage> {
+		await pollUntil(async () => this.systemMessages.some((message) => message.messageId === messageId), {
+			errorMessage: `System message '${messageId}' was not received`
+		});
+		return this.systemMessages.find((message) => message.messageId === messageId)!;
 	}
 
 	/**

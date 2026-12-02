@@ -47,6 +47,8 @@ export class MeetCommandsService {
 	readonly muteScreenShare = signal(false);
 	/** Explicit `active` for the media toggles. `''` toggles instead. */
 	readonly mediaActive = signal<TriState>('');
+	/** Text `chatSendMessage()` sends. */
+	readonly chatText = signal('');
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -289,6 +291,18 @@ export class MeetCommandsService {
 			(element) => element.participantSendReaction(reaction)
 		);
 		this.log.command('participantSendReaction', `("${reaction}")`);
+	}
+
+	// ── Chat ────────────────────────────────────────────────────────────────
+
+	chatSendMessage(): void {
+		const message = { text: this.chatText() };
+
+		this.dispatch(
+			() => this.iframeHost.chatSendMessage(message),
+			(element) => element.chatSendMessage(message)
+		);
+		this.log.command('chatSendMessage', `(${JSON.stringify(message)})`);
 	}
 
 	// ── Live broadcast ──────────────────────────────────────────────────────

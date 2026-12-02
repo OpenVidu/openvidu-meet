@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { MeetBroadcastStatus, MeetParticipantModerationAction, MeetReaction } from '@openvidu-meet/typings';
 import {
 	BroadcastStateService,
+	ChatService,
 	LocalMediaService,
 	MeetingPhaseService,
 	RecordingState,
@@ -60,6 +61,7 @@ describe('EmbeddedCommandService', () => {
 	let recordingService: jasmine.SpyObj<RecordingService>;
 	let handService: jasmine.SpyObj<MeetingHandService>;
 	let reactionsService: jasmine.SpyObj<MeetingReactionsService>;
+	let chatService: { sendMessage: jasmine.Spy; canSend: ReturnType<typeof signal<boolean>> };
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
 	let setRecordingStarting: jasmine.Spy;
 	let liveKitService: { isSessionActive: ReturnType<typeof signal<boolean>>; disconnect: jasmine.Spy };
@@ -117,6 +119,7 @@ describe('EmbeddedCommandService', () => {
 		]);
 		handService.raise.and.resolveTo();
 		reactionsService = jasmine.createSpyObj<MeetingReactionsService>('MeetingReactionsService', ['send']);
+		chatService = { sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(), canSend: signal(true) };
 		handService.lower.and.resolveTo();
 		handService.lowerAll.and.resolveTo();
 		handService.isOwn.and.callFake(
@@ -166,6 +169,7 @@ describe('EmbeddedCommandService', () => {
 				{ provide: RecordingService, useValue: recordingService },
 				{ provide: MeetingHandService, useValue: handService },
 				{ provide: MeetingReactionsService, useValue: reactionsService },
+				{ provide: ChatService, useValue: chatService },
 				{
 					provide: RecordingStateService,
 					useValue: { recordingStatus, setRecordingStarting } as unknown as RecordingStateService
@@ -511,6 +515,65 @@ describe('EmbeddedCommandService', () => {
 			await service.participantSendReaction(MeetReaction.THUMBS_UP);
 
 			expect(reactionsService.send).not.toHaveBeenCalled();
+		});
+
+		describe('chatSendMessage', () => {
+			it('sends the trimmed text through the chat, gated on chatWrite', async () => {
+				await service.chatSendMessage({ text: '  hello  ' });
+
+				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello');
+			});
+
+			it('sends a text of exactly 500 characters', async () => {
+				await service.chatSendMessage({ text: 'a'.repeat(500) });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500));
+			});
+
+			it('rejects it without chatWrite', async () => {
+				hasPermission.and.returnValue(false);
+
+				await service.chatSendMessage({ text: 'hello' });
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+			});
+
+			it('rejects it with no active session', async () => {
+				liveKitService.isSessionActive.set(false);
+
+				await service.chatSendMessage({ text: 'hello' });
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'chatSendMessage rejected: not available in the current meeting phase'
+				);
+			});
+
+			it('rejects a text over 500 characters with a warning', async () => {
+				await service.chatSendMessage({ text: 'a'.repeat(501) });
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			['', '   ', undefined, 42].forEach((text) => {
+				it(`rejects a blank or missing text (${JSON.stringify(text)}) with a warning`, async () => {
+					await service.chatSendMessage({ text } as unknown as { text: string });
+
+					expect(chatService.sendMessage).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+				chatService.canSend.set(false);
+
+				await service.chatSendMessage({ text: 'hello' });
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
 		});
 
 		it('rejects a reaction outside the ones the meeting offers', async () => {

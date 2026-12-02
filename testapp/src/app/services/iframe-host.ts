@@ -142,6 +142,10 @@ export class IframeHostService {
 		this.post({ command: EmbeddedCommandName.PARTICIPANT_SEND_REACTION, payload: { reaction } });
 	}
 
+	chatSendMessage(message: { text: string }): void {
+		this.post({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
+	}
+
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void {
 		this.post({ command: EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, payload: options });
 	}

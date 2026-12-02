@@ -27,6 +27,7 @@ import {
 	decideOnWaitingParticipants,
 	deleteRooms,
 	getChatHistory,
+	sendChatSystemMessage,
 	getWaitingParticipants,
 	getRecordingUrl,
 	getRoom,
@@ -41,6 +42,7 @@ import { openWebcomponentWithAttributes } from '../helpers/webcomponent-attribut
 import {
 	askToJoin,
 	broadcastStartCommand,
+	chatMessageReceivedLocator,
 	broadcastStopAllCommand,
 	endMeetingCommand,
 	eventLocator,
@@ -540,6 +542,149 @@ for (const integration of INTEGRATIONS) {
 				for (const context of contexts) {
 					await context.close();
 				}
+			});
+		});
+
+		test.describe('CHAT_MESSAGE_RECEIVED Event', () => {
+			const sendFromChatPanel = async (page: Page, text: string, panelIntegration = integration) => {
+				await meetLocator(page, panelIntegration, '#chat-panel-btn').click();
+				await meetLocator(page, panelIntegration, '#chat-input').fill(text);
+				await meetLocator(page, panelIntegration, '#send-btn').click();
+			};
+
+			/** A second embedded participant, in a browser of its own. */
+			const joinObserver = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const observerPage = await context.newPage();
+				await openMeeting(observerPage, room, options);
+				await expectEvent(observerPage, EmbeddedEventName.MEETING_JOINED);
+				return { page: observerPage, context };
+			};
+
+			test('should tell both hosts about a message, with who sent it, and about a system message', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Sender' });
+				const senderIdentity = await joinedParticipantIdentity(page);
+				const observer = await joinObserver(browser, roomId, { role: 'speaker', name: 'Observer' });
+
+				await test.step('should tell both hosts about a message from another participant', async () => {
+					await sendFromChatPanel(page, 'hello');
+
+					for (const hostPage of [page, observer.page]) {
+						const received = chatMessageReceivedLocator(hostPage, 'hello');
+						await expect(received).toHaveCount(1, { timeout: 15_000 });
+						const message = JSON.parse((await received.textContent()) ?? '{}');
+						expect(message).toEqual({
+							messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+							roomId,
+							meetingId: expect.any(String),
+							channel: 'all',
+							sendDate: expect.any(Number),
+							meetingStartDate: expect.any(Number),
+							text: 'hello',
+							participant: {
+								identity: senderIdentity,
+								name: 'Sender',
+								type: MeetParticipantType.ANONYMOUS
+							}
+						});
+					}
+				});
+
+				await test.step('should tell a host about a system message', async () => {
+					await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+
+					const received = chatMessageReceivedLocator(observer.page, 'The session ends in 5 minutes');
+					await expect(received).toHaveCount(1, { timeout: 15_000 });
+					expect(JSON.parse((await received.textContent()) ?? '{}').participant).toEqual({ type: 'system' });
+					await expect(chatMessageReceivedLocator(page, 'The session ends in 5 minutes')).toHaveCount(1, {
+						timeout: 15_000
+					});
+				});
+
+				await observer.context.close();
+			});
+
+			test('should tell both hosts about a message of an encrypted meeting with its text', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: encryptedRoomId } = await createRoom({ config: { e2ee: { enabled: true } } });
+				createdRoomIds.push(encryptedRoomId);
+				const e2eeKey = 'super-secret-key-123';
+				await openMeeting(page, encryptedRoomId, { integration, role: 'moderator', name: 'Sender', e2eeKey });
+				const observer = await joinObserver(browser, encryptedRoomId, {
+					role: 'speaker',
+					name: 'Observer',
+					e2eeKey
+				});
+
+				await sendFromChatPanel(page, 'secret hello');
+
+				await expect(chatMessageReceivedLocator(observer.page, 'secret hello')).toHaveCount(1, {
+					timeout: 15_000
+				});
+				await expect(chatMessageReceivedLocator(page, 'secret hello')).toHaveCount(1, { timeout: 15_000 });
+
+				await observer.context.close();
+			});
+
+			test('should tell no host without chatRead about a message', async ({ page, browser }) => {
+				const { roomId: noReadRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatRead: false, chatWrite: false } } }
+				});
+				createdRoomIds.push(noReadRoomId);
+				await openMeeting(page, noReadRoomId, { integration, role: 'speaker', name: 'No reader' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const sender = await joinObserver(browser, noReadRoomId, { role: 'moderator', name: 'Sender' });
+
+				await sendFromChatPanel(sender.page, 'unheard', 'webcomponent');
+				await expect(chatMessageReceivedLocator(sender.page, 'unheard')).toHaveCount(1, { timeout: 15_000 });
+				await sendChatSystemMessage(noReadRoomId, 'unheard notice');
+				await expect(chatMessageReceivedLocator(sender.page, 'unheard notice')).toHaveCount(1, {
+					timeout: 15_000
+				});
+
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await sender.context.close();
+			});
+
+			test('should not replay the history of a room that saves its chat to a participant who joins', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				page.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'First' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				await sendFromChatPanel(page, 'old message');
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(({ text }) => text),
+						{ timeout: 45_000 }
+					)
+					.toEqual(['old message']);
+
+				const late = await joinObserver(browser, roomId, { role: 'speaker', name: 'Late' });
+				await meetLocator(late.page, 'webcomponent', '#chat-panel-btn').click();
+				await expect(
+					meetLocator(late.page, 'webcomponent', '.chat-message').filter({ hasText: 'old message' })
+				).toBeVisible({ timeout: 15_000 });
+
+				await expect(eventLocator(late.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await late.context.close();
 			});
 		});
 

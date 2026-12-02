@@ -1,8 +1,10 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
+import { Subject } from 'rxjs';
 import {
 	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatHistory,
 	MeetChatHistoryMessage,
+	MeetChatMessage,
 	MeetChatStreamAttribute,
 	MeetParticipantType
 } from '@openvidu-meet/typings';
@@ -96,6 +98,11 @@ export class ChatService {
 	readonly newMessageCount = this.newMessages.asReadonly();
 	/** Whether a page of the history is loading, the first one included. */
 	readonly loadingHistory = this.loadingPage.asReadonly();
+	/**
+	 * Whether the participant may send a message: the chat is readable and its input enabled, which
+	 * `chatRead` and `chatWrite` turn on.
+	 */
+	readonly canSend = computed(() => this.uiConfig.chatPanelButtonSignal() && this.uiConfig.chatInputEnabledSignal());
 	/** Whether the history holds messages older than the ones shown. */
 	readonly hasEarlierMessages = computed(() => this.nextPageToken() !== undefined);
 	/** The metadata of the meeting's LiveKit room, which carries the room config the meeting started with. */
@@ -115,6 +122,10 @@ export class ChatService {
 	);
 	/** When the meeting started, in server time. */
 	readonly meetingStartDate = computed(() => parseMeetingStartDate(this.metadata()));
+
+	private readonly newMessage = new Subject<ChatMessage>();
+	/** The messages that are new to the participant: arrived live or sent by them, never loaded or quiet ones. */
+	readonly newMessage$ = this.newMessage.asObservable();
 
 	private messageSound?: HTMLAudioElement;
 	private shownId: number | undefined;
@@ -190,6 +201,29 @@ export class ChatService {
 	}
 
 	/**
+	 * Adds a message the integrator sent through the REST API, shown once however many times it arrives, live
+	 * or from the history. As for {@link addRemoteMessage}, a participant whose chat is not shown yet gets it
+	 * when it appears.
+	 */
+	addSystemMessage({ messageId, text }: MeetChatMessage): void {
+		const received: ChatMessage = {
+			isLocal: false,
+			participantName: '',
+			message: text,
+			sentAt: Date.now(),
+			messageId,
+			system: true
+		};
+
+		if (!this.uiConfig.chatPanelButtonSignal()) {
+			this.held.push(received);
+			return;
+		}
+
+		this.receive(received, false);
+	}
+
+	/**
 	 * Sends a chat message as a text stream to the participants holding `chatRead`, so the media server
 	 * never delivers it to anyone else, even when the meeting is encrypted. In a meeting that saves its
 	 * chat it also goes to the server, which confirms it once stored; until then it is kept to be sent again.
@@ -201,17 +235,18 @@ export class ChatService {
 
 		if (plainTextMessage !== '' && plainTextMessage !== ' ') {
 			try {
-				const messageId = this.savesChat() ? crypto.randomUUID() : undefined;
+				const messageId = crypto.randomUUID();
+				const saves = this.savesChat();
 				const identity = this.participantService.getMyIdentity()!;
 
-				const sendToSaver = messageId !== undefined && this.unconfirmed.length === 0;
+				const sendToSaver = saves && this.unconfirmed.length === 0;
 
-				if (messageId !== undefined) this.keepUntilConfirmed({ messageId, text: plainTextMessage });
+				if (saves) this.keepUntilConfirmed({ messageId, text: plainTextMessage });
 
 				try {
 					await this.deliver(plainTextMessage, messageId, sendToSaver);
 				} catch (error) {
-					if (messageId !== undefined) this.release(messageId);
+					if (saves) this.release(messageId);
 
 					throw error;
 				}
@@ -228,7 +263,7 @@ export class ChatService {
 					false
 				);
 
-				if (messageId !== undefined) await this.rememberSent(messageId, identity);
+				if (saves) await this.rememberSent(messageId, identity);
 			} catch (error) {
 				this.log.e('Error sending chat message:', error);
 				throw error;
@@ -354,7 +389,10 @@ export class ChatService {
 	private append(message: ChatMessage, quiet: boolean) {
 		this.messages.update((shown) => [...shown, message]);
 
-		if (!quiet) this.newMessages.update((count) => count + 1);
+		if (quiet) return;
+
+		this.newMessages.update((count) => count + 1);
+		this.newMessage.next(message);
 	}
 
 	/** Adds the notice of each participant who joined with another key, and one for all of those present at the join. */
@@ -383,7 +421,7 @@ export class ChatService {
 		this.append(message, quiet);
 
 		if (!quiet && !this.panelService.isChatPanelOpened()) {
-			this.announceMessage(message.participantName);
+			this.announceMessage(message);
 			this.playMessageSound();
 		}
 	}
@@ -395,7 +433,7 @@ export class ChatService {
 		for (const message of held) this.receive(message, true);
 	}
 
-	private async deliver(text: string, messageId: string | undefined, sendToSaver: boolean) {
+	private async deliver(text: string, messageId: string, sendToSaver: boolean) {
 		const readers = this.participantService
 			.remoteParticipants()
 			.filter((participant) => participant.canReadChat)
@@ -539,6 +577,7 @@ export class ChatService {
 				messageId,
 				identity: participant.identity,
 				anonymous: participant.type === MeetParticipantType.ANONYMOUS,
+				...(participant.type === 'system' && { system: true as const }),
 				...(participant.formerMember && { formerMember: true }),
 				...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
 			})),
@@ -583,15 +622,24 @@ export class ChatService {
 	 * Tells the participant a message arrived while they had the chat closed, offering to open it.
 	 * Only the latest message is announced: a burst of them must not stack up over the meeting.
 	 */
-	private announceMessage(participantName: string): void {
+	private announceMessage({ system, message, participantName }: ChatMessage): void {
 		this.dismissAnnouncement();
 		this.shownId = this.notificationService.showNotification({
 			kind: 'chat-message',
 			icon: 'chat',
-			message: {
-				key: 'PANEL.CHAT.MESSAGE_SENT_NOTIFICATION',
-				params: { name: participantName.toUpperCase() }
-			},
+			...(system
+				? {
+						title: { key: 'PANEL.CHAT.SYSTEM_MESSAGE_TITLE' },
+						message,
+						preview: true,
+						placement: 'bottom-corner' as const
+					}
+				: {
+						message: {
+							key: 'PANEL.CHAT.MESSAGE_SENT_NOTIFICATION',
+							params: { name: participantName.toUpperCase() }
+						}
+					}),
 			durationMs: CHAT_NOTIFICATION_DURATION_MS,
 			action: {
 				label: { key: 'PANEL.CHAT.OPEN_CHAT' },

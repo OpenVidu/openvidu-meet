@@ -22,7 +22,7 @@
 			@if (notification.title) {
 				<span class="notification-title">{{ notification.title }}</span>
 			}
-			<span class="notification-message">{{ notification.message }}</span>
+			<span class="notification-message" [class.preview]="notification.preview">{{ notification.message }}</span>
 		</div>
 
 		@if (notification.secondaryAction; as action) {

@@ -3,7 +3,13 @@ import crypto from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { MeetBroadcastStatus, MeetMeetingEndedReason, MeetWebhookEventType } from '@openvidu-meet/typings';
-import type { MeetBroadcastInfo, MeetRoom, MeetWebhook, MeetWebhookPayload } from '@openvidu-meet/typings';
+import type {
+	MeetBroadcastInfo,
+	MeetChatMessage,
+	MeetRoom,
+	MeetWebhook,
+	MeetWebhookPayload
+} from '@openvidu-meet/typings';
 import { INTERNAL_CONFIG, setInternalConfig } from '../../../src/config/internal-config.js';
 import { WebhookDispatcherService } from '../../../src/services/webhook-dispatcher.service.js';
 
@@ -47,6 +53,17 @@ describe('WebhookDispatcherService broadcast webhooks', () => {
 			{ event: MeetWebhookEventType.BROADCAST_UPDATED, payload: broadcast(MeetBroadcastStatus.ACTIVE) },
 			{ event: MeetWebhookEventType.BROADCAST_ENDED, payload: broadcast(MeetBroadcastStatus.COMPLETE) }
 		]);
+	});
+});
+
+describe('WebhookDispatcherService.sendChatMessageReceivedWebhook', () => {
+	it('sends the message as stored as its own event', () => {
+		const service = buildService();
+		const message = { roomId: 'room-1', messageId: 'm-1', text: 'hello', sendDate: 9000 } as MeetChatMessage;
+
+		service.sendChatMessageReceivedWebhook(message);
+
+		expect(service.calls).toEqual([{ event: MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, payload: message }]);
 	});
 });
 

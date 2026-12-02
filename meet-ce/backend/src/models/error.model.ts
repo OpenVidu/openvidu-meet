@@ -575,6 +575,10 @@ export const errorChatReaderNotInMeeting = (participantIdentity: string, roomId:
 	);
 };
 
+export const errorChatDisabled = (roomId: string): OpenViduMeetError => {
+	return new OpenViduMeetError('Chat Error', `Chat is disabled for room '${roomId}'`, 409);
+};
+
 export const errorReactionSenderNotInMeeting = (participantIdentity: string, roomId: string): OpenViduMeetError => {
 	return new OpenViduMeetError(
 		'Reaction Error',

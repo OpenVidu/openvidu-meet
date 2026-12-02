@@ -75,6 +75,11 @@
 						</span>
 						<p>{{ 'PANEL.CHAT.DIFFERENT_KEY' | translate }}</p>
 					</div>
+				} @else if (data.system) {
+					<div class="system-message">
+						<p [innerHTML]="data.message | linkify"></p>
+						<span class="message-time">{{ data.sentAt | date: 'HH:mm' }}</span>
+					</div>
 				} @else {
 					<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
 						@if (!data.isLocal) {

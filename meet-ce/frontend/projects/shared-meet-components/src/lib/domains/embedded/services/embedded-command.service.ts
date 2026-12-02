@@ -11,12 +11,14 @@ import {
 } from '@openvidu-meet/typings';
 import {
 	BroadcastStateService,
+	ChatService,
 	isBroadcastRunning,
 	LocalMediaService,
 	MeetingLiveKitService,
 	MeetingPhaseService,
 	ScreenShareService
 } from '../../meeting/openvidu-components';
+import { MAX_CHAT_MESSAGE_LENGTH } from '../../meeting/openvidu-components/models/chat.model';
 import { RecordingService as RecordingStateService } from '../../meeting/openvidu-components/services/recording/recording.service';
 import { BroadcastService } from '../../meeting/services/broadcast.service';
 import { MeetingContextService } from '../../meeting/services/meeting-context.service';
@@ -56,6 +58,7 @@ export class EmbeddedCommandService {
 	private readonly recordingState = inject(RecordingStateService);
 	private readonly handService = inject(MeetingHandService);
 	private readonly reactionsService = inject(MeetingReactionsService);
+	private readonly chatService = inject(ChatService);
 	private readonly broadcastService = inject(BroadcastService);
 	private readonly broadcastState = inject(BroadcastStateService);
 	private readonly waitingParticipant = inject(WaitingParticipantService);
@@ -210,6 +213,26 @@ export class EmbeddedCommandService {
 			}
 
 			this.reactionsService.send(reaction);
+		});
+	}
+
+	async chatSendMessage(message: { text: string }): Promise<void> {
+		await this.run(EmbeddedCommandName.CHAT_SEND_MESSAGE, 'chatWrite', async () => {
+			const text = typeof message?.text === 'string' ? message.text.trim() : '';
+
+			if (!text || text.length > MAX_CHAT_MESSAGE_LENGTH) {
+				this.log.w(
+					`chatSendMessage() called with a text that is blank or over ${MAX_CHAT_MESSAGE_LENGTH} characters`
+				);
+				return;
+			}
+
+			if (!this.chatService.canSend()) {
+				this.log.w('chatSendMessage() called but the chat is disabled or the participant cannot read it');
+				return;
+			}
+
+			await this.chatService.sendMessage(text);
 		});
 	}
 

@@ -295,6 +295,18 @@ export class IframeBridgeService {
 				break;
 			}
 
+			case EmbeddedCommandName.CHAT_SEND_MESSAGE: {
+				const payload = 'payload' in message ? message.payload : undefined;
+
+				if (!payload || !('message' in payload)) {
+					this.log.e('chatSendMessage command received without a message');
+					return;
+				}
+
+				await commandService.chatSendMessage(payload.message);
+				break;
+			}
+
 			case EmbeddedCommandName.BROADCAST_START: {
 				const payload = 'payload' in message ? message.payload : undefined;
 				const destinationIds = payload && 'destinationIds' in payload ? payload.destinationIds : undefined;

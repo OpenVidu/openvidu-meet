@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, one {# neue Nachricht} other {# neue Nachrichten}}",
 			"SEND_HINT": "Zum Senden die Eingabetaste drücken",
 			"NOTICE": "Chat-Hinweis",
+			"SYSTEM_MESSAGE_TITLE": "Hinweis",
 			"DIFFERENT_KEY": "Jemand ist mit einem anderen Verschlüsselungsschlüssel beigetreten. Sie erhalten seine Nachrichten nicht und er sieht Ihre nicht.",
 			"MEETING_OF": "Meeting vom {date}",
 			"BACK": "Zurück zum Meeting"

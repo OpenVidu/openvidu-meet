@@ -112,6 +112,10 @@ export function createOpenViduMeetElementClass(
 			this._run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, (app) => app.participantSendReaction(reaction));
 		}
 
+		chatSendMessage(message: { text: string }): void {
+			this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
+		}
+
 		broadcastStart(options?: MeetBroadcastStartOptions): void {
 			this._run(EmbeddedCommandName.BROADCAST_START, (app) => app.broadcastStart(options));
 		}

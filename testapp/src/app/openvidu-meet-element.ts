@@ -33,6 +33,7 @@ export interface OpenViduMeetElement extends HTMLElement {
 	participantLowerHand(participantIdentity?: string): void;
 	participantLowerAllHands(): void;
 	participantSendReaction(reaction: MeetReaction): void;
+	chatSendMessage(message: { text: string }): void;
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void;
 	waitingParticipantAdmitAll(): void;
 	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): void;

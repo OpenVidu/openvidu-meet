@@ -223,6 +223,38 @@ describe('ChatPanelComponent', () => {
 			expect(element('.chat-notice').textContent).toContain('PANEL.CHAT.DIFFERENT_KEY');
 		});
 
+		it('shows a system message as a centred line with its text, its links and its time, without avatar, sender or label', async () => {
+			messages.set([
+				message('hello'),
+				message('See https://example.com/agenda', {
+					participantName: '',
+					sentAt: at(17, 41),
+					messageId: 's1',
+					system: true
+				}),
+				message('hi')
+			]);
+			create();
+			await render();
+
+			expect([...container().children].map((row) => row.className)).toEqual([
+				'message left',
+				'system-message',
+				'message left'
+			]);
+
+			const line = element('.system-message');
+
+			expect(line.querySelector('p')!.textContent).toBe('See https://example.com/agenda');
+			expect(line.querySelector('a')!.getAttribute('href')).toBe('https://example.com/agenda');
+			expect(line.querySelector('.message-time')!.textContent!.trim()).toBe('17:41');
+			expect(
+				line.querySelector('ov-participant-avatar, .participant-name-container, .anonymous-label')
+			).toBeNull();
+			expect(getComputedStyle(line).alignItems).toBe('center');
+			expect(getComputedStyle(line).textAlign).toBe('center');
+		});
+
 		it('shows the send hint under the input of a participant who can write', async () => {
 			create();
 			await render();
@@ -524,6 +556,16 @@ describe('ChatPanelComponent', () => {
 
 			expect(container().scrollTop).toBe(0);
 			expect(newMessagesButton()).toBeNull();
+		});
+
+		it('counts a system message as a new message from another participant', async () => {
+			container().scrollTop = 0;
+
+			messages.update((shown) => [...shown, message('Notice', { participantName: '', system: true })]);
+			await render();
+
+			expect(container().scrollTop).toBe(0);
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
 		});
 
 		it('stays where the participant scrolled right after the panel opened', () => {

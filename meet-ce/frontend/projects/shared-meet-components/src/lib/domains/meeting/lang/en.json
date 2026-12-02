@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, one {# new message} other {# new messages}}",
 			"SEND_HINT": "Press Enter to send",
 			"NOTICE": "Chat notice",
+			"SYSTEM_MESSAGE_TITLE": "Notice",
 			"DIFFERENT_KEY": "Someone joined with a different encryption key. You won't receive their messages and they won't see yours",
 			"MEETING_OF": "Meeting of {date}",
 			"BACK": "Back to the meeting"

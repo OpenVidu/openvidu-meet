@@ -73,7 +73,8 @@ describe('MeetWebhookOptionsSchema', () => {
 			'recordingEnded',
 			'broadcastStarted',
 			'broadcastUpdated',
-			'broadcastEnded'
+			'broadcastEnded',
+			'chatMessageReceived'
 		];
 
 		expect(MeetWebhookOptionsSchema.parse(webhook({ events })).events).toEqual(events);

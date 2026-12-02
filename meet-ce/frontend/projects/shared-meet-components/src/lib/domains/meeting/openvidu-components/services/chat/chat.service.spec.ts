@@ -1,13 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { MeetChatHistory, MeetChatHistoryMessage, MeetParticipantType } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetChatHistoryMessage, MeetChatMessage, MeetParticipantType } from '@openvidu-meet/typings';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
 import { AssetsService } from '../../../../../shared/services/assets.service';
 import { HttpService } from '../../../../../shared/services/http.service';
 import { NotificationService } from '../../../../../shared/services/notification.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
-import { ChatSender } from '../../models/chat.model';
+import { ChatMessage, ChatSender } from '../../models/chat.model';
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
@@ -50,6 +50,7 @@ describe('ChatService', () => {
 	let meetingSid: string;
 	let storage: Map<string, unknown>;
 	let myIdentity: string;
+	let panelOpened: boolean;
 	const chatPanelButton = signal(true);
 	const chatInput = signal(true);
 	const sessionActive = signal(true);
@@ -75,6 +76,16 @@ describe('ChatService', () => {
 		...meeting
 	});
 	const store = (...messages: MeetChatHistoryMessage[]) => stored.push(...messages);
+	const systemMessage = (text: string, messageId = text): MeetChatMessage => ({
+		messageId,
+		roomId: 'room1',
+		meetingId: meetingSid,
+		channel: 'all',
+		sendDate: 0,
+		meetingStartDate: 0,
+		text,
+		participant: { type: 'system' }
+	});
 
 	function configure() {
 		chatPanelButton.set(true);
@@ -91,6 +102,7 @@ describe('ChatService', () => {
 		stored = [];
 		meetingSid = 'RM_1';
 		myIdentity = 'me';
+		panelOpened = false;
 		storage = new Map();
 
 		// A history that pages like the server's: newest first, the next page named by a token.
@@ -109,7 +121,7 @@ describe('ChatService', () => {
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: NotificationService, useValue: notificationService },
-				{ provide: PanelService, useValue: { isChatPanelOpened: () => false } },
+				{ provide: PanelService, useValue: { isChatPanelOpened: () => panelOpened } },
 				{
 					provide: MeetingUiConfigService,
 					useValue: { chatPanelButtonSignal: chatPanelButton, chatInputEnabledSignal: chatInput }
@@ -192,7 +204,8 @@ describe('ChatService', () => {
 
 			expect(sendText).toHaveBeenCalledOnceWith('hello there', {
 				topic: 'chat',
-				destinationIdentities: ['reader']
+				destinationIdentities: ['reader'],
+				attributes: { 'meet.messageId': service.chatMessages()[0].messageId! }
 			});
 			expect(texts()).toEqual(['hello there']);
 			expect(service.chatMessages()[0].isLocal).toBeTrue();
@@ -252,12 +265,24 @@ describe('ChatService', () => {
 			expect(sendText).not.toHaveBeenCalled();
 		});
 
-		it('loads no history and stores no message id', async () => {
+		it('loads no history, never sends to the server and keeps nothing to send again, yet gives each message an id', async () => {
+			jasmine.clock().install();
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 			await settle();
 			await service.sendMessage('hello');
+			await service.sendMessage('again');
+			jasmine.clock().tick(20_000);
 
 			expect(getRequest).not.toHaveBeenCalled();
-			expect(service.chatMessages()[0].messageId).toBeUndefined();
+			expect(sendText).toHaveBeenCalledTimes(2);
+			expect(sendText.calls.allArgs().map(([, options]) => options.destinationIdentities)).toEqual([
+				['reader'],
+				['reader']
+			]);
+			const [first, second] = service.chatMessages().map(({ messageId }) => messageId);
+			expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+			expect(second).not.toBe(first);
+			expect(storage.size).toBe(0);
 		});
 
 		describe('different-key notices', () => {
@@ -1151,6 +1176,216 @@ describe('ChatService', () => {
 				['see you', true],
 				['welcome', undefined]
 			]);
+		});
+	});
+	describe('system messages', () => {
+		beforeEach(() => {
+			configure();
+			start(SAVES);
+		});
+
+		const announcement = () => notificationService.showNotification.calls.mostRecent().args[0];
+
+		it('shows a live one as a message without sender, counted as new', () => {
+			service.addSystemMessage(systemMessage('The session ends in 5 minutes', 's1'));
+
+			expect(service.chatMessages()).toEqual([
+				{
+					isLocal: false,
+					participantName: '',
+					message: 'The session ends in 5 minutes',
+					sentAt: jasmine.any(Number),
+					messageId: 's1',
+					system: true
+				}
+			]);
+			expect(service.newMessageCount()).toBe(1);
+		});
+
+		it('shows it once however many times it arrives', () => {
+			service.addSystemMessage(systemMessage('hello', 's1'));
+			service.addSystemMessage(systemMessage('hello', 's1'));
+
+			expect(texts()).toEqual(['hello']);
+			expect(service.newMessageCount()).toBe(1);
+			expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
+		});
+
+		it('shows it once when the history brings what arrived live', async () => {
+			service.addSystemMessage(systemMessage('hello', 's1'));
+			store(systemMessage('hello', 's1'));
+
+			service.connectionLost();
+			await service.connectionRestored();
+
+			expect(texts()).toEqual(['hello']);
+		});
+
+		it('shows one from the history as a message without sender, in its place, and raises nothing for it', async () => {
+			TestBed.resetTestingModule();
+			configure();
+			store(saved('before', alice), systemMessage('Recording will start shortly', 's1'), saved('after', alice));
+			start(SAVES);
+			await settle();
+
+			expect(
+				service.chatMessages().map(({ message, system, participantName }) => [message, system, participantName])
+			).toEqual([
+				['before', undefined, 'Alice'],
+				['Recording will start shortly', true, ''],
+				['after', undefined, 'Alice']
+			]);
+			expect(service.chatMessages()[1].isLocal).toBeFalse();
+			expect(service.newMessageCount()).toBe(0);
+			expect(notificationService.showNotification).not.toHaveBeenCalled();
+		});
+
+		it('raises, with the panel closed, a notification titled Notice that previews its text in the bottom-right corner', () => {
+			service.addSystemMessage(systemMessage('The session ends in 5 minutes', 's1'));
+
+			expect(announcement()).toEqual(
+				jasmine.objectContaining({
+					kind: 'chat-message',
+					title: { key: 'PANEL.CHAT.SYSTEM_MESSAGE_TITLE' },
+					message: 'The session ends in 5 minutes',
+					preview: true,
+					placement: 'bottom-corner',
+					action: jasmine.objectContaining({ label: { key: 'PANEL.CHAT.OPEN_CHAT' } })
+				})
+			);
+		});
+
+		it('announces a participant message in the default corner, without title or preview', () => {
+			service.addRemoteMessage('hello', alice);
+
+			expect(announcement().title).toBeUndefined();
+			expect(announcement().preview).toBeUndefined();
+			expect(announcement().placement).toBeUndefined();
+		});
+
+		it('replaces the notification on screen like a newer message does', () => {
+			service.addRemoteMessage('hello', alice);
+			service.addSystemMessage(systemMessage('Notice', 's1'));
+
+			expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
+			expect(notificationService.showNotification).toHaveBeenCalledTimes(2);
+		});
+
+		it('raises no notification with the panel open, and still shows the message', () => {
+			panelOpened = true;
+
+			service.addSystemMessage(systemMessage('hello', 's1'));
+
+			expect(texts()).toEqual(['hello']);
+			expect(notificationService.showNotification).not.toHaveBeenCalled();
+		});
+
+		it('keeps one that arrives before the chat appears and shows it quietly once it does', () => {
+			chatPanelButton.set(false);
+			TestBed.tick();
+
+			service.addSystemMessage(systemMessage('early', 's1'));
+			expect(service.chatMessages()).toEqual([]);
+
+			chatPanelButton.set(true);
+			TestBed.tick();
+
+			expect(texts()).toEqual(['early']);
+			expect(service.newMessageCount()).toBe(0);
+			expect(notificationService.showNotification).not.toHaveBeenCalled();
+		});
+
+		it('raises no notice while the connection is lost', () => {
+			service.connectionLost();
+
+			service.addSystemMessage(systemMessage('meanwhile', 's1'));
+
+			expect(texts()).toEqual(['meanwhile']);
+			expect(service.newMessageCount()).toBe(0);
+			expect(notificationService.showNotification).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('new messages', () => {
+		let received: ChatMessage[];
+
+		beforeEach(() => {
+			configure();
+			received = [];
+			start(SAVES);
+			service.newMessage$.subscribe((message) => received.push(message));
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+		});
+
+		const receivedTexts = () => received.map(({ message }) => message);
+
+		it('are the ones from another participant, the own ones when sent and the system ones', async () => {
+			service.addRemoteMessage('from alice', alice, { 'meet.messageId': 'a1' });
+			await service.sendMessage('mine');
+			service.addSystemMessage(systemMessage('notice', 's1'));
+
+			expect(receivedTexts()).toEqual(['from alice', 'mine', 'notice']);
+			expect(received[1]).toEqual(jasmine.objectContaining({ isLocal: true, identity: 'me' }));
+		});
+
+		it('never include the ones loaded from the history', async () => {
+			TestBed.resetTestingModule();
+			configure();
+			store(saved('old', alice));
+			start(SAVES);
+			service.newMessage$.subscribe((message) => received.push(message));
+			await settle();
+
+			expect(texts()).toEqual(['old']);
+			expect(received).toEqual([]);
+		});
+
+		it('never include a forwarded one', () => {
+			service.addRemoteMessage('forwarded', alice, { 'meet.messageId': 'f1', 'meet.forwarded': 'true' });
+
+			expect(received).toEqual([]);
+		});
+
+		it('never include one held until the chat appears', () => {
+			chatPanelButton.set(false);
+			TestBed.tick();
+			service.addRemoteMessage('early', alice, { 'meet.messageId': 'e1' });
+			service.addSystemMessage(systemMessage('early notice', 's1'));
+
+			chatPanelButton.set(true);
+			TestBed.tick();
+
+			expect(texts()).toEqual(['early', 'early notice']);
+			expect(received).toEqual([]);
+		});
+
+		it('never include the ones received or recovered after a connection loss', async () => {
+			service.connectionLost();
+			service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': 'm1' });
+			store(saved('missed', alice, 'm2'));
+
+			await service.connectionRestored();
+
+			expect(texts()).toEqual(['missed', 'meanwhile']);
+			expect(received).toEqual([]);
+		});
+
+		it('include a message shown once only', () => {
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': 'a1' });
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': 'a1' });
+
+			expect(receivedTexts()).toEqual(['hello']);
+		});
+
+		it('carry the id of a message sent in a meeting that does not save its chat', async () => {
+			TestBed.resetTestingModule();
+			configure();
+			start(DOES_NOT_SAVE);
+			service.newMessage$.subscribe((message) => received.push(message));
+
+			await service.sendMessage('hello');
+
+			expect(received[0].messageId).toMatch(/^[0-9a-f]{8}-/);
 		});
 	});
 });

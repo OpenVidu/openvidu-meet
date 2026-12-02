@@ -147,6 +147,22 @@ export const getChatHistory = async (roomId: string, roomMemberToken: string): P
 };
 
 /**
+ * Sends a system message to the room's meeting the way an integrator does, with the API key.
+ */
+export const sendChatSystemMessage = async (roomId: string, text: string): Promise<MeetChatMessage> => {
+	const response = await fetch(withApiPath(`/meetings/${encodeURIComponent(roomId)}/chat/messages`), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', 'x-api-key': MEET_API_KEY },
+		body: JSON.stringify({ text })
+	});
+
+	const responseText = await response.text();
+	assertOk(response, responseText, 'send chat system message');
+
+	return JSON.parse(responseText) as MeetChatMessage;
+};
+
+/**
  * Waits until the media server lists a participant with the given name, which happens as soon as
  * their client is admitted, before it has finished joining, and returns their identity.
  */

@@ -1,5 +1,6 @@
 import { DisconnectReason } from '@livekit/protocol';
 import type { Room, TextStreamReader } from '@livekit/rtc-node';
+import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { MEET_CHAT_SAVER_IDENTITY, MeetChatStreamAttribute, participantTypeOf } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { AccessToken, RoomConfiguration } from 'livekit-server-sdk';
@@ -12,6 +13,7 @@ import { ChatMessageRepository } from '../repositories/chat-message.repository.j
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
+import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
 const CHAT_TOPIC = 'chat';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +52,8 @@ export class ChatSaverService {
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(FrontendEventService) protected frontendEventService: FrontendEventService,
-		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository
+		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
+		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService
 	) {}
 
 	/**
@@ -290,8 +293,10 @@ export class ChatSaverService {
 			return;
 		}
 
+		let stored: MeetChatMessage | undefined;
+
 		try {
-			await this.chatMessageRepository.save({
+			stored = await this.chatMessageRepository.save({
 				roomId,
 				meetingId,
 				meetingStartDate,
@@ -306,6 +311,10 @@ export class ChatSaverService {
 			});
 		} catch {
 			return;
+		}
+
+		if (stored) {
+			this.webhookDispatcher.sendChatMessageReceivedWebhook(stored);
 		}
 
 		await this.frontendEventService.sendChatMessageSavedSignal(roomId, senderIdentity, messageId);

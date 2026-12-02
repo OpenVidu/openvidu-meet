@@ -1060,6 +1060,25 @@ export const sendParticipantReaction = async (
 	return await req.send(reaction);
 };
 
+/** Sends a chat system message to the meeting of a room, with the API key unless told to use another credential. */
+export const sendChatSystemMessage = async (
+	roomId: string,
+	body: unknown,
+	credential: 'apiKey' | 'none' | { roomMemberToken: string } = 'apiKey'
+) => {
+	checkAppIsRunning();
+
+	const req = request(app).post(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/meetings/${roomId}/chat/messages`));
+
+	if (credential === 'apiKey') {
+		req.set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY);
+	} else if (credential !== 'none') {
+		req.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, credential.roomMemberToken);
+	}
+
+	return await req.send(body as object);
+};
+
 /** Reads a page of the chat messages saved in the meeting of a room with the given room member token. */
 export const listChatMessages = async (
 	roomId: string,

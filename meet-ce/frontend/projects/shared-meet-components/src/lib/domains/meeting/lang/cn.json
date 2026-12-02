@@ -100,6 +100,7 @@
 			"NEW_MESSAGES": "{count, plural, other {# 条新消息}}",
 			"SEND_HINT": "按 Enter 发送",
 			"NOTICE": "聊天通知",
+			"SYSTEM_MESSAGE_TITLE": "通知",
 			"DIFFERENT_KEY": "有人使用不同的加密密钥加入。您将收不到对方的消息，对方也看不到您的消息。",
 			"MEETING_OF": "{date}的会议",
 			"BACK": "返回会议"

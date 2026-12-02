@@ -19,6 +19,10 @@ export const ListChatMessagesQuerySchema = z.object({
 	nextPageToken: z.string().optional()
 });
 
+export const SendChatSystemMessageReqSchema = z.object({
+	text: z.string().trim().min(1).max(INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH)
+});
+
 export const UpdateParticipantRoleReqSchema = z.object({
 	action: z.enum(MeetParticipantModerationAction)
 });

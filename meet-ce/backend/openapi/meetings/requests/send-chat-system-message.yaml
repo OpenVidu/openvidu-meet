@@ -1,0 +1,17 @@
+description: The system message to send
+required: true
+content:
+    application/json:
+        schema:
+            type: object
+            required:
+                - text
+            properties:
+                text:
+                    type: string
+                    minLength: 1
+                    maxLength: 500
+                    description: >
+                        Text of the message, trimmed before it is sent. It cannot be blank and has at most 500
+                        characters once trimmed.
+                    example: 'The session ends in 5 minutes'

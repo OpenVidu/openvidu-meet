@@ -247,6 +247,40 @@ export const expectChatAtEnd = async (page: Page): Promise<void> => {
 export const newChatMessagesButton = (page: Page) => page.locator('#chat-container .new-messages-button');
 
 /**
+ * Asserts the chat button counts exactly {@link count} unread messages.
+ */
+export const expectUnreadChatMessages = async (page: Page, count: number): Promise<void> => {
+	await expect(page.locator('#chat-panel-btn .mat-badge-content:visible')).toHaveText(String(count));
+};
+
+/**
+ * The chat shows a system message as a centred line with its text and its time, no avatar, no sender name and no label.
+ */
+export const expectSystemChatMessage = async (page: Page, text: string): Promise<void> => {
+	const line = page.locator('.system-message', { hasText: text });
+
+	await expect(line).toHaveCount(1);
+	await expect(line.locator('p')).toHaveText(text);
+	await expect(line.locator('.message-time')).toHaveText(/^\d{2}:\d{2}$/);
+	await expect(line.locator('ov-participant-avatar, .participant-name-container')).toHaveCount(0);
+
+	const [lineBox, listBox] = await Promise.all([
+		line.boundingBox(),
+		page.locator('.messages-container').boundingBox()
+	]);
+	const lineCentre = lineBox!.x + lineBox!.width / 2;
+	const listCentre = listBox!.x + listBox!.width / 2;
+
+	expect(Math.abs(lineCentre - listCentre)).toBeLessThanOrEqual(8);
+};
+
+/**
+ * The notification of a system message: titled "Notice", read off its kind and placement, not its copy.
+ */
+export const systemMessageNotification = (page: Page) =>
+	page.locator(CHAT_NOTIFICATION).filter({ has: page.locator('.notification-title') });
+
+/**
  * The unread count of the chat button, which is absent while nothing is unread.
  */
 export const expectNoUnreadChatMessages = async (page: Page): Promise<void> => {

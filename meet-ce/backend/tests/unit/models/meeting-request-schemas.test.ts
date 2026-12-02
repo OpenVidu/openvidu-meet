@@ -9,6 +9,7 @@ import {
 	WaitingParticipantLeaveReqSchema,
 	LowerAllHandsReqSchema,
 	MuteParticipantMediaReqSchema,
+	SendChatSystemMessageReqSchema,
 	SendParticipantReactionReqSchema,
 	UpdateParticipantHandReqSchema,
 	UpdateParticipantRoleReqSchema
@@ -42,6 +43,30 @@ describe('GetMeetingQuerySchema', () => {
 	it('reads a list with no usable name, or none, as no extra field', () => {
 		expect(GetMeetingQuerySchema.parse({ extraFields: 'foo, ,' })).toEqual({ extraFields: undefined });
 		expect(GetMeetingQuerySchema.parse({})).toEqual({ extraFields: undefined });
+	});
+});
+
+describe('SendChatSystemMessageReqSchema', () => {
+	const { CHAT_MESSAGE_MAX_LENGTH } = INTERNAL_CONFIG;
+
+	it('keeps the text trimmed', () => {
+		expect(SendChatSystemMessageReqSchema.parse({ text: '  The session ends  ' })).toEqual({
+			text: 'The session ends'
+		});
+	});
+
+	it('accepts a text of the longest length after trimming, and no longer', () => {
+		expect(issues(SendChatSystemMessageReqSchema, { text: ` ${'a'.repeat(CHAT_MESSAGE_MAX_LENGTH)} ` })).toEqual(
+			[]
+		);
+		expect(issues(SendChatSystemMessageReqSchema, { text: 'a'.repeat(CHAT_MESSAGE_MAX_LENGTH + 1) })).toHaveLength(
+			1
+		);
+	});
+
+	it('rejects a blank or missing text', () => {
+		expect(issues(SendChatSystemMessageReqSchema, { text: '   ' })).toHaveLength(1);
+		expect(issues(SendChatSystemMessageReqSchema, {})).toHaveLength(1);
 	});
 });
 
