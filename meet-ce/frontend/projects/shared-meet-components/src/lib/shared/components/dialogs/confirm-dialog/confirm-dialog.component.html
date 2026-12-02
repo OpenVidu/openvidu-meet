@@ -2,7 +2,9 @@
 	@if (data.title) {
 		<h2 mat-dialog-title class="dialog-title ov-text-center">
 			@if (data.icon) {
-				<mat-icon class="dialog-icon">{{ data.icon }}</mat-icon>
+				<mat-icon class="dialog-icon" [class.material-symbols-outlined]="data.iconOutlined">{{
+					data.icon
+				}}</mat-icon>
 			}
 			{{ data.title }}
 		</h2>

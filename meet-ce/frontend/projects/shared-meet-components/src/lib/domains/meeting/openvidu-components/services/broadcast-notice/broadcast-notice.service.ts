@@ -8,13 +8,13 @@ const NOTICE_DURATION_MS = 10_000;
 
 const ANNOUNCEMENTS = {
 	started: {
-		icon: 'sensors',
+		icon: 'sensors' as const,
 		tone: 'alert' as const,
 		title: { key: 'ROOM.BROADCAST_STARTED_TITLE' },
 		message: { key: 'ROOM.BROADCAST_STARTED_MESSAGE' }
 	},
 	stopped: {
-		icon: 'sensors',
+		icon: 'sensors' as const,
 		tone: 'neutral' as const,
 		title: { key: 'ROOM.BROADCAST_STOPPED_TITLE' },
 		message: { key: 'ROOM.BROADCAST_STOPPED_MESSAGE' }

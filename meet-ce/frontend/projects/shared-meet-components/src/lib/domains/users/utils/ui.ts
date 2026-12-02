@@ -1,4 +1,5 @@
 import { MeetUserDTO, MeetUserRole } from '@openvidu-meet/typings';
+import type { UsersMaterialSymbol } from '../icons/users-material-symbols';
 
 /**
  * Utility functions for User-related UI operations.
@@ -20,7 +21,7 @@ export class UsersUiUtils {
 	/**
 	 * Gets the Material icon name for a user role.
 	 */
-	static getRoleIcon(role: MeetUserRole): string {
+	static getRoleIcon(role: MeetUserRole): UsersMaterialSymbol {
 		switch (role) {
 			case MeetUserRole.ADMIN:
 				return 'manage_accounts';
@@ -28,8 +29,6 @@ export class UsersUiUtils {
 				return 'person';
 			case MeetUserRole.ROOM_MEMBER:
 				return 'meeting_room';
-			default:
-				return '';
 		}
 	}
 

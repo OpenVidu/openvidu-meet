@@ -30,6 +30,7 @@ import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-ro
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { RoomMemberUiUtils } from '../../utils/ui';
+import { RoomMembersMaterialSymbol } from '../../icons/room-members-material-symbols';
 
 export interface MemberTableAction {
 	members: MeetRoomMember[];
@@ -155,7 +156,7 @@ export class RoomMembersListsComponent implements OnInit {
 	// Whether the inline filter panel is expanded
 	showFilterPanel = signal(false);
 
-	nameMatchModeOptions = [
+	nameMatchModeOptions: { value: TextMatchMode; label: string; icon: RoomMembersMaterialSymbol }[] = [
 		{
 			value: TextMatchMode.PREFIX,
 			label: this.translateService.translate('ROOM_MEMBERS.LIST.MATCH_MODE_STARTS_WITH'),

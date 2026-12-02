@@ -1,5 +1,6 @@
 import { Route } from '@angular/router';
 import { MeetUserRole } from '@openvidu-meet/typings';
+import type { MeetMaterialSymbol } from '../icons/material-symbols';
 
 /**
  * Navigation metadata for a domain route that should appear in the console navigation
@@ -10,7 +11,7 @@ export interface DomainNavMetadata {
 	/** Route path (relative to console) */
 	route: string;
 	/** Material icon name */
-	icon: string;
+	icon: MeetMaterialSymbol;
 	/** Optional CSS class for the icon */
 	iconClass?: string;
 	/** Order for sorting navigation items */

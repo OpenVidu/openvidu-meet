@@ -4,7 +4,8 @@ import { escapeHtml } from '../../../shared/utils/format.utils';
 
 export const deleteRoomDialogPreset = (t: Translator, roomId: string): DialogPreset => ({
 	title: t.translate('ROOMS.DIALOGS.DELETE_ROOM_TITLE'),
-	icon: 'delete_outline',
+	icon: 'delete',
+	iconOutlined: true,
 	message: t.translate('ROOMS.DIALOGS.DELETE_ROOM_MESSAGE', { roomId }),
 	confirmText: t.translate('ROOMS.DIALOGS.DELETE'),
 	cancelText: t.translate('ROOMS.COMMON.CANCEL')
@@ -12,7 +13,8 @@ export const deleteRoomDialogPreset = (t: Translator, roomId: string): DialogPre
 
 export const bulkDeleteRoomsDialogPreset = (t: Translator, count: number): DialogPreset => ({
 	title: t.translate('ROOMS.DIALOGS.DELETE_ROOMS_TITLE'),
-	icon: 'delete_outline',
+	icon: 'delete',
+	iconOutlined: true,
 	message: t.translate('ROOMS.DIALOGS.DELETE_ROOMS_MESSAGE', { count }),
 	confirmText: t.translate('ROOMS.DIALOGS.DELETE'),
 	cancelText: t.translate('ROOMS.COMMON.CANCEL')
