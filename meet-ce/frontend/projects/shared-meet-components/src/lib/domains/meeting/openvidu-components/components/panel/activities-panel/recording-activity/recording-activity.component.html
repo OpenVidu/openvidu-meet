@@ -26,7 +26,7 @@
 	<!-- The same slot, escalated: the only red in this panel. -->
 	@if (recordingStatus() === recStatusEnum.FAILED) {
 		<div class="activity-failure" role="alert">
-			<mat-icon class="activity-failure-icon">error_outline</mat-icon>
+			<mat-icon class="activity-failure-icon material-symbols-outlined">error</mat-icon>
 			<div class="activity-note-body">
 				<span class="activity-note-title">
 					{{ 'PANEL.RECORDING.ERROR_STARTING' | translate }}

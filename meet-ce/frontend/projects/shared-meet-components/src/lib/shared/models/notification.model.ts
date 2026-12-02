@@ -1,10 +1,13 @@
 import type { TranslateParams } from '../services/i18n/translate.service';
+import type { MeetMaterialSymbol } from '../icons/material-symbols';
 
 /** A {@link DialogOptions} with the wording filled in and the answers left to the caller. */
 export type DialogPreset = Omit<DialogOptions, 'confirmCallback' | 'cancelCallback'>;
 
 export interface DialogOptions {
-	icon?: string;
+	icon?: MeetMaterialSymbol;
+	/** Draws the icon unfilled. */
+	iconOutlined?: boolean;
 	title?: string;
 	message: string;
 	confirmText?: string;
@@ -17,7 +20,7 @@ export interface DialogOptions {
 	showCancelButton?: boolean;
 	// Warning box options
 	showWarningBox?: boolean;
-	warningIcon?: string;
+	warningIcon?: MeetMaterialSymbol;
 	warningTitle?: string;
 	warningMessage?: string;
 	// Force options
@@ -69,7 +72,7 @@ export interface NotificationOptions {
 	/** Names what is being announced, for a caller that replaces its own notification, and for tests. */
 	kind: string;
 	/** Material icon glyph. */
-	icon: string;
+	icon: MeetMaterialSymbol;
 	/** The people the notification is about, stacked in place of the glyph. */
 	avatars?: NotificationAvatar[];
 	/** Omit for a one-liner, where the message says it all. */

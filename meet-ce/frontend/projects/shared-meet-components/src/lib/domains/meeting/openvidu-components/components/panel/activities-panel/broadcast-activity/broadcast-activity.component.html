@@ -42,7 +42,7 @@
 	<!-- The same slot, escalated: the only red in this panel. -->
 	@if (phase() === 'failed' || requestError() !== undefined) {
 		<div class="activity-failure" role="alert">
-			<mat-icon class="activity-failure-icon">error_outline</mat-icon>
+			<mat-icon class="activity-failure-icon material-symbols-outlined">error</mat-icon>
 			<div class="activity-note-body">
 				<span class="activity-note-title">{{
 					(requestError() === undefined ? 'PANEL.BROADCAST.ERROR_STARTING' : 'PANEL.BROADCAST.ERROR_REQUEST')
@@ -317,7 +317,7 @@
 		}
 		@if (editor.rejection() !== undefined) {
 			<div class="activity-failure" id="broadcast-destination-url-rejected" role="alert">
-				<mat-icon class="activity-failure-icon">error_outline</mat-icon>
+				<mat-icon class="activity-failure-icon material-symbols-outlined">error</mat-icon>
 				<div class="activity-note-body">
 					<span class="activity-note-title">{{ 'PANEL.BROADCAST.DESTINATION_NOT_ADDED' | translate }}</span>
 					<span class="activity-note-message">{{

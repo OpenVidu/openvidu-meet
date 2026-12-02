@@ -12,7 +12,9 @@
 				[class.pending]="state() === 'pending'"
 				[class.failed]="state() === 'failed'"
 			>
-				<mat-icon>{{ state() === 'failed' ? 'error_outline' : icon() }}</mat-icon>
+				<mat-icon [class.material-symbols-outlined]="state() === 'failed'">{{
+					state() === 'failed' ? 'error' : icon()
+				}}</mat-icon>
 			</div>
 
 			<div class="activity-identity">

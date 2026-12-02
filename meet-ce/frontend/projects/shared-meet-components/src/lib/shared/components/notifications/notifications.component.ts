@@ -11,12 +11,13 @@ import {
 import { TranslatePipe } from '../../pipes/translate.pipe';
 import { TranslateService } from '../../services/i18n/translate.service';
 import { NotificationService } from '../../services/notification.service';
+import type { MeetMaterialSymbol } from '../../icons/material-symbols';
 
 /** A notification with its copy already resolved into the participant's language. */
 interface NotificationView {
 	id: number;
 	kind: string;
-	icon: string;
+	icon: MeetMaterialSymbol;
 	avatars?: AvatarView[];
 	tone: NotificationTone;
 	title?: string;

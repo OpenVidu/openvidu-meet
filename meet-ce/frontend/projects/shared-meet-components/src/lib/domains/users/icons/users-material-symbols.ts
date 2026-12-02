@@ -1,6 +1,36 @@
-/** The icons the users code shows in the `material-symbols-outlined` font. */
+/** The icons the users code shows in the Material Symbols font. */
 export const USERS_MATERIAL_SYMBOLS = [
-	'group'
+	'account_circle',
+	'autorenew',
+	'badge',
+	'calendar_today',
+	'check',
+	'close',
+	'code',
+	'content_copy',
+	'delete',
+	'delete_forever',
+	'expand_more',
+	'filter_alt_off',
+	'first_page',
+	'format_quote',
+	'gavel',
+	'group',
+	'info',
+	'key',
+	'lock',
+	'manage_accounts',
+	'meeting_room',
+	'more_horiz',
+	'person',
+	'person_add',
+	'refresh',
+	'search',
+	'shield',
+	'tune',
+	'visibility',
+	'visibility_off',
+	'warning'
 ] as const;
 
 export type UsersMaterialSymbol = (typeof USERS_MATERIAL_SYMBOLS)[number];

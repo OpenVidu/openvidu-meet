@@ -75,7 +75,7 @@ export class WaitingParticipantsNoticeComponent {
 	}
 
 	private options(waiters: WaitingParticipantView[]): NotificationOptions {
-		const notice = { kind: 'waiting-participant-knock', icon: 'hourglass_top' };
+		const notice = { kind: 'waiting-participant-knock', icon: 'hourglass_top' as const };
 		const avatars = waiters.slice(0, MAX_AVATARS).map(({ name, color }) => ({ name, color }));
 
 		if (waiters.length > 1) {

@@ -1,5 +1,6 @@
 import { MeetRecordingInfo, MeetRecordingStatus } from '@openvidu-meet/typings';
 import { formatBytes, formatDurationToHMS } from '../../../shared/utils/format.utils';
+import type { RecordingsMaterialSymbol } from '../icons/recordings-material-symbols';
 
 /**
  * Utility functions for Recording-related UI operations.
@@ -63,7 +64,7 @@ export class RecordingUiUtils {
 	/**
 	 * Gets the Material icon name for a recording status
 	 */
-	static getStatusIcon(status: MeetRecordingStatus): string {
+	static getStatusIcon(status: MeetRecordingStatus): RecordingsMaterialSymbol {
 		switch (status) {
 			case MeetRecordingStatus.COMPLETE:
 				return 'check_circle';
@@ -80,7 +81,7 @@ export class RecordingUiUtils {
 			case MeetRecordingStatus.LIMIT_REACHED:
 				return 'warning';
 			default:
-				return 'help_outline';
+				return 'help';
 		}
 	}
 
@@ -88,7 +89,7 @@ export class RecordingUiUtils {
 	 * Gets the Material icon name for a recording status in a player context
 	 * (simplified variant used in the video player overlay)
 	 */
-	static getPlayerStatusIcon(status: MeetRecordingStatus): string {
+	static getPlayerStatusIcon(status: MeetRecordingStatus): RecordingsMaterialSymbol {
 		switch (status) {
 			case MeetRecordingStatus.STARTING:
 			case MeetRecordingStatus.ACTIVE:
@@ -97,8 +98,15 @@ export class RecordingUiUtils {
 			case MeetRecordingStatus.COMPLETE:
 				return 'check_circle';
 			default:
-				return 'error_outline';
+				return 'error';
 		}
+	}
+
+	/**
+	 * Whether the player status icon is drawn unfilled, as the failure one is
+	 */
+	static isPlayerStatusIconOutlined(status: MeetRecordingStatus): boolean {
+		return RecordingUiUtils.getPlayerStatusIcon(status) === 'error';
 	}
 
 	/**

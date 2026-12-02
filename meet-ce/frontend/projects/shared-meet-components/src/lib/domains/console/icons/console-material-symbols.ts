@@ -1,8 +1,35 @@
-/** The icons the console code shows in the `material-symbols-outlined` font. */
+/** The icons the console code shows in the Material Symbols font. */
 export const CONSOLE_MATERIAL_SYMBOLS = [
+	'account_circle',
+	'add',
+	'arrow_forward',
 	'code_blocks',
+	'content_copy',
+	'dashboard',
+	'delete',
+	'edit',
+	'info',
+	'link',
+	'logout',
+	'meeting_room',
+	'menu',
+	'nights_stay',
+	'open_in_new',
 	'palette',
-	'settings'
+	'refresh',
+	'save',
+	'schedule',
+	'send',
+	'settings',
+	'undo',
+	'video_chat',
+	'video_library',
+	'visibility',
+	'visibility_off',
+	'vpn_key',
+	'warning',
+	'wb_sunny',
+	'webhook'
 ] as const;
 
 export type ConsoleMaterialSymbol = (typeof CONSOLE_MATERIAL_SYMBOLS)[number];
