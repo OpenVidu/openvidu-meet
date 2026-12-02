@@ -123,20 +123,9 @@ structure, the open changes with `--strict`. `.claude/skills/openspec-*/` and
 
 ## Documentation (openvidu.io)
 
-The user documentation lives in the openvidu.io repository, expected as a sibling checkout at
-`../openvidu.io`. Meet changes go to its `next` branch (the version in development), edited and
-committed in place, without a worktree. Each spec's `## Purpose` names the pages that document it.
-
-- Feature pages: `docs/meet/` (features, embedded tutorials and reference, deployment).
-- Embedded API reference: when `meet-ce/typings/src/embedded/` changes, regenerate it with
-  `./meet.sh build-webcomponent-doc ../openvidu.io/shared/meet` (writes
-  `shared/meet/webcomponent/{attributes,commands,events}.md`; without a target directory it lands in
-  the git-ignored `docs/webcomponent/`).
-- REST API reference: when the public OpenAPI changes, regenerate it with
-  `./meet.sh build-rest-api-doc ../openvidu.io/docs/meet/embedded/reference/api.html`.
-- Screenshots and videos (`docs/assets/{images,videos}/meet/`): the `meet-docs-sync` skill lists the stale
-  ones and recaptures them in place with `meet-screenshots` and `meet-videos`.
-- Release notes (`docs/meet/releases.md`) are written on release day, not by each change.
+The user documentation lives in the openvidu.io repository, a sibling checkout at `../openvidu.io`; Meet
+changes go to its `next` branch. `.claude/rules/docs.md` holds what to regenerate and where, and loads
+when you touch the embedded typings, the OpenAPI, the specs or the changelog.
 
 ## Edition model (why the code is shaped this way)
 
@@ -210,24 +199,8 @@ Flags on any command: `--skip-install`, `--skip-typings` (typings already built)
 ## PRO edition
 
 PRO lives in the private repository cloned at `./meet-pro` and runs through the same `./meet.sh` with
-`--pro`; without it every command acts on CE. `meet-pro/CLAUDE.md` holds how PRO extends CE and loads
-when a file under `meet-pro/` is touched.
-
-```bash
-./meet.sh clone-pro                    # once: clones meet-pro into ./meet-pro (a worktree too), then ./meet.sh install
-./meet.sh doctor                       # pro-backend / pro-frontend lines: is the PRO build up to date
-./meet.sh build --pro                  # CE typings, backend and webcomponent, then PRO typings, backend and frontend
-./meet.sh dev --pro                    # PRO watchers (never asks for the edition when --pro or --ce is given)
-./meet.sh stack up <name> --pro        # isolated PRO backend (after build --pro); stack run / down as for CE
-./meet.sh stack run <name> -- ./meet.sh test-e2e-frontend --skip-install -- <specs>   # CE suites on PRO
-./meet.sh start --prod --pro           # run the built PRO backend
-./meet.sh verify --pro                 # PRO's definition of done: format, shared versions, PRO OpenSpec, build, backend and frontend unit tests
-./meet.sh build-docker <image> --pro   # PRO Docker image (meet-pro/docker/Dockerfile)
-```
-
-PRO is committed and pushed from `meet-pro/` (branch `master`, its own pull requests and its own CI,
-which checks out CE `main` or the `ce-ref:` a PRO pull request names in its description). Its specs live in
-`meet-pro/openspec/`; run the OpenSpec CLI from `meet-pro/` for them.
+`--pro`; without it every command acts on CE. `.claude/rules/pro.md` holds the PRO commands and
+`meet-pro/CLAUDE.md` how PRO extends CE; both load when you touch `meet-pro/`, `meet.sh` or `scripts/`.
 
 ## Before calling a change done
 
