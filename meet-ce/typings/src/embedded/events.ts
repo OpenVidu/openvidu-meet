@@ -23,7 +23,8 @@ import type { MeetParticipantDeparturePayload } from '../webhook.js';
  */
 export enum EmbeddedEventName {
 	/**
-	 * Event emitted when the local participant joins the meeting.
+	 * Event emitted when the local participant joins the meeting: once they are connected and the meeting shows,
+	 * before their camera and microphone are sent to the other participants.
 	 */
 	MEETING_JOINED = 'meetingJoined',
 	/**
@@ -78,12 +79,14 @@ export enum EmbeddedEventName {
 	PARTICIPANT_REACTION_SENT = 'participantReactionSent',
 	/**
 	 * Event emitted to the local participant when their microphone state changes. Emitted from the
-	 * prejoin screen onwards, before `meetingJoined`, and also on the waiting screen.
+	 * prejoin screen onwards, before `meetingJoined`, and also on the waiting screen. A microphone that could
+	 * not be sent to the meeting on entering is turned off with `origin` `system`.
 	 */
 	MEDIA_AUDIO_STATUS_CHANGED = 'mediaAudioStatusChanged',
 	/**
 	 * Event emitted to the local participant when their camera state changes. Emitted from the
-	 * prejoin screen onwards, before `meetingJoined`, and also on the waiting screen.
+	 * prejoin screen onwards, before `meetingJoined`, and also on the waiting screen. A camera that could
+	 * not be sent to the meeting on entering is turned off with `origin` `system`.
 	 */
 	MEDIA_VIDEO_STATUS_CHANGED = 'mediaVideoStatusChanged',
 	/**
@@ -131,7 +134,8 @@ export enum EmbeddedEventName {
 	 */
 	EMBEDDED_CLOSE_REQUESTED = 'embeddedCloseRequested',
 	/**
-	 * Event emitted when the local participant joins the meeting.
+	 * Event emitted when the local participant joins the meeting: once they are connected and the meeting shows,
+	 * before their camera and microphone are sent to the other participants.
 	 * @deprecated Renamed to `meetingJoined` ({@link EmbeddedEventName.MEETING_JOINED}). Removed in 3.12.0.
 	 */
 	JOINED = 'joined',

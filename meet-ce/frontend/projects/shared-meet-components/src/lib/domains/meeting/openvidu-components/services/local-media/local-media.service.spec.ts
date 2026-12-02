@@ -15,6 +15,7 @@ import type {
 } from '../livekit';
 import { AudioPresets, Track } from '../livekit';
 import { LivekitSdkService } from '../livekit/livekit-sdk.service';
+import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { VideoTrackProcessorService } from '../track-processor/video-track-processor.service';
 import { LocalMediaService } from './local-media.service';
 
@@ -156,6 +157,7 @@ describe('LocalMediaService', () => {
 	let video: FakeLocalTrack;
 	let hasVideoDevices: WritableSignal<boolean>;
 	let hasAudioDevices: WritableSignal<boolean>;
+	let isSessionActive: WritableSignal<boolean>;
 	let cameraSelected: WritableSignal<CustomDevice | undefined>;
 	let syncDevicesAfterAcquisition: jasmine.Spy;
 	let applyToVideoTrack: jasmine.Spy;
@@ -181,6 +183,7 @@ describe('LocalMediaService', () => {
 		video = new FakeLocalTrack(Track.Kind.Video);
 		hasVideoDevices = signal(true);
 		hasAudioDevices = signal(true);
+		isSessionActive = signal(true);
 		cameraSelected = signal<CustomDevice | undefined>(undefined);
 		syncDevicesAfterAcquisition = jasmine.createSpy('syncDevicesAfterAcquisition').and.resolveTo();
 		applyToVideoTrack = jasmine.createSpy('applyToVideoTrack').and.resolveTo();
@@ -227,7 +230,8 @@ describe('LocalMediaService', () => {
 					provide: VideoTrackProcessorService,
 					useValue: { applyToVideoTrack } as unknown as VideoTrackProcessorService
 				},
-				{ provide: NotificationService, useValue: notificationService }
+				{ provide: NotificationService, useValue: notificationService },
+				{ provide: MeetingLiveKitService, useValue: { isSessionActive } }
 			]
 		});
 
@@ -734,6 +738,184 @@ describe('LocalMediaService', () => {
 			await service.acquire();
 
 			expect(participant.publishTrack).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('a device that cannot be sent', () => {
+		let notSent: Track.Kind[][];
+		const sendingFails = (...tracks: FakeLocalTrack[]) =>
+			participant.publishTrack.and.callFake(async (track: LocalTrack) => {
+				if (tracks.includes(track as unknown as FakeLocalTrack)) throw new Error('could not publish');
+			});
+		const notices = () => notificationService.showNotification.calls.allArgs().map(([options]) => options);
+
+		beforeEach(() => {
+			notSent = [];
+			service.notSent$.subscribe((kinds) => notSent.push(kinds));
+		});
+
+		it('drops the camera, turns it off and keeps publishing the microphone', async () => {
+			await service.acquire();
+			sendingFails(video);
+
+			await service.publish(asParticipant());
+
+			expect(participant.publishTrack).toHaveBeenCalledWith(asTrack(audio), { audioPreset: AudioPresets.speech });
+			expect(video.stopped).toBeTrue();
+			expect(service.camera.track()).toBeUndefined();
+			expect(service.camera.wanted()).toBeFalse();
+			expect(service.camera.enabled()).toBeFalse();
+			expect(service.microphone.wanted()).toBeTrue();
+			expect(service.microphone.enabled()).toBeTrue();
+			expect(notSent).toEqual([[Track.Kind.Video]]);
+		});
+
+		it('says so once, for ten seconds, naming the camera', async () => {
+			await service.acquire();
+			sendingFails(video);
+
+			await service.publish(asParticipant());
+
+			expect(notices().length).toBe(1);
+			expect(notices()[0].message).toEqual({ key: 'ERRORS.CAMERA_NOT_SENT' });
+			expect(notices()[0].durationMs).toBe(10_000);
+		});
+
+		it('names the microphone when only it fails', async () => {
+			await service.acquire();
+			sendingFails(audio);
+
+			await service.publish(asParticipant());
+
+			expect(notices().map((notice) => notice.message)).toEqual([{ key: 'ERRORS.MICROPHONE_NOT_SENT' }]);
+			expect(notSent).toEqual([[Track.Kind.Audio]]);
+		});
+
+		it('says it once for both devices when neither can be sent', async () => {
+			await service.acquire();
+			sendingFails(video, audio);
+
+			await service.publish(asParticipant());
+
+			expect(notices().map((notice) => notice.message)).toEqual([{ key: 'ERRORS.DEVICES_NOT_SENT' }]);
+			expect(notSent).toEqual([[Track.Kind.Video, Track.Kind.Audio]]);
+			expect(service.camera.enabled()).toBeFalse();
+			expect(service.microphone.enabled()).toBeFalse();
+		});
+
+		it('never rejects', async () => {
+			await service.acquire();
+			sendingFails(video, audio);
+
+			await expectAsync(service.publish(asParticipant())).toBeResolved();
+		});
+
+		it('publishes the camera when it is turned on again', async () => {
+			await service.acquire();
+			sendingFails(video);
+			await service.publish(asParticipant());
+			participant.publishTrack.calls.reset();
+			participant.publishTrack.and.resolveTo();
+			video.mediaStreamTrack = new FakeMediaStreamTrack('video-1');
+
+			await service.setCameraEnabled(true);
+
+			expect(participant.publishTrack).toHaveBeenCalledOnceWith(asTrack(video));
+			expect(service.camera.wanted()).toBeTrue();
+			expect(service.camera.enabled()).toBeTrue();
+		});
+
+		describe('while the devices are being sent', () => {
+			let failCamera: (error: Error) => void;
+			let publishing: Promise<void>;
+			const untilPublishing = () => Promise.resolve().then(() => Promise.resolve().then(() => Promise.resolve()));
+
+			beforeEach(async () => {
+				await service.acquire();
+				video.openDevice = () => (video.mediaStreamTrack = new FakeMediaStreamTrack('video-1'));
+				let first = true;
+				participant.publishTrack.and.callFake((track: LocalTrack) => {
+					if (track !== asTrack(video) || !first) return Promise.resolve();
+
+					first = false;
+					return new Promise((_, reject) => (failCamera = reject));
+				});
+				publishing = service.publish(asParticipant());
+				await untilPublishing();
+			});
+
+			it('keeps the camera the participant turned off and on again meanwhile', async () => {
+				const off = service.setCameraEnabled(false);
+				const on = service.setCameraEnabled(true);
+
+				failCamera(new Error('could not publish'));
+				await Promise.all([publishing, off, on]);
+
+				expect(service.camera.wanted()).toBeTrue();
+				expect(service.camera.enabled()).toBeTrue();
+				expect(participant.publishTrack).toHaveBeenCalledWith(asTrack(video));
+				expect(participant.publishTrack).toHaveBeenCalledTimes(3);
+			});
+
+			it('attributes nothing to the system for a camera the participant turned off meanwhile', async () => {
+				const off = service.setCameraEnabled(false);
+
+				failCamera(new Error('could not publish'));
+				await Promise.all([publishing, off]);
+
+				expect(notSent).toEqual([]);
+				expect(notices()).toEqual([]);
+				expect(service.camera.track()).toBeUndefined();
+				expect(service.camera.wanted()).toBeFalse();
+			});
+		});
+
+		it('drops a camera turned on after joining whose publication fails', async () => {
+			service.applyInitialState({ camera: false, microphone: true });
+			await service.acquire();
+			await service.publish(asParticipant());
+			participant.publishTrack.and.rejectWith(new Error('could not publish'));
+
+			await expectAsync(service.setCameraEnabled(true)).toBeRejected();
+
+			expect(service.camera.track()).toBeUndefined();
+			expect(service.camera.enabled()).toBeFalse();
+			expect(notices().map((notice) => notice.message)).toEqual([{ key: 'ERRORS.CAMERA_UNAVAILABLE' }]);
+		});
+
+		describe('when the meeting is over', () => {
+			let failPublishing: (error: Error) => void;
+
+			beforeEach(async () => {
+				await service.acquire();
+				participant.publishTrack.and.returnValue(new Promise((_, reject) => (failPublishing = reject)));
+			});
+
+			it('shows no notice and changes nothing when the entry is released meanwhile', async () => {
+				const publishing = service.publish(asParticipant());
+				await Promise.resolve();
+
+				service.release();
+				failPublishing(new Error('participant left'));
+				await publishing;
+
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(notSent).toEqual([]);
+			});
+
+			it('shows no notice and keeps the intent when the room disconnected meanwhile', async () => {
+				const publishing = service.publish(asParticipant());
+				await Promise.resolve();
+
+				isSessionActive.set(false);
+				failPublishing(new Error('room disconnected'));
+				await publishing;
+
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(notSent).toEqual([]);
+				expect(service.camera.wanted()).toBeTrue();
+				expect(service.microphone.wanted()).toBeTrue();
+			});
 		});
 	});
 

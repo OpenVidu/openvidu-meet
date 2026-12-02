@@ -234,6 +234,9 @@
 		"CAMERA_UNAVAILABLE": "Não foi possível iniciar a câmara. Outra aplicação pode estar a utilizá-la.",
 		"MICROPHONE_UNAVAILABLE": "Não foi possível iniciar o microfone. Outra aplicação pode estar a utilizá-lo.",
 		"DEVICES_UNAVAILABLE": "Não foi possível iniciar a câmara e o microfone. Outra aplicação pode estar a utilizá-los.",
+		"CAMERA_NOT_SENT": "Não foi possível enviar a sua câmara para a reunião",
+		"MICROPHONE_NOT_SENT": "Não foi possível enviar o seu microfone para a reunião",
+		"DEVICES_NOT_SENT": "Não foi possível enviar a sua câmara e o seu microfone para a reunião",
 		"E2EE_ERROR_TITLE": "Erro na chave de encriptação",
 		"E2EE_ERROR_CONTENT": "Este participante está a utilizar uma chave de encriptação diferente. Não é possível apresentar o vídeo.",
 		"GENERIC": "Ocorreu um erro inesperado. Tente novamente."

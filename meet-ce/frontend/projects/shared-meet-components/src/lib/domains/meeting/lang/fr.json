@@ -234,6 +234,9 @@
 		"CAMERA_UNAVAILABLE": "Impossible de démarrer la caméra. Une autre application l'utilise peut-être.",
 		"MICROPHONE_UNAVAILABLE": "Impossible de démarrer le microphone. Une autre application l'utilise peut-être.",
 		"DEVICES_UNAVAILABLE": "Impossible de démarrer la caméra et le microphone. Une autre application les utilise peut-être.",
+		"CAMERA_NOT_SENT": "Votre caméra n'a pas pu être envoyée à la réunion",
+		"MICROPHONE_NOT_SENT": "Votre microphone n'a pas pu être envoyé à la réunion",
+		"DEVICES_NOT_SENT": "Votre caméra et votre microphone n'ont pas pu être envoyés à la réunion",
 		"E2EE_ERROR_TITLE": "Erreur de clé de chiffrement",
 		"E2EE_ERROR_CONTENT": "Ce participant utilise une clé de chiffrement différente. La vidéo ne peut pas être affichée.",
 		"GENERIC": "Une erreur inattendue s'est produite. Veuillez réessayer."

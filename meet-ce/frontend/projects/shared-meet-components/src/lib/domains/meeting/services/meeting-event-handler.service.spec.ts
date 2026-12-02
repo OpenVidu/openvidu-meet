@@ -26,7 +26,7 @@ import {
 	MeetSignalType,
 	raisedHandAttributes
 } from '@openvidu-meet/typings';
-import { Subject } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import type { ShownNotification } from '../../../shared/models/notification.model';
 import { TranslateService } from '../../../shared/services/i18n/translate.service';
 import { LoggerService } from '../../../shared/services/logger.service';
@@ -49,7 +49,8 @@ import {
 	ParticipantLeftReason,
 	ParticipantModel,
 	Room,
-	RoomEvent
+	RoomEvent,
+	Track
 } from '../openvidu-components';
 import {
 	MeetingEventsService,
@@ -81,7 +82,9 @@ describe('MeetingEventHandlerService', () => {
 		setCameraEnabled: jasmine.Spy;
 		microphone: { enabled: WritableSignal<boolean>; wanted: WritableSignal<boolean> };
 		camera: { enabled: WritableSignal<boolean>; wanted: WritableSignal<boolean> };
+		notSent$: Observable<Track.Kind[]>;
 	};
+	let notSent: Subject<Track.Kind[]>;
 	let screenShare: { setEnabled: jasmine.Spy; enabled: WritableSignal<boolean> };
 	let notificationService: jasmine.SpyObj<NotificationService>;
 	let notificationsOnScreen: WritableSignal<ShownNotification[]>;
@@ -145,6 +148,7 @@ describe('MeetingEventHandlerService', () => {
 		serverTimeSkewMs = signal(0);
 		isEmbeddedMode = true;
 		meetSignals = new Subject<MeetSignal>();
+		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
 			endedBySelf: () => endedBySelf(),
 			markMeetingEndedBySelf: jasmine.createSpy('markMeetingEndedBySelf').and.callFake(() => {
@@ -175,7 +179,8 @@ describe('MeetingEventHandlerService', () => {
 				TestBed.tick();
 			}),
 			microphone: { enabled: microphoneEnabled, wanted: signal(true) },
-			camera: { enabled: cameraEnabled, wanted: signal(true) }
+			camera: { enabled: cameraEnabled, wanted: signal(true) },
+			notSent$: notSent.asObservable()
 		};
 
 		// Unpublishing is what turns the state off, and the status effect flushes while the handler
@@ -406,6 +411,40 @@ describe('MeetingEventHandlerService', () => {
 			await muteFromModerator({ audioActive: false, videoActive: false, screenShareActive: false });
 
 			expect(notificationService.showMessage).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('a device that could not be sent', () => {
+		it('reports the camera off as system, and nothing attributed to the participant', () => {
+			seedMediaStatus();
+
+			notSent.next([Track.Kind.Video]);
+			cameraEnabled.set(false);
+			localMedia.camera.wanted.set(false);
+			TestBed.tick();
+
+			expect(eventBus.events()).toEqual([
+				{
+					event: EmbeddedEventName.MEDIA_VIDEO_STATUS_CHANGED,
+					payload: { active: false, origin: MeetEventOrigin.SYSTEM }
+				}
+			]);
+		});
+
+		it('reports the microphone off as system, and leaves the camera alone', () => {
+			seedMediaStatus();
+
+			notSent.next([Track.Kind.Audio]);
+			microphoneEnabled.set(false);
+			localMedia.microphone.wanted.set(false);
+			TestBed.tick();
+
+			expect(eventBus.events()).toEqual([
+				{
+					event: EmbeddedEventName.MEDIA_AUDIO_STATUS_CHANGED,
+					payload: { active: false, origin: MeetEventOrigin.SYSTEM }
+				}
+			]);
 		});
 	});
 
