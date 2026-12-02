@@ -102,7 +102,7 @@ the session that opened this change.
 - When the Meet server cannot reach the media server over WebRTC, meetings and the live chat work, nothing is stored and
   the server logs an error naming the room each time it fails to join: the user, 2026-11-26.
 - Before merging, one backend saving 50 meetings is measured and the saver is checked on an OpenVidu Elastic deployment:
-  the user, 2026-11-26.
+  the user, 2026-11-26. The Elastic check moves to a robustness pass once phase 1 is finished: the user, 2026-12-02.
 - The hidden participant runs in the backend with `@livekit/rtc-node`, which ships only glibc binaries; the production
   image moves from Alpine to Debian slim, measured at about +28 MB to download and +124 MB on disk (+16 MB and +76 MB
   for the base, the rest for `@livekit/rtc-node`): accepted by the user for now, 2026-11-26, to try the mechanism, and

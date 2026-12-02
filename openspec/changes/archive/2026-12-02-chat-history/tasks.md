@@ -39,7 +39,7 @@
 
 - [x] 6.1 Move the `prod-deps` and `production` stages of `meet-ce/docker/Dockerfile` to the `slim` variant of the same Node versions (apt upgrade, `tzdata`, same removals) and make `entrypoint.sh` stop node with `kill -TERM "$node_pid"` instead of `pkill` and wait for it in the trap (`terminate_process() { kill -TERM "$node_pid"; wait "$node_pid"; }`), since today the script exits before node finishes; check that `docker stop` stops the container at once instead of after its kill timeout; build the image and check that a meeting of a room that saves stores a message with the backend running in it; update the open change `pin-docker-node-image` to the `slim` variant, or archive it as superseded, in the same pull request, so merging it later does not put the image back on Alpine
 - [x] 6.2 Measure memory and CPU of one backend saving 50 meetings at once and record the numbers in the pull request (measured with 100 meetings: p99 11 ms to store a message at 7 % CPU with the rtc-node log patch, 65 ms at 30 % without it)
-- [x] 6.5 Present the image size and the results of 6.2 and 6.3 to the user and record their confirmation of Debian slim in the proposal's Decisions; the merge waits for it (confirmed by the user on 2026-12-02 before the Elastic check, which stays a condition of the merge)
+- [x] 6.5 Present the image size and the results of 6.2 and 6.3 to the user and record their confirmation of Debian slim in the proposal's Decisions; the merge waits for it (confirmed by the user on 2026-12-02; the Elastic check moved to the robustness pass after phase 1)
 
 ## 7. Release surfaces
 
@@ -54,7 +54,7 @@
 ## Workflow follow-up
 
 - Left after the archive (2026-12-02), outside the specs:
-    - Before merging #287: 6.3 Check on an OpenVidu Elastic deployment that the saver joins a meeting hosted on a media node and stores its messages ("Meeting hosted on a media node"), and with the media node's WebRTC ports blocked from the master that the meeting goes on and the error is logged ("Media server unreachable over WebRTC")
+    - After phase 1 is finished (the user, 2026-12-02: a robustness pass over every phase 1 change): 6.3 Check on an OpenVidu Elastic deployment that the saver joins a meeting hosted on a media node and stores its messages ("Meeting hosted on a media node"), and with the media node's WebRTC ports blocked from the master that the meeting goes on and the error is logged ("Media server unreachable over WebRTC")
     - Before the release: 6.4 Coordinate the move to a glibc base of any image that builds on this backend, in the same release
     - Before the release (the user, 2026-12-02: screenshots go last): 7.8 Recapture the wizard Meeting-step screenshots and videos the `meet-docs-sync` skill lists as stale
 
