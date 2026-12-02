@@ -1,4 +1,5 @@
 import { MeetBroadcastInfo } from './database/broadcast.entity.js';
+import { MeetChatMessage } from './database/chat-message.entity.js';
 import { MeetRecordingInfo } from './database/recording.entity.js';
 import { MeetReaction } from './reaction.js';
 import { MeetParticipantMuteOptions } from './request/meeting-request.js';
@@ -23,7 +24,9 @@ export enum MeetSignalType {
 	/** Emitted to the participants in the meeting who hold `waitingParticipantAdmin` when a wait changes after the knock */
 	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet_waiting_participant_status_changed',
 	/** Emitted to the sender of a chat message once the server has stored it */
-	MEET_CHAT_MESSAGE_SAVED = 'meet_chat_message_saved'
+	MEET_CHAT_MESSAGE_SAVED = 'meet_chat_message_saved',
+	/** Emitted to the participants holding `chatRead` with a system message sent through the REST API */
+	MEET_CHAT_SYSTEM_MESSAGE = 'meet_chat_system_message'
 }
 
 /**
@@ -136,8 +139,8 @@ export interface MeetChatMessageSavedPayload {
  * It can be either a {@link MeetRecordingUpdatedPayload}, {@link MeetBroadcastUpdatedPayload},
  * {@link MeetParticipantPermissionsUpdatedPayload}, {@link MeetParticipantMediaMutedPayload},
  * {@link MeetParticipantReactionSentPayload}, {@link MeetWaitingParticipantListUpdatedPayload},
- * {@link MeetWaitingParticipantStatusChangedSignalPayload} or {@link MeetChatMessageSavedPayload},
- * depending on the signal type.
+ * {@link MeetWaitingParticipantStatusChangedSignalPayload}, {@link MeetChatMessageSavedPayload} or
+ * {@link MeetChatMessage} (for MEET_CHAT_SYSTEM_MESSAGE), depending on the signal type.
  */
 export type MeetSignalPayload =
 	| MeetRecordingUpdatedPayload
@@ -147,4 +150,5 @@ export type MeetSignalPayload =
 	| MeetParticipantReactionSentPayload
 	| MeetWaitingParticipantListUpdatedPayload
 	| MeetWaitingParticipantStatusChangedSignalPayload
-	| MeetChatMessageSavedPayload;
+	| MeetChatMessageSavedPayload
+	| MeetChatMessage;

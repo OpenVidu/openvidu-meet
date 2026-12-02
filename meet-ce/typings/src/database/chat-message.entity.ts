@@ -1,7 +1,7 @@
 import { MeetParticipantType } from '../response/participant-response.js';
 
 /**
- * Who sent a saved chat message, as the server saw them when it stored the message.
+ * Who sent a chat message.
  */
 export interface MeetChatMessageParticipant {
 	/**
@@ -9,7 +9,7 @@ export interface MeetChatMessageParticipant {
 	 */
 	identity?: string;
 	/**
-	 * Display name the sender had when the message was stored. Absent for a message no participant sent.
+	 * Display name the sender had when the message was sent. Absent for a message no participant sent.
 	 */
 	name?: string;
 	/**
@@ -20,11 +20,14 @@ export interface MeetChatMessageParticipant {
 }
 
 /**
- * A chat message of a meeting, saved by the server when the room's `config.chat.persist` is on.
+ * A chat message of a meeting, saved or not, as integrators receive it: in the response of the
+ * `chatSendMessage` REST operation, the `chatMessageReceived` webhook and the `chatMessageReceived`
+ * embedded event. The server saves it when the room's `config.chat.persist` is on.
  */
 export interface MeetChatMessage {
 	/**
-	 * Identifier the sender's client gave the message. Unique per sender within a room.
+	 * Identifier of the message (a UUID): the sender's client gives it, the server gives it to a system
+	 * message. Unique per sender within a room; it ties the webhook and the embedded event of a message.
 	 */
 	messageId: string;
 	/**
@@ -36,12 +39,15 @@ export interface MeetChatMessage {
 	 */
 	meetingId: string;
 	/**
-	 * Who the message was sent to. Every saved message was sent to the whole meeting.
+	 * Who the message was sent to. `all` is the whole meeting, the only channel today; more values may
+	 * be added.
 	 */
 	channel: 'all';
 	/**
-	 * Timestamp when the server stored the message (milliseconds since epoch). Saved messages are
-	 * ordered by it.
+	 * Timestamp of the message (milliseconds since epoch): when the server stored it in the REST
+	 * response and the webhook of a room that saves its chat (saved messages are ordered by it), the
+	 * server's time in a room that does not save, and the time the browser received it in the embedded
+	 * event.
 	 */
 	sendDate: number;
 	/**

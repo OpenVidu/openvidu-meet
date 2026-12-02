@@ -1,4 +1,5 @@
 import { MeetBroadcastInfo } from '../database/broadcast.entity.js';
+import { MeetChatMessage } from '../database/chat-message.entity.js';
 import { MeetRecordingInfo } from '../database/recording.entity.js';
 import { MeetEventOrigin } from '../event-origin.js';
 import { LeftEventReason } from '../leave-reason.js';
@@ -123,6 +124,12 @@ export enum EmbeddedEventName {
 	 * because it failed.
 	 */
 	BROADCAST_ENDED = 'broadcastEnded',
+	/**
+	 * Event emitted to a participant holding `chatRead` for every new chat message they receive: other
+	 * participants' messages, their own when they send it, and system messages. The chat history is not
+	 * replayed: messages loaded from it emit nothing. Emitted in every room with chat, saving or not.
+	 */
+	CHAT_MESSAGE_RECEIVED = 'chatMessageReceived',
 	/**
 	 * Event emitted when the participant asks to close OpenVidu Meet by dismissing the post-meeting,
 	 * join, error or recording screen. The host application responds by removing the embedded
@@ -294,6 +301,11 @@ export interface EmbeddedEventPayloads {
 	 * state, with its end date, duration and error if it failed.
 	 */
 	[EmbeddedEventName.BROADCAST_ENDED]: MeetBroadcastInfo;
+	/**
+	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_RECEIVED} event: the message (see
+	 * {@link MeetChatMessage}), with `sendDate` the time the browser received it.
+	 */
+	[EmbeddedEventName.CHAT_MESSAGE_RECEIVED]: MeetChatMessage;
 	/**
 	 * Payload for the {@link EmbeddedEventName.JOINED} event.
 	 * @deprecated Use {@link EmbeddedEventName.MEETING_JOINED}. Removed in 3.12.0.
@@ -539,6 +551,16 @@ export interface EmbeddedBroadcastEndedEvent {
 }
 
 /**
+ * Event message emitted when the local participant receives a chat message: the event name plus its
+ * payload, derived from {@link EmbeddedEventPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatMessageReceivedEvent {
+	event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED;
+	payload: EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_RECEIVED>;
+}
+
+/**
  * Event message emitted when the participant asks to close OpenVidu Meet (no payload).
  * @category Communication
  */
@@ -602,6 +624,7 @@ export type EmbeddedEvent =
 	| EmbeddedBroadcastStartedEvent
 	| EmbeddedBroadcastUpdatedEvent
 	| EmbeddedBroadcastEndedEvent
+	| EmbeddedChatMessageReceivedEvent
 	| EmbeddedCloseRequestedEvent
 	| EmbeddedJoinedEvent
 	| EmbeddedLeftEvent

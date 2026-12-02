@@ -5,9 +5,9 @@
 
 ## 1. Typings (main session)
 
-- [ ] 1.1 `MeetWebhookEventType.CHAT_MESSAGE_RECEIVED = 'chatMessageReceived'` with TSDoc (sent at most once, only for saved messages) and `MeetChatMessage` added to the `MeetWebhookPayload` union
-- [ ] 1.2 `EmbeddedEventName.CHAT_MESSAGE_RECEIVED` (payload `MeetChatMessage`) and `EmbeddedCommandName.CHAT_SEND_MESSAGE` (payload `{ message: { text: string } }`, `@permission chatWrite`), with TSDoc and payload map entries; `MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE` with payload `MeetChatMessage`; update the TSDoc of `MeetChatMessage` (a message of a meeting, saved or not, as integrators receive it), including `sendDate` (stored time for REST and webhooks in a room that saves, the replica's time otherwise, the browser's time in the embedded event), `messageId` (given by the server for system messages) and `channel`
-- [ ] 1.3 Update the embedded API contract test that freezes the command and event lists
+- [x] 1.1 `MeetWebhookEventType.CHAT_MESSAGE_RECEIVED = 'chatMessageReceived'` with TSDoc (sent at most once, only for saved messages) and `MeetChatMessage` added to the `MeetWebhookPayload` union
+- [x] 1.2 `EmbeddedEventName.CHAT_MESSAGE_RECEIVED` (payload `MeetChatMessage`) and `EmbeddedCommandName.CHAT_SEND_MESSAGE` (payload `{ message: { text: string } }`, `@permission chatWrite`), with TSDoc and payload map entries; `MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE` with payload `MeetChatMessage`; update the TSDoc of `MeetChatMessage` (a message of a meeting, saved or not, as integrators receive it), including `sendDate` (stored time for REST and webhooks in a room that saves, the replica's time otherwise, the browser's time in the embedded event), `messageId` (given by the server for system messages) and `channel`
+- [x] 1.3 Update the embedded API contract test that freezes the command and event lists
 
 ## 2. Backend
 

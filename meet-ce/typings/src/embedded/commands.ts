@@ -136,6 +136,13 @@ export enum EmbeddedCommandName {
 	 */
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
+	 * Sends a chat message to the whole meeting as the local participant. Rejected when the text is
+	 * blank or longer than 500 characters, when the room's chat is disabled, or when the participant
+	 * does not also hold `chatRead`.
+	 * @permission chatWrite
+	 */
+	CHAT_SEND_MESSAGE = 'chatSendMessage',
+	/**
 	 * Ends the current meeting for all participants.
 	 * @permission meetingEnd
 	 * @deprecated Renamed to `meetingEnd` ({@link EmbeddedCommandName.MEETING_END}). Removed in 3.12.0.
@@ -280,6 +287,13 @@ export interface EmbeddedCommandPayloads {
 	 * Payload for the {@link EmbeddedCommandName.BROADCAST_STOP_ALL} command.
 	 */
 	[EmbeddedCommandName.BROADCAST_STOP_ALL]: void;
+	/**
+	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
+	 * `text` is trimmed and holds 1 to 500 characters.
+	 */
+	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
+		message: { text: string };
+	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.END_MEETING} command.
 	 * @deprecated Use {@link EmbeddedCommandName.MEETING_END}. Removed in 3.12.0.
@@ -570,6 +584,16 @@ export interface EmbeddedBroadcastStopAllCommand {
 }
 
 /**
+ * Command message for {@link EmbeddedCommandName.CHAT_SEND_MESSAGE}: the command name plus its payload,
+ * derived from {@link EmbeddedCommandPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatSendMessageCommand {
+	command: EmbeddedCommandName.CHAT_SEND_MESSAGE;
+	payload: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>;
+}
+
+/**
  * Discriminated union of every command message the host can send to the embedded app; narrow on
  * `command`. In the iframe integration this is the object posted verbatim over `postMessage`.
  * Includes the deprecated aliases, which hosts written against 3.8.0 still send.
@@ -598,6 +622,7 @@ export type EmbeddedCommand =
 	| EmbeddedBroadcastStartCommand
 	| EmbeddedBroadcastStopCommand
 	| EmbeddedBroadcastStopAllCommand
+	| EmbeddedChatSendMessageCommand
 	| EmbeddedEndMeetingCommand
 	| EmbeddedLeaveRoomCommand
 	| EmbeddedKickParticipantCommand;
