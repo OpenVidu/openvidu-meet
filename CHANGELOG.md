@@ -19,10 +19,12 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 #### Integration
 
 - **Saved chat:** Added the `config.chat.persist` room setting to save the chat of a room's meetings on the server, and `config.chat.history` to choose what people who join see: no earlier messages, the current meeting or also earlier meetings (`current_meeting` by default; rooms that existed before the upgrade take it too). Rooms created through the REST API save their chat unless `chat.persist` is `false`; rooms that existed before the upgrade keep not saving. Nothing is saved in rooms with end-to-end encryption. See the [Room configuration schema][3.11-room-config].
+- **Chat integration:** Added the `chatSendMessage` REST operation (`POST /api/v1/meetings/{roomId}/chat/messages`, API key) to send a system message to the participants of a running meeting, the `chatMessageReceived` webhook for every saved chat message and the `chatMessageReceived` event and `chatSendMessage` command of the [embedded API][3.11-embedded]. See the [REST API reference][3.11-chat-send].
 
 #### UI
 
 - **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see no earlier messages, the messages of the meeting in progress or also those of earlier meetings, as the room is set, 20 at a time on scrolling up and each meeting under a dated divider. The room wizard gains a "Save the room's chat" toggle and the question "People who join the meeting see" in the Meeting step. Messages of senders who no longer have access to the room are labelled "Former member". Messages of anonymous participants are labelled "Anonymous" in every room.
+- **System messages:** Messages sent through the API show in the chat as a centred notice without a sender name, and raise a "Notice" notification with a preview while the chat panel is closed.
 
 ### Improved
 
@@ -264,6 +266,8 @@ registered on both receives it twice.
 - The `openvidu/openvidu-meet` Docker image resolved its dependencies anew on every build instead of installing the versions in the lockfile. It now installs the locked versions.
 
 [3.11-room-config]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/schemas/MeetRoomConfig
+[3.11-chat-send]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/chatSendMessage
+[3.11-embedded]: https://openvidu.io/3.11/meet/embedded/reference/webcomponent.html
 [3.10-participant-list]: https://openvidu.io/3.10/meet/embedded/reference/api.html#/operations/participantList
 [3.10-participant-role-changed]: https://openvidu.io/3.10/meet/embedded/reference/api.html#/webhooks/participantRoleChangedWebhook
 [3.9-api]: https://openvidu.io/3.9/meet/embedded/reference/api.html

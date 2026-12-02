@@ -27,9 +27,9 @@
 
 ## 4. Docs and release
 
-- [ ] 4.1 `CHANGELOG.md` 3.11.0 Added: Integration lines for the REST system message, the webhook, the event and the command, and a UI line for system messages and their notification
-- [ ] 4.2 openvidu.io `next`: chat section of `docs/meet/features/meetings/configuration.md` (system messages, webhook, event, command) and `docs/meet/embedded/reference/webhooks.md` (the chat webhook at most once and only for saved messages; each REST call sends a new message, so a retry duplicates it)
-- [ ] 4.3 Regenerate the REST API reference (`./meet.sh build-rest-api-doc <openvidu.io>/docs/meet/embedded/reference/api.html`) and the embedded reference (`./meet.sh build-webcomponent-doc <openvidu.io>/shared/meet`), absolute paths of the openvidu.io checkout
+- [x] 4.1 `CHANGELOG.md` 3.11.0 Added: Integration lines for the REST system message, the webhook, the event and the command, and a UI line for system messages and their notification
+- [x] 4.2 openvidu.io `next`: chat section of `docs/meet/features/meetings/configuration.md` (system messages, webhook, event, command) and `docs/meet/embedded/reference/webhooks.md` (the chat webhook at most once and only for saved messages; each REST call sends a new message, so a retry duplicates it)
+- [x] 4.3 Regenerate the REST API reference (`./meet.sh build-rest-api-doc <openvidu.io>/docs/meet/embedded/reference/api.html`) and the embedded reference (`./meet.sh build-webcomponent-doc <openvidu.io>/shared/meet`), absolute paths of the openvidu.io checkout
 - [ ] 4.4 When archiving, update the `meeting-chat` Purpose: surfaces add `chatSendMessage` (REST and command) and `chatMessageReceived` (webhook and event); remove "Chat has no public REST operation, webhook or embedded command or event of its own"
 
 ## Workflow
