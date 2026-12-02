@@ -482,14 +482,13 @@ const up = async (name, flags) => {
 
 	const meetWebhook = testapp && (await pointWebhookAtTestapp(entry));
 
-	console.log(formatEnv(entry).join('\n'));
-	console.log(`URL=http://localhost:${entry.port}/meet`);
+	const logs = wanted.map(
+		(service) => `${service === BACKEND ? '' : `${service.name.toUpperCase()}_`}LOG=${logPath(name, service)}`
+	);
 
-	for (const service of wanted) {
-		console.log(`${service === BACKEND ? '' : `${service.name.toUpperCase()}_`}LOG=${logPath(name, service)}`);
-	}
+	console.log(`stack ${name} up: URL=http://localhost:${entry.port}/meet ${logs.join(' ')} (env: stack env ${name})`);
 
-	console.log(webhookLine(entry));
+	if (!webhookPorts().includes(entry.port)) console.log(webhookLine(entry));
 
 	if (meetWebhook) console.log(`meet webhooks: this stack posts them to ${meetWebhook}`);
 };
@@ -599,21 +598,20 @@ const down = async (name) => {
 
 	assertDownIsSafe(entry, { ownBackendStopped: false });
 
+	const stopped = [];
+
 	for (const service of servicesOf(entry).reverse()) {
-		console.log(await stop(entry, service));
+		stopped.push(await stop(entry, service));
 	}
 
 	assertDownIsSafe(entry, { ownBackendStopped: true });
 
 	await withMongo((client) => client.db(entry.mongoDb).dropDatabase());
-	console.log(`dropped Mongo database ${entry.mongoDb}`);
-
 	await withRedis(async (redis) => {
 		await redis.select(Number(entry.redisDb));
 		await redis.flushdb();
 	});
-	console.log(`emptied Redis DB ${entry.redisDb}`);
-	console.log(`deleted ${await deleteS3Prefix(`${entry.s3Subbucket}/`)} S3 objects under ${entry.s3Subbucket}/`);
+	const deletedObjects = await deleteS3Prefix(`${entry.s3Subbucket}/`);
 
 	rmSync(entryPath(name), { force: true });
 
@@ -621,7 +619,9 @@ const down = async (name) => {
 		rmSync(logPath(name, service), { force: true });
 	}
 
-	console.log(`removed stack ${name}`);
+	console.log(
+		`removed stack ${name}: ${stopped.join('; ')}; dropped Mongo ${entry.mongoDb}, emptied Redis DB ${entry.redisDb}, deleted ${deletedObjects} S3 objects`
+	);
 };
 
 const main = async () => {
