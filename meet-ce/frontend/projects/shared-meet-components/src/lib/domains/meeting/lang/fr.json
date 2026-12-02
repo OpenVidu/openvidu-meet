@@ -81,13 +81,29 @@
 		"CHAT": {
 			"TITLE": "Chat",
 			"YOU": "Vous",
-			"SUBTITLE": "Les messages seront supprimés à la fin de la réunion",
-			"PLACEHOLDER": "Envoyer un message...",
+			"NOT_SAVED": "Les messages sont supprimés à la fin de la réunion",
+			"ANONYMOUS": "Anonyme",
+			"FORMER_MEMBER": "Ancien membre",
+			"TODAY": "Aujourd’hui",
+			"YESTERDAY": "Hier",
+			"PLACEHOLDER": "Envoyer un message",
 			"SEND": "Envoyer",
-			"WRITE_DISABLED": "Vous n'êtes pas autorisé à envoyer des messages",
+			"WRITE_DISABLED": "Vous pouvez lire le chat, mais vous n'êtes pas autorisé à envoyer des messages dans ce salon.",
 			"MESSAGE_SENT_NOTIFICATION": "{name} message envoyé",
 			"OPEN_CHAT": "OUVRIR",
-			"ENCRYPTION_KEY_MISMATCH": "Il y a des participants connectés avec une clé de chiffrement différente. Vous ne recevrez pas leurs messages."
+			"SAVED": "Les messages de ce salon seront enregistrés",
+			"ENCRYPTED_TITLE": "Chiffré de bout en bout.",
+			"ENCRYPTED_BODY": "Seules les personnes de cette réunion peuvent lire ces messages. Ils ne sont pas enregistrés à la fin de la réunion.",
+			"LOADING_EARLIER": "Chargement des messages précédents",
+			"EMPTY": "Aucun message pour le moment",
+			"EMPTY_HINT": "Ce qui est écrit ici sera vu par les personnes qui rejoindront plus tard.",
+			"NEW_MESSAGES": "{count, plural, one {# nouveau message} other {# nouveaux messages}}",
+			"SEND_HINT": "Appuyez sur Entrée pour envoyer",
+			"NOTICE": "Avis du chat",
+			"SYSTEM_MESSAGE_TITLE": "Avis",
+			"DIFFERENT_KEY": "Quelqu'un a rejoint avec une autre clé de chiffrement. Vous ne recevrez pas ses messages et il ne verra pas les vôtres.",
+			"MEETING_OF": "Réunion du {date}",
+			"BACK": "Retour à la réunion"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activités"

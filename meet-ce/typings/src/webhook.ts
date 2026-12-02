@@ -1,4 +1,5 @@
 import { MeetBroadcastInfo } from './database/broadcast.entity.js';
+import { MeetChatMessage } from './database/chat-message.entity.js';
 import { MeetRecordingInfo } from './database/recording.entity.js';
 import { MeetRoom } from './database/room.entity.js';
 import { MeetEventOrigin } from './event-origin.js';
@@ -53,7 +54,12 @@ export enum MeetWebhookEventType {
 	/** Emitted when a live broadcast is updated: it goes active once media reaches its destination, or it starts ending */
 	BROADCAST_UPDATED = 'broadcastUpdated',
 	/** Emitted when a live broadcast ends */
-	BROADCAST_ENDED = 'broadcastEnded'
+	BROADCAST_ENDED = 'broadcastEnded',
+	/**
+	 * Emitted when a chat message is saved, a participant's or a system one; sent at most once per message and only
+	 * in rooms that save their chat
+	 */
+	CHAT_MESSAGE_RECEIVED = 'chatMessageReceived'
 }
 
 /**
@@ -224,8 +230,8 @@ export interface MeetWaitingParticipantStatusChangedPayload extends MeetWaitingP
  * Depending on the event type, the payload can be {@link MeetRecordingInfo}, {@link MeetBroadcastInfo},
  * {@link MeetRoom}, {@link MeetMeetingEndedPayload}, {@link MeetParticipantJoinedPayload},
  * {@link MeetParticipantLeftPayload}, {@link MeetParticipantRoleChangedPayload},
- * {@link MeetParticipantHandChangedPayload}, {@link MeetWaitingParticipantKnockedPayload} or
- * {@link MeetWaitingParticipantStatusChangedPayload}.
+ * {@link MeetParticipantHandChangedPayload}, {@link MeetWaitingParticipantKnockedPayload},
+ * {@link MeetWaitingParticipantStatusChangedPayload} or {@link MeetChatMessage}.
  */
 export type MeetWebhookPayload =
 	| MeetRecordingInfo
@@ -237,4 +243,5 @@ export type MeetWebhookPayload =
 	| MeetParticipantRoleChangedPayload
 	| MeetParticipantHandChangedPayload
 	| MeetWaitingParticipantKnockedPayload
-	| MeetWaitingParticipantStatusChangedPayload;
+	| MeetWaitingParticipantStatusChangedPayload
+	| MeetChatMessage;

@@ -22,4 +22,5 @@ MeetWebhookEvent:
                       - broadcastStarted
                       - broadcastUpdated
                       - broadcastEnded
+                      - chatMessageReceived
                   example: recordingStarted

@@ -6,12 +6,15 @@ Text chat between the participants of a meeting: who can read it, who can write 
 delivered and shown, and how a room turns it off. Participants and the room managers who decide what each
 role may do rely on it.
 
-Surfaces: the meeting's chat panel and its toolbar button, the room config field `chat.enabled`
-(`roomCreate`, `roomUpdateConfig`, `roomGetConfig`; `meet-ce/backend/openapi/rooms/`) and its toggle in the
-console room wizard, and the permissions `chatRead` and `chatWrite` (deprecated `canReadChat` and
-`canWriteChat` until 3.12.0, see `permissions`). Chat has no REST operation, webhook or embedded command or
-event of its own. Documented in openvidu.io `docs/meet/features/meetings/configuration.md`,
-`docs/meet/features/rooms/access.md` and `docs/meet/features/meetings/e2e-encryption.md`.
+Surfaces: the meeting's chat panel and its toolbar button, the room config fields `chat.enabled`,
+`chat.persist` and `chat.history` (`roomCreate`, `roomUpdateConfig`, `roomGetConfig`;
+`meet-ce/backend/openapi/rooms/`) with their toggle and question in the console room wizard, and the permissions
+`chatRead` and `chatWrite` (deprecated `canReadChat` and `canWriteChat` until 3.12.0, see `permissions`), the public
+REST operation `chatSendMessage` (`meet-ce/backend/openapi/meetings/`) and embedded command `chatSendMessage`, and the
+webhook and embedded event `chatMessageReceived`; the internal `chatListMessages` serves a room's saved history to
+the meeting interface. Documented in openvidu.io
+`docs/meet/features/meetings/configuration.md`, `docs/meet/features/rooms/access.md`,
+`docs/meet/features/rooms/management.md` and `docs/meet/features/meetings/e2e-encryption.md`.
 
 ## Requirements
 
@@ -104,86 +107,106 @@ When a participant's `chatRead` or `chatWrite` changes during the meeting, throu
 - **THEN** they can send messages from the chat panel
 
 ### Requirement: Sending messages
-A participant who can write SHALL send a message with the send button or the Enter key. A message SHALL be at most 500 characters, consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent.
+
+A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent.
 
 #### Scenario: Enter sends
+
 - **GIVEN** a participant typing `hello` in the chat input
 - **WHEN** they press Enter
 - **THEN** the message is sent and the input is cleared
 
+#### Scenario: Send hint
+
+- **GIVEN** a participant who can write, in a meeting 1280 px wide
+- **WHEN** they open the chat panel
+- **THEN** the hint "Press Enter to send" shows under the input
+
 #### Scenario: Blank message
+
 - **GIVEN** a participant whose chat input holds only a space
 - **WHEN** they press send
 - **THEN** no message is sent
 
 #### Scenario: Length limit
+
 - **GIVEN** a participant typing in the chat input
 - **WHEN** they reach 500 characters
 - **THEN** the input accepts no more characters
 
 ### Requirement: Delivery and display
-A sent message SHALL reach, through the media server, only the participants of the meeting who hold `chatRead` when it is sent, in the order it was sent, so a participant without `chatRead` does not receive it even with a client that bypasses the interface. It SHALL be shown labelled with the sender's display name; the sender sees it labelled as their own. Addresses in a message SHALL be shown as links.
+
+A sent message SHALL reach, through the media server, only the participants of the meeting who hold `chatRead` when it is sent, and the server in a room that saves its chat (`Saving the room's chat`), in the order it was sent, so a participant without `chatRead` does not receive it even with a client that bypasses the interface. In a room that saves its chat and whose `chat.history` is not `none`, it SHALL also reach those who start holding `chatRead` while it is unconfirmed (`Messages still being saved reach those who join`). It SHALL be shown labelled with the sender's display name; the sender sees it labelled as their own. Addresses in a message SHALL be shown as links.
 
 #### Scenario: Receiving a message
+
 - **GIVEN** two participants in a meeting, `sender` and `receiver`
 - **WHEN** `sender` sends `hello from sender`
 - **THEN** `receiver` sees that message labelled `sender`
 - **AND** `sender` sees it labelled as their own
 
 #### Scenario: Several messages in a row
+
 - **GIVEN** a participant in a meeting
 - **WHEN** they send `message-1`, `message-2` and `message-3` quickly
 - **THEN** every participant sees them in that order
 
 #### Scenario: Link in a message
+
 - **GIVEN** a participant in a meeting
 - **WHEN** they send `demos.openvidu.io`
 - **THEN** the message shows it as a link
 
 #### Scenario: Participant without chatRead
+
 - **GIVEN** a meeting with a participant whose permissions deny `chatRead`, connected with a client that bypasses the interface
 - **WHEN** another participant sends a message
 - **THEN** the media server does not deliver the message to that participant
 
 #### Scenario: chatRead granted during the meeting
-- **GIVEN** a participant in the meeting whose `chatRead` was just granted
+
+- **GIVEN** a participant in a meeting of a room that does not save its chat, whose `chatRead` was just granted
 - **WHEN** another participant sends a message afterwards
-- **THEN** the participant receives and sees it, and does not receive the messages sent before the grant
+- **THEN** the participant receives and sees it, and does not see the messages sent before the grant
 
 ### Requirement: Messages last only the meeting
-Chat messages SHALL exist only among the participants of the meeting: the server SHALL keep no history and expose messages through no REST operation, webhook or embedded event, a participant who joins later SHALL NOT see earlier messages, and the next meeting a participant enters SHALL start with an empty chat.
+
+In a room that does not save its chat (`config.chat.persist` false, chat disabled or end-to-end encryption enabled), chat messages SHALL exist only among the participants of the meeting: a participant who joins later SHALL NOT see earlier messages, and the next meeting a participant enters SHALL start with an empty chat. What the chat panel says about it is defined in `The chat panel says whether messages are saved`. Whatever the room, chat messages SHALL be exposed to integrators only through `chatMessageReceived` (`chatMessageReceived webhook`, `chatMessageReceived embedded event`), and no public REST operation SHALL read them.
 
 #### Scenario: Late joiner
-- **GIVEN** a meeting where messages were exchanged
+
+- **GIVEN** a meeting of a room that does not save its chat where messages were exchanged
 - **WHEN** a new participant joins and opens the chat panel
 - **THEN** the panel shows no earlier messages
 
 #### Scenario: Next meeting in the same tab
-- **GIVEN** a participant who exchanged messages in a meeting and left it
+
+- **GIVEN** a participant who exchanged messages in a meeting of a room that does not save its chat and left it
 - **WHEN** they enter a meeting again in the same tab or embedded element
 - **THEN** the chat panel is empty and the chat button shows no unread count
 
+#### Scenario: Another room in the same tab
+
+- **GIVEN** a participant who exchanged messages in a meeting of room `A`, which saves its chat, and left it
+- **WHEN** they enter a meeting of room `B` in the same tab or embedded element
+- **THEN** the chat panel shows none of room `A`'s messages and the chat button shows no unread count
+
 ### Requirement: New-message notice
-While the chat panel is closed, a message from another participant SHALL raise a notice naming the sender with an action that opens the chat, play a sound and add to the unread count on the chat button. A newer message SHALL replace the notice on screen, and opening the panel SHALL clear the unread count.
+
+While the chat panel is closed, a message from another participant SHALL raise a notice naming the sender with an action that opens the chat, play a sound and add to the unread count on the chat button. A newer message SHALL replace the notice on screen, and opening the panel SHALL clear the unread count. Messages loaded from the history, received while the connection was lost in a room that saves its chat and whose `chat.history` is not `none` until its history reloads, received before the participant's chat appeared, or forwarded while unconfirmed (`What a participant who joins sees`, `Messages still being saved reach those who join`) are not new messages.
 
 #### Scenario: Message with the panel closed
+
 - **GIVEN** a participant with the chat panel closed
 - **WHEN** another participant sends a message
 - **THEN** a notice names the sender and offers to open the chat
 - **AND** using it opens the chat panel showing the message
 
 #### Scenario: No messages yet
+
 - **GIVEN** a participant who has just joined a meeting without messages
 - **WHEN** the meeting is shown
 - **THEN** the chat button shows no unread count
-
-### Requirement: Open chat follows the conversation
-With the chat panel open, a new message SHALL scroll the message list to the newest message, even when the participant had scrolled up.
-
-#### Scenario: Scrolled up when a message arrives
-- **GIVEN** a participant with the chat panel open, scrolled to the oldest of many messages
-- **WHEN** a new message arrives
-- **THEN** the list scrolls to show the newest message
 
 ### Requirement: Typing in the chat does not trigger shortcuts
 Keys typed in the chat input SHALL go to the message and SHALL NOT trigger the meeting's keyboard shortcuts.
@@ -195,17 +218,42 @@ Keys typed in the chat input SHALL go to the message and SHALL NOT trigger the m
 - **AND** the `R` and `E` keys neither raised their hand nor opened the reaction picker
 
 ### Requirement: Chat in encrypted meetings
-In a room with end-to-end encryption enabled, chat messages SHALL be encrypted with the meeting's encryption key: a participant whose key differs SHALL NOT receive the messages of the others, and their chat panel SHALL warn that participants with a different key are connected. Encryption itself is defined in `meeting-media`.
+
+In a room with end-to-end encryption enabled, participants' chat messages SHALL be encrypted with the meeting's encryption key, the server SHALL store none of them, and the panel SHALL say "End-to-end encrypted. Only people in this meeting can read these messages. They are not saved when it ends". A participant whose key differs SHALL NOT receive the others' messages nor they theirs. System messages come from the server unencrypted and reach every participant holding `chatRead`, whatever their key (`Who receives a system message and how it shows`). Encryption itself is defined in `meeting-media`.
+
+When a participant with a different key joins, the chat panel of each participant SHALL add, after the messages shown, a chat notice, once per participant during the meeting and with its time, reading "Someone joined with a different encryption key. You won't receive their messages and they won't see yours", naming no one. A participant who joins while someone has a different key SHALL get one such notice. The notice SHALL raise no new-message notice, sound or unread count.
 
 #### Scenario: Same key
+
 - **GIVEN** two participants of an encrypted room joined with the same key
 - **WHEN** one sends a message
 - **THEN** the other sees it in clear
 
 #### Scenario: Different key
-- **GIVEN** two participants with one key and a third with another
-- **WHEN** one of the first two sends a message
-- **THEN** the third participant's chat shows no message and warns about participants with a different key
+
+- **GIVEN** two participants with one key, `alice` and `bob`, who exchanged `hello`
+- **WHEN** a third participant joins with another key and `alice` sends `hi`
+- **THEN** `bob`'s chat panel shows `hello`, then the different-key notice, then `hi`
+- **AND** the notice shows no name of the third participant
+- **AND** the third participant's chat panel shows neither `hello` nor `hi`
+
+#### Scenario: Two participants with a different key
+
+- **GIVEN** an encrypted meeting with `alice` and `bob` joined with one key
+- **WHEN** two participants join one after the other with another key
+- **THEN** `alice`'s chat panel shows two different-key notices, one at each join
+
+#### Scenario: Joining where someone has a different key
+
+- **GIVEN** an encrypted meeting where two participants use one key and a third another
+- **WHEN** a fourth participant joins with the first key and opens the chat panel
+- **THEN** the panel shows one different-key notice
+
+#### Scenario: Late joiner in an encrypted room
+
+- **GIVEN** an encrypted room whose participants exchanged messages
+- **WHEN** a new participant joins with the same key and opens the chat panel
+- **THEN** the panel shows no earlier messages and the end-to-end encryption notice
 
 ### Requirement: Chat in the room wizard
 The console room wizard SHALL offer the chat toggle in its Meeting step and, while chat is off, show the `chatRead` and `chatWrite` permissions of the moderator and speaker roles disabled, keeping their values for when chat is turned back on. While chat is on, it SHALL show a role's `chatWrite` disabled while that role does not hold `chatRead`, keeping its value, since it has no effect without it.
@@ -238,3 +286,864 @@ In a room with end-to-end encryption enabled, a sent message SHALL reach, throug
 - **GIVEN** an encrypted room with two participants holding `chatRead` and the same key
 - **WHEN** one sends a message
 - **THEN** the other sees it in clear
+
+### Requirement: Saving the room's chat
+
+While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with the time it stored it, under the settings the room had when each began. A message that is empty, only whitespace or over 500 characters SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
+
+#### Scenario: Message stored
+
+- **GIVEN** a room with chat enabled, `config.chat.persist` true and end-to-end encryption disabled
+- **WHEN** a participant sends `hello` in its meeting
+- **THEN** the room's history holds `hello` with that participant as its sender
+
+#### Scenario: Room that does not save
+
+- **GIVEN** a room with `config.chat.persist` false
+- **WHEN** a participant sends `hello` in its meeting
+- **THEN** the participants in the meeting see `hello` and the room's history does not hold it
+
+#### Scenario: Setting changed while a participant waits to join
+
+- **GIVEN** a participant on the join screen of a room with `config.chat.persist` false and no meeting in progress
+- **WHEN** the room's owner sets `config.chat.persist` true, and the participant then joins and sends `hello`
+- **THEN** the room's history holds `hello`
+
+#### Scenario: Oversized message
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a modified client sends a 501-character message
+- **THEN** the room's history does not hold it
+
+#### Scenario: Blank message
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a participant's client sends a message that is only a line break, and then `hello`
+- **THEN** the room's history holds `hello` and not the blank message
+
+#### Scenario: Non-boolean persist
+
+- **WHEN** `roomCreate` is called with `config.chat.persist` set to the string `"true"`
+- **THEN** the server answers `422` naming `chat.persist` and no room is created
+
+#### Scenario: Chat switched off keeps its saving setting
+
+- **GIVEN** a room with `config.chat.persist` true
+- **WHEN** `roomUpdateConfig` is called with `config` `{ "chat": { "enabled": false } }`
+- **THEN** its `chat.persist` stays `true`
+
+#### Scenario: Room that existed before the upgrade
+
+- **GIVEN** a room created by a previous version of Meet
+- **WHEN** `roomGetConfig` is called for it after the upgrade
+- **THEN** it returns `chat.persist` `false`, and its meetings store no chat message
+
+### Requirement: What a participant who joins sees
+
+In a meeting of a room that saves its chat, a participant holding `chatRead` who joins, reloads, reconnects or is granted it during the meeting SHALL find in the chat panel, before newer messages and each once, the stored messages `chat.history` allows: none with `none` (`No earlier messages`), the current meeting's with `current_meeting`, and the room's earlier meetings' too with `all_meetings`. With `current_meeting` or `all_meetings`, loaded messages, and those received while the connection was lost until the history reloads, are not new messages (`New-message notice`): they SHALL NOT raise a notice, play a sound or add to the unread count.
+
+#### Scenario: Late joiner
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, where `alice` sent `hello` and `bob` sent `hi alice`
+- **WHEN** `carol`, holding `chatRead`, joins the meeting and opens the chat panel
+- **THEN** the panel shows `hello` labelled `alice` followed by `hi alice` labelled `bob`
+
+#### Scenario: Earlier meeting
+
+- **GIVEN** a room that saves its chat with `chat.history` `current_meeting`, whose previous meeting exchanged `hello` and ended
+- **WHEN** a participant joins the next meeting and opens the chat panel
+- **THEN** the panel does not show `hello`, which stays stored in the room's history
+
+#### Scenario: Earlier meeting shown
+
+- **GIVEN** a room that saves its chat with `chat.history` `all_meetings`, whose previous meeting exchanged `hello` and ended
+- **WHEN** a participant joins the next meeting, where `hi` was sent, and opens the chat panel
+- **THEN** the panel shows `hello` above `hi`
+
+#### Scenario: Earlier meeting that did not save
+
+- **GIVEN** a room whose first meeting exchanged `before` while it did not save its chat, and which then turned saving on with `chat.history` `all_meetings`
+- **WHEN** a participant joins its next meeting
+- **THEN** the chat panel does not show `before`
+
+#### Scenario: Reload during the meeting
+
+- **GIVEN** a participant in a meeting of a room that saves its chat with `chat.history` `current_meeting`, which exchanged `hello`
+- **WHEN** they reload the page and enter the meeting again
+- **THEN** their chat panel shows `hello`
+
+#### Scenario: Connection lost for a while
+
+- **GIVEN** a participant in a meeting of a room that saves its chat with `chat.history` `current_meeting`
+- **WHEN** their connection drops, `alice` sends `missed you` meanwhile, and their connection comes back
+- **THEN** their chat panel shows `missed you`, once, with no notice and no unread count for it
+
+#### Scenario: chatRead granted during the meeting
+
+- **GIVEN** a participant without `chatRead` in a meeting of a room that saves its chat with `chat.history` `current_meeting`, where `hello` was sent
+- **WHEN** a room manager updates the member with `chatRead` true
+- **THEN** the chat button appears and the chat panel shows `hello`, once
+
+#### Scenario: Promoted to a role with chatRead
+
+- **GIVEN** a speaker without `chatRead` in a meeting of a room that saves its chat with `chat.history` `current_meeting`, where `hello` was sent, and a moderator role holding `chatRead`
+- **WHEN** a moderator promotes them
+- **THEN** the chat button appears and the chat panel shows `hello`, once
+
+#### Scenario: Joining a meeting with history
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, where messages were exchanged
+- **WHEN** a participant joins it with the chat panel closed
+- **THEN** no notice is shown, no sound plays and the chat button shows no unread count
+
+### Requirement: History is loaded 20 messages at a time
+
+The chat panel SHALL show the last 20 messages of the history `chat.history` allows on joining and load earlier ones, 20 at a time, as the participant scrolls up or while the list is too short to scroll, in the order the server stored them, which keeps the order each sender sent theirs in; with `all_meetings` the loading SHALL continue into earlier meetings until the room's first saved message. When the history cannot be loaded, the panel SHALL show the live messages and no error.
+
+#### Scenario: Earlier messages on scrolling up
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, where 30 messages were sent, `message-1` to `message-30`
+- **WHEN** a participant joins and opens the chat panel
+- **THEN** the panel shows `message-11` to `message-30`
+- **AND** scrolling to the top adds `message-1` to `message-10` above them, in order, and the list stays where the participant scrolled
+
+#### Scenario: Scrolling into an earlier meeting
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose previous meeting saved `old-1` to `old-15`, and whose current meeting saved `new-1` to `new-10`
+- **WHEN** a participant joins the current meeting and scrolls to the top until nothing more loads
+- **THEN** the panel shows `old-1` to `old-15` under the previous meeting's divider, followed by `new-1` to `new-10` under the current meeting's divider
+
+#### Scenario: History unavailable
+
+- **GIVEN** a meeting of a room that saves its chat whose server cannot read its history
+- **WHEN** a participant joins and another participant then sends `hello`
+- **THEN** the chat panel shows `hello` and no error
+
+### Requirement: Senders and their labels
+
+The server SHALL store each message with the sender the media server reports, whatever the client claims, with that sender's display name and participant type (`user`, `identified_guest` or `anonymous`). A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
+
+#### Scenario: Anonymous participant reloads
+
+- **GIVEN** an anonymous participant who sent `hello` in a meeting of a room that saves its chat with `chat.history` `current_meeting`
+- **WHEN** they reload the page and enter the same meeting again in the same browser
+- **THEN** their chat panel shows `hello` labelled as their own
+
+#### Scenario: Anonymous participant joins again from another browser
+
+- **GIVEN** an anonymous participant `dave` who sent `hello` in a meeting of a room that saves its chat with `chat.history` `current_meeting`
+- **WHEN** they enter the same meeting again through the room link from another browser
+- **THEN** their chat panel shows `hello` labelled `dave` and "Anonymous", as a message of another participant
+
+#### Scenario: Member back in a later meeting
+
+- **GIVEN** a room member `bob` who sent `hello` in a meeting of a room with `chat.history` `all_meetings`
+- **WHEN** `bob` joins the room's next meeting
+- **THEN** his chat panel shows `hello` as his own
+
+#### Scenario: Anonymous sender
+
+- **GIVEN** an anonymous participant `sara` in a meeting of a room that does not save its chat
+- **WHEN** she sends `hi`
+- **THEN** the other participants see `hi` labelled `sara` and "Anonymous"
+
+#### Scenario: Removed member
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose identified guest `diego` sent `figures soon` in an earlier meeting
+- **WHEN** a room manager removes `diego` from the room's members and a participant then joins a meeting of the room
+- **THEN** the chat panel shows `figures soon` labelled `diego` and "Former member"
+- **AND** the stored message is unchanged
+
+#### Scenario: Deleted user account
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose member, the user `eva`, sent `see you` in an earlier meeting
+- **WHEN** an administrator deletes `eva`'s account and a participant then joins a meeting of the room
+- **THEN** the chat panel shows `see you` labelled `eva` and "Former member"
+
+#### Scenario: Owner is never a former member
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose owner sent `welcome` in an earlier meeting and is not one of its members
+- **WHEN** a participant joins a meeting of the room
+- **THEN** the chat panel shows `welcome` labelled with the owner's name and without "Former member"
+
+#### Scenario: User entering through the room's user access
+
+- **GIVEN** a room with `chat.history` `all_meetings` and user access on, where the user `ines`, not a member, sent `hello` in an earlier meeting
+- **WHEN** a participant joins a meeting of the room
+- **THEN** the chat panel shows `hello` labelled `ines` and without "Former member"
+- **AND** once the room's user access is turned off, a participant who joins sees it labelled "Former member"
+
+#### Scenario: Client claims another sender
+
+- **GIVEN** a participant `mallory` in a meeting of a room that saves its chat
+- **WHEN** a modified client of hers sends a message claiming it was sent by `alice`
+- **THEN** the history holds the message with `mallory` as its sender
+
+### Requirement: Unconfirmed messages are sent again
+
+A sent message SHALL reach the others without waiting to be stored, and a failed store SHALL be shown to no one. The server SHALL confirm each stored message to its sender, whose client SHALL send again, in order, each message unconfirmed after 5 seconds, until it is confirmed or the sender leaves, reloads the page or loses `chatWrite` or `chatRead`. A message sent again SHALL be stored and shown once; one still unconfirmed then SHALL be missing from the history.
+
+#### Scenario: Message delivered while storage is down
+
+- **GIVEN** a meeting of a room that saves its chat whose server cannot store messages
+- **WHEN** a participant sends `hello`
+- **THEN** the other participants see `hello` at once, and the sender sees no error
+
+#### Scenario: Storage down for a while
+
+- **GIVEN** a meeting of a room that saves its chat whose server cannot store messages for a minute
+- **WHEN** a participant sends `still here` during that minute and stays in the meeting
+- **THEN** the other participants see `still here` at once, and once
+- **AND** a participant who joins after storage is back sees `still here` in the history, once
+
+#### Scenario: Sender leaves before the confirmation
+
+- **GIVEN** a meeting of a room that saves its chat whose server cannot store messages
+- **WHEN** a participant sends `bye` and leaves the meeting before storage is back
+- **THEN** the participants in the meeting saw `bye`, and a participant who joins later does not see it
+
+### Requirement: Messages still being saved reach those who join
+
+In a meeting whose `chat.history` is not `none`, while a message is unconfirmed, its sender's client SHALL send it, once, to each participant who starts holding `chatRead` in the meeting (joining, also after a reload or a full reconnection, or granted it), the 20 newest of a sender at most; it SHALL be shown once and, like loaded messages, raise no notice. A message stored after a newcomer's history loads but confirmed before its sender saw them MAY be missing for them until they reload. With `none`, no unconfirmed message SHALL be sent to a newcomer.
+
+#### Scenario: Joining while a message is being saved
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, whose server cannot store messages, where `alice` sent `pending` and stays
+- **WHEN** `carol`, holding `chatRead`, joins the meeting with the chat panel closed
+- **THEN** `carol`'s chat panel shows `pending`, with no notice and no unread count
+- **AND** once storage is back and `pending` is stored, `carol` still sees it once
+
+#### Scenario: Joining while a message is being saved, with none
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `none`, whose server cannot store messages, where `alice` sent `pending` and stays
+- **WHEN** `carol`, holding `chatRead`, joins the meeting
+- **THEN** `carol`'s chat panel does not show `pending`
+
+#### Scenario: More than 20 messages being saved
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, whose server cannot store messages, where `alice` sent `message-1` to `message-25` and stays
+- **WHEN** `carol`, holding `chatRead`, joins the meeting
+- **THEN** `carol`'s chat panel shows `message-6` to `message-25`, in order, and not `message-1` to `message-5`
+- **AND** once storage is back, all 25 are stored, and `carol` sees `message-1` to `message-5` after reloading the page and scrolling to the top
+
+#### Scenario: Reloading while a message is being saved
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, whose server cannot store messages, where `alice` sent `pending` and `bob`, a room member holding `chatRead`, received it
+- **WHEN** `bob` reloads the page and enters the meeting again
+- **THEN** `bob`'s chat panel shows `pending`, once
+
+#### Scenario: Granted chatRead while a message is being saved
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, whose server cannot store messages, where `alice` sent `pending` and `bob` has no `chatRead`
+- **WHEN** a room manager updates `bob`'s member with `chatRead` true
+- **THEN** `bob`'s chat panel shows `pending`, once
+
+### Requirement: Saving is invisible in the meeting
+
+What the server does to save a meeting's chat SHALL NOT show as a participant: it SHALL NOT appear in the participants panel or in `participantList`, count in `participantCount`, towards `maxParticipants` or as someone connected when `recordingStart` or `broadcastStart` checks the meeting has participants, emit `participantJoined` or `participantLeft` as a webhook or embedded event, or keep the meeting going once every participant has left.
+
+#### Scenario: Participants of a meeting that saves its chat
+
+- **GIVEN** a meeting of a room that saves its chat with two participants
+- **WHEN** an integrator calls `participantList` and `meetingGet`
+- **THEN** both list two participants
+- **AND** no `participantJoined` webhook or embedded event is emitted beyond those two participants
+
+#### Scenario: Recording with only the saver left
+
+- **GIVEN** a meeting of a room that saves its chat, with recording and live broadcast enabled and a broadcast destination saved, whose participants have all left, before it ends
+- **WHEN** an integrator calls `recordingStart` or `broadcastStart`
+- **THEN** the server answers `409`
+
+#### Scenario: Last free place
+
+- **GIVEN** a room that saves its chat with `maxParticipants` 2 and one participant in its meeting
+- **WHEN** a second participant joins
+- **THEN** they are admitted
+
+#### Scenario: Meeting ends as before
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** its last participant leaves
+- **THEN** the meeting ends after the same wait as in a room that does not save, and `meetingEnded` is emitted once
+- **AND** no `participantLeft` webhook is sent for anyone but the participants who were in it
+
+### Requirement: Saving is marked as an internal OpenVidu service
+
+The participant the server joins to save a meeting's chat SHALL be of kind agent, hidden, and carry the attribute `openvidu.internal: meet`, and a LiveKit room its own join creates SHALL carry `"openvidu.internal": "meet"` in its metadata from its creation, so that the OpenVidu analytics and the OpenVidu Dashboard leave both out.
+
+#### Scenario: Marked as an internal service
+
+- **GIVEN** a meeting of a room that saves its chat with one participant
+- **WHEN** LiveKit lists the participants of its room, the hidden ones included
+- **THEN** the participant the server joined to save the chat is of kind agent, hidden, and carries the attribute `openvidu.internal: meet`
+
+#### Scenario: Room created by the saver's join is marked
+
+- **GIVEN** a room that saves its chat whose meeting closes just before the server's participant joins it
+- **WHEN** that join creates a new LiveKit room
+- **THEN** the new room's metadata holds `"openvidu.internal": "meet"` from its creation and Meet never takes it for a meeting
+
+### Requirement: Saving with several replicas
+
+With several Meet replicas, each message of a meeting SHALL be stored once, whichever replicas handle the meeting. When the replica saving a meeting's chat stops, another replica SHALL take over while the meeting goes on, and the messages sent meanwhile SHALL be stored once their senders send them again.
+
+#### Scenario: Two replicas, one meeting
+
+- **GIVEN** two Meet replicas and a meeting of a room that saves its chat whose events reach both
+- **WHEN** a participant sends `hello`
+- **THEN** the room's history holds `hello` once
+
+#### Scenario: The saving replica stops
+
+- **GIVEN** two Meet replicas and a meeting of a room that saves its chat, saved through replica A
+- **WHEN** replica A stops and a participant who stays in the meeting sends `are you there`
+- **THEN** once its sender's client has sent it again to the replica that took over, a participant who joins sees `are you there` in the history, once
+
+#### Scenario: Replicas with different clocks
+
+- **GIVEN** two Meet replicas whose clocks differ by a minute and a meeting of a room that saves its chat whose saver moves from one to the other
+- **WHEN** a participant sends `one` before the move and `two` after it
+- **THEN** the history holds `one` before `two`
+
+#### Scenario: The only server restarts
+
+- **GIVEN** one Meet server and a meeting of a room that saves its chat
+- **WHEN** the server restarts and a participant who stays in the meeting sends `back`
+- **THEN** once its sender's client has sent it again to the restarted server, a participant who joins sees `back` in the history, once
+
+### Requirement: Reading the history needs chatRead
+
+The server SHALL serve a room's history only to a participant in its meeting (a join token of the room with `chatRead` whose identity is in the meeting) while the room saves its chat; other valid tokens SHALL get `403`, revoked ones such as a kicked participant's `401` (`meeting-moderation`). `maxItems` (20 by default, at most 100) and `nextPageToken` SHALL follow `roomList` (`422`, `400`), and the server SHALL answer `503` when the media server refuses the connection.
+
+#### Scenario: Without chatRead
+
+- **GIVEN** an identified guest with `chatRead` false in a meeting of a room that saves its chat
+- **WHEN** their client asks the server for the history
+- **THEN** the server answers `403`
+
+#### Scenario: Token of another room
+
+- **GIVEN** a room member token of room `B`
+- **WHEN** its holder asks the server for the history of room `A`
+- **THEN** the server answers `403`
+
+#### Scenario: Token that does not join
+
+- **GIVEN** a room member token of the room issued without `joinMeeting`, holding `chatRead`
+- **WHEN** its holder asks the server for the history
+- **THEN** the server answers `403`
+
+#### Scenario: Participant no longer in the meeting
+
+- **GIVEN** a participant who left the meeting of a room that saves its chat, holding the join token they joined with
+- **WHEN** they ask the server for the history with that token
+- **THEN** the server answers `403`
+
+#### Scenario: No meeting in progress
+
+- **GIVEN** a room that saves its chat with no meeting in progress, and a join token of it holding `chatRead`
+- **WHEN** its holder asks the server for the history
+- **THEN** the server answers `403`
+
+#### Scenario: Kicked participant
+
+- **GIVEN** a participant kicked from the meeting of a room that saves its chat
+- **WHEN** they ask the server for the history with the token they held
+- **THEN** the server answers `401`
+
+#### Scenario: Without a room member token
+
+- **WHEN** a client without a room member token asks the server for the history of a room
+- **THEN** the server answers `401`
+
+#### Scenario: Invalid page size
+
+- **GIVEN** a participant holding `chatRead` in a meeting of a room that saves its chat
+- **WHEN** their client asks the server for the history with `maxItems` 0
+- **THEN** the server answers `422`
+
+#### Scenario: Unknown page token
+
+- **GIVEN** a participant holding `chatRead` in a meeting of a room that saves its chat
+- **WHEN** their client asks the server for the history with a `nextPageToken` the server did not issue
+- **THEN** the server answers `400`
+
+#### Scenario: Media server unreachable
+
+- **GIVEN** a participant holding `chatRead` in a meeting of a room that saves its chat
+- **WHEN** their client asks the server for the history while the server cannot connect to the media server
+- **THEN** the server answers `503`
+
+#### Scenario: Room that does not save its chat
+
+- **GIVEN** a participant holding `chatRead` in a meeting of a room with `config.chat.persist` false
+- **WHEN** their client asks the server for the history
+- **THEN** the server answers with no messages
+
+### Requirement: Saved messages are deleted only with their room
+
+A room's stored messages SHALL stay after each of its meetings ends and SHALL be deleted together with the room, however it is deleted: `roomDelete`, `roomBulkDelete`, a deletion that waited for the meeting to end, or auto-deletion. Turning saving or chat off, turning encryption on, removing a member or deleting a user SHALL NOT delete or change them; while the room does not save its chat, the server SHALL serve none of them.
+
+#### Scenario: Room deleted
+
+- **GIVEN** a room that saves its chat whose meetings exchanged messages
+- **WHEN** the room is deleted with `roomDelete`
+- **THEN** no chat message of that room remains stored
+
+#### Scenario: Room deleted when its meeting ends
+
+- **GIVEN** a room deleted while its meeting was in progress, so the deletion waits for the meeting to end
+- **WHEN** the meeting ends
+- **THEN** the room and every chat message of it are deleted
+
+#### Scenario: Member removed during the meeting
+
+- **GIVEN** an identified guest `diego` who sent `see you` in a meeting of a room that saves its chat with `chat.history` `current_meeting`
+- **WHEN** a room manager removes `diego` from the room and a participant then joins the meeting
+- **THEN** the participant's chat panel shows `see you` labelled `diego` and "Former member"
+
+#### Scenario: Settings changed after a meeting
+
+- **GIVEN** a room that saves its chat whose meeting stored `hello`, sent by the user `ana`, and ended
+- **WHEN** its owner turns saving off and encryption on, and an administrator deletes `ana`
+- **THEN** `hello` stays stored with `ana` as its sender
+
+### Requirement: Chat saving toggle in the room wizard
+
+The console room wizard's Meeting step SHALL show a "Save the room's chat" toggle bound to `config.chat.persist`, nested under the chat toggle and disabled keeping its value while chat is off, and under it the question "People who join the meeting see" bound to `config.chat.history`, with the answers "No messages from before they joined" (`none`), "Messages from the current meeting" (`current_meeting`) and "Messages from all meetings" (`all_meetings`), disabled keeping its value while saving or chat is off. While end-to-end encryption is on, the saving toggle SHALL be disabled and off, the question disabled, and the restrictions the wizard lists for encryption SHALL say that chat messages are not saved; turning encryption off again, from any step of the wizard, SHALL restore the toggle's value.
+
+#### Scenario: Chat turned off disables the saving toggle
+
+- **GIVEN** a room manager creating a room in the wizard, with "Save the room's chat" on
+- **WHEN** they turn chat off in the Meeting step
+- **THEN** the saving toggle and the question are shown disabled, the toggle still on
+- **AND** turning chat on again enables both, the toggle still on
+
+#### Scenario: Defaults of a new room
+
+- **GIVEN** a room manager on the Meeting step of the wizard for a new room
+- **WHEN** they read the chat options
+- **THEN** "Save the room's chat" is on and "People who join the meeting see" answers "Messages from the current meeting"
+
+#### Scenario: Saving turned off disables the question
+
+- **GIVEN** a wizard with "Save the room's chat" on and "Messages from all meetings" chosen
+- **WHEN** the room manager turns saving off
+- **THEN** the question is disabled and keeps "Messages from all meetings"
+
+#### Scenario: Encryption turned on
+
+- **GIVEN** a wizard with "Save the room's chat" on
+- **WHEN** the room manager turns end-to-end encryption on
+- **THEN** the saving toggle is disabled and off and the question disabled
+- **AND** the listed restrictions say that chat messages are not saved
+
+#### Scenario: Encryption turned on and off again
+
+- **GIVEN** a wizard with "Save the room's chat" on
+- **WHEN** the room manager turns end-to-end encryption on and later off again
+- **THEN** the saving toggle is enabled and on again and the question enabled
+
+#### Scenario: Encryption turned off by allowing recording
+
+- **GIVEN** a wizard with "Save the room's chat" on and end-to-end encryption then turned on
+- **WHEN** the room manager allows recording in the Recording step
+- **THEN** encryption is off and "Save the room's chat" is enabled and on again
+
+#### Scenario: Encryption back on when recording is disallowed again
+
+- **GIVEN** a wizard with "Save the room's chat" on, end-to-end encryption turned on and then recording allowed
+- **WHEN** the room manager disallows recording again
+- **THEN** encryption is on and "Save the room's chat" is disabled and off
+
+#### Scenario: Editing a room keeps its settings
+
+- **GIVEN** a room with `config.chat.persist` false and `config.chat.history` `all_meetings`
+- **WHEN** its owner opens it in the wizard
+- **THEN** "Save the room's chat" is off and the question, disabled, answers "Messages from all meetings"
+
+### Requirement: What people who join see is a room setting
+
+In a meeting that saves its chat, `config.chat.history` SHALL decide which earlier messages a participant sees on joining, reloading, reconnecting or being granted `chatRead`: none (`none`), the current meeting's (`current_meeting`) or also earlier meetings' (`all_meetings`); messages are stored whatever its value. Default: `current_meeting` (`room-config`). A scenario that names no `chat.history` uses `current_meeting`.
+
+#### Scenario: Existing room keeps showing the current meeting
+
+- **GIVEN** a room created before `chat.history` existed, migrated, with saving turned on afterwards
+- **WHEN** `roomGetConfig` is called
+- **THEN** `chat.history` is `current_meeting`
+
+### Requirement: No earlier messages
+
+With `chat.history` `none`, the client SHALL load no history and no unconfirmed message SHALL be forwarded to it, so a participant sees only what they send and what the media server delivers to them in the meeting: nothing sent before they joined or reloaded, theirs included, or before a `chatRead` grant, and one sent during a connection loss only if delivered after it, never from the history. The server SHALL serve no history. The panel SHALL NOT say messages are removed when the meeting ends.
+
+#### Scenario: No earlier messages
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `none`, where `alice` sent `hello`
+- **WHEN** `carol`, holding `chatRead`, joins the meeting and opens the chat panel
+- **THEN** the panel does not show `hello`
+- **AND** a message `alice` sends afterwards appears in it
+
+#### Scenario: Connection lost for a while, with none
+
+- **GIVEN** a participant in a meeting of a room that saves its chat with `chat.history` `none`
+- **WHEN** their connection drops, `alice` sends `missed you` meanwhile, and their connection comes back
+- **THEN** their client does not load the history and their chat panel shows `missed you` at most once
+- **AND** `missed you` stays stored in the room's history
+
+#### Scenario: History asked for with none
+
+- **GIVEN** a participant holding `chatRead` in a meeting of a room that saves its chat with `chat.history` `none`, where `hello` was sent
+- **WHEN** a modified client of theirs asks the server for the history
+- **THEN** the server answers with no messages
+
+#### Scenario: Own messages are not shown again with none
+
+- **GIVEN** a participant who sent `hello` in a meeting of a room that saves its chat with `chat.history` `none`
+- **WHEN** they reload the page and enter the meeting again
+- **THEN** their chat panel does not show `hello`
+- **AND** `hello` stays stored in the room's history
+
+#### Scenario: chatRead granted with none
+
+- **GIVEN** a participant without `chatRead` in a meeting of a room that saves its chat with `chat.history` `none`, where `hello` was sent
+- **WHEN** a room manager updates the member with `chatRead` true
+- **THEN** the chat button appears and the chat panel does not show `hello`
+
+### Requirement: Meetings are separated by a dated divider
+
+With `chat.history` `all_meetings`, the chat panel SHALL show above the messages of each meeting a centered line divider labelled "Today", "Yesterday" or "Meeting of" and the meeting's start date in the interface language; when two meetings shown started on the same day, their dividers SHALL add each one's start time. The current meeting SHALL have its divider when the messages of an earlier meeting are shown above it.
+
+#### Scenario: Two meetings on different days
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose meeting of 11 November exchanged `hello`, and a meeting today where `hi` was sent
+- **WHEN** a participant joins today's meeting and scrolls up
+- **THEN** `hello` is under a divider reading "Meeting of Nov 11" and `hi` under a divider reading "Today"
+
+#### Scenario: Two meetings on the same day
+
+- **GIVEN** a room with `chat.history` `all_meetings` whose meeting earlier today, started at 10:00, exchanged `hello`, and a meeting started at 16:30 today where `hi` was sent
+- **WHEN** a participant joins the second meeting
+- **THEN** `hello` is under a divider reading "Today" with 10:00 and `hi` under a divider reading "Today" with 16:30
+
+#### Scenario: Only the current meeting shown
+
+- **GIVEN** a meeting of a room with `chat.history` `current_meeting` where `hi` was sent
+- **WHEN** a participant joins it
+- **THEN** the chat panel shows `hi` and no divider
+
+### Requirement: Values of the history setting
+
+`config.chat.history` SHALL be one of `none`, `current_meeting` or `all_meetings`, answered with `422` naming `chat.history` otherwise, at creation and on update, and SHALL keep its value when an update omits it, also while saving or chat is off.
+
+#### Scenario: Unknown value on update
+
+- **WHEN** `roomUpdateConfig` is called with `config` `{ "chat": { "enabled": true, "history": "forever" } }`
+- **THEN** the server answers `422` naming `chat.history` and the stored config is unchanged
+
+#### Scenario: Saving turned off keeps the history setting
+
+- **GIVEN** a room with `chat.persist` `true` and `chat.history` `all_meetings`
+- **WHEN** `roomUpdateConfig` is called with `config` `{ "chat": { "enabled": true, "persist": false } }`
+- **THEN** `chat.history` stays `all_meetings`
+
+### Requirement: The chat panel says whether messages are saved
+
+Above the messages, the chat panel SHALL say "Messages in this room will be saved" in a meeting of a room that saves its chat, whatever its `chat.history`, and "Messages are removed when the meeting ends" in a meeting of a room that does not. An encrypted meeting SHALL show the notice of `Chat in encrypted meetings` instead.
+
+#### Scenario: Room that saves its chat
+
+- **GIVEN** a meeting of a room with `config.chat.persist` true and `chat.history` `none`
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "Messages in this room will be saved"
+- **AND** it does not say that messages are removed when the meeting ends
+
+#### Scenario: Room that does not save its chat
+
+- **GIVEN** a meeting of a room with `config.chat.persist` false
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "Messages are removed when the meeting ends"
+
+### Requirement: Loading earlier messages is shown
+
+While the chat panel loads a page of earlier messages, it SHALL show "Loading earlier messages" above the messages already shown, and SHALL remove it once the page is shown or cannot be loaded.
+
+#### Scenario: Scrolling up into the history
+
+- **GIVEN** a meeting of a room that saves its chat with more than 20 saved messages, whose server answers the next page slowly
+- **WHEN** a participant scrolls to the top of the chat panel
+- **THEN** "Loading earlier messages" shows at the top of the list
+- **AND** it disappears when the earlier messages are shown
+
+#### Scenario: Earlier messages cannot be loaded
+
+- **GIVEN** a meeting of a room that saves its chat with more than 20 saved messages, whose server fails the next page
+- **WHEN** a participant scrolls to the top of the chat panel
+- **THEN** "Loading earlier messages" disappears and no error is shown
+
+### Requirement: Empty chat panel
+
+In a meeting of a room that saves its chat, a chat panel with no message to show, once its history has loaded or could not be loaded, SHALL say "No messages yet" and, unless `chat.history` is `none`, SHALL add "What is written here will be seen by people who join later".
+
+#### Scenario: Empty panel of a room that saves its chat
+
+- **GIVEN** a meeting of a room that saves its chat, with `chat.history` `current_meeting`, where nothing was sent
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "No messages yet" and "What is written here will be seen by people who join later"
+
+#### Scenario: Empty panel with no earlier messages
+
+- **GIVEN** a meeting of a room that saves its chat, with `chat.history` `none`, where nothing was sent
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "No messages yet" and nothing about who will see what is written
+
+### Requirement: New messages while reading earlier ones
+
+With the chat panel open and scrolled to its end, a new message SHALL keep the list at its end. Scrolled up, a message from another participant SHALL NOT move the list: a button SHALL count the messages received since, and using it, or scrolling to the end, SHALL show the newest message and remove the button. A message the participant sends SHALL scroll to the end.
+
+#### Scenario: Scrolled up when a message arrives
+
+- **GIVEN** a participant with the chat panel open, scrolled up to an earlier message
+- **WHEN** another participant sends two messages
+- **THEN** the list stays where the participant scrolled and a button reads "2 new messages"
+- **AND** using the button shows the newest message and removes the button
+
+#### Scenario: At the end when a message arrives
+
+- **GIVEN** a participant with the chat panel open at the newest message
+- **WHEN** another participant sends a message
+- **THEN** the list shows that message and no button appears
+
+#### Scenario: Sending while scrolled up
+
+- **GIVEN** a participant with the chat panel open, scrolled up to an earlier message
+- **WHEN** they send `hello`
+- **THEN** the list scrolls to show `hello`
+
+### Requirement: Chat panel on a phone
+
+In a meeting 790 px wide or narrower, the chat panel SHALL take the full width above the meeting toolbar and offer a back arrow, in place of the close button, that closes it and returns to the meeting.
+
+#### Scenario: Opening the chat on a phone
+
+- **GIVEN** a participant in a meeting 390 px wide
+- **WHEN** they open the chat panel
+- **THEN** the panel takes the full width with a back arrow in its header
+- **AND** using the back arrow closes the panel and shows the meeting
+
+### Requirement: System messages through the REST API
+
+`POST /api/v1/meetings/{roomId}/chat/messages` (`chatSendMessage`) SHALL send the trimmed `text` to the room's meeting as a new system message (`participant.type` `system`) and answer 201 with it. With only the API key accepted (401 otherwise), it SHALL answer 404 without the room or a meeting, 409 with chat disabled, 422 for a blank `text` or one over 500 characters, 503 with the media server unreachable and 500 when a saving room cannot store it, delivering nothing.
+
+#### Scenario: System message in a meeting
+
+- **GIVEN** a meeting with two participants holding `chatRead` and one without it
+- **WHEN** the integrator calls `chatSendMessage` with the API key and `text` `The session ends in 5 minutes`
+- **THEN** the request answers 201 with the message, whose `participant.type` is `system`
+- **AND** the two participants holding `chatRead` receive it and the third does not
+
+#### Scenario: Stored in a room that saves its chat
+
+- **GIVEN** a meeting of a room that saves its chat, with `chat.history` `current_meeting`
+- **WHEN** the integrator sends a system message and a participant joins afterwards
+- **THEN** the participant who joins finds the system message in the chat panel
+
+#### Scenario: Not stored in a room that does not save
+
+- **GIVEN** a meeting of a room with `config.chat.persist` false
+- **WHEN** the integrator sends a system message and a participant joins afterwards
+- **THEN** the participants in the meeting receive it and the participant who joins does not see it
+
+#### Scenario: Encrypted meeting
+
+- **GIVEN** a meeting of a room with end-to-end encryption enabled
+- **WHEN** the integrator sends a system message
+- **THEN** the participants holding `chatRead` receive it and nothing is stored
+
+#### Scenario: No meeting running
+
+- **GIVEN** an existing room without a meeting running
+- **WHEN** the integrator calls `chatSendMessage` for it
+- **THEN** the request answers 404 and nothing is kept for a later meeting
+
+#### Scenario: Chat disabled
+
+- **GIVEN** a meeting of a room whose chat is disabled
+- **WHEN** the integrator calls `chatSendMessage` for it
+- **THEN** the request answers 409 and nobody receives anything
+
+#### Scenario: Invalid text
+
+- **WHEN** the integrator calls `chatSendMessage` with a blank `text`, or one of 501 characters
+- **THEN** the request answers 422 and nobody receives anything
+
+#### Scenario: Without the API key
+
+- **WHEN** a client calls `chatSendMessage` with a room member token holding `chatWrite`, or without any credential
+- **THEN** the request answers 401
+
+#### Scenario: Storage unavailable
+
+- **GIVEN** a meeting of a room that saves its chat whose storage is unavailable
+- **WHEN** the integrator calls `chatSendMessage`
+- **THEN** the request answers 500 and nobody receives the message
+
+#### Scenario: Media server unreachable
+
+- **GIVEN** a room whose media server refuses the connection
+- **WHEN** the integrator calls `chatSendMessage` for it
+- **THEN** the request answers 503
+
+#### Scenario: Each call is a new message
+
+- **WHEN** the integrator calls `chatSendMessage` twice with the same `text`
+- **THEN** participants receive two messages with different `messageId`
+
+#### Scenario: Two replicas
+
+- **GIVEN** two Meet replicas sharing MongoDB and Redis, a meeting of a room that saves its chat, and its saving held by the first replica
+- **WHEN** the integrator's request reaches the second replica
+- **THEN** the message is stored once and every participant holding `chatRead` receives it once
+
+### Requirement: Who receives a system message and how it shows
+
+A system message SHALL reach live every participant holding `chatRead`, in any room, and nobody else, and SHALL be stored, before it is delivered, only when the room saves its chat. The chat panel SHALL show it as a centred line with its text, its links and its time, without a sender name or label, also when it comes from the history. For `New messages while reading earlier ones` it SHALL count as a message from another participant.
+
+#### Scenario: System message received
+
+- **GIVEN** a participant with the chat panel open
+- **WHEN** the integrator sends the system message `Recording will start shortly`
+- **THEN** the panel shows it as a centred notice with its time and no sender name
+
+#### Scenario: Nobody holds chatRead
+
+- **GIVEN** a meeting whose participants all lack `chatRead`
+- **WHEN** the integrator calls `chatSendMessage`
+- **THEN** the request answers 201 and no participant receives the message
+
+#### Scenario: Scrolled up when a system message arrives
+
+- **GIVEN** a participant with the chat panel open, scrolled up to an earlier message
+- **WHEN** the integrator sends a system message
+- **THEN** the list stays where the participant scrolled and a button reads "1 new message"
+
+#### Scenario: System message from the history
+
+- **GIVEN** a meeting of a room that saves its chat where a system message was sent
+- **WHEN** a participant reloads the page and opens the chat panel
+- **THEN** the system message is shown as the same centred notice, in its place among the other messages
+
+### Requirement: System messages raise a notification with a preview
+
+While the chat panel is closed, a system message SHALL raise, in the bottom-right corner of the meeting, a notification titled "Notice" that previews its text, cut with an ellipsis after two lines, with an action that opens the chat; it SHALL play the sound and add to the unread count as a participant's message does (`New-message notice`). A newer message SHALL replace the notification on screen. System messages that are not new messages in the sense of `New-message notice` SHALL raise none.
+
+#### Scenario: Panel closed
+
+- **GIVEN** a participant with the chat panel closed
+- **WHEN** the integrator sends the system message `The session ends in 5 minutes`
+- **THEN** a notification titled "Notice" shows `The session ends in 5 minutes` in the bottom-right corner of the meeting
+- **AND** the chat button's unread count goes up by one
+- **AND** using the notification opens the chat panel showing the message
+
+#### Scenario: Long text
+
+- **GIVEN** a participant with the chat panel closed
+- **WHEN** the integrator sends a system message of 500 characters
+- **THEN** the notification shows its first two lines ending in an ellipsis
+
+#### Scenario: Panel open
+
+- **GIVEN** a participant with the chat panel open
+- **WHEN** the integrator sends a system message
+- **THEN** no notification is raised and the message shows in the panel
+
+#### Scenario: Loaded from the history
+
+- **GIVEN** a meeting of a room that saves its chat where a system message was sent
+- **WHEN** a participant joins with the chat panel closed
+- **THEN** no notification is raised for it
+
+### Requirement: chatMessageReceived webhook
+
+The server SHALL send the `chatMessageReceived` webhook at most once for every message it stores, participants' and system ones, carrying the message (see the OpenAPI), once it is stored. A message a browser sends again SHALL NOT send it twice. Messages that are not stored (a room that does not save its chat, an encrypted meeting) SHALL send no webhook.
+
+#### Scenario: Participant's message saved
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room that saves its chat
+- **WHEN** a participant sends `hello`
+- **THEN** one `chatMessageReceived` webhook is delivered whose `data` is the message, with its `roomId`, `meetingId`, `messageId`, `text` and the sender under `participant`
+
+#### Scenario: System message saved
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room that saves its chat
+- **WHEN** the integrator sends a system message
+- **THEN** one `chatMessageReceived` webhook is delivered whose `data.participant.type` is `system`
+
+#### Scenario: Message sent again
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a sender's browser sends the same message again because its confirmation did not arrive
+- **THEN** exactly one `chatMessageReceived` webhook is delivered for it
+
+#### Scenario: Room that does not save
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room with `config.chat.persist` false
+- **WHEN** a participant sends a message and the integrator sends a system message
+- **THEN** no `chatMessageReceived` webhook is delivered
+
+### Requirement: chatMessageReceived embedded event
+
+The embedded element SHALL dispatch `chatMessageReceived`, with the message as payload, to a participant holding `chatRead` for every new message of the meeting in any room with chat: others' messages as they arrive, their own when sent, and system messages. `sendDate` SHALL be the time their browser received or sent it, in every room. Messages that are not new in the sense of `New-message notice` SHALL NOT be dispatched.
+
+#### Scenario: Message from another participant
+
+- **GIVEN** two embedded participants holding `chatRead` in a meeting
+- **WHEN** one of them sends `hello`
+- **THEN** both hosts receive `chatMessageReceived` with `text` `hello` and the sender under `participant`
+
+#### Scenario: System message
+
+- **GIVEN** an embedded participant holding `chatRead` in a meeting
+- **WHEN** the integrator sends a system message
+- **THEN** the host receives `chatMessageReceived` whose `participant.type` is `system`
+
+#### Scenario: Encrypted meeting
+
+- **GIVEN** two embedded participants with the same key in an encrypted meeting
+- **WHEN** one of them sends a message
+- **THEN** both hosts receive `chatMessageReceived` with the message's text
+
+#### Scenario: Without chatRead
+
+- **GIVEN** an embedded participant without `chatRead`
+- **WHEN** another participant sends a message
+- **THEN** the host receives no `chatMessageReceived`
+
+#### Scenario: History is not replayed
+
+- **GIVEN** a meeting of a room that saves its chat where messages were sent
+- **WHEN** an embedded participant joins and the panel loads them
+- **THEN** the host receives no `chatMessageReceived` for them
+
+### Requirement: chatSendMessage command
+
+The embedded command `chatSendMessage(message)` SHALL send `message.text` to the meeting's chat as the local participant, exactly as if they typed it, gated by `chatWrite` (execution rules in `embedded-api`). A blank text or one longer than 500 characters SHALL be rejected with a console warning, and so SHALL the command in a room whose chat is disabled or for a participant without `chatRead`.
+
+#### Scenario: Host sends a message
+
+- **GIVEN** an embedded participant holding `chatWrite` who has joined the meeting
+- **WHEN** the host calls `chatSendMessage({ text: 'hello' })`
+- **THEN** every participant holding `chatRead` sees `hello` from that participant
+- **AND** the host receives `chatMessageReceived` for it
+
+#### Scenario: Command without the permission
+
+- **GIVEN** an embedded participant without `chatWrite`
+- **WHEN** the host calls `chatSendMessage({ text: 'hello' })`
+- **THEN** the command is rejected and nobody receives a message
+
+#### Scenario: Text too long
+
+- **GIVEN** an embedded participant holding `chatWrite`
+- **WHEN** the host calls `chatSendMessage` with a text of 501 characters
+- **THEN** the command is rejected with a console warning and nobody receives a message

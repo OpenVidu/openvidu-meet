@@ -306,6 +306,57 @@ broadcastEnded:
             '200':
                 $ref: ./responses/success/webhook-success.yaml
 
+chatMessageReceived:
+    post:
+        summary: Chat message received
+        description: |
+            Triggered at most once for every chat message the server stores, whoever sent it: a participant or the
+            [`chatSendMessage`](#/operations/chatSendMessage) REST operation (`participant.type` `system`). It is sent
+            once the message is stored, and not again when a participant's browser sends it again.
+
+            > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
+            > meeting started) stores messages, so a room that does not save sends no webhook. Only the general
+            > chat (`channel` `all`) sends it. The delivery is not retried if the server stops between storing the
+            > message and sending it.
+            >
+            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, with the `sendDate` the
+            > server stored it at. `messageId` ties it to the `chatMessageReceived` embedded event.
+        operationId: chatMessageReceivedWebhook
+        parameters:
+            - $ref: ./parameters/x-timestamp.yaml
+            - $ref: ./parameters/x-signature.yaml
+        requestBody:
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        allOf:
+                            - $ref: ./schemas/webhook-base-event.yaml
+                            - properties:
+                                  event:
+                                      example: chatMessageReceived
+                                  data:
+                                      $ref: ../meetings/schemas/meet-chat-message.yaml
+                    example:
+                        creationDate: 1620000060000
+                        event: chatMessageReceived
+                        data:
+                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            roomId: 'room-123'
+                            meetingId: 'RM_a1B2c3D4e5F6'
+                            channel: all
+                            sendDate: 1620000060000
+                            meetingStartDate: 1619999000000
+                            text: 'Hello everyone'
+                            participant:
+                                identity: 'alice_smith'
+                                name: 'Alice Smith'
+                                type: user
+        responses:
+            '200':
+                $ref: ./responses/success/webhook-success.yaml
+
 meetingStarted:
     post:
         summary: Meeting started

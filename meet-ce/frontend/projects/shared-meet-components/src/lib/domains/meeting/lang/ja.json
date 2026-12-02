@@ -81,13 +81,29 @@
 		"CHAT": {
 			"TITLE": "チャット",
 			"YOU": "あなた",
-			"SUBTITLE": "メッセージは会議終了時に削除されます",
-			"PLACEHOLDER": "メッセージを送信...",
+			"NOT_SAVED": "メッセージは会議終了時に削除されます",
+			"ANONYMOUS": "匿名",
+			"FORMER_MEMBER": "元メンバー",
+			"TODAY": "今日",
+			"YESTERDAY": "昨日",
+			"PLACEHOLDER": "メッセージを送信",
 			"SEND": "送信する",
-			"WRITE_DISABLED": "メッセージを送信する権限がありません",
+			"WRITE_DISABLED": "チャットは読めますが、このルームではメッセージを送信する権限がありません。",
 			"MESSAGE_SENT_NOTIFICATION": "{name} メッセージを送信しました",
 			"OPEN_CHAT": "開く",
-			"ENCRYPTION_KEY_MISMATCH": "異なる暗号化キーで接続している参加者がいます。彼らからのメッセージは受信できません。"
+			"SAVED": "このルームのメッセージは保存されます",
+			"ENCRYPTED_TITLE": "エンドツーエンド暗号化。",
+			"ENCRYPTED_BODY": "この会議の参加者だけがこれらのメッセージを読めます。会議終了時に保存されません。",
+			"LOADING_EARLIER": "以前のメッセージを読み込み中",
+			"EMPTY": "まだメッセージはありません",
+			"EMPTY_HINT": "ここに書いた内容は、後から参加する人にも表示されます。",
+			"NEW_MESSAGES": "{count, plural, other {新着メッセージ # 件}}",
+			"SEND_HINT": "Enter キーで送信",
+			"NOTICE": "チャットのお知らせ",
+			"SYSTEM_MESSAGE_TITLE": "お知らせ",
+			"DIFFERENT_KEY": "別の暗号化キーで参加した人がいます。その人のメッセージは受信できず、あなたのメッセージも相手には表示されません。",
+			"MEETING_OF": "{date}の会議",
+			"BACK": "会議に戻る"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"

@@ -81,13 +81,29 @@
 		"CHAT": {
 			"TITLE": "Chat",
 			"YOU": "Jij",
-			"SUBTITLE": "Berichten worden aan het einde van de meeting verwijderd",
-			"PLACEHOLDER": "Stuur een bericht ...",
+			"NOT_SAVED": "Berichten worden verwijderd wanneer de meeting eindigt",
+			"ANONYMOUS": "Anoniem",
+			"FORMER_MEMBER": "Voormalig lid",
+			"TODAY": "Vandaag",
+			"YESTERDAY": "Gisteren",
+			"PLACEHOLDER": "Stuur een bericht",
 			"SEND": "Versturen",
-			"WRITE_DISABLED": "U hebt geen toestemming om berichten te versturen",
+			"WRITE_DISABLED": "U kunt de chat lezen, maar u mag in deze ruimte geen berichten versturen.",
 			"MESSAGE_SENT_NOTIFICATION": "{name} bericht verzonden",
 			"OPEN_CHAT": "OPENEN",
-			"ENCRYPTION_KEY_MISMATCH": "Er zijn deelnemers verbonden met een andere versleutelingssleutel. U ontvangt hun berichten niet."
+			"SAVED": "Berichten in deze ruimte worden opgeslagen",
+			"ENCRYPTED_TITLE": "End-to-end versleuteld.",
+			"ENCRYPTED_BODY": "Alleen mensen in deze meeting kunnen deze berichten lezen. Ze worden niet opgeslagen wanneer de meeting eindigt.",
+			"LOADING_EARLIER": "Eerdere berichten laden",
+			"EMPTY": "Nog geen berichten",
+			"EMPTY_HINT": "Wat hier wordt geschreven, wordt gezien door mensen die later deelnemen.",
+			"NEW_MESSAGES": "{count, plural, one {# nieuw bericht} other {# nieuwe berichten}}",
+			"SEND_HINT": "Druk op Enter om te versturen",
+			"NOTICE": "Chatmelding",
+			"SYSTEM_MESSAGE_TITLE": "Melding",
+			"DIFFERENT_KEY": "Iemand is deelgenomen met een andere versleutelingssleutel. U ontvangt zijn berichten niet en hij ziet de uwe niet.",
+			"MEETING_OF": "Meeting van {date}",
+			"BACK": "Terug naar de meeting"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"

@@ -39,6 +39,7 @@ properties:
                 - broadcastStarted
                 - broadcastUpdated
                 - broadcastEnded
+                - chatMessageReceived
         example: ['participantJoined', 'participantLeft']
     roomId:
         type: string

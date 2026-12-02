@@ -1,6 +1,7 @@
 import { FormControl, FormGroup } from '@angular/forms';
 import {
 	MeetBroadcastDestination,
+	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingLayout,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -43,6 +44,8 @@ export const MAX_DURATION_MINUTES_LIMIT = 1_440;
 
 export interface MeetingConfigFormValue {
 	chatEnabled: boolean;
+	chatPersistEnabled: boolean;
+	chatHistory: MeetChatHistory;
 	virtualBackgroundEnabled: boolean;
 	e2eeEnabled: boolean;
 	captionsEnabled: boolean;
@@ -57,6 +60,8 @@ export interface MeetingConfigFormValue {
 
 export type MeetingConfigFormGroup = FormGroup<{
 	chatEnabled: FormControl<boolean>;
+	chatPersistEnabled: FormControl<boolean>;
+	chatHistory: FormControl<MeetChatHistory>;
 	virtualBackgroundEnabled: FormControl<boolean>;
 	e2eeEnabled: FormControl<boolean>;
 	captionsEnabled: FormControl<boolean>;

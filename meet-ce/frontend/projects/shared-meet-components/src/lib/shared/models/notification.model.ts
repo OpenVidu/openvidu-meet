@@ -45,8 +45,10 @@ export type NotificationTone = 'alert' | 'warning' | 'neutral';
  *   stays empty while it is on screen.
  * - `pinned`: the one an `ov-notifications` outlet places in the layout, for a screen with somewhere
  *   of its own for them. A screen that hosts no outlet shows nothing.
+ * - `bottom-corner`: the one an outlet places in the bottom-right corner of the layout, above whatever
+ *   the screen keeps along its bottom edge. A screen that hosts no outlet shows nothing.
  */
-export type NotificationPlacement = 'corner' | 'pinned';
+export type NotificationPlacement = 'corner' | 'pinned' | 'bottom-corner';
 
 /** Who a notification is about, shown as an avatar. */
 export interface NotificationAvatar {
@@ -75,6 +77,8 @@ export interface NotificationOptions {
 	/** Omit for a one-liner, where the message says it all. */
 	title?: NotificationText;
 	message: NotificationText;
+	/** Cuts the message with an ellipsis after two lines, for text of any length that is only previewed. */
+	preview?: boolean;
 	/** Something the reader can do about it, offered as a button. Running it takes the notification away. */
 	action?: NotificationAction;
 	/** A second answer, the lesser one, offered before {@link action}. */

@@ -305,6 +305,32 @@ export interface MeetChatConfig {
 	 * from every participant, whatever their `chatRead` and `chatWrite` permissions.
 	 */
 	enabled: boolean;
+	/**
+	 * Whether the server saves the chat messages of the room's meetings. What a participant who joins
+	 * sees of them is set by `history`. Defaults to `true` in a new room and is `false` in rooms
+	 * created before this setting existed. End-to-end encryption forces it to `false`: an encrypted
+	 * room never saves its chat.
+	 */
+	persist: boolean;
+	/**
+	 * Which saved messages a participant sees on joining, reloading, reconnecting or being granted
+	 * `chatRead`. Only applies while `persist` is on; messages are saved whatever its value.
+	 * Defaults to `current_meeting`. A change applies from the next meeting.
+	 * See {@link MeetChatHistory}.
+	 */
+	history: MeetChatHistory;
+}
+
+/**
+ * Which saved chat messages a participant who joins a meeting sees.
+ */
+export enum MeetChatHistory {
+	/** No earlier message: only what is sent while they are in the meeting, as in a room that does not save its chat. */
+	NONE = 'none',
+	/** The messages of the meeting in progress. */
+	CURRENT_MEETING = 'current_meeting',
+	/** The messages of the meeting in progress and of the room's earlier meetings. */
+	ALL_MEETINGS = 'all_meetings'
 }
 
 /**

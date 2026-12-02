@@ -139,7 +139,7 @@
 	justify-content: center;
 	width: 40px;
 	height: 40px;
-	border-radius: var(--ov-surface-radius);
+	border-radius: var(--ov-panel-avatar-radius, var(--ov-surface-radius));
 	color: var(--ov-text-primary-color);
 	font-weight: 500;
 	position: relative;

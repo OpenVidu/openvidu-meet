@@ -1,0 +1,35 @@
+# Tasks
+
+`chat-history` is archived before this change, which modifies requirements it adds.
+
+## 1. Typings (main session)
+
+- [x] 1.1 Add the enum `MeetChatHistory` (`NONE = 'none'`, `CURRENT_MEETING = 'current_meeting'`, `ALL_MEETINGS = 'all_meetings'`) and `history: MeetChatHistory` to `MeetChatConfig` in `meet-ce/typings/src/database/room-config.ts`, optional in `MeetChatConfigOptions` (`meet-ce/typings/src/request/room-request.ts`, whose TSDoc names it next to `persist`), with TSDoc stating what a participant who joins sees with each value and that it only matters while `persist` is on; add an exported `MeetChatHistoryMessage` in `chat-message.entity.ts` (a `MeetChatMessage` whose participant may carry `formerMember?: true`, TSDoc "the sender no longer has access to the room"), used by the internal response only
+
+## 2. Backend: setting, migration and history
+
+- [x] 2.1 Extend the shared chat zod schema with optional `chat.history` (the enum, `422` naming `chat.history` for another value, at creation and on update), filled with `current_meeting` at creation when the `chat` object omits it, as `persist` is, and in the default `config` of `roomCreate`; unit tests for the default, a partial `chat` object, an unknown value and an update that omits it
+- [x] 2.2 Add `history` (String, enum of `MeetChatHistory`, required) to the chat sub-schema of `models/mongoose-schemas/room.schema.ts`; bump `ROOM_SCHEMA_VERSION` to 12 with a migration step of its own setting `chat.history: current_meeting` on rooms at 11, refresh `MIGRATION_REV`; migration unit test; refresh the room fixtures and helpers that build a full config
+- [x] 2.3 Document `chat.history` in `meet-ce/backend/openapi/rooms/schemas/meet-room-config.yaml` (and the request and response examples that list the chat object); update `chatListMessages` in `meet-ce/backend/openapi/meetings/internal/meetings.yaml` (with `all_meetings` the pages continue into earlier meetings; with `none` the page is empty) and add `participant.formerMember` to `meetings/internal/schemas/meet-chat-message.yaml` with an example in `responses/success/list-chat-messages.yaml`; reword the `persist` description of `meet-room-config.yaml` so what a participant who joins sees is left to `history`; run the OpenAPI lint
+- [x] 2.4 Add the index `{ roomId: 1, sendDate: 1, _id: 1 }` to the chat message schema and `ChatMessageRepository.findByRoom(roomId, page)`, newest first by `sendDate` then `_id`; a `MeetRoomHelper` accessor for the history value of the meeting's metadata; the accessor returns `current_meeting` when the metadata carries no history value (a meeting started before the upgrade)
+- [x] 2.5 In `ChatHistoryService.listMessages`, serve an empty page with `none`, the current meeting's with `current_meeting` and the room's with `all_meetings`; mark `participant.formerMember` per page as the design says (two queries per page, the room's `owner` and `access.user.enabled` read once), never for a sender whose identity is a member's `memberId`, the owner, an administrator, a user while user access is on, anonymous or system senders; unit tests for each value and each former-member case of the design, including a logged-in user on a guest's personal link
+- [x] 2.6 Integration tests on a `./meet.sh stack`: "History asked for with none", "Unknown value on update", "Saving turned off keeps the history setting", "User entering through the room's user access", "Member removed during the meeting" (now labelled), "Earlier meeting shown" and "Scrolling into an earlier meeting" (pages across two meetings, in order, and the page token continuing), "Removed member", "Deleted user account", "Owner is never a former member", "Existing room keeps showing the current meeting", "Unknown history value" and the room-config defaults scenarios
+
+## 3. Frontend: meeting panel
+
+- [x] 3.1 Read the meeting's history value in `room-metadata.utils.ts` (`current_meeting` when the metadata has none); in `ChatService`, with `none` behave as in a meeting that does not save (no history read on joining, reloading, reconnecting or a `chatRead` grant, no unconfirmed message forwarded to newcomers) while still sending each message to the saver until it is confirmed, with no connection gap (messages after a reconnection notify) and without the "removed at the end of the meeting" text; with `all_meetings` keep loading pages across meetings; unit tests for each value
+- [x] 3.2 In the chat panel, a centered date chip before the first message of each shown meeting ("Today", "Yesterday" or the localized date, the year only when not the current one, the start time added when two shown meetings started the same day), the current meeting's only when an earlier meeting is above it; the "Former member" chip for `participant.formerMember`; translations in every language file; Karma tests for the chips and the label
+- [x] 3.3 E2E (`spa`) in the existing chat spec: "No earlier messages", "Connection lost for a while, with none" (asserts that no history request is made and that the message shows at most once, never that it is absent), "Own messages are not shown again with none", "chatRead granted with none", "Earlier meeting shown", "Two meetings on different days" (the earlier meeting's start date set by the test in the history response the browser receives, not waited for; the serving of earlier meetings is covered by the integration tests of 2.6), "Removed member", "Member back in a later meeting" and "Joining while a message is being saved, with none"
+
+## 4. Frontend: room wizard
+
+- [x] 4.1 Add the question "People who join the meeting see" to the wizard's Meeting step, nested under "Save the room's chat", with its three answers bound to `config.chat.history`, disabled keeping its value while saving or chat is off or encryption is on; the wizard state carries it like `persist`, `current_meeting` for a new room (`wizard-state.service.ts`), and `saveFormData` of `meeting-config.component.ts` adds `history` to the chat object it builds; Karma tests for the disabling rules
+- [x] 4.2 Console e2e for "Defaults of a new room", "Saving turned off disables the question" and "Editing a room keeps its settings"
+
+## 5. Release surfaces
+
+- [x] 5.1 `CHANGELOG.md`: no new line, since it is the same unreleased feature (`.claude/rules/changelog.md`); of the two "Saved chat" entries of 3.11.0, the Integration one names `config.chat.history` and the UI one says what people who join see (no earlier messages, the current meeting or also earlier meetings) and the "Former member" label
+- [x] 5.2 openvidu.io `docs/meet/features/meetings/configuration.md` on `next`: the "People who join the meeting see" setting, its answers and its default
+- [x] 5.3 openvidu.io `docs/meet/features/rooms/management.md`: messages of a removed member stay, labelled "Former member"
+- [x] 5.4 Regenerate the REST API reference with `./meet.sh build-rest-api-doc <openvidu.io>/docs/meet/embedded/reference/api.html`
+- [x] 5.5 Update the `meeting-chat` Purpose at archive time (surface: `chat.history`) and archive after `chat-history`

@@ -13,6 +13,7 @@ $side-panel-width: 380px;
 }
 #meeting-stage {
 	--ov-status-rail-height: 44px;
+	--ov-toolbar-height: 70px;
 
 	// Breathing room on either side of the video grid. The layout engine sizes itself from the
 	// container's box and ignores its padding, so this has to narrow the box, not pad it.
@@ -36,11 +37,18 @@ $side-panel-width: 380px;
 	pointer-events: none;
 
 	// Sized like the floating corner stack it stands in for: as wide as its longest notification.
-	&.corner {
+	&.corner,
+	&.bottom-corner {
 		left: auto;
 		right: calc(16px + var(--ov-open-side-panel-width, 0px));
 		width: max-content;
 		max-width: min(360px, calc(100% - 32px - var(--ov-open-side-panel-width, 0px)));
+	}
+
+	// The bottom-right corner of the meeting, above the toolbar.
+	&.bottom-corner {
+		top: auto;
+		bottom: calc(var(--ov-toolbar-height) + 16px);
 	}
 }
 
@@ -50,7 +58,7 @@ $side-panel-width: 380px;
 }
 
 // One open over the meeting covers it whole, so the notifications drop below its header.
-#meeting-stage:has(.sidenav-menu.mat-drawer-over.mat-drawer-opened) .notice-layer {
+#meeting-stage:has(.sidenav-menu.mat-drawer-over.mat-drawer-opened) .notice-layer:not(.bottom-corner) {
 	top: calc(var(--ov-status-rail-height) + 72px);
 }
 
@@ -177,7 +185,7 @@ $side-panel-width: 380px;
 #toolbar-container {
 	background-color: var(--ov-background-color);
 	width: 100%;
-	height: 70px;
+	height: var(--ov-toolbar-height);
 }
 
 @media only screen and (max-width: 790px) {

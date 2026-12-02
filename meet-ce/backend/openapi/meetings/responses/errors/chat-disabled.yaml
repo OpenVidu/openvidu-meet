@@ -1,0 +1,8 @@
+description: The chat of the room is disabled
+content:
+    application/json:
+        schema:
+            $ref: '../../../shared/schemas/error.yaml'
+        example:
+            error: 'Chat Error'
+            message: "Chat is disabled for room 'room-123'"

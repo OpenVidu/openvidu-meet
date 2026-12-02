@@ -1,0 +1,15 @@
+description: The system message that was sent
+content:
+    application/json:
+        schema:
+            $ref: '../../schemas/meet-chat-message.yaml'
+        example:
+            messageId: 'c3a1f5d8-7e24-4b9a-8f60-1d2e9b4a7c35'
+            roomId: 'room-123'
+            meetingId: 'RM_a1B2c3D4e5F6'
+            channel: all
+            sendDate: 1620000300000
+            meetingStartDate: 1619999000000
+            text: 'The session ends in 5 minutes'
+            participant:
+                type: system

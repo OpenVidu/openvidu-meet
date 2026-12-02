@@ -33,6 +33,7 @@ class FakeImpl extends HTMLElement {
 	participantLowerHand = jest.fn();
 	participantLowerAllHands = jest.fn();
 	participantSendReaction = jest.fn();
+	chatSendMessage = jest.fn();
 	broadcastStart = jest.fn();
 	broadcastStop = jest.fn();
 	broadcastStopAll = jest.fn();

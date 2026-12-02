@@ -1,0 +1,48 @@
+type: object
+description: >
+    A saved chat message as the meeting's chat history serves it: the message the public schema describes,
+    whose sender may carry `formerMember`.
+required:
+    - messageId
+    - roomId
+    - meetingId
+    - channel
+    - sendDate
+    - meetingStartDate
+    - text
+    - participant
+properties:
+    messageId:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/messageId'
+    roomId:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/roomId'
+    meetingId:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/meetingId'
+    channel:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/channel'
+    sendDate:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/sendDate'
+    meetingStartDate:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/meetingStartDate'
+    text:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/text'
+    participant:
+        type: object
+        description: Who sent the message, as the media server reported them when the message was stored.
+        required:
+            - type
+        properties:
+            identity:
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/identity'
+            name:
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/name'
+            type:
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/type'
+            formerMember:
+                type: boolean
+                enum:
+                    - true
+                example: true
+                description: >
+                    Present, and `true`, when the sender no longer has access to the room. Worked out when the
+                    messages are served; the stored message is never rewritten.

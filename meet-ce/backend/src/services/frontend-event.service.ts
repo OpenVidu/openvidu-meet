@@ -1,5 +1,7 @@
 import type {
 	MeetBroadcastInfo,
+	MeetChatMessage,
+	MeetChatMessageSavedPayload,
 	MeetBroadcastUpdatedPayload,
 	MeetWaitingParticipantListUpdatedPayload,
 	MeetWaitingParticipantStatusChangedSignalPayload,
@@ -147,6 +149,29 @@ export class FrontendEventService {
 		};
 
 		await this.sendSignal(roomId, signalPayload, { topic: MeetSignalType.MEET_PARTICIPANT_REACTION_SENT });
+	}
+
+	/**
+	 * Tells the sender of a chat message that the server stored it, so their client stops sending it again.
+	 */
+	async sendChatMessageSavedSignal(roomId: string, senderIdentity: string, messageId: string): Promise<void> {
+		const signalPayload: MeetChatMessageSavedPayload = { messageId };
+
+		await this.sendSignal(roomId, signalPayload, {
+			topic: MeetSignalType.MEET_CHAT_MESSAGE_SAVED,
+			destinationIdentities: [senderIdentity]
+		});
+	}
+
+	/**
+	 * Tells the given participants, those in the meeting who may read the chat, about a system message.
+	 * The destinations are what keeps it from everyone else, so they are never empty.
+	 */
+	async sendChatSystemMessageSignal(participantIdentities: string[], message: MeetChatMessage): Promise<void> {
+		await this.sendSignal(message.roomId, message, {
+			topic: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE,
+			destinationIdentities: participantIdentities
+		});
 	}
 
 	/**

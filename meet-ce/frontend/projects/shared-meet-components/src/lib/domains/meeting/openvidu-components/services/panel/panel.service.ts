@@ -1,4 +1,5 @@
 import { inject, Service, signal } from '@angular/core';
+import { SidenavMode } from '../../models/layout/layout.model';
 import { PanelSettingsOptions, PanelStatusInfo, PanelType } from '../../models/panel.model';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 
@@ -10,6 +11,11 @@ export class PanelService {
 	 * Panel signal which emits the panel status in every update.
 	 */
 	readonly panelOpened = signal<PanelStatusInfo>({ isOpened: false });
+	/**
+	 * Whether the panel pushes the meeting aside (SIDE) or covers it (OVER, a meeting 790 px wide or narrower).
+	 * @internal
+	 */
+	readonly sidenavMode = signal<SidenavMode>(SidenavMode.SIDE);
 	private isExternalOpened = false;
 	private externalType = '';
 	private panelTypes: string[] = Object.values(PanelType);

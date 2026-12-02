@@ -644,3 +644,55 @@
                 $ref: '../shared/responses/errors/internal-server.yaml'
             '503':
                 $ref: '../shared/responses/errors/service-unavailable.yaml'
+/meetings/{roomId}/chat/messages:
+    post:
+        operationId: chatSendMessage
+        summary: Send a chat system message
+        description: >
+            Sends a new system message to the chat of the meeting in progress of a room, as a notice that does
+            not come from any participant (`participant.type` is `system`). The participants holding the
+            `chatRead` permission receive it live, whatever the room, end-to-end encrypted ones included, and
+            nobody else does. The chat panel shows it as a notice, and a notification previews it to the
+            participants whose chat panel is closed.
+
+            A room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
+            meeting started) stores the message before delivering it, so a participant who joins later finds it
+            in the chat history, and sends the [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook)
+            webhook. A room that does not save keeps it only among the participants of the meeting, and sends
+            no webhook. Nothing is kept for a meeting that has not started.
+
+            Every call sends a new message: a request that is sent again, because its answer was lost, sends it
+            twice. There is no rate limit besides the general one.
+
+            Only the API key is accepted. The request answers `404` when the room does not exist or has no
+            meeting in progress, `409` when its chat is disabled and `500`, delivering nothing, when a room that
+            saves its chat cannot store the message.
+        tags:
+            - OpenVidu Meet - Meetings
+        security:
+            - apiKeyHeader: []
+        parameters:
+            - $ref: '../rooms/parameters/room-id-path.yaml'
+        requestBody:
+            $ref: './requests/send-chat-system-message.yaml'
+        responses:
+            '201':
+                $ref: './responses/success/send-chat-system-message.yaml'
+            '400':
+                $ref: '../shared/responses/errors/malformed-body.yaml'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '404':
+                $ref: './responses/errors/no-active-meeting.yaml'
+            '409':
+                $ref: './responses/errors/chat-disabled.yaml'
+            '413':
+                $ref: '../shared/responses/errors/payload-too-large.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../shared/responses/errors/service-unavailable.yaml'
