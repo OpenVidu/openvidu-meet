@@ -26,15 +26,13 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 ### Improved
 
-#### UI
-
-- **Chat panel:** Says whether messages are saved, shows a notice among the messages when someone joins an encrypted meeting with a different key, and no longer jumps to new messages while a participant reads earlier ones.
-
-### Improved
-
 #### Integration
 
 - **Cross-origin access:** The server exposes `Content-Disposition` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
+
+#### UI
+
+- **Chat panel:** Says whether messages are saved, shows a notice among the messages when someone joins an encrypted meeting with a different key, and no longer jumps to new messages while a participant reads earlier ones.
 
 ### Fixed
 
