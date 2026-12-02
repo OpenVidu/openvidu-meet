@@ -229,14 +229,4 @@ describe('ChatSystemMessageService.send', () => {
 		expect(await outcome(service.send(ROOM_ID, 'hello'))).toBe('503 LiveKit is not available');
 		expect(storeMessage).not.toHaveBeenCalled();
 	});
-
-	it('stores the message from any replica, never through the chat saver of the meeting', async () => {
-		const { service, storeMessage } = build();
-
-		await service.send(ROOM_ID, 'hello');
-
-		expect(storeMessage).toHaveBeenCalledWith(
-			expect.objectContaining({ roomId: ROOM_ID, meetingId: 'RM_1', participant: { type: 'system' } })
-		);
-	});
 });

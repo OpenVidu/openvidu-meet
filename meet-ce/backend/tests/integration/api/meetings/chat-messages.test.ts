@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
+	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatHistory,
 	MeetParticipantType,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -22,6 +23,7 @@ import {
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import type { ChatMessageToSave } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
+import { ChatSaverService } from '../../../../src/services/chat-saver.service.js';
 import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { expectErrorResponse, expectMeetError } from '../../../helpers/assertion-helpers.js';
@@ -46,7 +48,12 @@ import {
 	updateRoomRoles
 } from '../../../helpers/request-helpers.js';
 import { setupSingleRoom, setupTestUsersForRoom } from '../../../helpers/test-scenarios.js';
-import { waitForMeetingToEnd, waitForMeetingToStart, waitForRoomToDelete } from '../../../helpers/wait-helpers.js';
+import {
+	pollUntil,
+	waitForMeetingToEnd,
+	waitForMeetingToStart,
+	waitForRoomToDelete
+} from '../../../helpers/wait-helpers.js';
 import { RoomData } from '../../../interfaces/scenarios.js';
 
 const savingChat = { chat: { enabled: true, persist: true } };
@@ -543,6 +550,35 @@ describe('Meetings API Tests', () => {
 				expect(await second.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
 				expect(receivers().sort()).toEqual([first.client.identity, second.client.identity].sort());
 				expect(third.client.systemMessages).toEqual([]);
+			});
+
+			it('should store the message once and deliver it once when another replica holds the saving', async () => {
+				const first = await connect(roomData, 'First');
+				const second = await connect(roomData, 'Second');
+				const roomId = roomData.room.roomId;
+				await pollUntil(
+					async () =>
+						(await container.get(LiveKitService).listRoomParticipants(roomId)).some(
+							({ identity }) => identity === MEET_CHAT_SAVER_IDENTITY
+						),
+					{ errorMessage: 'The deployment did not join the saver' }
+				);
+				const thisReplica = container.get(ChatSaverService) as unknown as { connections: Map<string, unknown> };
+				expect(thisReplica.connections.has(roomId)).toBe(false);
+
+				const sent = await sendChatSystemMessage(roomId, { text: 'Sent to the other replica' });
+				const marker = await sendChatSystemMessage(roomId, { text: 'Sent after it' });
+
+				expect(sent.status).toBe(201);
+
+				for (const { client } of [first, second]) {
+					await client.waitUntilSystemMessage(marker.body.messageId);
+					expect(client.systemMessages.filter(({ messageId }) => messageId === sent.body.messageId)).toEqual([
+						sent.body
+					]);
+				}
+
+				expect(await MeetChatMessageModel.countDocuments({ messageId: sent.body.messageId })).toBe(1);
 			});
 
 			it('should store the message, so a participant who joins afterwards finds it in the history', async () => {
