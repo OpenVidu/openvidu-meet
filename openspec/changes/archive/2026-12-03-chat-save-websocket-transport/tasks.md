@@ -50,7 +50,7 @@ strategies (proposal, Decisions).
 
 - [x] 8.1 `CHANGELOG.md`: no line, the variable is internal and undocumented and no documented behavior changes (`.claude/rules/changelog.md`)
 - [x] 8.2 openvidu.io: no page changes
-- [ ] 8.3 When archiving, the Purpose of `meeting-chat` names `MEET_CHAT_SAVE_TRANSPORT` (`deployment`) among its surfaces and the Purpose of `deployment` keeps it under "undocumented on purpose"
+- [x] 8.3 When archiving, the Purpose of `meeting-chat` names `MEET_CHAT_SAVE_TRANSPORT` (`deployment`) among its surfaces and the Purpose of `deployment` keeps it under "undocumented on purpose"
 
 ## Workflow
 
