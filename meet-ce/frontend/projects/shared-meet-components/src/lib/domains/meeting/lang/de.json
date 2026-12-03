@@ -234,6 +234,9 @@
 		"CAMERA_UNAVAILABLE": "Die Kamera konnte nicht gestartet werden. Möglicherweise wird sie von einer anderen Anwendung verwendet.",
 		"MICROPHONE_UNAVAILABLE": "Das Mikrofon konnte nicht gestartet werden. Möglicherweise wird es von einer anderen Anwendung verwendet.",
 		"DEVICES_UNAVAILABLE": "Kamera und Mikrofon konnten nicht gestartet werden. Möglicherweise werden sie von einer anderen Anwendung verwendet.",
+		"CAMERA_NOT_SENT": "Deine Kamera konnte nicht an das Meeting gesendet werden",
+		"MICROPHONE_NOT_SENT": "Dein Mikrofon konnte nicht an das Meeting gesendet werden",
+		"DEVICES_NOT_SENT": "Deine Kamera und dein Mikrofon konnten nicht an das Meeting gesendet werden",
 		"E2EE_ERROR_TITLE": "Fehler beim Verschlüsselungsschlüssel",
 		"E2EE_ERROR_CONTENT": "Dieser Teilnehmer verwendet einen anderen Verschlüsselungsschlüssel. Video kann nicht angezeigt werden.",
 		"GENERIC": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuche es erneut."

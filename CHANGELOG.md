@@ -14,6 +14,11 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 #### Integration
 
 - **Cross-origin access:** The server exposes `Content-Disposition` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
+- **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before the participant's camera and microphone are sent, and a device that cannot be sent is reported with `origin` `system`.
+
+#### UI
+
+- **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
 
 #### UI
 

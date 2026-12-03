@@ -152,6 +152,16 @@ export class MeetingEventHandlerService {
 					console.warn(`Failed to handle the '${meetSignal.topic}' signal`, error)
 				)
 			);
+
+		this.localMedia.notSent$.pipe(takeUntilDestroyed()).subscribe((kinds) => {
+			if (kinds.includes(Track.Kind.Audio)) {
+				this.notifyMediaStatus(Track.Source.Microphone, false, false, MeetEventOrigin.SYSTEM);
+			}
+
+			if (kinds.includes(Track.Kind.Video)) {
+				this.notifyMediaStatus(Track.Source.Camera, false, false, MeetEventOrigin.SYSTEM);
+			}
+		});
 	}
 
 	// ============================================
