@@ -1196,6 +1196,7 @@ test.describe('Chat E2E Tests', () => {
 				const warnings: string[] = [];
 				const alice = await join(browser, accessUrl, 'alice', {
 					before: async (page) => {
+						await page.clock.install();
 						page.on('console', (message) => {
 							if (message.type() === 'warning') warnings.push(message.text());
 						});
@@ -1212,6 +1213,16 @@ test.describe('Chat E2E Tests', () => {
 				return { alice, bob, warnings, unblock: () => (blocked = false) };
 			};
 
+			/** Moves the page clock on in small steps, so the client's backoff retries run without waiting for them. */
+			const pollWhileAdvancing = <T>(page: Page, read: () => T | Promise<T>) =>
+				expect.poll(
+					async () => {
+						await page.clock.runFor(1_000);
+						return read();
+					},
+					{ intervals: [100] }
+				);
+
 			test('should show the message to the others at once and warn in the console, saving nothing, when the network blocks the connection', async ({
 				browser
 			}) => {
@@ -1220,7 +1231,10 @@ test.describe('Chat E2E Tests', () => {
 				await sendChatMessage(alice.page, 'hello');
 
 				await expectChatMessageTexts(bob.page, ['hello']);
-				await expect.poll(() => warnings.filter((text) => text.includes('/internal-api/v1/ws')).length).toBe(1);
+				await pollWhileAdvancing(
+					alice.page,
+					() => warnings.filter((text) => text.includes('/internal-api/v1/ws')).length
+				).toBe(1);
 				await expect(alice.page.locator('.ov-notification')).toHaveCount(0);
 				expect(await getChatHistory(roomId, await alice.roomMemberToken())).toEqual([]);
 			});
@@ -1234,7 +1248,10 @@ test.describe('Chat E2E Tests', () => {
 
 				unblock();
 
-				await waitForChatStored(roomId, alice.roomMemberToken, ['hello']);
+				const token = await alice.roomMemberToken();
+				await pollWhileAdvancing(alice.page, async () =>
+					(await getChatHistory(roomId, token)).map(({ text }) => text)
+				).toEqual(['hello']);
 			});
 		});
 
