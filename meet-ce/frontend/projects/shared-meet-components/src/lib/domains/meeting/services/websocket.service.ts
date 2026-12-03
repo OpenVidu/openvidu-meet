@@ -17,6 +17,12 @@ export interface WebSocketCredential {
 export interface WebSocketConnectOptions {
 	/** Stop, reported as `gave_up`, this long after the last message received. Without it, never give up. */
 	giveUpAfterMs?: number;
+	/**
+	 * Type of the message that tells the server accepted the connection. The browser's `open` fires before the
+	 * server checks the credential, so a connection with this option counts as open, and its failed attempts as
+	 * over, only when that message arrives: a close before it keeps the backoff growing.
+	 */
+	openedBy?: string;
 }
 
 const FIRST_RETRY_DELAY_MS = 1_000;
@@ -29,8 +35,8 @@ const SILENCE_BEFORE_WAKE_RECONNECT_MS = 25_000;
 interface Session {
 	url: string;
 	giveUpAfterMs?: number;
+	openedBy?: string;
 	socket?: WebSocket;
-	failedAttempts: number;
 	lastMessageAt: number;
 	retryTimer?: ReturnType<typeof setTimeout>;
 	silenceTimer?: ReturnType<typeof setTimeout>;
@@ -49,9 +55,12 @@ export class WebSocketService {
 	private session?: Session;
 	private readonly incoming = new Subject<MeetWebSocketMessage>();
 	private readonly _isConnected = signal(false);
+	private readonly _failedAttempts = signal(0);
 	private readonly _stopReason = signal<WebSocketStopReason | undefined>(undefined);
 
 	readonly isConnected = this._isConnected.asReadonly();
+	/** Attempts in a row that ended before the connection opened. */
+	readonly failedAttempts = this._failedAttempts.asReadonly();
 	readonly stopReason = this._stopReason.asReadonly();
 
 	private readonly onWake = () => {
@@ -64,10 +73,11 @@ export class WebSocketService {
 		}
 	};
 
-	connect(credential: WebSocketCredential, { giveUpAfterMs }: WebSocketConnectOptions = {}): void {
+	connect(credential: WebSocketCredential, { giveUpAfterMs, openedBy }: WebSocketConnectOptions = {}): void {
 		this.disconnect();
 		this._stopReason.set(undefined);
-		this.session = { url: this.urlFor(credential), giveUpAfterMs, failedAttempts: 0, lastMessageAt: Date.now() };
+		this._failedAttempts.set(0);
+		this.session = { url: this.urlFor(credential), giveUpAfterMs, openedBy, lastMessageAt: Date.now() };
 		window.addEventListener('online', this.onWake);
 		document.addEventListener('visibilitychange', this.onWake);
 		this.open(this.session);
@@ -78,6 +88,20 @@ export class WebSocketService {
 			filter((message) => message.type === type),
 			map((message) => message.data as T)
 		);
+	}
+
+	/**
+	 * Sends a message to the server.
+	 *
+	 * @returns Whether the connection was open: a message sent while it is not is dropped.
+	 */
+	send(type: string, data?: unknown): boolean {
+		const socket = this.session?.socket;
+
+		if (!socket || !this._isConnected()) return false;
+
+		socket.send(JSON.stringify({ type, data } satisfies MeetWebSocketMessage));
+		return true;
 	}
 
 	/** Closes the connection for good. */
@@ -115,8 +139,7 @@ export class WebSocketService {
 		this.watchSilence(session);
 
 		socket.onopen = () => {
-			session.failedAttempts = 0;
-			this._isConnected.set(true);
+			if (!session.openedBy) this.markOpen();
 		};
 
 		socket.onmessage = (event: MessageEvent<string>) => this.receive(session, event.data);
@@ -136,9 +159,16 @@ export class WebSocketService {
 			return;
 		}
 
+		if (message.type === session.openedBy) this.markOpen();
+
 		if (message.type !== MEET_WEBSOCKET_HEARTBEAT) {
 			this.incoming.next(message);
 		}
+	}
+
+	private markOpen(): void {
+		this._failedAttempts.set(0);
+		this._isConnected.set(true);
 	}
 
 	private onClosed(session: Session, socket: WebSocket, code: number): void {
@@ -160,9 +190,9 @@ export class WebSocketService {
 	}
 
 	private scheduleRetry(session: Session): void {
-		const backoff = Math.min(FIRST_RETRY_DELAY_MS * 2 ** session.failedAttempts, MAX_RETRY_DELAY_MS);
+		const backoff = Math.min(FIRST_RETRY_DELAY_MS * 2 ** this._failedAttempts(), MAX_RETRY_DELAY_MS);
 		const delay = backoff * (1 - RETRY_JITTER + Math.random() * 2 * RETRY_JITTER);
-		session.failedAttempts++;
+		this._failedAttempts.update((attempts) => attempts + 1);
 		this.log.d(`WebSocket connection lost, reconnecting in ${Math.round(delay)} ms`);
 		clearTimeout(session.retryTimer);
 		session.retryTimer = setTimeout(() => this.open(session), delay);
@@ -211,3 +241,10 @@ export class WebSocketService {
 		clearTimeout(session.giveUpTimer);
 	}
 }
+
+/**
+ * A second connection of the same kind, with its own session, `isConnected` and `stopReason`, so a feature that
+ * keeps one open never shares it with the wait to be let in.
+ */
+@Service()
+export class ChatSaveWebSocketService extends WebSocketService {}

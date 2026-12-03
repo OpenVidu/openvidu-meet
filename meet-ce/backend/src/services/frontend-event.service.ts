@@ -19,6 +19,7 @@ import { inject, injectable } from 'inversify';
 import type { SendDataOptions } from 'livekit-server-sdk';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
+import { WebSocketService } from './websocket.service.js';
 
 /**
  * Service responsible for all communication with the frontend
@@ -28,7 +29,8 @@ import { LoggerService } from './logger.service.js';
 export class FrontendEventService {
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
-		@inject(LiveKitService) protected livekitService: LiveKitService
+		@inject(LiveKitService) protected livekitService: LiveKitService,
+		@inject(WebSocketService) protected webSocketService: WebSocketService
 	) {}
 
 	/**
@@ -81,9 +83,11 @@ export class FrontendEventService {
 
 	/**
 	 * Sends a signal to notify a participant that their permissions changed and
-	 * they must regenerate their room member token.
+	 * they must regenerate their room member token, and has the realtime connections their token opened
+	 * checked again.
 	 */
 	async sendParticipantPermissionsUpdatedSignal(roomId: string, participantIdentity: string): Promise<void> {
+		this.webSocketService.recheck(roomId, participantIdentity);
 		this.logger.debug(
 			`Sending participant permissions updated signal for participant '${participantIdentity}' in room '${roomId}'`
 		);

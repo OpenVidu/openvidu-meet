@@ -4,6 +4,7 @@ import { MeetReaction, MeetSignalType } from '@openvidu-meet/typings';
 import { FrontendEventService } from '../../../src/services/frontend-event.service.js';
 
 const noopLogger = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {}, verbose: () => {} };
+const noopWebSocket = { recheck: () => {} };
 
 class UnreachableLiveKitService {
 	async sendData(): Promise<void> {
@@ -17,7 +18,7 @@ class UnreachableLiveKitService {
  */
 describe('FrontendEventService signals that cannot be delivered', () => {
 	const service = new FrontendEventService(
-		...([noopLogger, new UnreachableLiveKitService()] as unknown as ConstructorParameters<
+		...([noopLogger, new UnreachableLiveKitService(), noopWebSocket] as unknown as ConstructorParameters<
 			typeof FrontendEventService
 		>)
 	);
@@ -169,10 +170,11 @@ describe('FrontendEventService signal payloads', () => {
 				sent.push({ roomName, data, options });
 			}
 		};
+		const webSocket = { recheck: jest.fn() };
 		const service = new FrontendEventService(
-			...([noopLogger, livekit] as unknown as ConstructorParameters<typeof FrontendEventService>)
+			...([noopLogger, livekit, webSocket] as unknown as ConstructorParameters<typeof FrontendEventService>)
 		);
-		return { service, sent };
+		return { service, sent, webSocket };
 	};
 	const recording = { recordingId: 'room-1--EG_1--abc', roomId: 'room-1' } as MeetRecordingInfo;
 
@@ -194,10 +196,11 @@ describe('FrontendEventService signal payloads', () => {
 	});
 
 	it('tells only the participant whose permissions changed', async () => {
-		const { service, sent } = buildService();
+		const { service, sent, webSocket } = buildService();
 
 		await service.sendParticipantPermissionsUpdatedSignal('room-1', 'participant-1');
 
+		expect(webSocket.recheck).toHaveBeenCalledWith('room-1', 'participant-1');
 		expect(sent).toEqual([
 			{
 				roomName: 'room-1',
@@ -277,7 +280,7 @@ describe('FrontendEventService chat message saved signal', () => {
 
 	it('resolves when it cannot be delivered, since the sender sends the message again', async () => {
 		const service = new FrontendEventService(
-			...([noopLogger, new UnreachableLiveKitService()] as unknown as ConstructorParameters<
+			...([noopLogger, new UnreachableLiveKitService(), noopWebSocket] as unknown as ConstructorParameters<
 				typeof FrontendEventService
 			>)
 		);

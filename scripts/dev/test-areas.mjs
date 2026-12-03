@@ -153,7 +153,18 @@ export const AREAS = {
 		]
 	},
 	'meeting-chat': {
-		paths: [`${BACKEND}**/*chat*`, `${MEETING}**/*chat*`, `${TYPINGS}**/chat*`],
+		paths: [
+			`${BACKEND}**/*chat*`,
+			`${BACKEND}**/*websocket*`,
+			`${BACKEND}helpers/room.helper.ts`,
+			`${BACKEND}**/participant-token-revocation*`,
+			`${MEETING}**/*chat*`,
+			`${MEETING}**/*websocket*`,
+			`${MEETING}utils/room-metadata*`,
+			`${DOMAINS}room-members/services/room-member-context*`,
+			`${TYPINGS}**/chat*`,
+			`${TYPINGS}websocket.ts`
+		],
 		backend: ['api/meetings/chat-messages.test.ts', 'api/meetings/chat-saver.test.ts'],
 		frontend: ['chat.test.ts', 'e2ee.test.ts']
 	},

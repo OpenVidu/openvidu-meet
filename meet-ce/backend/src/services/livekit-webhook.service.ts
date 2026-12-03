@@ -25,6 +25,7 @@ import { ChatSaverService } from './chat-saver.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { WaitingParticipantService } from './waiting-participants/waiting-participant.service.js';
+import { WebSocketService } from './websocket.service.js';
 import { LoggerService } from './logger.service.js';
 import { MeetingDurationLimitService } from './meeting-duration-limit.service.js';
 import { MeetingPresenceService } from './meeting-presence.service.js';
@@ -57,7 +58,8 @@ export class LivekitWebhookService {
 		@inject(MeetingDurationLimitService) protected meetingDurationLimitService: MeetingDurationLimitService,
 		@inject(WaitingParticipantService) protected waitingParticipantService: WaitingParticipantService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(ChatSaverService) protected chatSaverService: ChatSaverService
+		@inject(ChatSaverService) protected chatSaverService: ChatSaverService,
+		@inject(WebSocketService) protected webSocketService: WebSocketService
 	) {
 		this.webhookReceiver = new WebhookReceiver(MEET_ENV.LIVEKIT_API_KEY, MEET_ENV.LIVEKIT_API_SECRET);
 	}
@@ -307,6 +309,7 @@ export class LivekitWebhookService {
 
 		switch (participant.kind) {
 			case ParticipantInfo_Kind.STANDARD:
+				this.webSocketService.recheck(room.name, participant.identity);
 				await this.handleMeetingParticipantLeft(room, participant);
 				break;
 			case ParticipantInfo_Kind.EGRESS:
@@ -491,6 +494,8 @@ export class LivekitWebhookService {
 	 */
 	async handleRoomFinished({ name: roomId, sid: meetingId }: { name: string; sid?: string }): Promise<void> {
 		try {
+			this.webSocketService.recheck(roomId);
+
 			// Reactivate the recording auto-start before anything else
 			await this.recordingService.reactivateAutoRecording(roomId, meetingId);
 

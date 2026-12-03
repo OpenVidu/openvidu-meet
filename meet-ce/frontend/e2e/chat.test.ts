@@ -20,6 +20,7 @@ import {
 	expectNoChat,
 	expectNoUnreadChatMessages,
 	expectOwnChatMessageAt,
+	CHAT_SAVING_CONNECTION,
 	ignoreChatSavedConfirmations,
 	openChatFromNotification,
 	receivedDataChannelText,
@@ -42,6 +43,7 @@ import {
 	deleteRoomMember,
 	deleteRooms,
 	endMeeting,
+	getChatHistory,
 	sendChatSystemMessage,
 	updateRoomConfig,
 	updateRoomMemberPermissions,
@@ -1180,6 +1182,60 @@ test.describe('Chat E2E Tests', () => {
 			await sendChatMessage(alice.page, 'after');
 
 			await expectChatMessageTexts(carol.page, ['after']);
+		});
+
+		test.describe('Saving connection that cannot open', () => {
+			test.skip(
+				process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket',
+				'Runs only against a backend that saves the chat through the websocket transport'
+			);
+
+			/** A participant whose network refuses the saving connection until the test lets it through. */
+			const joinBehindBlockedNetwork = async (browser: Browser) => {
+				let blocked = true;
+				const warnings: string[] = [];
+				const alice = await join(browser, accessUrl, 'alice', {
+					before: async (page) => {
+						page.on('console', (message) => {
+							if (message.type() === 'warning') warnings.push(message.text());
+						});
+						await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+							if (blocked) void connection.close({ code: 1011 });
+							else connection.connectToServer();
+						});
+					}
+				});
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+
+				return { alice, bob, warnings, unblock: () => (blocked = false) };
+			};
+
+			test('should show the message to the others at once and warn in the console, saving nothing, when the network blocks the connection', async ({
+				browser
+			}) => {
+				const { alice, bob, warnings } = await joinBehindBlockedNetwork(browser);
+
+				await sendChatMessage(alice.page, 'hello');
+
+				await expectChatMessageTexts(bob.page, ['hello']);
+				await expect.poll(() => warnings.filter((text) => text.includes('/internal-api/v1/ws')).length).toBe(1);
+				await expect(alice.page.locator('.ov-notification')).toHaveCount(0);
+				expect(await getChatHistory(roomId, await alice.roomMemberToken())).toEqual([]);
+			});
+
+			test('should store the message once when the network lets the connection open later', async ({
+				browser
+			}) => {
+				const { alice, bob, unblock } = await joinBehindBlockedNetwork(browser);
+				await sendChatMessage(alice.page, 'hello');
+				await expectChatMessageTexts(bob.page, ['hello']);
+
+				unblock();
+
+				await waitForChatStored(roomId, alice.roomMemberToken, ['hello']);
+			});
 		});
 
 		test('should show none of the messages of one room in a meeting of another room entered in the same tab', async ({

@@ -8,11 +8,12 @@ import type { Duplex } from 'stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type {
-	WebSocketAddress,
 	WebSocketConnection,
 	WebSocketFeature,
-	WebSocketHandshakeGuard
+	WebSocketHandshakeGuard,
+	WebSocketResolution
 } from '../models/websocket.model.js';
+import { withTimeout } from '../utils/concurrency.utils.js';
 import { getBasePath } from '../utils/html-dynamic-base-path.utils.js';
 import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
@@ -23,14 +24,22 @@ interface PublishedMessage extends MeetWebSocketMessage {
 	addresses: string[];
 }
 
-class Connection implements WebSocketConnection {
+/** Asks the replicas to run the `onRecheck` hook of the connections of a room, or of one address of it. */
+interface PublishedRecheck {
+	recheck: true;
+	roomId: string;
+	address?: string;
+}
+
+class Connection implements WebSocketConnection<unknown> {
 	lastSeenAt = Date.now();
 	answeredPing = true;
 
 	constructor(
 		readonly roomId: string,
 		readonly address: string,
-		readonly feature: WebSocketFeature,
+		readonly context: unknown,
+		readonly feature: WebSocketFeature<unknown>,
 		readonly socket: WebSocket
 	) {}
 
@@ -39,6 +48,10 @@ class Connection implements WebSocketConnection {
 
 		const message: MeetWebSocketMessage = { type, data };
 		this.socket.send(JSON.stringify(message));
+	}
+
+	close(code: MeetWebSocketCloseCode): void {
+		this.socket.close(code);
 	}
 }
 
@@ -50,7 +63,7 @@ const UNRESOLVED = Symbol('credential unresolved');
  */
 @injectable()
 export class WebSocketService {
-	protected readonly features: WebSocketFeature[] = [];
+	protected readonly features: WebSocketFeature<unknown>[] = [];
 	protected readonly connections = new Map<string, Connection[]>();
 	protected readonly webSocketServer = new WebSocketServer({
 		noServer: true,
@@ -74,7 +87,7 @@ export class WebSocketService {
 		return `ov_meet:realtime:${this.redisService.database}`;
 	}
 
-	register(feature: WebSocketFeature): void {
+	register(feature: WebSocketFeature<unknown>): void {
 		this.features.push(feature);
 	}
 
@@ -106,6 +119,18 @@ export class WebSocketService {
 	async sendMany(roomId: string, addresses: string[], type: string, data?: unknown): Promise<void> {
 		const message: PublishedMessage = { roomId, addresses, type, data };
 		await this.redisService.publish(this.channel, JSON.stringify(message));
+	}
+
+	/**
+	 * Asks the replicas to check again the connections of a room, or of one address of it, through the
+	 * `onRecheck` hook of their feature. It is not awaited: a request never waits for Redis, and one that
+	 * cannot be published is logged, since each feature checks its connections again by itself too.
+	 */
+	recheck(roomId: string, address?: string): void {
+		const message: PublishedRecheck = { recheck: true, roomId, address };
+		this.redisService
+			.publish(this.channel, JSON.stringify(message))
+			.catch((error: unknown) => this.logger.warn(`Could not publish a recheck for room '${roomId}'`, error));
 	}
 
 	close(): void {
@@ -157,16 +182,16 @@ export class WebSocketService {
 
 			if (!webSocket) return;
 
-			const address = await this.resolveCredential(feature, query.searchParams.get(feature.credential)!);
+			const resolution = await this.resolveCredential(feature, query.searchParams.get(feature.credential)!);
 
 			if (webSocket.readyState !== WebSocket.OPEN) return;
 
-			if (address === UNRESOLVED) {
+			if (resolution === UNRESOLVED) {
 				webSocket.close(MeetWebSocketCloseCode.TRY_AGAIN_LATER);
-			} else if (!address) {
+			} else if (!resolution) {
 				webSocket.close(MeetWebSocketCloseCode.FORBIDDEN);
 			} else {
-				this.open(webSocket, feature, address);
+				this.open(webSocket, feature, resolution);
 			}
 		} finally {
 			this.pendingHandshakes--;
@@ -182,26 +207,27 @@ export class WebSocketService {
 	}
 
 	protected async resolveCredential(
-		feature: WebSocketFeature,
+		feature: WebSocketFeature<unknown>,
 		credential: string
-	): Promise<WebSocketAddress | null | typeof UNRESOLVED> {
-		let timer: NodeJS.Timeout | undefined;
-		const timeout = new Promise<typeof UNRESOLVED>((resolve) => {
-			timer = setTimeout(() => resolve(UNRESOLVED), ms(INTERNAL_CONFIG.WEBSOCKET_CREDENTIAL_TIMEOUT));
-		});
-
+	): Promise<WebSocketResolution<unknown> | null | typeof UNRESOLVED> {
 		try {
-			return await Promise.race([feature.resolve(credential), timeout]);
+			return await withTimeout(
+				feature.resolve(credential),
+				ms(INTERNAL_CONFIG.WEBSOCKET_CREDENTIAL_TIMEOUT),
+				UNRESOLVED
+			);
 		} catch (error) {
 			this.logger.error('Error resolving a WebSocket credential', error);
 			return UNRESOLVED;
-		} finally {
-			clearTimeout(timer);
 		}
 	}
 
-	protected open(webSocket: WebSocket, feature: WebSocketFeature, { roomId, address }: WebSocketAddress): void {
-		const connection = new Connection(roomId, address, feature, webSocket);
+	protected open(
+		webSocket: WebSocket,
+		feature: WebSocketFeature<unknown>,
+		{ roomId, address, context }: WebSocketResolution<unknown>
+	): void {
+		const connection = new Connection(roomId, address, context, feature, webSocket);
 		const key = this.keyOf(roomId, address);
 		const sameAddress = this.connections.get(key) ?? [];
 
@@ -214,16 +240,19 @@ export class WebSocketService {
 		webSocket.on('pong', () => {
 			connection.answeredPing = true;
 			connection.lastSeenAt = Date.now();
-			this.runHook(connection, 'onPong');
+			this.runHook(connection, 'onPong', (feature) => feature.onPong?.(connection));
+		});
+		webSocket.on('message', (frame, isBinary) => {
+			if (!isBinary && feature.onMessage) this.deliverClientMessage(connection, (frame as Buffer).toString());
 		});
 		webSocket.on('close', () => {
 			this.forget(connection);
-			this.runHook(connection, 'onClose');
+			this.runHook(connection, 'onClose', (feature) => feature.onClose?.(connection));
 		});
 		webSocket.on('error', (error) => this.logger.debug(`WebSocket connection error in room '${roomId}'`, error));
 
 		this.logger.debug(`WebSocket connection opened in room '${roomId}'`);
-		this.runHook(connection, 'onOpen');
+		this.runHook(connection, 'onOpen', (feature) => feature.onOpen?.(connection));
 	}
 
 	protected checkLiveness(): void {
@@ -239,13 +268,31 @@ export class WebSocketService {
 		}
 	}
 
+	/** A frame that is not a `{ type, data? }` object is ignored, as every frame of a feature without the hook is. */
+	protected deliverClientMessage(connection: Connection, frame: string): void {
+		try {
+			const { type, data } = (JSON.parse(frame) as Partial<MeetWebSocketMessage> | null) ?? {};
+
+			if (typeof type === 'string') {
+				this.runHook(connection, 'onMessage', (feature) => feature.onMessage?.(connection, type, data));
+			}
+		} catch {
+			this.logger.debug(`Ignored a WebSocket frame that is not JSON in room '${connection.roomId}'`);
+		}
+	}
+
 	protected deliver(rawMessage: string): void {
-		let message: PublishedMessage;
+		let message: PublishedMessage | PublishedRecheck;
 
 		try {
-			message = JSON.parse(rawMessage) as PublishedMessage;
+			message = JSON.parse(rawMessage) as PublishedMessage | PublishedRecheck;
 		} catch (error) {
 			this.logger.warn('Ignoring a WebSocket message that is not JSON', error);
+			return;
+		}
+
+		if ('recheck' in message) {
+			this.recheckConnections(message);
 			return;
 		}
 
@@ -253,6 +300,17 @@ export class WebSocketService {
 			for (const connection of this.connections.get(this.keyOf(message.roomId, address)) ?? []) {
 				connection.send(message.type, message.data);
 			}
+		}
+	}
+
+	protected recheckConnections({ roomId, address }: PublishedRecheck): void {
+		const connections =
+			address === undefined
+				? [...this.connections.values()].flat().filter((connection) => connection.roomId === roomId)
+				: (this.connections.get(this.keyOf(roomId, address)) ?? []);
+
+		for (const connection of connections) {
+			this.runHook(connection, 'onRecheck', (feature) => feature.onRecheck?.(connection));
 		}
 	}
 
@@ -267,10 +325,14 @@ export class WebSocketService {
 		}
 	}
 
-	protected runHook(connection: Connection, hook: 'onOpen' | 'onPong' | 'onClose'): void {
+	protected runHook(
+		connection: Connection,
+		name: string,
+		call: (feature: WebSocketFeature<unknown>) => void | Promise<void> | undefined
+	): void {
 		Promise.resolve()
-			.then(() => connection.feature[hook]?.(connection))
-			.catch((error: unknown) => this.logger.error(`Error in the WebSocket ${hook} hook`, error));
+			.then(() => call(connection.feature))
+			.catch((error: unknown) => this.logger.error(`Error in the WebSocket ${name} hook`, error));
 	}
 
 	protected refuse(socket: Duplex, status: number): void {

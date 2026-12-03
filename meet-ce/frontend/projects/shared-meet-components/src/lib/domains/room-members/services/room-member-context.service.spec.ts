@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MeetParticipantType, MeetRoomMemberRole } from '@openvidu-meet/typings';
+import { HTTP_HEADERS } from '../../../shared/constants/http-headers.constants';
 import { NavigationErrorReason } from '../../../shared/models/navigation.model';
 import { LoggerService } from '../../../shared/services/logger.service';
 import { NavigationService } from '../../../shared/services/navigation.service';
@@ -159,6 +160,20 @@ describe('RoomMemberContextService', () => {
 			);
 			expect(service.roomMemberToken()).toBe(regeneratedToken);
 			expect(redirectToErrorPage).not.toHaveBeenCalled();
+		});
+
+		it('sends the headers it was given to the regeneration', async () => {
+			refreshRoomMemberToken.and.returnValue(refusedWith(401));
+			requestJoinToken.and.resolveTo({ token: joinToken('moderator') });
+			requestJoinToken.calls.reset();
+
+			await service.refreshToken('room1', { [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' });
+
+			expect(requestJoinToken).toHaveBeenCalledOnceWith(
+				'room1',
+				{ secret: 'speaker-secret', joinMeeting: true },
+				{ [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' }
+			);
 		});
 
 		it('sends the participant to the error page when the regeneration is refused too', async () => {

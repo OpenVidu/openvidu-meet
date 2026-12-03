@@ -29,13 +29,18 @@ const idleChatSaver = () => ({ ensureSaver: async () => {}, leave: async () => {
 
 /**
  * The service under test: `dependencies` are its first constructor arguments, the ones a test does not
- * give are empty objects, and the chat saver is `chatSaver`.
+ * give are empty objects, the chat saver is `chatSaver` and the realtime channel is `webSocket`.
  */
-const buildWebhookService = (dependencies: unknown[], chatSaver: unknown = idleChatSaver()) =>
+const buildWebhookService = (
+	dependencies: unknown[],
+	chatSaver: unknown = idleChatSaver(),
+	webSocket: unknown = { recheck: () => {} }
+) =>
 	new LivekitWebhookService(
 		...([
 			...Array.from({ length: 18 }, (_, index) => dependencies[index] ?? {}),
-			chatSaver
+			chatSaver,
+			webSocket
 		] as unknown as ConstructorParameters<typeof LivekitWebhookService>)
 	);
 
@@ -896,7 +901,8 @@ describe('LivekitWebhookService participant presence and meeting state', () => {
 				{},
 				{ joined: async () => {} },
 				{},
-				idleChatSaver()
+				idleChatSaver(),
+				{ recheck: () => {} }
 			] as unknown as ConstructorParameters<typeof LivekitWebhookService>)
 		);
 
@@ -1228,6 +1234,7 @@ describe('LivekitWebhookService chat saver', () => {
 	} as ParticipantInfo;
 
 	const build = ({ participantsRemain = true, activates = true } = {}) => {
+		const webSocket = { recheck: jest.fn() };
 		const chatSaver = {
 			ensureSaver: jest.fn(async (..._args: unknown[]) => {}),
 			leave: jest.fn(async (..._args: unknown[]) => {})
@@ -1258,9 +1265,10 @@ describe('LivekitWebhookService chat saver', () => {
 				new FakeMeetingDurationLimitService(),
 				{ joined: async () => {} }
 			],
-			chatSaver
+			chatSaver,
+			webSocket
 		);
-		return { service, chatSaver, webhooks, released };
+		return { service, chatSaver, webhooks, released, webSocket };
 	};
 
 	it('is told to join when a participant joins and when the room starts', async () => {
@@ -1360,5 +1368,21 @@ describe('LivekitWebhookService chat saver', () => {
 		await service.handleRoomFinished(room);
 
 		expect(chatSaver.leave).toHaveBeenCalledWith('room-1', 'RM_1');
+	});
+
+	it('has the saving connections of a participant who left checked again, and of no one else', async () => {
+		const { service, webSocket } = build();
+
+		await service.handleParticipantLeft(room, person);
+
+		expect(webSocket.recheck.mock.calls).toEqual([['room-1', 'alice']]);
+	});
+
+	it('has the saving connections of the room checked again when its meeting finishes', async () => {
+		const { service, webSocket } = build();
+
+		await service.handleRoomFinished(room);
+
+		expect(webSocket.recheck.mock.calls).toEqual([['room-1']]);
 	});
 });

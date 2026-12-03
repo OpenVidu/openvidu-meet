@@ -19,6 +19,7 @@ import { MEET_ENV } from '../../../src/environment.js';
 import { MeetRoomHelper } from '../../../src/helpers/room.helper.js';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../src/repositories/chat-message.repository.js';
+import { ChatMessageStoreService } from '../../../src/services/chat-message-store.service.js';
 import { ChatSaverService } from '../../../src/services/chat-saver.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -110,8 +111,11 @@ describe('ChatSaverService', () => {
 			logger as unknown as LoggerService,
 			livekitService as never,
 			frontendEventService as never,
-			chatMessageRepository as never,
-			webhookDispatcher as never
+			new ChatMessageStoreService(
+				logger as unknown as LoggerService,
+				chatMessageRepository as never,
+				webhookDispatcher as never
+			)
 		);
 	});
 
@@ -174,7 +178,11 @@ describe('ChatSaverService', () => {
 				})
 			],
 			["the room is the one a saver's join created", MeetRoomHelper.CHAT_SAVER_ROOM_METADATA],
-			['the room has no metadata', undefined]
+			['the room has no metadata', undefined],
+			[
+				'the meeting saves through websocket',
+				JSON.stringify({ ...JSON.parse(SAVING), chatSaveTransport: 'websocket' })
+			]
 		])(
 			'does not join when %s in the room metadata, whatever the stored config of the Meet room says',
 			async (_, metadata) => {

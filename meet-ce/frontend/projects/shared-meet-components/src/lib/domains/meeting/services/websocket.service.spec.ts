@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { MeetWebSocketCloseCode } from '@openvidu-meet/typings';
 import { LoggerService } from '../../../shared/services/logger.service';
 import { RuntimeConfigService } from '../../../shared/services/runtime-config.service';
-import { WebSocketService } from './websocket.service';
+import { ChatSaveWebSocketService, WebSocketService } from './websocket.service';
 
 class LoggerServiceStub {
 	get() {
@@ -18,6 +18,7 @@ class FakeWebSocket {
 	onmessage: ((event: { data: string }) => void) | null = null;
 	onclose: ((event: { code: number }) => void) | null = null;
 	readonly close = jasmine.createSpy('close');
+	readonly send = jasmine.createSpy('send');
 
 	constructor(readonly url: string) {
 		FakeWebSocket.instances.push(this);
@@ -256,6 +257,123 @@ describe('WebSocketService', () => {
 			expect(FakeWebSocket.instances.length).toBe(1);
 			expect(service.isConnected()).toBeFalse();
 			expect(service.stopReason()).toBeUndefined();
+		});
+	});
+
+	describe('sending', () => {
+		it('sends a message to the server as its type and data', () => {
+			service.connect(CREDENTIAL);
+			const socket = FakeWebSocket.latest;
+			socket.serverOpens();
+
+			expect(service.send('chat.save', { messageId: 'm1', text: 'hello' })).toBeTrue();
+
+			expect(socket.send).toHaveBeenCalledOnceWith(
+				JSON.stringify({ type: 'chat.save', data: { messageId: 'm1', text: 'hello' } })
+			);
+		});
+
+		it('drops a message while the connection is not open', () => {
+			expect(service.send('chat.save')).toBeFalse();
+
+			service.connect(CREDENTIAL);
+			expect(service.send('chat.save')).toBeFalse();
+
+			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverCloses(1006);
+			expect(service.send('chat.save')).toBeFalse();
+
+			expect(FakeWebSocket.instances.every((socket) => socket.send.calls.count() === 0)).toBeTrue();
+		});
+	});
+
+	describe('a connection that opens with a message of the server', () => {
+		const OPTIONS = { openedBy: 'chat.ready' };
+
+		it('is not open when the browser opens the socket, but when the message arrives, which the features still hear', () => {
+			const ready: unknown[] = [];
+			service.messages$('chat.ready').subscribe((data) => ready.push(data));
+			service.connect(CREDENTIAL, OPTIONS);
+			const socket = FakeWebSocket.latest;
+
+			socket.serverOpens();
+			expect(service.isConnected()).toBeFalse();
+			expect(service.send('chat.save')).toBeFalse();
+
+			socket.serverSends({ type: 'chat.ready' });
+			expect(service.isConnected()).toBeTrue();
+			expect(ready.length).toBe(1);
+			expect(service.send('chat.save')).toBeTrue();
+		});
+
+		it('keeps the delay growing while the server closes it before the message, and counts the failed attempts', () => {
+			service.connect(CREDENTIAL, OPTIONS);
+			const delays: number[] = [];
+
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const socket = FakeWebSocket.latest;
+				socket.serverOpens();
+				socket.serverCloses(MeetWebSocketCloseCode.TRY_AGAIN_LATER);
+				let waited = 0;
+
+				while (FakeWebSocket.latest === socket) {
+					jasmine.clock().tick(100);
+					waited += 100;
+				}
+
+				delays.push(waited);
+			}
+
+			expect(delays).toEqual([1_000, 2_000, 4_000, 8_000]);
+			expect(service.failedAttempts()).toBe(4);
+		});
+
+		it('starts again from 1 s and from no failed attempt once the message arrives', () => {
+			service.connect(CREDENTIAL, OPTIONS);
+			FakeWebSocket.latest.serverCloses(1006);
+			jasmine.clock().tick(1_000);
+			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverSends({ type: 'chat.ready' });
+			expect(service.failedAttempts()).toBe(0);
+
+			FakeWebSocket.latest.serverCloses(1006);
+			jasmine.clock().tick(1_000);
+
+			expect(FakeWebSocket.instances.length).toBe(3);
+		});
+
+		it('is a failed attempt when it is forbidden too, and stops', () => {
+			service.connect(CREDENTIAL, OPTIONS);
+			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverCloses(MeetWebSocketCloseCode.FORBIDDEN);
+
+			jasmine.clock().tick(60_000);
+
+			expect(FakeWebSocket.instances.length).toBe(1);
+			expect(service.stopReason()).toBe('forbidden');
+			expect(service.isConnected()).toBeFalse();
+		});
+	});
+
+	describe('the connection of the chat saving', () => {
+		it('is a session of its own: it neither opens, closes nor stops the other one', () => {
+			const chatSaving = TestBed.inject(ChatSaveWebSocketService);
+			service.connect(CREDENTIAL);
+			const waiting = FakeWebSocket.latest;
+			waiting.serverOpens();
+
+			chatSaving.connect({ name: 'roomMemberToken', value: 'token' }, { openedBy: 'chat.ready' });
+			const saving = FakeWebSocket.latest;
+			saving.serverOpens();
+			saving.serverCloses(MeetWebSocketCloseCode.FORBIDDEN);
+
+			expect(chatSaving.stopReason()).toBe('forbidden');
+			expect(service.stopReason()).toBeUndefined();
+			expect(service.isConnected()).toBeTrue();
+			expect(waiting.close).not.toHaveBeenCalled();
+
+			service.disconnect();
+			chatSaving.disconnect();
 		});
 	});
 });
