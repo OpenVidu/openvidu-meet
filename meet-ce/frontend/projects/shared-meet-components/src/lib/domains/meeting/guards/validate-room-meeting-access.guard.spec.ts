@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { NavigationErrorReason } from '../../../shared/models/navigation.model';
 import { NavigationService } from '../../../shared/services/navigation.service';
-import { RoomAccessService } from '../../rooms/services/room-access.service';
+import { MeetingEntryService } from '../services/meeting-entry.service';
 import { validateRoomMeetingAccessGuard } from './validate-room-meeting-access.guard';
 
 describe('validateRoomMeetingAccessGuard', () => {
@@ -27,7 +27,7 @@ describe('validateRoomMeetingAccessGuard', () => {
 			providers: [
 				provideZonelessChangeDetection(),
 				{
-					provide: RoomAccessService,
+					provide: MeetingEntryService,
 					useValue: { validateAccess: () => new Promise((resolve) => (resolveAccess = resolve)) }
 				},
 				{ provide: NavigationService, useValue: { redirectToErrorPage: async () => errorPage } }
