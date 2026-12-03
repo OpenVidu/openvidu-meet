@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { ParticipantTokenRevocationService } from '../../../src/services/participant-token-revocation.service.js';
 import type { RedisService } from '../../../src/services/redis.service.js';
+import type { WebSocketService } from '../../../src/services/websocket.service.js';
 
 const ROOM_ID = 'room-1';
 const IDENTITY = 'participant-1';
@@ -8,10 +9,14 @@ const IDENTITY = 'participant-1';
 // Replicas stamp revocations and issue tokens from their own clocks, which may disagree.
 describe('ParticipantTokenRevocationService', () => {
 	const store = new Map<string, string>();
-	const service = new ParticipantTokenRevocationService({
-		set: async (key: string, value: unknown) => store.set(key, String(value)),
-		get: async (key: string) => store.get(key) ?? null
-	} as unknown as RedisService);
+	const webSocket = { recheck: jest.fn() };
+	const service = new ParticipantTokenRevocationService(
+		{
+			set: async (key: string, value: unknown) => store.set(key, String(value)),
+			get: async (key: string) => store.get(key) ?? null
+		} as unknown as RedisService,
+		webSocket as unknown as WebSocketService
+	);
 
 	const clockAt = (now: number) => jest.spyOn(Date, 'now').mockReturnValue(now);
 
@@ -28,6 +33,12 @@ describe('ParticipantTokenRevocationService', () => {
 		await service.revokeIssuedTokens(ROOM_ID, IDENTITY);
 
 		expect(await service.isRevoked(ROOM_ID, IDENTITY, earlierToken)).toBe(true);
+	});
+
+	it('has the realtime connections of the participant checked again', async () => {
+		await service.revokeIssuedTokens(ROOM_ID, IDENTITY);
+
+		expect(webSocket.recheck).toHaveBeenCalledWith(ROOM_ID, IDENTITY);
 	});
 
 	it('accepts a token issued after, even by a replica whose clock is behind the revocation', async () => {

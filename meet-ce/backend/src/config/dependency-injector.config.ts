@@ -19,6 +19,8 @@ import { RequestSessionService } from '../services/request-session.service.js';
 import { TaskSchedulerService } from '../services/task-scheduler.service.js';
 
 import { ChatHistoryService } from '../services/chat-history.service.js';
+import { ChatSaveRealtimeHandler } from '../services/chat-save-realtime.handler.js';
+import { ChatMessageStoreService } from '../services/chat-message-store.service.js';
 import { ChatSaverService } from '../services/chat-saver.service.js';
 import { ChatSystemMessageService } from '../services/chat-system-message.service.js';
 import { ApiKeyService } from '../services/api-key.service.js';
@@ -168,6 +170,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(RoomService).toSelf().inSingletonScope();
 	bind(MeetingService).toSelf().inSingletonScope();
 	bind(ChatHistoryService).toSelf().inSingletonScope();
+	bind(ChatMessageStoreService).toSelf().inSingletonScope();
 	bind(ChatSaverService).toSelf().inSingletonScope();
 	bind(ChatSystemMessageService).toSelf().inSingletonScope();
 	bind(ParticipantNameService).toSelf().inSingletonScope();
@@ -188,6 +191,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(WaitingParticipantStateService).toSelf().inSingletonScope();
 	bind(WaitingParticipantService).toSelf().inSingletonScope();
 	bind(WaitingParticipantRealtimeHandler).toSelf().inSingletonScope();
+	bind(ChatSaveRealtimeHandler).toSelf().inSingletonScope();
 	bind(WaitingParticipantSweepTask).toSelf().inSingletonScope();
 });
 
@@ -235,6 +239,7 @@ export const initializeEagerServices = async () => {
 	container.get(BroadcastScheduledTasksService);
 	container.get(WaitingParticipantSweepTask);
 
-	// Registers the WebSocket connections of the waiting participants before the server listens
+	// Registers the WebSocket connections of the waiting participants and of chat saving before the server listens
 	container.get(WaitingParticipantRealtimeHandler);
+	container.get(ChatSaveRealtimeHandler);
 };

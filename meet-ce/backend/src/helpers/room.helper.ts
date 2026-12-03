@@ -14,6 +14,7 @@ import {
 	MEET_ROOM_EXTRA_FIELDS,
 	MEET_ROOM_FIELDS,
 	MeetChatHistory,
+	MeetChatSaveTransport,
 	MeetRecordingAutoStartMode
 } from '@openvidu-meet/typings';
 import type { Room } from 'livekit-server-sdk';
@@ -205,7 +206,8 @@ export class MeetRoomHelper {
 	/**
 	 * Builds the metadata OpenVidu Meet embeds in a LiveKit room when it creates it: the creator
 	 * mark, the room options, the start of the meeting that starts with that very creation, `nowMs`,
-	 * and, for a room that declares a duration limit, that meeting's deadline.
+	 * the chat save transport when it is not the default one and, for a room that declares a duration limit,
+	 * that meeting's deadline.
 	 */
 	static toLivekitRoomMetadata(room: MeetRoom, nowMs: number): string {
 		const { maxDurationMinutes } = room.config;
@@ -215,6 +217,10 @@ export class MeetRoomHelper {
 			endDate: maxDurationMinutes
 				? nowMs + maxDurationMinutes * ms(INTERNAL_CONFIG.MEETING_DURATION_MINUTE)
 				: undefined,
+			chatSaveTransport:
+				MEET_ENV.CHAT_SAVE_TRANSPORT === MeetChatSaveTransport.WEBSOCKET
+					? MeetChatSaveTransport.WEBSOCKET
+					: undefined,
 			roomOptions: this.toRoomOptions(room)
 		});
 	}
@@ -275,6 +281,18 @@ export class MeetRoomHelper {
 	static metadataSavesChat(metadata?: string): boolean {
 		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
 		return !!config?.chat?.enabled && !!config.chat.persist && !config.e2ee?.enabled;
+	}
+
+	/**
+	 * How the meeting a LiveKit room hosts saves its chat: the transport it started with, which its metadata
+	 * carries. A meeting whose metadata carries none saves through the participant.
+	 *
+	 * @param metadata - The raw LiveKit room metadata.
+	 */
+	static metadataChatSaveTransport(metadata?: string): MeetChatSaveTransport {
+		return this.parseMetadata(metadata)?.chatSaveTransport === MeetChatSaveTransport.WEBSOCKET
+			? MeetChatSaveTransport.WEBSOCKET
+			: MeetChatSaveTransport.PARTICIPANT;
 	}
 
 	/**

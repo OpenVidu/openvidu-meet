@@ -10,6 +10,7 @@ import type { ParticipantInfo, Room } from 'livekit-server-sdk';
 import type { LiveKitService } from '../../../src/services/livekit.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 import { ParticipantTokenRevocationService } from '../../../src/services/participant-token-revocation.service.js';
+import type { WebSocketService } from '../../../src/services/websocket.service.js';
 import type { RecordingService } from '../../../src/services/recording.service.js';
 import type { RedisService } from '../../../src/services/redis.service.js';
 import { RoomMemberService } from '../../../src/services/room-member.service.js';
@@ -164,10 +165,13 @@ describe('RoomMemberService.updateParticipantRole — B10: a promotion re-evalua
 // with, so that metadata must not count as one of the tokens the demotion revokes.
 describe('RoomMemberService.updateParticipantRole (the metadata a demotion pushes)', () => {
 	const redisStore = new Map<string, string>();
-	const revocation = new ParticipantTokenRevocationService({
-		set: async (key: string, value: unknown) => redisStore.set(key, String(value)),
-		get: async (key: string) => redisStore.get(key) ?? null
-	} as unknown as RedisService);
+	const revocation = new ParticipantTokenRevocationService(
+		{
+			set: async (key: string, value: unknown) => redisStore.set(key, String(value)),
+			get: async (key: string) => redisStore.get(key) ?? null
+		} as unknown as RedisService,
+		{ recheck: () => {} } as unknown as WebSocketService
+	);
 	let pushed: { metadata: string }[];
 	let webhooks: unknown[];
 

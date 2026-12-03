@@ -1,7 +1,11 @@
 import { DisconnectReason } from '@livekit/protocol';
 import type { Room, TextStreamReader } from '@livekit/rtc-node';
-import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MEET_CHAT_SAVER_IDENTITY, MeetChatStreamAttribute, participantTypeOf } from '@openvidu-meet/typings';
+import {
+	MEET_CHAT_SAVER_IDENTITY,
+	MeetChatSaveTransport,
+	MeetChatStreamAttribute,
+	participantTypeOf
+} from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { AccessToken, RoomConfiguration } from 'livekit-server-sdk';
 import ms from 'ms';
@@ -9,21 +13,18 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
-import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { withTimeout } from '../utils/concurrency.utils.js';
+import { ChatMessageStoreService } from './chat-message-store.service.js';
+import type { ChatMeeting } from './chat-message-store.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
-import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
 const CHAT_TOPIC = 'chat';
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A meeting this replica saves the chat of: the connection and what every message it stores shares. */
-interface SaverConnection {
+interface SaverConnection extends ChatMeeting {
 	room: Room;
-	roomId: string;
-	meetingId: string;
-	meetingStartDate: number;
 }
 
 interface BindingRoomInternals {
@@ -52,8 +53,7 @@ export class ChatSaverService {
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(FrontendEventService) protected frontendEventService: FrontendEventService,
-		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService
+		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService
 	) {}
 
 	/**
@@ -122,13 +122,14 @@ export class ChatSaverService {
 	}
 
 	/**
-	 * The meeting saves its chat when its LiveKit room is Meet's and the config in its metadata, the one
-	 * the meeting started with, says so.
+	 * The meeting saves its chat through the hidden participant when its LiveKit room is Meet's and the config
+	 * and the transport in its metadata, the ones the meeting started with, say so.
 	 */
 	protected savesChat(roomMetadata?: string): boolean {
 		return (
 			MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(roomMetadata) &&
-			MeetRoomHelper.metadataSavesChat(roomMetadata)
+			MeetRoomHelper.metadataSavesChat(roomMetadata) &&
+			MeetRoomHelper.metadataChatSaveTransport(roomMetadata) === MeetChatSaveTransport.PARTICIPANT
 		);
 	}
 
@@ -263,9 +264,8 @@ export class ChatSaverService {
 
 	/**
 	 * Stores the message a text stream carries and confirms it to its sender. A message is left
-	 * unconfirmed, for its sender to send again, when its stream does not end in time or in error, it
-	 * carries no valid message id, its sender is unknown or the write fails. One whose text is
-	 * refused is confirmed without being stored, so it does not hold the sender's next ones back.
+	 * unconfirmed, for its sender to send again, when its stream does not end in time or in error, its
+	 * sender is unknown or {@link ChatMessageStoreService.store} leaves it so.
 	 */
 	protected async saveMessage(
 		{ room, roomId, meetingId, meetingStartDate }: SaverConnection,
@@ -275,13 +275,8 @@ export class ChatSaverService {
 		const text = await this.readText(reader);
 		const messageId = reader.info.attributes?.[MeetChatStreamAttribute.MESSAGE_ID];
 
-		if (text === undefined || !messageId || !UUID_PATTERN.test(messageId)) {
+		if (text === undefined || !messageId) {
 			this.logger.debug(`Dropped a chat stream of '${senderIdentity}' in room '${roomId}': unreadable or no id`);
-			return;
-		}
-
-		if (!text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) {
-			await this.frontendEventService.sendChatMessageSavedSignal(roomId, senderIdentity, messageId);
 			return;
 		}
 
@@ -293,31 +288,19 @@ export class ChatSaverService {
 			return;
 		}
 
-		let stored: MeetChatMessage | undefined;
+		const confirmed = await this.chatMessageStore.store(
+			{ roomId, meetingId, meetingStartDate },
+			{
+				identity: senderIdentity,
+				...(sender.name && { name: sender.name }),
+				type: participantTypeOf(senderMetadata)
+			},
+			{ messageId, text }
+		);
 
-		try {
-			stored = await this.chatMessageRepository.save({
-				roomId,
-				meetingId,
-				meetingStartDate,
-				messageId,
-				channel: 'all',
-				text,
-				participant: {
-					identity: senderIdentity,
-					...(sender.name && { name: sender.name }),
-					type: participantTypeOf(senderMetadata)
-				}
-			});
-		} catch {
-			return;
+		if (confirmed) {
+			await this.frontendEventService.sendChatMessageSavedSignal(roomId, senderIdentity, messageId);
 		}
-
-		if (stored) {
-			this.webhookDispatcher.sendChatMessageReceivedWebhook(stored);
-		}
-
-		await this.frontendEventService.sendChatMessageSavedSignal(roomId, senderIdentity, messageId);
 	}
 
 	/**
@@ -327,11 +310,11 @@ export class ChatSaverService {
 	 * reads, a disconnection) or had not ended in time
 	 */
 	protected async readText(reader: TextStreamReader): Promise<string | undefined> {
-		const timeout = Promise.withResolvers<undefined>();
-		const timer = setTimeout(timeout.resolve, ms(INTERNAL_CONFIG.CHAT_SAVER_STREAM_TIMEOUT));
-
-		const text = await Promise.race([reader.readAll().catch(() => undefined), timeout.promise]);
-		clearTimeout(timer);
+		const text = await withTimeout(
+			reader.readAll().catch(() => undefined),
+			ms(INTERNAL_CONFIG.CHAT_SAVER_STREAM_TIMEOUT),
+			undefined
+		);
 
 		if (text === undefined) {
 			await reader.close();

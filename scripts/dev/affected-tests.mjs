@@ -256,6 +256,7 @@ export const plan = (files, selected = selectedSuites(files)) => {
 	return {
 		areas: [...touched.keys()],
 		unplaced,
+		chatOverWebSocket: selected['chat-websocket-e2e'] === 'true',
 		targets: Object.fromEntries(
 			Object.keys(SUITES).map((suite) => [
 				suite,
@@ -266,7 +267,7 @@ export const plan = (files, selected = selectedSuites(files)) => {
 };
 
 const report = (files, base) => {
-	const { areas, unplaced, targets: bySuite } = plan(files);
+	const { areas, unplaced, chatOverWebSocket, targets: bySuite } = plan(files);
 	const output = [`base ${base.slice(0, 12)}, ${files.length} changed files`];
 
 	output.push(`areas: ${areas.length > 0 ? areas.join(', ') : 'none'}`);
@@ -295,6 +296,14 @@ const report = (files, base) => {
 		for (const [key, target] of targets) output.push(describeTarget(key, target));
 
 		for (const command of commandsFor(suite, targets)) output.push(`  ${command}`);
+	}
+
+	if (chatOverWebSocket) {
+		const transport = 'MEET_CHAT_SAVE_TRANSPORT=websocket';
+		output.push(
+			`frontend e2e, chat saved over WebSocket (on a stack started with ${transport} ./meet.sh stack up <name>):`,
+			`  ${transport} ${stackRun('./meet.sh', SUITES['frontend-e2e'].whole, '--skip-install', '--', 'chat.test.ts')}`
+		);
 	}
 
 	if (unplaced.length > 0) {

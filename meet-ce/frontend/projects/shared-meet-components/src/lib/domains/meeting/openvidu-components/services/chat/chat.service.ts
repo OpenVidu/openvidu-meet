@@ -1,10 +1,15 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
 import {
+	MEET_CHAT_SAVE_CREDENTIAL,
 	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatHistory,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatSaveConfirmation,
+	MeetChatSaveMessageType,
+	MeetChatSaveRequest,
+	MeetChatSaveTransport,
 	MeetChatStreamAttribute,
 	MeetParticipantType
 } from '@openvidu-meet/typings';
@@ -13,6 +18,7 @@ import { DataTopic } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
 import {
 	parseMeetingChatHistory,
+	parseMeetingChatSaveTransport,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
 } from '../../../utils/room-metadata.utils';
@@ -27,12 +33,16 @@ import { HttpService } from '../../../../../shared/services/http.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { NotificationService } from '../../../../../shared/services/notification.service';
 import type { ILogger } from '../../../../../shared/models/logger.model';
+import { RoomMemberContextService } from '../../../../room-members/services/room-member-context.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
+import { ChatSaveWebSocketService } from '../../../services/websocket.service';
 
 /** Long enough to reach the button it offers, which three seconds was not. */
 const CHAT_NOTIFICATION_DURATION_MS = 5_000;
 /** How long the oldest unconfirmed message waits for the server's confirmation before it is sent again. */
 const RESEND_AFTER_MS = 5_000;
+/** Failed attempts in a row to open the saving connection after which the console says where it could not connect. */
+const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
 const HISTORY_PAGE_SIZE = 20;
 /** The newest unconfirmed messages a participant who starts reading the chat gets from their sender. */
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
@@ -84,6 +94,8 @@ export class ChatService {
 	private readonly meetingLiveKit = inject(MeetingLiveKitService);
 	private readonly meetingContext = inject(MeetingContextService);
 	private readonly httpService = inject(HttpService);
+	private readonly saveSocket = inject(ChatSaveWebSocketService);
+	private readonly roomMemberContext = inject(RoomMemberContextService);
 	private readonly storage = inject(BrowserStorageService);
 	private log: ILogger = inject(LoggerService).get('ChatService');
 
@@ -120,6 +132,14 @@ export class ChatService {
 	readonly showsHistory = computed(
 		() => this.savesChat() && parseMeetingChatHistory(this.metadata()) !== MeetChatHistory.NONE
 	);
+	/** Whether the meeting's messages reach the server over the saving connection, fixed for the meeting like {@link savesChat}. */
+	private readonly savesOverWebSocket = computed(
+		() => parseMeetingChatSaveTransport(this.metadata()) === MeetChatSaveTransport.WEBSOCKET
+	);
+	/** Whether the participant's connection to have their messages saved should be open. */
+	private readonly savesOverConnection = computed(
+		() => this.savesChat() && this.savesOverWebSocket() && this.canSend() && this.meetingLiveKit.isConnected()
+	);
 	/** When the meeting started, in server time. */
 	readonly meetingStartDate = computed(() => parseMeetingStartDate(this.metadata()));
 
@@ -139,6 +159,8 @@ export class ChatService {
 	private joinNoticed = false;
 	/** Changes when the meeting ends, so an answer that arrives later is discarded. */
 	private epoch = 0;
+	private tokenRenewedAfterForbidden = false;
+	private saveFailureWarned = false;
 
 	private readonly chatAppearsEffect = effect(() => {
 		const canRead = this.uiConfig.chatPanelButtonSignal();
@@ -166,11 +188,44 @@ export class ChatService {
 
 		if (canRead) untracked(() => this.noticeDifferentKeys(participants));
 	});
+	private readonly saveConnectionEffect = effect(() => {
+		const open = this.savesOverConnection();
+		const token = this.roomMemberContext.roomMemberToken();
+
+		untracked(() => {
+			if (open && token) {
+				this.saveSocket.connect(
+					{ name: MEET_CHAT_SAVE_CREDENTIAL, value: token },
+					{ openedBy: MeetChatSaveMessageType.READY }
+				);
+			} else {
+				this.saveSocket.disconnect();
+			}
+		});
+	});
+	private readonly saveForbiddenEffect = effect(() => {
+		if (this.saveSocket.stopReason() === 'forbidden') untracked(() => void this.renewTokenAfterForbidden());
+	});
+	private readonly saveFailureEffect = effect(() => {
+		if (this.saveSocket.failedAttempts() >= SAVE_ATTEMPTS_BEFORE_WARNING) {
+			untracked(() => this.warnSaveConnectionBlocked());
+		}
+	});
 	private readonly unconfirmedLimitEffect = effect(() => {
 		if (!this.canSend()) {
 			untracked(() => this.dropUnconfirmed());
 		}
 	});
+
+	constructor() {
+		this.saveSocket.messages$(MeetChatSaveMessageType.READY).subscribe(() => {
+			this.tokenRenewedAfterForbidden = false;
+			void this.sendOldest();
+		});
+		this.saveSocket
+			.messages$<MeetChatSaveConfirmation>(MeetChatSaveMessageType.SAVED)
+			.subscribe(({ messageId }) => this.confirmSaved(messageId));
+	}
 
 	/**
 	 * Adds a message from a remote participant. A participant whose chat is not shown yet gets nothing
@@ -346,6 +401,9 @@ export class ChatService {
 		this.gap = undefined;
 		this.readingChat = false;
 		this.dropUnconfirmed();
+		this.saveSocket.disconnect();
+		this.tokenRenewedAfterForbidden = false;
+		this.saveFailureWarned = false;
 		this.dismissAnnouncement();
 	}
 
@@ -427,8 +485,17 @@ export class ChatService {
 			.remoteParticipants()
 			.filter((participant) => participant.canReadChat)
 			.map((participant) => participant.identity);
-		const destinationIdentities = sendToSaver ? [...readers, MEET_CHAT_SAVER_IDENTITY] : readers;
 
+		if (this.savesOverWebSocket()) {
+			await this.sendStream({ messageId, text }, readers);
+
+			if (sendToSaver) this.sendCopy({ messageId, text });
+		} else {
+			await this.sendStream({ messageId, text }, sendToSaver ? [...readers, MEET_CHAT_SAVER_IDENTITY] : readers);
+		}
+	}
+
+	private async sendStream({ messageId, text }: UnconfirmedMessage, destinationIdentities: string[]) {
 		if (destinationIdentities.length > 0) {
 			await this.participantService.sendText(text, {
 				topic: DataTopic.CHAT,
@@ -436,6 +503,10 @@ export class ChatService {
 				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId }
 			});
 		}
+	}
+
+	private sendCopy({ messageId, text }: UnconfirmedMessage) {
+		this.saveSocket.send(MeetChatSaveMessageType.SAVE, { messageId, text } satisfies MeetChatSaveRequest);
 	}
 
 	private keepUntilConfirmed(message: UnconfirmedMessage) {
@@ -469,16 +540,46 @@ export class ChatService {
 		if (!oldest) return;
 
 		try {
-			await this.participantService.sendText(oldest.text, {
-				topic: DataTopic.CHAT,
-				destinationIdentities: [MEET_CHAT_SAVER_IDENTITY],
-				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: oldest.messageId }
-			});
+			if (this.savesOverWebSocket()) {
+				this.sendCopy(oldest);
+			} else {
+				await this.sendStream(oldest, [MEET_CHAT_SAVER_IDENTITY]);
+			}
 		} catch (error) {
 			this.log.w('Could not send a chat message to be saved:', error);
 		}
 
 		this.armResend();
+	}
+
+	/**
+	 * Renews the room member token after the server closed the saving connection as forbidden, once until a
+	 * connection opens again, which the new token opens. It calls `refreshToken` and never `updateTokenInMeeting`: a
+	 * refusal leaves the participant in the meeting with the connection closed, and its fallback must not sign them
+	 * out, which a participant being kicked would be.
+	 */
+	private async renewTokenAfterForbidden() {
+		const roomId = this.meetingContext.roomId();
+
+		if (this.tokenRenewedAfterForbidden || !roomId || !this.savesOverConnection()) return;
+
+		this.tokenRenewedAfterForbidden = true;
+
+		try {
+			await this.roomMemberContext.refreshToken(roomId, { [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' });
+		} catch (error) {
+			this.log.w('Could not renew the room member token to reopen the chat saving connection:', error);
+		}
+	}
+
+	private warnSaveConnectionBlocked() {
+		if (this.saveFailureWarned) return;
+
+		this.saveFailureWarned = true;
+		console.warn(
+			`[OpenVidu Meet] The chat could not connect to ${this.saveSocket.endpoint()} to be saved. ` +
+				'A proxy or network between this browser and OpenVidu Meet may be blocking WebSocket connections.'
+		);
 	}
 
 	private dropUnconfirmed() {

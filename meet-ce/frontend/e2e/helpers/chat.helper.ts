@@ -1,4 +1,4 @@
-import { MeetSignalType } from '@openvidu-meet/typings';
+import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType, MeetSignalType } from '@openvidu-meet/typings';
 import { expect, type Page } from '@playwright/test';
 import { getChatHistory } from './meet-api.helper';
 
@@ -395,11 +395,24 @@ export const trackChatHistoryRequests = (page: Page): (() => number) => {
 	return () => count;
 };
 
+/** The connection a participant's browser opens to have their messages saved, with the websocket save transport. */
+export const CHAT_SAVING_CONNECTION = new RegExp(`/internal-api/v1/ws\\?.*${MEET_CHAT_SAVE_CREDENTIAL}=`);
+
 /**
  * Makes the page ignore the server's confirmations that it stored a message, from before the page loads, so every
- * message its participant sends stays unconfirmed, as when the server cannot store it.
+ * message its participant sends stays unconfirmed, as when the server cannot store it. It covers both save
+ * transports: the signal of the hidden participant and the message of the saving connection.
  */
 export const ignoreChatSavedConfirmations = async (page: Page): Promise<void> => {
+	await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+		const server = connection.connectToServer();
+
+		server.onMessage((message) => {
+			if (typeof message === 'string' && message.includes(`"${MeetChatSaveMessageType.SAVED}"`)) return;
+
+			connection.send(message);
+		});
+	});
 	await page.addInitScript((topic: string) => {
 		const onmessage = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onmessage')!;
 

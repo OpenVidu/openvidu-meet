@@ -1,16 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { MeetWebSocketCloseCode, type MeetWebSocketMessage } from '@openvidu-meet/typings';
-import express from 'express';
-import http from 'http';
-import type { AddressInfo } from 'net';
 import { WebSocket } from 'ws';
 import { MEET_ENV } from '../../../src/environment.js';
-import { webSocketHandshakeGuard } from '../../../src/middlewares/rate-limit.middleware.js';
-import type { WebSocketFeature } from '../../../src/models/websocket.model.js';
+import type { WebSocketConnection, WebSocketFeature } from '../../../src/models/websocket.model.js';
 import { LoggerService } from '../../../src/services/logger.service.js';
-import { WebSocketService } from '../../../src/services/websocket.service.js';
 import { RedisService } from '../../../src/services/redis.service.js';
-import { RequestSessionService } from '../../../src/services/request-session.service.js';
+import { WebSocketReplica } from '../../helpers/websocket-replica.js';
+import { pollUntil } from '../../helpers/wait-helpers.js';
 
 const ROOM_ID = `websocket_room_${Date.now()}`;
 
@@ -22,35 +18,44 @@ const testFeature: WebSocketFeature = {
 	onPong: (connection) => connection.send('test.pong')
 };
 
-class TestReplica extends WebSocketService {
-	readonly httpServer: http.Server;
-	readonly app = express();
+const OTHER_ROOM_ID = `${ROOM_ID}_other`;
 
-	constructor(readonly redis: RedisService) {
-		const logger = new LoggerService();
-		super(logger, redis, new RequestSessionService(logger));
-		this.httpServer = http.createServer(this.app);
+interface HookedContext {
+	ticket: string;
+}
+
+/** Records what reaches its hooks. A ticket is `ticket-<address>`, or `other-<address>` for another room. */
+const hooked = {
+	messages: [] as { address: string; type: string; data: unknown; context: HookedContext }[],
+	rechecked: [] as { roomId: string; address: string; context: HookedContext }[],
+	closeOnRecheck: false
+};
+
+const hookedFeature: WebSocketFeature<HookedContext> = {
+	credential: 'hookedTicket',
+	resolve: async (ticket) => {
+		const [kind, address] = ticket.split(/-(.*)/s);
+
+		return kind === 'ticket' || kind === 'other'
+			? { roomId: kind === 'ticket' ? ROOM_ID : OTHER_ROOM_ID, address, context: { ticket } }
+			: null;
+	},
+	onOpen: (connection) => connection.send('hooked.opened'),
+	onMessage: ({ address, context }, type, data) => {
+		hooked.messages.push({ address, type, data, context });
+	},
+	onRecheck: (connection: WebSocketConnection<HookedContext>) => {
+		hooked.rechecked.push({ roomId: connection.roomId, address: connection.address, context: connection.context });
+
+		if (hooked.closeOnRecheck) connection.close(MeetWebSocketCloseCode.FORBIDDEN);
+	}
+};
+
+class TestReplica extends WebSocketReplica {
+	constructor(redis: RedisService) {
+		super(redis);
 		this.register(testFeature);
-	}
-
-	async start(): Promise<void> {
-		await new Promise<void>((resolve) => this.httpServer.listen(0, '127.0.0.1', resolve));
-		await this.attach(this.httpServer, webSocketHandshakeGuard(this.app));
-	}
-
-	url(query: string): string {
-		const { port } = this.httpServer.address() as AddressInfo;
-		return `ws://127.0.0.1:${port}${this.path}?${query}`;
-	}
-
-	runLivenessCycle(): void {
-		this.checkLiveness();
-	}
-
-	async stop(): Promise<void> {
-		this.close();
-		await new Promise((resolve) => this.httpServer.close(resolve));
-		this.redis.cleanup();
+		this.register(hookedFeature);
 	}
 }
 
@@ -98,6 +103,12 @@ const connectAs = async (replica: TestReplica, address: string): Promise<TestCli
 	return client;
 };
 
+const connectHooked = async (replica: TestReplica, ticket: string): Promise<TestClient> => {
+	const client = connect(replica.url(`hookedTicket=${ticket}`));
+	expect(await client.next()).toEqual({ type: 'hooked.opened' });
+	return client;
+};
+
 const answers = (url: string, headers: Record<string, string>): Promise<number | 'open'> =>
 	new Promise((resolve) => {
 		const socket = new WebSocket(url, { headers });
@@ -121,6 +132,9 @@ describe('WebSocket channel', () => {
 
 	afterEach(() => {
 		openClients.splice(0).forEach((socket) => socket.terminate());
+		hooked.messages.length = 0;
+		hooked.rechecked.length = 0;
+		hooked.closeOnRecheck = false;
 	});
 
 	afterAll(async () => {
@@ -189,6 +203,97 @@ describe('WebSocket channel', () => {
 		});
 	});
 
+	describe('Client sends a message', () => {
+		it('ignores the frames its feature does not take for a message, and the binary ones', async () => {
+			const client = await connectHooked(replicaA, 'ticket-alice');
+
+			client.socket.send('not json');
+			client.socket.send('null');
+			client.socket.send('5');
+			client.socket.send('[]');
+			client.socket.send(JSON.stringify({ data: { step: 1 } }));
+			client.socket.send(JSON.stringify({ type: 7 }));
+			client.socket.send(Buffer.from(JSON.stringify({ type: 'hooked.binary' })), { binary: true });
+			client.socket.send(JSON.stringify({ type: 'hooked.last' }));
+
+			await pollUntil(async () => hooked.messages.length > 0, { errorMessage: 'The hook was not reached' });
+			expect(hooked.messages.map(({ type }) => type)).toEqual(['hooked.last']);
+			expect(client.socket.readyState).toBe(WebSocket.OPEN);
+		});
+
+		it('reaches the hook of its feature with the context the connection resolved with', async () => {
+			const client = await connectHooked(replicaA, 'ticket-alice');
+
+			client.socket.send(JSON.stringify({ type: 'hooked.say', data: { text: 'hi' } }));
+			client.socket.send(JSON.stringify({ type: 'hooked.nothing' }));
+
+			await pollUntil(async () => hooked.messages.length === 2, { errorMessage: 'The hook was not reached' });
+			expect(hooked.messages).toEqual([
+				{ address: 'alice', type: 'hooked.say', data: { text: 'hi' }, context: { ticket: 'ticket-alice' } },
+				{ address: 'alice', type: 'hooked.nothing', data: undefined, context: { ticket: 'ticket-alice' } }
+			]);
+		});
+
+		it('reaches no hook of another feature', async () => {
+			const client = await connectAs(replicaA, 'bob');
+
+			client.socket.send(JSON.stringify({ type: 'hooked.say' }));
+			await replicaB.send(ROOM_ID, 'bob', 'test.after');
+
+			expect(await client.next()).toEqual({ type: 'test.after' });
+			expect(hooked.messages).toEqual([]);
+		});
+	});
+
+	describe('Recheck', () => {
+		it('runs the hook of the connections of one address on the replica that holds them, whichever replica asks', async () => {
+			await connectHooked(replicaA, 'ticket-alice');
+			await connectHooked(replicaA, 'ticket-bob');
+			await connectHooked(replicaA, 'ticket-carol');
+
+			replicaB.recheck(ROOM_ID, 'alice');
+			replicaB.recheck(ROOM_ID, 'carol');
+
+			await pollUntil(async () => hooked.rechecked.length === 2, { errorMessage: 'The hook was not reached' });
+			expect(hooked.rechecked).toEqual([
+				{ roomId: ROOM_ID, address: 'alice', context: { ticket: 'ticket-alice' } },
+				{ roomId: ROOM_ID, address: 'carol', context: { ticket: 'ticket-carol' } }
+			]);
+		});
+
+		it('runs the hook of every connection of a room, on every replica, and of no other room', async () => {
+			await connectHooked(replicaA, 'ticket-alice');
+			await connectHooked(replicaB, 'ticket-bob');
+			await connectHooked(replicaB, 'other-zed');
+
+			replicaA.recheck(ROOM_ID);
+			replicaA.recheck(OTHER_ROOM_ID);
+
+			await pollUntil(async () => hooked.rechecked.length === 3, { errorMessage: 'The hook was not reached' });
+			expect(hooked.rechecked.map(({ address }) => address).sort()).toEqual(['alice', 'bob', 'zed']);
+			expect(hooked.rechecked.filter(({ roomId }) => roomId === OTHER_ROOM_ID)).toHaveLength(1);
+		});
+
+		it('writes nothing to the sockets', async () => {
+			const client = await connectHooked(replicaA, 'ticket-alice');
+
+			replicaB.recheck(ROOM_ID, 'alice');
+			await pollUntil(async () => hooked.rechecked.length === 1, { errorMessage: 'The hook was not reached' });
+			await replicaB.send(ROOM_ID, 'alice', 'hooked.after');
+
+			expect(await client.next()).toEqual({ type: 'hooked.after' });
+		});
+
+		it('lets its feature close the connection with a code', async () => {
+			hooked.closeOnRecheck = true;
+			const client = await connectHooked(replicaA, 'ticket-alice');
+
+			replicaB.recheck(ROOM_ID, 'alice');
+
+			expect(await client.closed).toBe(MeetWebSocketCloseCode.FORBIDDEN);
+		});
+	});
+
 	describe('Credentials', () => {
 		it('refuses a handshake without a credential before the upgrade', async () => {
 			const client = connect(replicaA.url('other=1'));
@@ -215,19 +320,16 @@ describe('WebSocket channel', () => {
 
 	describe('Redis subscription lost and back', () => {
 		it('keeps its connections, accepts new ones and sends them what features send on open and on pong', async () => {
-			const subscriber = (
-				replicaA.redis as unknown as { subscriber: { disconnect(): void; connect(): Promise<void> } }
-			).subscriber;
 			const before = await connectAs(replicaA, 'dave');
 
-			subscriber.disconnect();
+			replicaA.loseSubscription();
 			const during = await connectAs(replicaA, 'erin');
 			replicaA.runLivenessCycle();
 
 			expect(await during.next()).toEqual({ type: 'test.pong' });
 			expect(before.socket.readyState).toBe(WebSocket.OPEN);
 
-			await subscriber.connect();
+			await replicaA.restoreSubscription();
 			await replicaB.send(ROOM_ID, 'dave', 'test.state');
 
 			expect(await before.next('test.state')).toEqual({ type: 'test.state' });

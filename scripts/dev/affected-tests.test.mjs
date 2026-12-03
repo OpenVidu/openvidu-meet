@@ -116,3 +116,10 @@ test('a console page change lists its console spec, and a changed console spec r
 	assert.deepEqual(targets(files, 'console-e2e'), { 'rooms.test.ts': true, 'users.test.ts': true });
 	assert.deepEqual(targets(files, 'frontend-e2e'), {});
 });
+
+test('a change to the saved chat or to the WebSocket channel also runs the chat spec over WebSocket', () => {
+	assert.equal(plan([`${MEETING}/services/websocket.service.ts`]).chatOverWebSocket, true);
+	assert.equal(plan([`${BACKEND}/services/chat-saver.service.ts`]).chatOverWebSocket, true);
+	assert.equal(plan([`${BACKEND}/services/room.service.ts`]).chatOverWebSocket, false);
+	assert.ok('chat.test.ts' in targets([`${BACKEND}/services/websocket.service.ts`], 'frontend-e2e'));
+});

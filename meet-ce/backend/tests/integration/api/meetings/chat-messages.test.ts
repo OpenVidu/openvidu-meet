@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import {
 	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatHistory,
+	MeetChatSaveTransport,
 	MeetParticipantType,
 	MeetRoomDeletionPolicyWithMeeting,
 	MeetRoomMemberRole,
@@ -11,6 +12,7 @@ import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
 import { randomUUID } from 'node:crypto';
 import { container } from '../../../../src/config/dependency-injector.config.js';
+import { MEET_ENV } from '../../../../src/environment.js';
 import {
 	errorInsufficientPermissions,
 	errorChatDisabled,
@@ -520,105 +522,114 @@ describe('Meetings API Tests', () => {
 			await Promise.all(clients.splice(0).map((client) => client.disconnect().catch(() => {})));
 		});
 
-		describe('in a room that saves its chat', () => {
-			beforeEach(async () => {
-				roomData = await setupSingleRoom(false, 'TEST_ROOM', savingChat);
-			});
-
-			it('should deliver the message only to the participants holding chatRead', async () => {
-				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
-				const first = await connect(roomData, 'First', roomData.moderatorSecret);
-				const second = await connect(roomData, 'Second', roomData.moderatorSecret);
-				const third = await connect(roomData, 'Third');
-
-				const response = await sendChatSystemMessage(roomData.room.roomId, {
-					text: '  The session ends in 5 minutes '
+		describe.each([MeetChatSaveTransport.PARTICIPANT, MeetChatSaveTransport.WEBSOCKET])(
+			'in a room that saves its chat through %s',
+			(transport) => {
+				beforeEach(async () => {
+					jest.replaceProperty(MEET_ENV, 'CHAT_SAVE_TRANSPORT', transport);
+					roomData = await setupSingleRoom(false, 'TEST_ROOM', savingChat);
 				});
 
-				expect(response.status).toBe(201);
-				expect(response.body).toEqual({
-					messageId: expect.any(String),
-					roomId: roomData.room.roomId,
-					meetingId: await meetingSid(roomData.room.roomId),
-					meetingStartDate: expect.any(Number),
-					channel: 'all',
-					sendDate: expect.any(Number),
-					text: 'The session ends in 5 minutes',
-					participant: { type: 'system' }
+				it('should deliver the message only to the participants holding chatRead', async () => {
+					await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
+					const first = await connect(roomData, 'First', roomData.moderatorSecret);
+					const second = await connect(roomData, 'Second', roomData.moderatorSecret);
+					const third = await connect(roomData, 'Third');
+
+					const response = await sendChatSystemMessage(roomData.room.roomId, {
+						text: '  The session ends in 5 minutes '
+					});
+
+					expect(response.status).toBe(201);
+					expect(response.body).toEqual({
+						messageId: expect.any(String),
+						roomId: roomData.room.roomId,
+						meetingId: await meetingSid(roomData.room.roomId),
+						meetingStartDate: expect.any(Number),
+						channel: 'all',
+						sendDate: expect.any(Number),
+						text: 'The session ends in 5 minutes',
+						participant: { type: 'system' }
+					});
+					expect(await first.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
+					expect(await second.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
+					expect(receivers().sort()).toEqual([first.client.identity, second.client.identity].sort());
+					expect(third.client.systemMessages).toEqual([]);
 				});
-				expect(await first.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
-				expect(await second.client.waitUntilSystemMessage(response.body.messageId)).toEqual(response.body);
-				expect(receivers().sort()).toEqual([first.client.identity, second.client.identity].sort());
-				expect(third.client.systemMessages).toEqual([]);
-			});
 
-			it('should store the message once and deliver it once when another replica holds the saving', async () => {
-				const first = await connect(roomData, 'First');
-				const second = await connect(roomData, 'Second');
-				const roomId = roomData.room.roomId;
-				await pollUntil(
-					async () =>
-						(await container.get(LiveKitService).listRoomParticipants(roomId)).some(
-							({ identity }) => identity === MEET_CHAT_SAVER_IDENTITY
-						),
-					{ errorMessage: 'The deployment did not join the saver' }
-				);
-				const thisReplica = container.get(ChatSaverService) as unknown as { connections: Map<string, unknown> };
-				expect(thisReplica.connections.has(roomId)).toBe(false);
+				it('should store the message once and deliver it once when the request reaches another replica than the one saving', async () => {
+					const first = await connect(roomData, 'First');
+					const second = await connect(roomData, 'Second');
+					const roomId = roomData.room.roomId;
 
-				const sent = await sendChatSystemMessage(roomId, { text: 'Sent to the other replica' });
-				const marker = await sendChatSystemMessage(roomId, { text: 'Sent after it' });
+					if (transport === MeetChatSaveTransport.PARTICIPANT) {
+						await pollUntil(
+							async () =>
+								(await container.get(LiveKitService).listRoomParticipants(roomId)).some(
+									({ identity }) => identity === MEET_CHAT_SAVER_IDENTITY
+								),
+							{ errorMessage: 'The deployment did not join the saver' }
+						);
+						const thisReplica = container.get(ChatSaverService) as unknown as {
+							connections: Map<string, unknown>;
+						};
+						expect(thisReplica.connections.has(roomId)).toBe(false);
+					}
 
-				expect(sent.status).toBe(201);
+					const sent = await sendChatSystemMessage(roomId, { text: 'Sent to the other replica' });
+					const marker = await sendChatSystemMessage(roomId, { text: 'Sent after it' });
 
-				for (const { client } of [first, second]) {
-					await client.waitUntilSystemMessage(marker.body.messageId);
-					expect(client.systemMessages.filter(({ messageId }) => messageId === sent.body.messageId)).toEqual([
-						sent.body
-					]);
-				}
+					expect(sent.status).toBe(201);
 
-				expect(await MeetChatMessageModel.countDocuments({ messageId: sent.body.messageId })).toBe(1);
-			});
+					for (const { client } of [first, second]) {
+						await client.waitUntilSystemMessage(marker.body.messageId);
+						expect(
+							client.systemMessages.filter(({ messageId }) => messageId === sent.body.messageId)
+						).toEqual([sent.body]);
+					}
 
-			it('should store the message, so a participant who joins afterwards finds it in the history', async () => {
-				await connect(roomData, 'Early');
-				const sent = await sendChatSystemMessage(roomData.room.roomId, {
-					text: 'Recording will start shortly'
+					expect(await MeetChatMessageModel.countDocuments({ messageId: sent.body.messageId })).toBe(1);
 				});
-				const late = await joinMeeting(roomData, 'Late');
 
-				const history = await listChatMessages(roomData.room.roomId, late.token);
+				it('should store the message, so a participant who joins afterwards finds it in the history', async () => {
+					await connect(roomData, 'Early');
+					const sent = await sendChatSystemMessage(roomData.room.roomId, {
+						text: 'Recording will start shortly'
+					});
+					const late = await joinMeeting(roomData, 'Late');
 
-				expect(sent.status).toBe(201);
-				expect(history.body.items).toEqual([sent.body]);
-				const [stored] = await MeetChatMessageModel.find({ roomId: roomData.room.roomId }).lean();
-				expect(stored.sendDate).toBe(sent.body.sendDate);
-			});
+					const history = await listChatMessages(roomData.room.roomId, late.token);
 
-			it('should answer 500 and deliver nothing when the message cannot be stored', async () => {
-				await connect(roomData, 'Reader');
-				jest.spyOn(chatMessageRepository, 'save').mockRejectedValueOnce(new Error('MongoDB is down'));
+					expect(sent.status).toBe(201);
+					expect(history.body.items).toEqual([sent.body]);
+					const [stored] = await MeetChatMessageModel.find({ roomId: roomData.room.roomId }).lean();
+					expect(stored.sendDate).toBe(sent.body.sendDate);
+				});
 
-				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
+				it('should answer 500 and deliver nothing when the message cannot be stored', async () => {
+					await connect(roomData, 'Reader');
+					jest.spyOn(chatMessageRepository, 'save').mockRejectedValueOnce(new Error('MongoDB is down'));
 
-				expect(response.status).toBe(500);
-				expect(signal).not.toHaveBeenCalled();
-				expect(await storedMessages(roomData.room.roomId)).toBe(0);
-			});
+					const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
 
-			it('should send each call as a new message', async () => {
-				const { client } = await connect(roomData, 'Reader');
+					expect(response.status).toBe(500);
+					expect(signal).not.toHaveBeenCalled();
+					expect(await storedMessages(roomData.room.roomId)).toBe(0);
+				});
 
-				const first = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
-				const second = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
+				it('should send each call as a new message', async () => {
+					const { client } = await connect(roomData, 'Reader');
 
-				expect(first.body.messageId).not.toBe(second.body.messageId);
-				await client.waitUntilSystemMessage(first.body.messageId);
-				await client.waitUntilSystemMessage(second.body.messageId);
-				expect(await storedMessages(roomData.room.roomId)).toBe(2);
-			});
-		});
+					const first = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
+					const second = await sendChatSystemMessage(roomData.room.roomId, { text: 'same' });
+
+					expect(first.body.messageId).not.toBe(second.body.messageId);
+					await client.waitUntilSystemMessage(first.body.messageId);
+					await client.waitUntilSystemMessage(second.body.messageId);
+					expect(await storedMessages(roomData.room.roomId)).toBe(2);
+				});
+			}
+		);
 
 		describe('in a room that does not save its chat', () => {
 			it('should deliver the message and keep it only among the participants of the meeting', async () => {

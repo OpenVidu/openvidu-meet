@@ -188,10 +188,11 @@ export class RoomMemberContextService {
 	 * with, so the server resolves their role and permissions again, and updates the context with them.
 	 *
 	 * @param roomId - The unique identifier of the room
+	 * @param headers - Optional additional headers to include in the token generation request
 	 * @return A promise that resolves to the new room member token
 	 */
-	regenerateToken(roomId: string): Promise<string> {
-		return this.generateToken(roomId, { secret: this.joinSecret, joinMeeting: true });
+	regenerateToken(roomId: string, headers?: Record<string, string>): Promise<string> {
+		return this.generateToken(roomId, { secret: this.joinSecret, joinMeeting: true }, headers);
 	}
 
 	/**
@@ -202,9 +203,10 @@ export class RoomMemberContextService {
 	 * member's permissions whose notice never arrived, so that refusal falls back to {@link regenerateToken}.
 	 *
 	 * @param roomId - The unique identifier of the room
+	 * @param headers - Optional additional headers for the {@link regenerateToken} fallback
 	 * @return A promise that resolves to the refreshed room member token
 	 */
-	async refreshToken(roomId: string): Promise<string> {
+	async refreshToken(roomId: string, headers?: Record<string, string>): Promise<string> {
 		const previousToken = this._roomMemberToken();
 
 		if (!previousToken) {
@@ -217,7 +219,7 @@ export class RoomMemberContextService {
 			({ token } = await this.roomMemberService.refreshRoomMemberToken(roomId));
 		} catch (error) {
 			if (error instanceof HttpErrorResponse && error.status === 401) {
-				return this.regenerateToken(roomId);
+				return this.regenerateToken(roomId, headers);
 			}
 
 			throw error;
