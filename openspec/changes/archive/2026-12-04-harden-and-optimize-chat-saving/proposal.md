@@ -63,6 +63,17 @@ Round 5, answered by the user on 2026-12-03, on the optimizations:
     against about one with `websocket`) stays as it is and is told in the comparison. No coordination between replicas
     is added for it.
 
+Round 6, answered by the user on 2026-12-04, on what the profiles of the optimized code showed:
+
+11. The log line of each `chatMessageReceived` delivery goes at `debug`.
+12. `chatMessageReceived` stays one event per message: several messages are never sent to an integrator in one request.
+13. The registered webhooks and the signing key are not remembered between writes for now. Remembering them for one
+    second lowered a replica's processor time by 17 to 28 % at every load, and a change made on another replica would
+    take up to a second to apply.
+14. The chat saver keeps confirming through the media server's API for now. Confirming through its own connection
+    lowered the replica's main thread load by 3 to 14 % and halved the 99th percentile of the confirmation latency at
+    500 messages per second in a spike; it gives the saver permission to publish data.
+
 ## Assumptions
 
 - The limit counts every message a participant's client asks the server to save, the ones sent again and the ones
