@@ -20,7 +20,9 @@ describe('ChatMessageStoreService', () => {
 		save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>>;
 		saveMany: jest.Mock<(messages: Array<{ messageId: string }>) => Promise<SaveManyResult>>;
 	};
-	let webhookDispatcher: { sendChatMessageReceivedWebhook: jest.Mock<(message: MeetChatMessage) => void> };
+	let webhookDispatcher: { sendChatMessageReceivedWebhooks: jest.Mock<(messages: MeetChatMessage[]) => void> };
+	const webhooksSent = () =>
+		webhookDispatcher.sendChatMessageReceivedWebhooks.mock.calls.flatMap(([messages]) => messages);
 	let service: ChatMessageStoreService;
 
 	beforeEach(() => {
@@ -32,7 +34,7 @@ describe('ChatMessageStoreService', () => {
 				failedIndexes: new Set<number>()
 			}))
 		};
-		webhookDispatcher = { sendChatMessageReceivedWebhook: jest.fn() };
+		webhookDispatcher = { sendChatMessageReceivedWebhooks: jest.fn() };
 		service = new ChatMessageStoreService(
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
@@ -51,14 +53,14 @@ describe('ChatMessageStoreService', () => {
 			participant: alice
 		};
 		expect(chatMessageRepository.save).toHaveBeenCalledWith(message);
-		expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledWith({ ...message, sendDate: 9000 });
+		expect(webhooksSent()).toEqual([{ ...message, sendDate: 9000 }]);
 	});
 
 	it('asks to confirm a message already stored, without a second webhook', async () => {
 		chatMessageRepository.save.mockResolvedValueOnce(undefined);
 
 		await expect(service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello' })).resolves.toBe(true);
-		expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		expect(webhooksSent()).toEqual([]);
 	});
 
 	it.each(['message-1', '', '3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6a1'])(
@@ -76,7 +78,7 @@ describe('ChatMessageStoreService', () => {
 	])('asks to confirm %s without storing it', async (_, text) => {
 		await expect(service.store(meeting, alice, { messageId: MESSAGE_ID, text })).resolves.toBe(true);
 		expect(chatMessageRepository.save).not.toHaveBeenCalled();
-		expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		expect(webhooksSent()).toEqual([]);
 	});
 
 	it('stores a message of exactly 500 characters', async () => {
@@ -89,7 +91,7 @@ describe('ChatMessageStoreService', () => {
 		chatMessageRepository.save.mockRejectedValueOnce(new Error('MongoDB down'));
 
 		await expect(service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello' })).resolves.toBe(false);
-		expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		expect(webhooksSent()).toEqual([]);
 	});
 
 	describe('grouped writes', () => {
@@ -111,7 +113,7 @@ describe('ChatMessageStoreService', () => {
 			expect(chatMessageRepository.saveMany).not.toHaveBeenCalled();
 		});
 
-		it('writes together the messages that arrive while a write is in flight, with one webhook each', async () => {
+		it('writes together the messages that arrive while a write is in flight, and hands their webhooks over together', async () => {
 			const first = startFirstWrite();
 			const second = store(bob, ids[1]);
 			const third = store(carol, ids[2]);
@@ -127,7 +129,10 @@ describe('ChatMessageStoreService', () => {
 				ids[1],
 				ids[2]
 			]);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(3);
+			expect(webhooksSent()).toHaveLength(3);
+			expect(webhookDispatcher.sendChatMessageReceivedWebhooks).toHaveBeenLastCalledWith(
+				[ids[1], ids[2]].map((messageId) => expect.objectContaining({ messageId }))
+			);
 		});
 
 		it('writes the next group only after the previous write ends', async () => {
@@ -162,10 +167,7 @@ describe('ChatMessageStoreService', () => {
 			firstWrite.resolve(undefined);
 
 			await expect(Promise.all([first, second, third])).resolves.toEqual([true, true, true]);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledWith(
-				expect.objectContaining({ messageId: ids[2] })
-			);
+			expect(webhooksSent()).toEqual([expect.objectContaining({ messageId: ids[2] })]);
 		});
 
 		it('stores one message sent twice in a group once, with one webhook, and confirms both callers', async () => {
@@ -181,7 +183,7 @@ describe('ChatMessageStoreService', () => {
 				ids[1],
 				ids[2]
 			]);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(3);
+			expect(webhooksSent()).toHaveLength(3);
 		});
 
 		it('writes with save a group that holds one message once its repeats are joined', async () => {
@@ -208,7 +210,7 @@ describe('ChatMessageStoreService', () => {
 			firstWrite.resolve(stored({ messageId: ids[0] }));
 
 			await expect(Promise.all([first, second, third])).resolves.toEqual([true, false, true]);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(2);
+			expect(webhooksSent()).toHaveLength(2);
 		});
 
 		it('leaves a whole group unconfirmed when its write fails, and writes the ones after it', async () => {
@@ -220,7 +222,7 @@ describe('ChatMessageStoreService', () => {
 			firstWrite.resolve(stored({ messageId: ids[0] }));
 
 			await expect(Promise.all([first, second, third])).resolves.toEqual([true, false, false]);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
+			expect(webhooksSent()).toHaveLength(1);
 			await expect(store(bob, ids[1])).resolves.toBe(true);
 		});
 

@@ -100,7 +100,9 @@ describe('ChatSaverService', () => {
 	};
 	let frontendEventService: { sendChatMessageSavedSignal: jest.Mock<(...args: string[]) => Promise<void>> };
 	let chatMessageRepository: { save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>> };
-	let webhookDispatcher: { sendChatMessageReceivedWebhook: jest.Mock<(message: MeetChatMessage) => void> };
+	let webhookDispatcher: { sendChatMessageReceivedWebhooks: jest.Mock<(messages: MeetChatMessage[]) => void> };
+	const webhooksSent = () =>
+		webhookDispatcher.sendChatMessageReceivedWebhooks.mock.calls.flatMap(([messages]) => messages);
 	let service: TestableChatSaverService;
 
 	beforeEach(() => {
@@ -114,7 +116,7 @@ describe('ChatSaverService', () => {
 		chatMessageRepository = {
 			save: jest.fn(async (message: unknown) => ({ ...(message as object), sendDate: 9000 }) as MeetChatMessage)
 		};
-		webhookDispatcher = { sendChatMessageReceivedWebhook: jest.fn() };
+		webhookDispatcher = { sendChatMessageReceivedWebhooks: jest.fn() };
 		service = new TestableChatSaverService(
 			logger as unknown as LoggerService,
 			livekitService as never,
@@ -629,17 +631,18 @@ describe('ChatSaverService', () => {
 		it('sends the chatMessageReceived webhook with the message as stored, once the write succeeds', async () => {
 			await receive('hello');
 
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledWith({
-				roomId: 'room-1',
-				meetingId: 'RM_meeting-1',
-				meetingStartDate: 5000,
-				messageId: MESSAGE_ID,
-				channel: 'all',
-				sendDate: 9000,
-				text: 'hello',
-				participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
-			});
+			expect(webhooksSent()).toEqual([
+				{
+					roomId: 'room-1',
+					meetingId: 'RM_meeting-1',
+					meetingStartDate: 5000,
+					messageId: MESSAGE_ID,
+					channel: 'all',
+					sendDate: 9000,
+					text: 'hello',
+					participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
+				}
+			]);
 		});
 
 		it('sends no webhook for a message sent again, which is confirmed all the same', async () => {
@@ -647,7 +650,7 @@ describe('ChatSaverService', () => {
 
 			await receive('hello');
 
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+			expect(webhooksSent()).toEqual([]);
 			expect(frontendEventService.sendChatMessageSavedSignal).toHaveBeenCalledWith('room-1', 'alice', MESSAGE_ID);
 		});
 
@@ -657,7 +660,7 @@ describe('ChatSaverService', () => {
 			await receive('hello');
 			await receive('x'.repeat(501));
 
-			expect(webhookDispatcher.sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+			expect(webhooksSent()).toEqual([]);
 		});
 
 		it('keeps the same message id of two senders apart', async () => {
@@ -693,7 +696,7 @@ describe('ChatSaverService', () => {
 				expect(frontendEventService.sendChatMessageSavedSignal.mock.calls.map(([, , id]) => id)).toEqual(
 					ids(5).slice(0, 2)
 				);
-				expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(2);
+				expect(webhooksSent()).toHaveLength(2);
 				expect(streams.map((stream) => stream.close.mock.calls.length)).toEqual([0, 0, 1, 1, 1]);
 			});
 

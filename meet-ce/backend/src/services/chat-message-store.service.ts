@@ -112,7 +112,7 @@ export class ChatMessageStoreService {
 			failedIndexes = new Set(callers.keys());
 		}
 
-		inserted.forEach((message) => this.webhookDispatcher.sendChatMessageReceivedWebhook(message));
+		this.webhookDispatcher.sendChatMessageReceivedWebhooks(inserted);
 		callers.forEach((sameMessage, index) =>
 			sameMessage.forEach(({ confirm }) => confirm(!failedIndexes.has(index)))
 		);

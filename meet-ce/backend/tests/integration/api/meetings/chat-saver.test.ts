@@ -1160,10 +1160,10 @@ describe('Chat saver Tests', () => {
 				transport === MeetChatSaveTransport.PARTICIPANT
 					? [MEET_CHAT_SAVER_IDENTITY, ...identities]
 					: identities;
-			let chatWebhook: jest.SpiedFunction<WebhookDispatcherService['sendChatMessageReceivedWebhook']>;
+			let chatWebhook: jest.SpiedFunction<WebhookDispatcherService['sendChatMessageReceivedWebhooks']>;
 
 			beforeEach(() => {
-				chatWebhook = jest.spyOn(container.get(WebhookDispatcherService), 'sendChatMessageReceivedWebhook');
+				chatWebhook = jest.spyOn(container.get(WebhookDispatcherService), 'sendChatMessageReceivedWebhooks');
 			});
 
 			afterEach(() => {
@@ -1185,7 +1185,7 @@ describe('Chat saver Tests', () => {
 				});
 
 			const webhooksOfRoom = (roomId: string) =>
-				chatWebhook.mock.calls.filter(([{ roomId: id }]) => id === roomId);
+				chatWebhook.mock.calls.flatMap(([messages]) => messages).filter(({ roomId: id }) => id === roomId);
 
 			/** Sends the message and waits until the server stored it or refused it, which a limited sender sees as no confirmation. */
 			const sendUntilDecided = async (
@@ -1301,7 +1301,7 @@ describe('Chat saver Tests', () => {
 			it('stores once, with one webhook each, 50 messages of 10 senders sent at once, keeping each sender in order', async () => {
 				const chatWebhook = jest.spyOn(
 					container.get(WebhookDispatcherService),
-					'sendChatMessageReceivedWebhook'
+					'sendChatMessageReceivedWebhooks'
 				);
 				const storing = jest.spyOn(ChatMessageStoreService.prototype, 'store');
 				const saveMany = jest.spyOn(chatMessageRepository, 'saveMany');
@@ -1341,10 +1341,12 @@ describe('Chat saver Tests', () => {
 					);
 
 					const messages = await stored(roomId);
-					const webhooks = chatWebhook.mock.calls.filter(([{ roomId: id }]) => id === roomId);
+					const webhooks = chatWebhook.mock.calls
+						.flatMap(([messages]) => messages)
+						.filter(({ roomId: id }) => id === roomId);
 					expect(saveMany).toHaveBeenCalled();
 					expect(messages).toHaveLength(50);
-					expect(webhooks.map(([{ messageId }]) => messageId).sort()).toEqual(
+					expect(webhooks.map(({ messageId }) => messageId).sort()).toEqual(
 						messages.map(({ messageId }) => messageId).sort()
 					);
 
