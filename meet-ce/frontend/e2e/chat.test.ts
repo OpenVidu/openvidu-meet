@@ -1,5 +1,5 @@
 import { MeetChatHistory, MeetRoomMemberRole } from '@openvidu-meet/typings';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
 import {
 	chatAlerts,
 	expectChatAvailable,
@@ -22,6 +22,7 @@ import {
 	expectOwnChatMessageAt,
 	CHAT_SAVING_CONNECTION,
 	ignoreChatSavedConfirmations,
+	trackChatSavedConfirmation,
 	openChatFromNotification,
 	receivedDataChannelText,
 	recordChatAlerts,
@@ -423,6 +424,7 @@ test.describe('Chat E2E Tests', () => {
 			const alice = await join(browser, 'alice');
 			await toggleChatPanel(alice.page);
 			await sendChatMessage(alice.page, 'before');
+			await waitForChatStored(roomId, alice.roomMemberToken, ['before']);
 			await sendChatSystemMessage(roomId, notice);
 			await expectSystemChatMessage(alice.page, notice);
 			await sendChatMessage(alice.page, 'after');
@@ -488,9 +490,14 @@ test.describe('Chat E2E Tests', () => {
 		};
 
 		/** Two participants in the meeting who can send each other messages. */
-		const joinPair = async (browser: Browser, url: string, names: [string, string]) => {
-			const first = await join(browser, url, names[0]);
-			const second = await join(browser, url, names[1]);
+		const joinPair = async (
+			browser: Browser,
+			url: string,
+			names: [string, string],
+			before?: (page: Page) => Promise<unknown>
+		) => {
+			const first = await join(browser, url, names[0], { before });
+			const second = await join(browser, url, names[1], { before });
 			await Promise.all([waitForRemoteStream(first.page, 1), waitForRemoteStream(second.page, 1)]);
 			await Promise.all([toggleChatPanel(first.page), toggleChatPanel(second.page)]);
 
@@ -609,13 +616,20 @@ test.describe('Chat E2E Tests', () => {
 			test.setTimeout(120_000);
 			const texts = Array.from({ length: 30 }, (_, i) => `message-${i + 1}`);
 			const alice = await join(browser, accessUrl, 'alice');
-			await toggleChatPanel(alice.page);
+			const bob = await join(browser, accessUrl, 'bob');
+			await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
 
-			for (const text of texts) {
+			for (const text of texts.slice(0, 15)) {
 				await sendChatMessage(alice.page, text);
 			}
 
-			await waitForChatStored(roomId, alice.roomMemberToken, texts);
+			await waitForChatStored(roomId, alice.roomMemberToken, texts.slice(0, 15));
+
+			for (const text of texts.slice(15)) {
+				await sendChatMessage(bob.page, text);
+			}
+
+			await waitForChatStored(roomId, bob.roomMemberToken, texts);
 
 			const carol = await join(browser, accessUrl, 'carol', { history: true });
 			await carol.historyLoaded;
@@ -979,9 +993,16 @@ test.describe('Chat E2E Tests', () => {
 				browser
 			}) => {
 				const room = await createHistoryRoom(MeetChatHistory.NONE);
-				const [alice, bob] = await joinPair(browser, room.accessUrl, ['alice', 'bob']);
+				const hasSaved: (() => Promise<void>)[] = [];
+				const [alice, bob] = await joinPair(
+					browser,
+					room.accessUrl,
+					['alice', 'bob'],
+					async (page) => void hasSaved.push(await trackChatSavedConfirmation(page))
+				);
 				await sendChatMessage(alice.page, 'hello');
 				await expectChatMessageTexts(bob.page, ['hello']);
+				await hasSaved[0]();
 
 				const historyRequests = trackChatHistoryRequests(alice.page);
 				await reopenPrejoin(alice.page, room.accessUrl);
@@ -992,6 +1013,7 @@ test.describe('Chat E2E Tests', () => {
 
 				await expectChatMessageTexts(alice.page, ['after']);
 				expect(historyRequests()).toBe(0);
+				await hasSaved[1]();
 				await waitForNoneRoomChatStored(browser, room, ['hello', 'after']);
 			});
 
@@ -1184,6 +1206,109 @@ test.describe('Chat E2E Tests', () => {
 			await expectChatMessageTexts(carol.page, ['after']);
 		});
 
+		/** Moves the page clock on in small steps, so the client's waits and retries run without waiting for them. */
+		const pollWhileAdvancing = <T>(page: Page, read: () => T | Promise<T>) =>
+			expect.poll(
+				async () => {
+					await page.clock.runFor(1_000);
+					return read();
+				},
+				{ intervals: [100] }
+			);
+
+		test.describe('Saving connection opened at the first message', () => {
+			test.skip(
+				process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket',
+				'Runs only against a backend that saves the chat through the websocket transport'
+			);
+
+			/** Routes the saving connections of a page through `handle`, which gets each one with its number, and counts them. */
+			const routeSavingConnections = async (
+				page: Page,
+				handle: (connection: WebSocketRoute, attempt: number) => void = (connection) =>
+					void connection.connectToServer()
+			) => {
+				let attempts = 0;
+				await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => handle(connection, ++attempts));
+
+				return () => attempts;
+			};
+
+			/** Joins Alice on a page clock, her saving connections routed through `handle`, and Bob, who reads. */
+			const joinAliceOnPageClock = async (
+				browser: Browser,
+				handle: (connection: WebSocketRoute, attempt: number) => void
+			) => {
+				let connections!: () => number;
+				const alice = await join(browser, accessUrl, 'alice', {
+					before: async (page) => {
+						await page.clock.install();
+						connections = await routeSavingConnections(page, handle);
+					}
+				});
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+
+				return { alice, bob, connections };
+			};
+
+			const storedTexts = async (participant: Joined) =>
+				(await getChatHistory(roomId, await participant.roomMemberToken())).map(({ text }) => text).reverse();
+
+			test('should open no saving connection for a participant who only reads, and one at the first message of the one who writes, kept for the next ones', async ({
+				browser
+			}) => {
+				let aliceConnections!: () => number;
+				let bobConnections!: () => number;
+				const alice = await join(browser, accessUrl, 'alice', {
+					before: async (page) => void (aliceConnections = await routeSavingConnections(page))
+				});
+				const bob = await join(browser, accessUrl, 'bob', {
+					before: async (page) => void (bobConnections = await routeSavingConnections(page))
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+				expect([aliceConnections(), bobConnections()]).toEqual([0, 0]);
+
+				await sendChatMessage(alice.page, 'first');
+				await expectChatMessageTexts(bob.page, ['first']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['first']);
+				await sendChatMessage(alice.page, 'second');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['first', 'second']);
+
+				expect([aliceConnections(), bobConnections()]).toEqual([1, 0]);
+			});
+
+			test('should open another connection and store the message once when the first one opens and never answers', async ({
+				browser
+			}) => {
+				const { alice, connections } = await joinAliceOnPageClock(browser, (connection, attempt) => {
+					if (attempt > 1) void connection.connectToServer();
+				});
+
+				await sendChatMessage(alice.page, 'hello');
+
+				await pollWhileAdvancing(alice.page, () => storedTexts(alice)).toEqual(['hello']);
+				expect(connections()).toBe(2);
+			});
+
+			test('should open another connection and store the message once when the first one never confirms it', async ({
+				browser
+			}) => {
+				const { alice, connections } = await joinAliceOnPageClock(browser, (connection, attempt) => {
+					connection.connectToServer();
+
+					if (attempt === 1) connection.onMessage(() => undefined);
+				});
+
+				await sendChatMessage(alice.page, 'are you there');
+
+				await pollWhileAdvancing(alice.page, () => storedTexts(alice)).toEqual(['are you there']);
+				expect(connections()).toBe(2);
+			});
+		});
+
 		test.describe('Saving connection that cannot open', () => {
 			test.skip(
 				process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket',
@@ -1212,16 +1337,6 @@ test.describe('Chat E2E Tests', () => {
 
 				return { alice, bob, warnings, unblock: () => (blocked = false) };
 			};
-
-			/** Moves the page clock on in small steps, so the client's backoff retries run without waiting for them. */
-			const pollWhileAdvancing = <T>(page: Page, read: () => T | Promise<T>) =>
-				expect.poll(
-					async () => {
-						await page.clock.runFor(1_000);
-						return read();
-					},
-					{ intervals: [100] }
-				);
 
 			test('should show the message to the others at once and warn in the console, saving nothing, when the network blocks the connection', async ({
 				browser

@@ -60,17 +60,28 @@ const dave: ChatSender = { identity: 'dave-1', name: 'Dave', isAnonymous: true }
 class FakeSaveSocket {
 	readonly stopReason = signal<WebSocketStopReason | undefined>(undefined);
 	readonly failedAttempts = signal(0);
+	readonly isAwaitingAnswer = signal(false);
 	readonly sent: { type: string; data: unknown }[] = [];
 	readonly connect = jasmine.createSpy('connect').and.callFake(() => this.stopReason.set(undefined));
 	readonly disconnect = jasmine.createSpy('disconnect').and.callFake(() => {
 		this.isOpen = false;
+		this.isAwaitingAnswer.set(false);
 	});
+	readonly reopen = jasmine.createSpy('reopen').and.callFake(() => {
+		this.isOpen = false;
+		this.isAwaitingAnswer.set(false);
+	});
+	readonly answered = jasmine.createSpy('answered');
 	isOpen = false;
 	private readonly ready = new Subject<void>();
 	private readonly saved = new Subject<MeetChatSaveConfirmation>();
 
 	messages$(type: string) {
 		return type === 'chat.ready' ? this.ready : this.saved;
+	}
+
+	isConnected(): boolean {
+		return this.isOpen;
 	}
 
 	send(type: string, data?: unknown): boolean {
@@ -85,6 +96,7 @@ class FakeSaveSocket {
 
 	serverAccepts(): void {
 		this.stopReason.set(undefined);
+		this.isAwaitingAnswer.set(false);
 		this.isOpen = true;
 		this.ready.next();
 	}
@@ -1122,16 +1134,49 @@ describe('ChatService', () => {
 		const streamedIds = () => sendText.calls.allArgs().map(([, options]) => options.attributes['meet.messageId']);
 
 		describe('the saving connection', () => {
-			it('opens with the room member token when the participant can send in the meeting, and asks to be told when the server accepts it', () => {
-				start(SAVES_OVER_WEBSOCKET);
+			const sendFirstMessage = async () => {
+				await service.sendMessage('first');
+				TestBed.tick();
+			};
 
-				expect(saveSocket.connect).toHaveBeenCalledOnceWith(
-					{ name: 'roomMemberToken', value: 'token-1' },
-					{ openedBy: 'chat.ready' }
-				);
+			const OPENED_WITH_TOKEN = (value: string) =>
+				[{ name: 'roomMemberToken', value }, { openedBy: 'chat.ready' }] as const;
+
+			it('stays closed for a participant who only reads, whatever arrives', () => {
+				start(SAVES_OVER_WEBSOCKET);
+				service.addRemoteMessage('hello', alice);
+				TestBed.tick();
+
+				expect(saveSocket.connect).not.toHaveBeenCalled();
 			});
 
-			it('stays closed in a meeting that does not save its chat, is encrypted or saves through the participant', () => {
+			it('opens with the room member token at the first message, asks to be told when the server accepts it, and sends the message when it does', async () => {
+				start(SAVES_OVER_WEBSOCKET);
+
+				await sendFirstMessage();
+
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(...OPENED_WITH_TOKEN('token-1'));
+				expect(saveSocket.sent).toEqual([]);
+
+				saveSocket.serverAccepts();
+
+				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'first' }]);
+			});
+
+			it('stays the same connection for the next messages', async () => {
+				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
+				saveSocket.serverAccepts();
+				saveSocket.disconnect.calls.reset();
+
+				await service.sendMessage('second');
+				TestBed.tick();
+
+				expect(saveSocket.connect).toHaveBeenCalledTimes(1);
+				expect(saveSocket.disconnect).not.toHaveBeenCalled();
+			});
+
+			it('stays closed in a meeting that does not save its chat, is encrypted or saves through the participant', async () => {
 				for (const metadata of [
 					roomMetadata(false, undefined, { transport: MeetChatSaveTransport.WEBSOCKET }),
 					ENCRYPTED_OVER_WEBSOCKET,
@@ -1142,23 +1187,29 @@ describe('ChatService', () => {
 					configure();
 					start(metadata);
 
+					await sendFirstMessage();
+
 					expect(saveSocket.connect).not.toHaveBeenCalled();
 				}
 			});
 
-			it('stays closed while the participant cannot send, and opens when they can', () => {
+			it('stays closed while the participant cannot send, and opens at their first message once they can', async () => {
 				chatInput.set(false);
 				start(SAVES_OVER_WEBSOCKET);
 				expect(saveSocket.connect).not.toHaveBeenCalled();
 
 				chatInput.set(true);
 				TestBed.tick();
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+
+				await sendFirstMessage();
 
 				expect(saveSocket.connect).toHaveBeenCalledTimes(1);
 			});
 
-			it('closes when the participant loses chatWrite or chatRead, and when they leave the meeting', () => {
+			it('closes when the participant loses chatWrite or chatRead, and when they leave the meeting', async () => {
 				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
 				saveSocket.disconnect.calls.reset();
 
 				chatInput.set(false);
@@ -1167,6 +1218,7 @@ describe('ChatService', () => {
 
 				chatInput.set(true);
 				TestBed.tick();
+				await sendFirstMessage();
 				saveSocket.disconnect.calls.reset();
 				chatPanelButton.set(false);
 				TestBed.tick();
@@ -1174,13 +1226,46 @@ describe('ChatService', () => {
 
 				chatPanelButton.set(true);
 				TestBed.tick();
+				await sendFirstMessage();
 				saveSocket.disconnect.calls.reset();
 				service.clear();
 				expect(saveSocket.disconnect).toHaveBeenCalled();
 			});
 
-			it('opens another one with the new token when the token is renewed', () => {
+			it('stays closed after chatWrite is given back until the participant sends again', async () => {
 				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
+				chatInput.set(false);
+				TestBed.tick();
+				saveSocket.connect.calls.reset();
+
+				chatInput.set(true);
+				TestBed.tick();
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+
+				await sendFirstMessage();
+
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(...OPENED_WITH_TOKEN('token-1'));
+			});
+
+			it('stays closed in the next meeting until the participant sends there', async () => {
+				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
+				service.clear();
+				TestBed.tick();
+				saveSocket.connect.calls.reset();
+
+				meetingConnected.set(false);
+				TestBed.tick();
+				meetingConnected.set(true);
+				TestBed.tick();
+
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+			});
+
+			it('opens another one with the new token when the token is renewed', async () => {
+				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
 
 				roomMemberToken.set('token-3');
 				TestBed.tick();
@@ -1192,8 +1277,9 @@ describe('ChatService', () => {
 				});
 			});
 
-			it('stays closed while the connection to the meeting is being restored, and opens with the current token when it is back', () => {
+			it('stays closed while the connection to the meeting is being restored, and opens with the current token when it is back', async () => {
 				start(SAVES_OVER_WEBSOCKET);
+				await sendFirstMessage();
 				saveSocket.connect.calls.reset();
 
 				meetingConnected.set(false);
@@ -1209,11 +1295,76 @@ describe('ChatService', () => {
 				meetingConnected.set(true);
 				TestBed.tick();
 
-				expect(saveSocket.connect).toHaveBeenCalledOnceWith(
-					{ name: 'roomMemberToken', value: 'token-3' },
-					{ openedBy: 'chat.ready' }
-				);
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(...OPENED_WITH_TOKEN('token-3'));
 				expect(refreshToken).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('a connection that does not answer', () => {
+			beforeEach(async () => {
+				start(SAVES_OVER_WEBSOCKET);
+				await service.sendMessage('hello');
+				TestBed.tick();
+			});
+
+			it('is opened again when the server has not announced it ready 5 seconds after the browser opened it', () => {
+				saveSocket.isAwaitingAnswer.set(true);
+				TestBed.tick();
+
+				jasmine.clock().tick(4_999);
+				expect(saveSocket.reopen).not.toHaveBeenCalled();
+
+				jasmine.clock().tick(1);
+				expect(saveSocket.reopen).toHaveBeenCalledTimes(1);
+			});
+
+			it('is left alone when the server announces it ready in time', () => {
+				saveSocket.isAwaitingAnswer.set(true);
+				TestBed.tick();
+
+				jasmine.clock().tick(4_000);
+				saveSocket.serverAccepts();
+				TestBed.tick();
+				jasmine.clock().tick(1_000);
+
+				expect(saveSocket.reopen).not.toHaveBeenCalled();
+			});
+
+			it('is opened again when a message stays unconfirmed for 5 seconds on it, and the message is sent when it opens', async () => {
+				saveSocket.serverAccepts();
+				await settle();
+				jasmine.clock().tick(4_999);
+				expect(saveSocket.reopen).not.toHaveBeenCalled();
+
+				jasmine.clock().tick(1);
+				await settle();
+				expect(saveSocket.reopen).toHaveBeenCalledTimes(1);
+				expect(saveSocket.sent.length).toBe(1);
+
+				saveSocket.serverAccepts();
+
+				expect(sentToTheServer()).toEqual(Array(2).fill({ messageId: streamedIds()[0], text: 'hello' }));
+			});
+
+			it('is not opened again for a message that was confirmed', async () => {
+				saveSocket.serverAccepts();
+				saveSocket.serverConfirms(streamedIds()[0]);
+				await settle();
+				jasmine.clock().tick(60_000);
+
+				expect(saveSocket.reopen).not.toHaveBeenCalled();
+			});
+
+			it('reports an answer on each confirmation, and on a ready with nothing unconfirmed only', async () => {
+				saveSocket.serverAccepts();
+				expect(saveSocket.answered).not.toHaveBeenCalled();
+
+				saveSocket.serverConfirms(streamedIds()[0]);
+				await settle();
+				expect(saveSocket.answered).toHaveBeenCalledTimes(1);
+
+				saveSocket.serverAccepts();
+				expect(saveSocket.answered).toHaveBeenCalledTimes(2);
 			});
 		});
 
@@ -1268,15 +1419,17 @@ describe('ChatService', () => {
 				expect(saveSocket.sent.length).toBe(1);
 			});
 
-			it('sends the copy again every 5 seconds while the server does not confirm it', async () => {
+			it('sends the copy again every 5 seconds while the server does not confirm it, on a connection opened again', async () => {
 				saveSocket.serverAccepts();
 				await service.sendMessage('hello');
 
-				jasmine.clock().tick(5_000);
-				await settle();
-				jasmine.clock().tick(5_000);
-				await settle();
+				for (let attempt = 0; attempt < 2; attempt++) {
+					jasmine.clock().tick(5_000);
+					await settle();
+					saveSocket.serverAccepts();
+				}
 
+				expect(saveSocket.reopen).toHaveBeenCalledTimes(2);
 				expect(sentToTheServer()).toEqual(Array(3).fill({ messageId: streamedIds()[0], text: 'hello' }));
 				expect(sendText).toHaveBeenCalledTimes(1);
 			});
@@ -1334,8 +1487,10 @@ describe('ChatService', () => {
 		});
 
 		describe('after the server closes the connection as forbidden', () => {
-			beforeEach(() => {
+			beforeEach(async () => {
 				start(SAVES_OVER_WEBSOCKET);
+				await service.sendMessage('hello');
+				TestBed.tick();
 				saveSocket.serverAccepts();
 			});
 
@@ -1388,7 +1543,7 @@ describe('ChatService', () => {
 				expect(saveSocket.connect).not.toHaveBeenCalled();
 
 				await service.sendMessage('still here');
-				expect(texts()).toEqual(['still here']);
+				expect(texts()).toEqual(['hello', 'still here']);
 			});
 
 			it('does not renew the token when the participant can no longer send', async () => {
@@ -1438,6 +1593,8 @@ describe('ChatService', () => {
 				requestJoinToken.calls.reset();
 				requestJoinToken.and.callFake(() => Promise.reject(new HttpErrorResponse({ status: 401 })));
 				start(SAVES_OVER_WEBSOCKET);
+				await service.sendMessage('hello');
+				TestBed.tick();
 				saveSocket.serverAccepts();
 				saveSocket.connect.calls.reset();
 			});
