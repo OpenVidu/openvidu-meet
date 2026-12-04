@@ -1,6 +1,7 @@
 import { container } from '../../src/config/dependency-injector.config.js';
 import { ChatMessageRepository } from '../../src/repositories/chat-message.repository.js';
 import { ChatMessageStoreService } from '../../src/services/chat-message-store.service.js';
+import { ChatSaveLimiter } from '../../src/services/chat-save-limiter.js';
 import { ChatSaveRealtimeHandler } from '../../src/services/chat-save-realtime.handler.js';
 import { LiveKitService } from '../../src/services/livekit.service.js';
 import { LoggerService } from '../../src/services/logger.service.js';
@@ -27,14 +28,35 @@ export const signatureOnlyTokens = (): TokenService => {
 	} as unknown as TokenService;
 };
 
+/** A limiter whose clock the test moves, counting what it was asked and what it refused. */
+export class TestChatSaveLimiter extends ChatSaveLimiter {
+	time = 1_000_000;
+	asked = 0;
+	refused = 0;
+
+	override take(roomId: string, participantIdentity: string): boolean {
+		this.asked++;
+		const allowed = super.take(roomId, participantIdentity);
+
+		if (!allowed) this.refused++;
+
+		return allowed;
+	}
+
+	protected override now(): number {
+		return this.time;
+	}
+}
+
 /** A replica this process plays that holds saving connections, over the services of the process. */
 export class ChatSaveReplica extends WebSocketReplica {
 	readonly handler: ChatSaveRealtimeHandler;
 
 	constructor({
 		save,
-		tokenService = container.get(TokenService)
-	}: { save?: ChatMessageRepository['save']; tokenService?: TokenService } = {}) {
+		tokenService = container.get(TokenService),
+		limiter = new ChatSaveLimiter()
+	}: { save?: ChatMessageRepository['save']; tokenService?: TokenService; limiter?: ChatSaveLimiter } = {}) {
 		super();
 		const logger = container.get(LoggerService);
 		const repository = save ? ({ save } as ChatMessageRepository) : container.get(ChatMessageRepository);
@@ -43,7 +65,8 @@ export class ChatSaveReplica extends WebSocketReplica {
 			tokenService,
 			container.get(LiveKitService),
 			new ChatMessageStoreService(logger, repository, container.get(WebhookDispatcherService)),
-			logger
+			logger,
+			limiter
 		);
 	}
 }

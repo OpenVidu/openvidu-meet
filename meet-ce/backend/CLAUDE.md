@@ -159,20 +159,32 @@ what LiveKit's webhooks never told.
   transports, stamped in that metadata (`chatSaveTransport`, absent means `participant`) by the replica that starts it
   from `MEET_CHAT_SAVE_TRANSPORT`, so every replica follows the meeting whatever its own variable says. Both end in
   `ChatMessageStoreService.store`, which drops what it cannot store, stores the rest with `ChatMessageRepository.save`,
-  sends its `chatMessageReceived` webhook and tells whether the message is confirmed.
+  sends its `chatMessageReceived` webhook and tells whether the message is confirmed. Both ask `ChatSaveLimiter`
+  first (`ChatSaveRealtimeHandler.onMessage`, and the text stream handler before it reads the stream): a token bucket in
+  the process per room and participant identity (`CHAT_SAVE_BURST`, `CHAT_SAVE_RATE_PER_SECOND`), not shared between
+  replicas and not keyed by connection; what exceeds it is neither stored nor confirmed and its sender sends it again.
     - `participant` (`ChatSaverService`): one hidden, subscribe-only participant of kind `agent` per meeting, held by
       whichever replica joined it through `@livekit/rtc-node` (a native binding, loaded on the first join). It is not
       part of the meeting: `MeetParticipantHelper.isChatSaver` recognizes it in the webhook handlers,
       `roomHasParticipants` does not count it and the LiveKit room its join may create carries
       `MeetRoomHelper.CHAT_SAVER_ROOM_METADATA`, which Meet ignores. It reads each text stream, finds the sender in
       LiveKit and confirms by signal; a message it cannot attribute yet (it learns of a participant about two seconds
-      after they join) or fails to store stays unconfirmed and its sender sends it again. Webhooks and the room status
-      sweep call `ensureSaver`; the connection is the only per-replica state. `patches/@livekit__rtc-node@<version>.patch`
+      after they join) or fails to store stays unconfirmed and its sender sends it again. `participant_joined`, the
+      saver's own `participant_left` and `participant_connection_aborted` and the room status sweep call `ensureSaver`
+      without awaiting it (never `room_started`: nobody is connected yet), which joins only where the saver's identity
+      is not connected and the person who joined last is (`LiveKitService.isParticipantConnected`, a no-op
+      `UpdateParticipant`: it answers for a live participant, `not_found` for an unknown one and `unavailable` after
+      about 3 seconds for one LiveKit lists after a restart and no node holds), so the saver is never the first to enter
+      a room: its token's room configuration would overwrite the meeting's. It leaves on the binding's `reconnecting`
+      event instead of reconnecting by itself, and the notice of its departure brings a new one while a person
+      remains. The connection is the only per-replica state. `patches/@livekit__rtc-node@<version>.patch`
       initializes the binding without capturing its logs: captured, every native record down to trace level reaches
       every room of the process, which saturated the main thread with a few dozen meetings. A bump of
       `@livekit/rtc-node` carries the patch over until LiveKit ships that default; `RUST_LOG` controls the native logs.
-    - `websocket` (`ChatSaveRealtimeHandler`): nothing joins the meeting. Each participant who can send keeps a saving
-      connection on the realtime channel, opened with their room member token and addressed by their identity; any
+    - `websocket` (`ChatSaveRealtimeHandler`): nothing joins the meeting. Each participant who can send opens a saving
+      connection on the realtime channel at their first message of the meeting and keeps it until they leave (a
+      participant who only reads costs nothing; the client reopens one that does not answer within 5 seconds), opened
+      with their room member token and addressed by their identity; any
       replica stores what it receives, as that participant, and confirms on the same socket (`chat.saved`). The
       handler checks the right to open one (a current token holding `chatRead` and `chatWrite`, the participant listed
       in a Meet meeting that saves through `websocket`, read through `findRoom` and `findParticipant` so that a failure

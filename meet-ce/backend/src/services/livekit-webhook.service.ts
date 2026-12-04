@@ -303,7 +303,7 @@ export class LivekitWebhookService {
 	 */
 	async handleParticipantLeft(room: Room, participant: ParticipantInfo) {
 		if (MeetParticipantHelper.isChatSaver(participant)) {
-			await this.rejoinChatSaverWhileParticipantsRemain(room);
+			void this.chatSaverService.ensureSaver(room.name, room.metadata);
 			return;
 		}
 
@@ -324,23 +324,9 @@ export class LivekitWebhookService {
 	 * @param room - Information about the room of the session.
 	 * @param participant - Information about the participant whose session ended.
 	 */
-	async handleParticipantConnectionAborted(room: Room, participant: ParticipantInfo) {
+	handleParticipantConnectionAborted(room: Room, participant: ParticipantInfo): void {
 		if (MeetParticipantHelper.isChatSaver(participant)) {
-			await this.rejoinChatSaverWhileParticipantsRemain(room);
-		}
-	}
-
-	/**
-	 * The chat saver is not part of the meeting: its departure reaches no webhook, and while people
-	 * remain in the meeting a saver joins again, which is how a crashed replica's saver is replaced.
-	 */
-	protected async rejoinChatSaverWhileParticipantsRemain(room: Room) {
-		try {
-			if (await this.livekitService.roomHasParticipants(room.name)) {
-				void this.chatSaverService.ensureSaver(room.name, room.metadata);
-			}
-		} catch (error) {
-			this.logger.warn(`Could not check whether room '${room.name}' needs a chat saver again`, error);
+			void this.chatSaverService.ensureSaver(room.name, room.metadata);
 		}
 	}
 
@@ -471,8 +457,6 @@ export class LivekitWebhookService {
 
 			// Send webhook notification
 			this.webhookDispatcherService.sendMeetingStartedWebhook(updatedRoom);
-
-			void this.chatSaverService.ensureSaver(roomId, room.metadata);
 		} catch (error) {
 			this.logger.error(`Error handling room started event for room '${roomId}'`, error);
 		}

@@ -86,6 +86,8 @@ export const INTERNAL_CONFIG = {
 	CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL: '250ms' as StringValue, // How often that wait reads the room again
 	CHAT_SAVER_SHUTDOWN_TIMEOUT: '5s' as StringValue, // How long a stopping replica waits for its chat savers to leave before exiting
 	CHAT_SAVE_RECHECK_INTERVAL: (process.env.CHAT_SAVE_RECHECK_INTERVAL || '5m') as StringValue, // The longest a saving connection goes unchecked, which ends one whose notice between replicas was lost; each is checked a little earlier, at the ping cycle that follows
+	CHAT_SAVE_BURST: 20, // Messages one participant's client may ask a replica to save at once, per meeting
+	CHAT_SAVE_RATE_PER_SECOND: 5, // Messages per second a replica saves of one participant once the burst is spent
 
 	// Participant name reservation
 	PARTICIPANT_MAX_CONCURRENT_NAME_REQUESTS: 20, // Maximum number of request by the same name at the same time allowed

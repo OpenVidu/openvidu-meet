@@ -16,6 +16,7 @@ import { MeetRoomHelper } from '../helpers/room.helper.js';
 import { withTimeout } from '../utils/concurrency.utils.js';
 import { ChatMessageStoreService } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
+import { ChatSaveLimiter } from './chat-save-limiter.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -25,6 +26,8 @@ const CHAT_TOPIC = 'chat';
 /** A meeting this replica saves the chat of: the connection and what every message it stores shares. */
 interface SaverConnection extends ChatMeeting {
 	room: Room;
+	/** The senders this connection already warned about for exceeding the saving limit. */
+	limited: Set<string>;
 }
 
 interface BindingRoomInternals {
@@ -53,12 +56,13 @@ export class ChatSaverService {
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(FrontendEventService) protected frontendEventService: FrontendEventService,
-		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService
+		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService,
+		@inject(ChatSaveLimiter) protected chatSaveLimiter: ChatSaveLimiter
 	) {}
 
 	/**
-	 * Joins the meeting of a room as its chat saver when the meeting saves its chat and neither this
-	 * replica nor another one has a saver in it. A trigger that arrives while one for the same room runs
+	 * Joins the meeting of a room as its chat saver when the meeting saves its chat, a person is connected
+	 * to it and no saver, of this replica or another, is. A trigger that arrives while one for the same room runs
 	 * checks the room again once that one ends. Nothing joins once the replica is stopping. A failure is
 	 * logged, never thrown: the meeting goes on unsaved until the next trigger.
 	 *
@@ -112,10 +116,25 @@ export class ChatSaverService {
 
 		if (!connection || (meetingId && connection.meetingId !== meetingId)) return;
 
-		this.connections.delete(roomId);
+		await this.disconnect(connection);
+	}
+
+	/** Forgets a connection unless a newer one of its room replaced it. */
+	protected unregister({ room, roomId }: SaverConnection): void {
+		if (this.connections.get(roomId)?.room === room) {
+			this.connections.delete(roomId);
+		}
+	}
+
+	/**
+	 * Disconnects a connection this replica made, forgetting it unless a newer one replaced it.
+	 */
+	protected async disconnect(connection: SaverConnection): Promise<void> {
+		const { room, roomId } = connection;
+		this.unregister(connection);
 
 		try {
-			await connection.room.disconnect();
+			await room.disconnect();
 		} catch (error) {
 			this.logger.warn(`Error disconnecting the chat saver of room '${roomId}'`, error);
 		}
@@ -133,15 +152,22 @@ export class ChatSaverService {
 		);
 	}
 
+	/**
+	 * What the media server lists says nothing about who is in a meeting after a restart, so the saver joins
+	 * only where its own identity is not connected and the person who joined last is: it is then never the
+	 * first to enter the room, which a join with its own room configuration would create.
+	 */
 	protected async joinIfNeeded(roomId: string, roomMetadata?: string): Promise<void> {
 		const metadata = roomMetadata || (await this.livekitService.findRoom(roomId))?.metadata;
 
 		if (!this.savesChat(metadata)) return;
 
-		if (await this.livekitService.findParticipant(roomId, MEET_CHAT_SAVER_IDENTITY)) return;
+		if (await this.livekitService.isParticipantConnected(roomId, MEET_CHAT_SAVER_IDENTITY)) return;
+
+		if (!(await this.livekitService.roomHasConnectedParticipant(roomId))) return;
 
 		if (this.connections.has(roomId)) {
-			this.logger.warn(`LiveKit no longer lists the chat saver of room '${roomId}'. Replacing its connection`);
+			this.logger.warn(`The chat saver of room '${roomId}' is not connected any more. Replacing its connection`);
 			await this.leave(roomId);
 		}
 
@@ -175,6 +201,7 @@ export class ChatSaverService {
 
 			const connection: SaverConnection = {
 				room,
+				limited: new Set(),
 				roomId,
 				meetingId,
 				meetingStartDate:
@@ -186,7 +213,10 @@ export class ChatSaverService {
 					this.logger.error(`Error saving a chat message of room '${roomId}'`, error)
 				);
 			});
-			room.on('roomSidChanged', (sid) => void this.leaveIfMeetingChanged(connection, sid));
+			room.on('reconnecting', () => {
+				this.logger.info(`The chat saver of room '${roomId}' lost the media server. Leaving`);
+				void this.disconnect(connection);
+			});
 			room.on('disconnected', (reason) => this.forget(connection, reason));
 			this.logger.info(`The chat saver joined the meeting '${meetingId}' of room '${roomId}'`);
 		} catch (error) {
@@ -230,24 +260,9 @@ export class ChatSaverService {
 		return token.toJwt();
 	}
 
-	/**
-	 * A reconnection that lands in the room of another meeting: the saver leaves it and the meetings
-	 * that need one are checked again.
-	 */
-	protected async leaveIfMeetingChanged({ roomId, meetingId }: SaverConnection, sid: string): Promise<void> {
-		if (!sid || sid === meetingId) return;
-
-		this.logger.info(`The chat saver of room '${roomId}' reconnected to another meeting. Leaving it`);
-		await this.leave(roomId, meetingId);
-		await this.ensureSaver(roomId);
-	}
-
-	protected forget({ room, roomId }: SaverConnection, reason: number): void {
-		if (this.connections.get(roomId)?.room === room) {
-			this.connections.delete(roomId);
-		}
-
-		this.logger.debug(`The chat saver left room '${roomId}': ${DisconnectReason[reason]}`);
+	protected forget(connection: SaverConnection, reason: number): void {
+		this.unregister(connection);
+		this.logger.debug(`The chat saver left room '${connection.roomId}': ${DisconnectReason[reason]}`);
 	}
 
 	/**
@@ -264,14 +279,26 @@ export class ChatSaverService {
 
 	/**
 	 * Stores the message a text stream carries and confirms it to its sender. A message is left
-	 * unconfirmed, for its sender to send again, when its stream does not end in time or in error, its
-	 * sender is unknown or {@link ChatMessageStoreService.store} leaves it so.
+	 * unconfirmed, for its sender to send again, when its sender is over the saving limit, its stream does
+	 * not end in time or in error, its sender is unknown or {@link ChatMessageStoreService.store} leaves it so.
 	 */
 	protected async saveMessage(
-		{ room, roomId, meetingId, meetingStartDate }: SaverConnection,
+		{ room, roomId, meetingId, meetingStartDate, limited }: SaverConnection,
 		reader: TextStreamReader,
 		senderIdentity: string
 	): Promise<void> {
+		if (!this.chatSaveLimiter.take(roomId, senderIdentity)) {
+			if (!limited.has(senderIdentity)) {
+				limited.add(senderIdentity);
+				this.logger.warn(
+					`'${senderIdentity}' exceeds the chat saving limit in room '${roomId}'. Its messages over it are not saved`
+				);
+			}
+
+			await reader.close();
+			return;
+		}
+
 		const text = await this.readText(reader);
 		const messageId = reader.info.attributes?.[MeetChatStreamAttribute.MESSAGE_ID];
 

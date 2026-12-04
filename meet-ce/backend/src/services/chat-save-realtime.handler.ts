@@ -16,6 +16,7 @@ import type { WebSocketConnection, WebSocketFeature, WebSocketResolution } from 
 import { withTimeout } from '../utils/concurrency.utils.js';
 import { ChatMessageStoreService } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
+import { ChatSaveLimiter } from './chat-save-limiter.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
 import { TokenService } from './token.service.js';
@@ -40,7 +41,7 @@ const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
  * participant sends as the participant the server authenticated, and confirms each on the connection.
  *
  * It stores one message at a time: a message that arrives while the previous one is being stored is ignored and
- * its sender sends it again.
+ * its sender sends it again. So is one over the limit of messages saved per participant (`ChatSaveLimiter`).
  *
  * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
  * whatever happens, at the ping cycle that follows each `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be
@@ -51,13 +52,15 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	readonly credential = MEET_CHAT_SAVE_CREDENTIAL;
 	protected readonly checking = new WeakSet<ChatSaveConnection>();
 	protected readonly storing = new WeakSet<ChatSaveConnection>();
+	protected readonly limited = new WeakSet<ChatSaveConnection>();
 
 	constructor(
 		@inject(WebSocketService) webSocketService: WebSocketService,
 		@inject(TokenService) protected tokenService: TokenService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService,
-		@inject(LoggerService) protected logger: LoggerService
+		@inject(LoggerService) protected logger: LoggerService,
+		@inject(ChatSaveLimiter) protected chatSaveLimiter: ChatSaveLimiter
 	) {
 		webSocketService.register(this);
 	}
@@ -81,6 +84,17 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	}
 
 	async onMessage(connection: ChatSaveConnection, type: string, data: unknown): Promise<void> {
+		if (!this.chatSaveLimiter.take(connection.roomId, connection.context.participant.identity!)) {
+			if (!this.limited.has(connection)) {
+				this.limited.add(connection);
+				this.logger.warn(
+					`The saving connection of '${connection.context.participant.identity}' in room '${connection.roomId}' exceeds the chat saving limit. Its messages over it are not saved`
+				);
+			}
+
+			return;
+		}
+
 		const { messageId, text } = (data ?? {}) as Partial<Record<'messageId' | 'text', unknown>>;
 
 		if (type !== SAVE_MESSAGE || typeof messageId !== 'string' || typeof text !== 'string') return;

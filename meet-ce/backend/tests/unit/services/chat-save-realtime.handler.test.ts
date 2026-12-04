@@ -10,11 +10,12 @@ import {
 } from '@openvidu-meet/typings';
 import { ParticipantInfo_Kind } from '@livekit/protocol';
 import ms from 'ms';
-import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
+import { INTERNAL_CONFIG, setInternalConfig } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
 import { errorInvalidToken, internalError } from '../../../src/models/error.model.js';
 import type { WebSocketConnection } from '../../../src/models/websocket.model.js';
 import type { ChatSaveContext } from '../../../src/services/chat-save-realtime.handler.js';
+import { ChatSaveLimiter } from '../../../src/services/chat-save-limiter.js';
 import { ChatSaveRealtimeHandler } from '../../../src/services/chat-save-realtime.handler.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -51,6 +52,11 @@ const livekitParticipant = (overrides: Record<string, unknown> = {}) => ({
 	...overrides
 });
 
+const limit = {
+	CHAT_SAVE_BURST: INTERNAL_CONFIG.CHAT_SAVE_BURST,
+	CHAT_SAVE_RATE_PER_SECOND: INTERNAL_CONFIG.CHAT_SAVE_RATE_PER_SECOND
+};
+
 describe('ChatSaveRealtimeHandler', () => {
 	let tokenService: { verifyRoomMemberToken: jest.Mock<(token: string) => Promise<unknown>> };
 	let livekitService: {
@@ -79,12 +85,14 @@ describe('ChatSaveRealtimeHandler', () => {
 			tokenService as never,
 			livekitService as never,
 			chatMessageStore as never,
-			logger as unknown as LoggerService
+			logger as unknown as LoggerService,
+			new ChatSaveLimiter()
 		);
 	});
 
 	afterEach(() => {
 		jest.useRealTimers();
+		setInternalConfig(limit);
 	});
 
 	it('registers itself for the room member token', () => {
@@ -368,6 +376,77 @@ describe('ChatSaveRealtimeHandler', () => {
 
 			expect(chatMessageStore.store).not.toHaveBeenCalled();
 			expect(sent).toEqual([]);
+		});
+	});
+
+	describe('saving limit', () => {
+		const SECOND_ID = '9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
+		const withBurst = (burst: number) =>
+			setInternalConfig({ CHAT_SAVE_BURST: burst, CHAT_SAVE_RATE_PER_SECOND: 0.000001 });
+		const save = (connection: WebSocketConnection<ChatSaveContext>, messageId = MESSAGE_ID) =>
+			handler.onMessage(connection, MeetChatSaveMessageType.SAVE, { messageId, text: 'hello' });
+
+		it('neither stores nor confirms a message over the limit, and warns once for the connection', async () => {
+			withBurst(2);
+			const { connection, sent } = await connectionOf();
+
+			for (const id of ['1', '2', '3', '4', '5']) await save(connection, id);
+
+			expect(chatMessageStore.store.mock.calls.map(([, , message]) => message)).toEqual([
+				{ messageId: '1', text: 'hello' },
+				{ messageId: '2', text: 'hello' }
+			]);
+			expect(sent.map(({ data }) => data)).toEqual([{ messageId: '1' }, { messageId: '2' }]);
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("'alice'"));
+		});
+
+		it('counts a message sent again, one confirmed and one ignored while another is stored', async () => {
+			withBurst(2);
+			const { connection } = await connectionOf();
+
+			await save(connection);
+			await save(connection);
+			await save(connection);
+
+			expect(chatMessageStore.store).toHaveBeenCalledTimes(2);
+		});
+
+		it('counts a participant by identity, so that another connection of theirs refills nothing', async () => {
+			withBurst(2);
+			const [first, second] = [await connectionOf(), await connectionOf()];
+
+			await save(first.connection);
+			await save(first.connection, SECOND_ID);
+			await save(second.connection, '3');
+
+			expect(chatMessageStore.store).toHaveBeenCalledTimes(2);
+			expect(second.sent).toEqual([]);
+		});
+
+		it('asks the limiter before anything else, so that a malformed message spends a token too', async () => {
+			withBurst(1);
+			const { connection } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, undefined);
+			await save(connection);
+
+			expect(chatMessageStore.store).not.toHaveBeenCalled();
+		});
+
+		it('stores the messages of another participant', async () => {
+			withBurst(1);
+			const mallory = await connectionOf();
+			await save(mallory.connection);
+			await save(mallory.connection, SECOND_ID);
+			tokenService.verifyRoomMemberToken.mockResolvedValue({ ...verified(), participantIdentity: 'bob' });
+			livekitService.findParticipant.mockResolvedValue(livekitParticipant({ identity: 'bob', name: 'Bob' }));
+			const bob = await connectionOf();
+
+			await save(bob.connection, '3');
+
+			expect(chatMessageStore.store).toHaveBeenCalledTimes(2);
+			expect(bob.sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { messageId: '3' } }]);
 		});
 	});
 

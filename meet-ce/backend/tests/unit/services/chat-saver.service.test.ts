@@ -9,17 +9,18 @@ import {
 	MeetRoomMemberUIBadge
 } from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
-import type { ParticipantInfo, Room as LivekitRoom } from 'livekit-server-sdk';
+import type { Room as LivekitRoom } from 'livekit-server-sdk';
 import ms from 'ms';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
+import { INTERNAL_CONFIG, setInternalConfig } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
 import { MeetRoomHelper } from '../../../src/helpers/room.helper.js';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../src/repositories/chat-message.repository.js';
 import { ChatMessageStoreService } from '../../../src/services/chat-message-store.service.js';
+import { ChatSaveLimiter } from '../../../src/services/chat-save-limiter.js';
 import { ChatSaverService } from '../../../src/services/chat-saver.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -86,10 +87,16 @@ const reader = (text: Promise<string>, messageId: string | null = MESSAGE_ID) =>
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+const limit = {
+	CHAT_SAVE_BURST: INTERNAL_CONFIG.CHAT_SAVE_BURST,
+	CHAT_SAVE_RATE_PER_SECOND: INTERNAL_CONFIG.CHAT_SAVE_RATE_PER_SECOND
+};
+
 describe('ChatSaverService', () => {
 	let livekitService: {
 		findRoom: jest.Mock<() => Promise<Partial<LivekitRoom> | undefined>>;
-		findParticipant: jest.Mock<() => Promise<Partial<ParticipantInfo> | undefined>>;
+		isParticipantConnected: jest.Mock<(roomId: string, identity: string) => Promise<boolean>>;
+		roomHasConnectedParticipant: jest.Mock<() => Promise<boolean>>;
 	};
 	let frontendEventService: { sendChatMessageSavedSignal: jest.Mock<(...args: string[]) => Promise<void>> };
 	let chatMessageRepository: { save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>> };
@@ -100,7 +107,8 @@ describe('ChatSaverService', () => {
 		jest.clearAllMocks();
 		livekitService = {
 			findRoom: jest.fn(async () => ({ metadata: SAVING })),
-			findParticipant: jest.fn(async () => undefined)
+			isParticipantConnected: jest.fn(async () => false),
+			roomHasConnectedParticipant: jest.fn(async () => true)
 		};
 		frontendEventService = { sendChatMessageSavedSignal: jest.fn(async (..._args: string[]) => {}) };
 		chatMessageRepository = {
@@ -115,12 +123,14 @@ describe('ChatSaverService', () => {
 				logger as unknown as LoggerService,
 				chatMessageRepository as never,
 				webhookDispatcher as never
-			)
+			),
+			new ChatSaveLimiter()
 		);
 	});
 
 	afterEach(() => {
 		jest.useRealTimers();
+		setInternalConfig(limit);
 	});
 
 	describe('ensureSaver', () => {
@@ -202,16 +212,29 @@ describe('ChatSaverService', () => {
 			expect(service.rooms).toHaveLength(0);
 		});
 
-		it('does not join when LiveKit lists a saver in the room, whichever replica holds it', async () => {
-			livekitService.findParticipant.mockResolvedValue({ sid: 'PA_other' });
+		it('does not join when a saver is connected, whichever replica holds it', async () => {
+			livekitService.isParticipantConnected.mockResolvedValue(true);
 
 			await service.ensureSaver('room-1');
+
+			expect(livekitService.isParticipantConnected).toHaveBeenCalledWith('room-1', MEET_CHAT_SAVER_IDENTITY);
+			expect(service.rooms).toHaveLength(0);
+		});
+
+		it('joins nothing in a room where nobody is connected, a saver listed by LiveKit and the sweep included', async () => {
+			livekitService.roomHasConnectedParticipant.mockResolvedValue(false);
+
+			await service.ensureSaver('room-1');
+			await service.ensureSaver('room-1', SAVING);
 
 			expect(service.rooms).toHaveLength(0);
 		});
 
-		it('does not join, and logs an error naming the room, when it cannot tell whether a saver is there', async () => {
-			livekitService.findParticipant.mockRejectedValue(new Error('LiveKit down'));
+		it.each([
+			['a saver is connected', 'isParticipantConnected' as const],
+			['the people of the room are connected', 'roomHasConnectedParticipant' as const]
+		])('does not join, and logs an error naming the room, when it cannot tell whether %s', async (_, check) => {
+			livekitService[check].mockRejectedValue(new Error('LiveKit down'));
 
 			await service.ensureSaver('room-1');
 
@@ -220,7 +243,7 @@ describe('ChatSaverService', () => {
 		});
 
 		it('opens one connection when several triggers arrive together, checking the room again after it', async () => {
-			livekitService.findParticipant.mockResolvedValueOnce(undefined).mockResolvedValue({ sid: 'PA_saver' });
+			livekitService.isParticipantConnected.mockResolvedValueOnce(false).mockResolvedValue(true);
 
 			await Promise.all([
 				service.ensureSaver('room-1'),
@@ -230,11 +253,11 @@ describe('ChatSaverService', () => {
 			await settle();
 
 			expect(service.rooms).toHaveLength(1);
-			expect(livekitService.findParticipant).toHaveBeenCalledTimes(2);
+			expect(livekitService.isParticipantConnected).toHaveBeenCalledTimes(2);
 		});
 
 		it('joins on a trigger that arrived while another one decided to join nothing', async () => {
-			livekitService.findParticipant.mockResolvedValueOnce({ sid: 'PA_leaving' }).mockResolvedValue(undefined);
+			livekitService.isParticipantConnected.mockResolvedValueOnce(true).mockResolvedValue(false);
 
 			await Promise.all([service.ensureSaver('room-1'), service.ensureSaver('room-1')]);
 			await settle();
@@ -243,17 +266,7 @@ describe('ChatSaverService', () => {
 			expect(service.rooms[0].textHandler).toBeDefined();
 		});
 
-		it('keeps its connection while LiveKit lists the saver, whatever session id a reconnection gave it', async () => {
-			await service.ensureSaver('room-1');
-			livekitService.findParticipant.mockResolvedValue({ sid: 'PA_after_reconnection' });
-
-			await service.ensureSaver('room-1');
-
-			expect(service.rooms).toHaveLength(1);
-			expect(service.rooms[0].disconnect).not.toHaveBeenCalled();
-		});
-
-		it('replaces a connection LiveKit no longer lists', async () => {
+		it('replaces a connection whose saver LiveKit lists and no node holds', async () => {
 			await service.ensureSaver('room-1');
 
 			await service.ensureSaver('room-1');
@@ -262,9 +275,9 @@ describe('ChatSaverService', () => {
 			expect(service.rooms[0].disconnect).toHaveBeenCalledTimes(1);
 		});
 
-		it('keeps its connection, and joins nothing, while LiveKit lists a saver, whichever replica holds it', async () => {
+		it('keeps its connection, and joins nothing, while its saver is connected', async () => {
 			await service.ensureSaver('room-1');
-			livekitService.findParticipant.mockResolvedValue({ sid: 'PA_other' });
+			livekitService.isParticipantConnected.mockResolvedValue(true);
 
 			await service.ensureSaver('room-1');
 
@@ -344,19 +357,36 @@ describe('ChatSaverService', () => {
 			expect(service.rooms[0].textHandler).toBeUndefined();
 		});
 
-		it('leaves and checks the room again when a reconnection changes the room sid', async () => {
+		it('leaves when it loses the media server, and joins nothing by itself', async () => {
 			await service.ensureSaver('room-1');
 			const [first] = service.rooms;
 
-			first.emit('roomSidChanged', 'RM_meeting-1');
-			await settle();
-			expect(service.rooms).toHaveLength(1);
-
-			first.emit('roomSidChanged', 'RM_meeting-2');
+			first.emit('reconnecting');
 			await settle();
 
 			expect(first.disconnect).toHaveBeenCalledTimes(1);
+			expect(service.rooms).toHaveLength(1);
+			expect(livekitService.isParticipantConnected).toHaveBeenCalledTimes(1);
+
+			await service.ensureSaver('room-1');
+
 			expect(service.rooms).toHaveLength(2);
+			expect(first.disconnect).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves its successor alone when a connection it replaced loses the media server late', async () => {
+			await service.ensureSaver('room-1');
+			await service.ensureSaver('room-1');
+			const [first, second] = service.rooms;
+
+			first.emit('reconnecting');
+			await settle();
+
+			expect(second.disconnect).not.toHaveBeenCalled();
+
+			await service.leave('room-1');
+
+			expect(second.disconnect).toHaveBeenCalledTimes(1);
 		});
 
 		it('forgets a connection LiveKit ended, so the next trigger joins again', async () => {
@@ -642,6 +672,63 @@ describe('ChatSaverService', () => {
 				['room-1', 'alice', MESSAGE_ID],
 				['room-1', 'bob', MESSAGE_ID]
 			]);
+		});
+
+		describe('saving limit', () => {
+			const ids = (count: number) =>
+				Array.from({ length: count }, (_, index) => MESSAGE_ID.replace(/.$/, String(index)));
+			const withBurst = (burst: number) =>
+				setInternalConfig({ CHAT_SAVE_BURST: burst, CHAT_SAVE_RATE_PER_SECOND: 0.000001 });
+
+			it('neither stores, confirms nor announces a message over the limit, closing its reader', async () => {
+				withBurst(2);
+				const streams: Awaited<ReturnType<typeof receive>>[] = [];
+
+				for (const id of ids(5)) streams.push(await receive(`hello ${id}`, { messageId: id }));
+
+				expect(stored().map((message) => (message as { messageId: string }).messageId)).toEqual(
+					ids(5).slice(0, 2)
+				);
+				expect(frontendEventService.sendChatMessageSavedSignal.mock.calls.map(([, , id]) => id)).toEqual(
+					ids(5).slice(0, 2)
+				);
+				expect(webhookDispatcher.sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(2);
+				expect(streams.map((stream) => stream.close.mock.calls.length)).toEqual([0, 0, 1, 1, 1]);
+			});
+
+			it('warns once for the sender and the connection', async () => {
+				withBurst(1);
+
+				for (const id of ids(3)) await receive('hello', { messageId: id });
+
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("'alice'"));
+			});
+
+			it('counts a message sent again', async () => {
+				withBurst(1);
+
+				await receive('hello');
+				await receive('hello');
+				await receive('another', { messageId: ids(1)[0] });
+
+				expect(chatMessageRepository.save).toHaveBeenCalledTimes(1);
+			});
+
+			it('stores the messages of another sender', async () => {
+				withBurst(1);
+				room.remoteParticipants.set('bob', { name: 'Bob', metadata: memberMetadata() });
+				const [one, two, three] = ids(3);
+				await receive('one', { messageId: one });
+				await receive('two', { messageId: two });
+
+				await receive('from bob', { identity: 'bob', messageId: three });
+
+				expect(frontendEventService.sendChatMessageSavedSignal.mock.calls).toEqual([
+					['room-1', 'alice', one],
+					['room-1', 'bob', three]
+				]);
+			});
 		});
 	});
 });
