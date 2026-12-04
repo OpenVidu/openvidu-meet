@@ -1296,6 +1296,73 @@ describe('Chat saver Tests', () => {
 				expect(new Set(alice.received.map(({ text }) => text))).toEqual(new Set(sent));
 			});
 		});
+
+		describe('grouped writes', () => {
+			it('stores once, with one webhook each, 50 messages of 10 senders sent at once, keeping each sender in order', async () => {
+				const chatWebhook = jest.spyOn(
+					container.get(WebhookDispatcherService),
+					'sendChatMessageReceivedWebhook'
+				);
+				const storing = jest.spyOn(ChatMessageStoreService.prototype, 'store');
+				const saveMany = jest.spyOn(chatMessageRepository, 'saveMany');
+				const write = chatMessageRepository.save.bind(chatMessageRepository);
+				const save = jest.spyOn(chatMessageRepository, 'save');
+
+				try {
+					const roomId = await startMeeting();
+					await startSaving(roomId);
+					const senders = [];
+
+					for (let index = 0; index < 10; index++) {
+						senders.push(await joinAs(roomId, `sender-${index}`));
+					}
+
+					await Promise.all(senders.map((sender) => sendAndWait(sender, 'message 0')));
+
+					let releaseFirstWrite!: () => void;
+					const firstWriteHeld = new Promise<void>((resolve) => (releaseFirstWrite = resolve));
+					save.mockImplementationOnce(async (message) => {
+						await firstWriteHeld;
+						return write(message);
+					});
+					storing.mockClear();
+
+					const secondIds = await Promise.all(senders.map((sender) => sender.send('message 1')));
+					await pollUntil(async () => storing.mock.calls.length === 10, {
+						errorMessage: 'The ten messages did not reach the store'
+					});
+					releaseFirstWrite();
+					await Promise.all(senders.map((sender, index) => sender.waitUntilConfirmed(secondIds[index])));
+
+					await Promise.all(
+						senders.map(async (sender) => {
+							for (let sent = 2; sent < 5; sent++) await sendAndWait(sender, `message ${sent}`);
+						})
+					);
+
+					const messages = await stored(roomId);
+					const webhooks = chatWebhook.mock.calls.filter(([{ roomId: id }]) => id === roomId);
+					expect(saveMany).toHaveBeenCalled();
+					expect(messages).toHaveLength(50);
+					expect(webhooks.map(([{ messageId }]) => messageId).sort()).toEqual(
+						messages.map(({ messageId }) => messageId).sort()
+					);
+
+					for (let index = 0; index < 10; index++) {
+						expect(
+							messages
+								.filter(({ participant }) => participant.identity === `sender-${index}`)
+								.map(({ text }) => text)
+						).toEqual([0, 1, 2, 3, 4].map((sent) => `message ${sent}`));
+					}
+				} finally {
+					chatWebhook.mockRestore();
+					storing.mockRestore();
+					saveMany.mockRestore();
+					save.mockRestore();
+				}
+			});
+		});
 	});
 
 	describe('in a meeting the test runs the replicas of, saving through websocket', () => {

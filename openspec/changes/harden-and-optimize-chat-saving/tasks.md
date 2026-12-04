@@ -45,12 +45,12 @@ and after on the phase bench (`.bench/`, outside the repository) and kept only i
 - [x] 3.4 Unit tests: the limiter (burst, refill and idle entries with a fake clock, one count per sender); the handler
       and the saver (a refused message is not stored, not confirmed and raises no webhook; a message sent again counts;
       another sender is stored)
-- [x] 3.5 Integration tests (`api/meetings/chat-messages.test.ts`, both transports): a flood of 100 messages stores at
+- [x] 3.5 Integration tests (`api/meetings/chat-saver.test.ts`, both transports): a flood of 100 messages stores at
       most 20 with `chatMessageReceived` for those only, the sender stays in the meeting with `chatWrite`, and another
       sender's message is stored; with two replicas (`tests/helpers/chat-save-replica.ts`) and `websocket`, each
       replica stores at most 20; 30 messages sent one after another, each once the previous is confirmed or sent
-      again, are all stored once and in order. The rate is lowered or raised through `setInternalConfig` so that no
-      test depends on a refill or waits for one
+      again, are all stored once and in order. The test replicas take a limiter whose clock the test moves, so that
+      no test depends on a refill or waits for one
 - [ ] 3.6 Flood check on the phase harness, both transports (one modified client at 1,000 messages per second): record
       what the other meetings lose and the replica's load; if the `participant` replica still saturates, write the
       data and the options down for the user and change nothing else
@@ -58,13 +58,13 @@ and after on the phase bench (`.bench/`, outside the repository) and kept only i
 ## 4. Backend: grouped writes and confirmations (design decision 3)
 
 - [ ] 4.1 Bench baseline before the group: both transports at 50, 200 and 500 messages per second, one replica
-- [ ] 4.2 `ChatMessageRepository.saveMany`: one unordered `bulkWrite` of the upserts and one read of the inserted
+- [x] 4.2 `ChatMessageRepository.saveMany`: one unordered `bulkWrite` of the upserts and one read of the inserted
       documents; a duplicate counts as stored, another write error leaves that message out
-- [ ] 4.3 `ChatMessageStoreService`: a queue with one flush in flight; a lone message keeps `save`, a group uses
+- [x] 4.3 `ChatMessageStoreService`: a queue with one flush in flight; a lone message keeps `save`, a group uses
       `saveMany`; each caller gets whether to confirm, and `chatMessageReceived` goes out once per message stored
-- [ ] 4.4 Unit tests (`chat-message-store.service.test.ts`): messages that arrive during a flush go in one group; a
+- [x] 4.4 Unit tests (`chat-message-store.service.test.ts`): messages that arrive during a flush go in one group; a
       duplicate is confirmed with no webhook; a failed write leaves its group unconfirmed; each sender's order
-- [ ] 4.5 Integration test (`api/meetings/chat-messages.test.ts`): 50 messages of 10 senders sent at once are each
+- [x] 4.5 Integration test (`api/meetings/chat-saver.test.ts`, both transports): 50 messages of 10 senders sent at once are each
       stored once, with one webhook each, and the history keeps each sender's order
 - [ ] 4.6 `participant`: `FrontendEventService` sends one saved signal per meeting and flush with the ids confirmed
       and the senders as destinations; `ChatSaverService` groups the confirmations of a meeting while the previous

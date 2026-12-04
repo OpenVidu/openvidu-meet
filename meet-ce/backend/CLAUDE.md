@@ -158,8 +158,10 @@ what LiveKit's webhooks never told.
 - **Chat saver**: a meeting that saves its chat (the config in its LiveKit room metadata) saves it through one of two
   transports, stamped in that metadata (`chatSaveTransport`, absent means `participant`) by the replica that starts it
   from `MEET_CHAT_SAVE_TRANSPORT`, so every replica follows the meeting whatever its own variable says. Both end in
-  `ChatMessageStoreService.store`, which drops what it cannot store, stores the rest with `ChatMessageRepository.save`,
-  sends its `chatMessageReceived` webhook and tells whether the message is confirmed. Both ask `ChatSaveLimiter`
+  `ChatMessageStoreService.store`, which drops what it cannot store and queues the rest: one write runs at a time, a lone
+  message through `ChatMessageRepository.save` and what queued meanwhile through `saveMany` (one unordered bulk write of
+  the same upserts and one read of what it inserted). It sends the `chatMessageReceived` webhook of each message it
+  stored and tells each caller whether its message is confirmed. Both ask `ChatSaveLimiter`
   first (`ChatSaveRealtimeHandler.onMessage`, and the text stream handler before it reads the stream): a token bucket in
   the process per room and participant identity (`CHAT_SAVE_BURST`, `CHAT_SAVE_RATE_PER_SECOND`), not shared between
   replicas and not keyed by connection; what exceeds it is neither stored nor confirmed and its sender sends it again.
