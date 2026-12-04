@@ -160,20 +160,24 @@ export class WaitingParticipantStateService {
 		};
 	}
 
-	/** Records a pass of the sweep and answers what it needs to decide whether to expire anyone. */
-	async sweep(): Promise<WaitingSweepTick> {
-		const tick = await this.run<Omit<WaitingSweepTick, 'due'> & { due: string[] | object }>(SWEEP_SCRIPT, [
-			ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_UNSEEN_TIMEOUT)
+	/**
+	 * Records a pass of the sweep and answers what it needs to decide whether to expire anyone; null when
+	 * another replica's pass of this interval already counted.
+	 */
+	async sweep(): Promise<WaitingSweepTick | null> {
+		const tick = await this.run<(Omit<WaitingSweepTick, 'due'> & { due: string[] | object }) | null>(SWEEP_SCRIPT, [
+			ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_UNSEEN_TIMEOUT),
+			ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL) / 2,
+			ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_MAX_GAP)
 		]);
+
+		if (!tick) return null;
+
 		const due = listOf<string>(tick.due).map((member) => {
 			const separator = member.lastIndexOf(':');
 			return { roomId: member.slice(0, separator), waitId: member.slice(separator + 1) };
 		});
 		return { ...tick, due };
-	}
-
-	async recordSweepGap(at: number): Promise<void> {
-		await this.redisService.setHashField(`${this.prefix}_sweep`, 'gapAt', String(at));
 	}
 
 	protected roomKey(roomId: string): string {

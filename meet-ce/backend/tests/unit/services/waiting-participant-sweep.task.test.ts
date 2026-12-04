@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import ms from 'ms';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import type { WaitingSweepTick } from '../../../src/models/waiting-participant.model.js';
 import type { IScheduledTask } from '../../../src/models/task-scheduler.model.js';
@@ -6,10 +7,13 @@ import { WaitingParticipantSweepTask } from '../../../src/services/waiting-parti
 
 const SECOND = 1000;
 const UNSEEN_TIMEOUT = 60 * SECOND;
+const MIN_PASS_GAP = ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL) / 2;
+const MAX_PASS_GAP = ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_MAX_GAP);
 
 /**
  * Redis as the sweep and the presence of each connection see it: one clock, the last time each wait
- * was seen, and the sweep's own record of its passes. Expiring re-checks staleness, as the script does.
+ * was seen, and the sweep's own record of its passes, which counts one pass per interval and records a gap as the script does.
+ * Expiring re-checks staleness, as the script does.
  */
 class ClockedRedis {
 	now = 1_800_000_000_000;
@@ -22,7 +26,15 @@ class ClockedRedis {
 		this.seen.set(waitId, this.now);
 	}
 
-	async sweep(): Promise<WaitingSweepTick> {
+	async sweep(): Promise<WaitingSweepTick | null> {
+		if (this.lastRun !== undefined && this.now >= this.lastRun && this.now - this.lastRun < MIN_PASS_GAP) {
+			return null;
+		}
+
+		if (this.lastRun !== undefined && this.now - this.lastRun > MAX_PASS_GAP) {
+			this.gapAt = this.now;
+		}
+
 		const tick = {
 			now: this.now,
 			lastRun: this.lastRun,
@@ -35,10 +47,6 @@ class ClockedRedis {
 		return tick;
 	}
 
-	async recordSweepGap(at: number): Promise<void> {
-		this.gapAt = at;
-	}
-
 	async expire(_roomId: string, waitIds: string[]): Promise<void> {
 		for (const waitId of waitIds) {
 			if (this.seen.get(waitId)! <= this.now - UNSEEN_TIMEOUT) {
@@ -49,18 +57,26 @@ class ClockedRedis {
 	}
 }
 
-const build = () => {
-	const redis = new ClockedRedis();
+const buildReplica = (
+	redis: ClockedRedis,
+	expire = jest.fn((roomId: string, waitIds: string[]) => redis.expire(roomId, waitIds))
+) => {
 	const tasks: IScheduledTask[] = [];
 	const warn = jest.fn();
 	const sweepTask = new WaitingParticipantSweepTask(
 		...([
 			redis,
-			{ expire: (roomId: string, waitIds: string[]) => redis.expire(roomId, waitIds) },
+			{ expire },
 			{ registerTask: (task: IScheduledTask) => tasks.push(task) },
 			{ warn, debug: () => {}, verbose: () => {}, info: () => {}, error: () => {} }
 		] as unknown as ConstructorParameters<typeof WaitingParticipantSweepTask>)
 	);
+	return { tasks, warn, sweepTask, expire };
+};
+
+const build = () => {
+	const redis = new ClockedRedis();
+	const { tasks, warn, sweepTask } = buildReplica(redis);
 
 	/** Moves the clock, the sweep running every 5 s and each live connection answering a ping every 20 s. */
 	const run = async (forMs: number, connected: string[]) => {
@@ -86,7 +102,8 @@ describe('WaitingParticipantSweepTask', () => {
 			expect.objectContaining({
 				name: 'waitingParticipantSweep',
 				type: 'cron',
-				scheduleOrDelay: INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL
+				scheduleOrDelay: INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL,
+				withoutLock: true
 			})
 		]);
 	});
@@ -125,7 +142,7 @@ describe('WaitingParticipantSweepTask', () => {
 		redis.now += 50 * SECOND + 2;
 		redis.seen.set('wait-ana', redis.now - 70 * SECOND);
 		await sweepTask.sweep();
-		redis.now += 3;
+		redis.now += 5 * SECOND;
 		await sweepTask.sweep();
 
 		expect(warn).toHaveBeenCalledTimes(1);
@@ -153,6 +170,19 @@ describe('WaitingParticipantSweepTask', () => {
 		await run(10 * SECOND, ['wait-ana']);
 
 		expect(redis.expired).toEqual(['wait-ben']);
+	});
+
+	it('expires a due wait once when two replicas run their pass in the same instant', async () => {
+		const redis = new ClockedRedis();
+		const first = buildReplica(redis);
+		const second = buildReplica(redis);
+		redis.presence('wait-ana');
+		redis.now += UNSEEN_TIMEOUT + 5 * SECOND;
+
+		await Promise.all([first.sweepTask.sweep(), second.sweepTask.sweep()]);
+
+		expect(redis.expired).toEqual(['wait-ana']);
+		expect(first.expire.mock.calls.length + second.expire.mock.calls.length).toBe(1);
 	});
 
 	it('goes on with the other rooms when the waits of one cannot be expired', async () => {

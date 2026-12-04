@@ -50,16 +50,25 @@ export class TaskSchedulerService {
 		}
 	}
 
-	protected async runCronTask(name: string, lockDuration: number, callback: () => Promise<void>): Promise<void> {
-		const lockKey = MeetLock.getScheduledTaskLock(name);
+	protected async runCronTask({ name, callback, withoutLock }: IScheduledTask, lockDuration: number): Promise<void> {
+		const run = async () => {
+			this.logger.debug(`Running cron task '${name}'...`);
+			await callback();
+			return true;
+		};
 
 		try {
+			if (withoutLock) {
+				await run();
+				return;
+			}
+
 			this.logger.debug(`Attempting to acquire lock for cron task '${name}'`);
-			const executionResult = await this.mutexService.withLock(lockKey, lockDuration, async () => {
-				this.logger.debug(`Running cron task '${name}'...`);
-				await callback();
-				return true;
-			});
+			const executionResult = await this.mutexService.withLock(
+				MeetLock.getScheduledTaskLock(name),
+				lockDuration,
+				run
+			);
 
 			if (executionResult === null) {
 				this.logger.debug(`Task '${name}' skipped: another instance holds the lock.`);
@@ -83,10 +92,10 @@ export class TaskSchedulerService {
 			const cronExpression = this.msStringToCronExpression(scheduleOrDelay);
 			const lockDuration = Math.max(ms(scheduleOrDelay) - ms('1m'), ms(INTERNAL_CONFIG.CRON_JOB_LOCK_TTL));
 
-			const job = new CronJob(cronExpression, () => this.runCronTask(name, lockDuration, callback));
+			const job = new CronJob(cronExpression, () => this.runCronTask(task, lockDuration));
 			this.scheduledTasks.set(name, job);
 			job.start();
-			void this.runCronTask(name, lockDuration, callback);
+			void this.runCronTask(task, lockDuration);
 		} else if (type === 'timeout') {
 			this.logger.debug(`Scheduling timeout task '${name}' with delay ${scheduleOrDelay}`);
 			const timeoutId = setTimeout(() => {

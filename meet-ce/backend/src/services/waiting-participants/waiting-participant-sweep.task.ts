@@ -9,7 +9,8 @@ import { WaitingParticipantService } from './waiting-participant.service.js';
 
 /**
  * Expires, once per cluster every few seconds, the waits whose client has been out of touch for a minute
- * and the admissions not used by joining within a minute, from Redis alone. A pass that follows a gap
+ * and the admissions not used by joining within a minute, from Redis alone. Every replica fires the task
+ * and the sweep script counts one pass per interval, so it takes no scheduler lock. A pass that follows a gap
  * (a Redis outage holding queued commands, a stalled replica) expires nobody, nor do the passes shortly
  * after it, so every connection has written its presence again before anyone is judged unseen.
  */
@@ -26,19 +27,22 @@ export class WaitingParticipantSweepTask {
 			name: 'waitingParticipantSweep',
 			type: 'cron',
 			scheduleOrDelay: INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL,
+			withoutLock: true,
 			callback: () => this.sweep()
 		});
 	}
 
 	async sweep(): Promise<void> {
-		const { now, lastRun, gapAt, due } = await this.waitingParticipantStateService.sweep();
+		const tick = await this.waitingParticipantStateService.sweep();
 
-		if (lastRun !== undefined && now - lastRun > ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_MAX_GAP)) {
+		if (!tick) return;
+
+		const { now, lastRun, gapAt, due } = tick;
+
+		if (lastRun !== undefined && gapAt === now) {
 			this.logger.warn(
 				`The waiting participant sweep ran ${now - lastRun} ms after its previous pass: no wait expires for the next ${INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_GAP_GRACE}`
 			);
-			await this.waitingParticipantStateService.recordSweepGap(now);
-			return;
 		}
 
 		if (gapAt !== undefined && now - gapAt < ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_GAP_GRACE)) return;

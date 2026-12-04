@@ -233,6 +233,18 @@ describe('TaskSchedulerService', () => {
 		expect(mutex.ttls).toEqual([ms('1h') - ms('1m')]);
 	});
 
+	it('runs a cron task that decides its own run without taking the cluster lock', async () => {
+		const runs: string[] = [];
+		const { service, events, mutex } = buildScheduler();
+		service.registerTask({ ...cronTask('waitingParticipantSweep', runs), withoutLock: true });
+
+		events.emitReady();
+		await flush();
+
+		expect(runs).toEqual(['waitingParticipantSweep']);
+		expect(mutex.ttls).toEqual([]);
+	});
+
 	it('keeps a cron task running past its first execution', async () => {
 		const runs: string[] = [];
 		const { service, events } = buildScheduler();
