@@ -1,5 +1,11 @@
 import { DisconnectReason } from '@livekit/protocol';
-import type { Room, TextStreamReader } from '@livekit/rtc-node';
+import type {
+	ContinualGatheringPolicy,
+	IceTransportType,
+	Room,
+	RtcConfiguration,
+	TextStreamReader
+} from '@livekit/rtc-node';
 import {
 	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatSaveTransport,
@@ -22,6 +28,16 @@ import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
 
 const CHAT_TOPIC = 'chat';
+
+/**
+ * The binding's enums are values of its native module, which loads only when a saver joins, so these are their
+ * numbers, which the compiler checks.
+ */
+const SAVER_RTC_CONFIGURATION: RtcConfiguration = {
+	continualGatheringPolicy: 0 satisfies ContinualGatheringPolicy.GATHER_ONCE,
+	iceTransportType: 2 satisfies IceTransportType.TRANSPORT_ALL,
+	iceServers: []
+};
 
 /** A meeting this replica saves the chat of: the connection and what every message it stores shares. */
 interface SaverConnection extends ChatMeeting {
@@ -182,7 +198,8 @@ export class ChatSaverService {
 			await room.connect(MEET_ENV.LIVEKIT_URL_PRIVATE, await this.createToken(roomId), {
 				autoSubscribe: false,
 				dynacast: false,
-				dataStream: { maxPayloadByteLength: INTERNAL_CONFIG.CHAT_SAVER_MAX_STREAM_BYTES }
+				dataStream: { maxPayloadByteLength: INTERNAL_CONFIG.CHAT_SAVER_MAX_STREAM_BYTES },
+				rtcConfig: SAVER_RTC_CONFIGURATION
 			});
 			const meetingId = await room.getSid();
 

@@ -134,7 +134,7 @@ describe('ChatSaverService', () => {
 	});
 
 	describe('ensureSaver', () => {
-		it('joins a meeting that saves its chat, hidden and subscribe-only, reading streams of at most 2,000 bytes', async () => {
+		it('joins a meeting that saves its chat, hidden and subscribe-only, gathering routes once and reading streams of at most 2,000 bytes', async () => {
 			await service.ensureSaver('room-1');
 
 			const [room] = service.rooms;
@@ -144,7 +144,8 @@ describe('ChatSaverService', () => {
 			expect(options).toEqual({
 				autoSubscribe: false,
 				dynacast: false,
-				dataStream: { maxPayloadByteLength: 2000 }
+				dataStream: { maxPayloadByteLength: 2000 },
+				rtcConfig: { continualGatheringPolicy: 0, iceTransportType: 2, iceServers: [] }
 			});
 
 			const claims = jwtDecode<Record<string, unknown>>(token);

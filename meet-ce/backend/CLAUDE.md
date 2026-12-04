@@ -179,7 +179,9 @@ what LiveKit's webhooks never told.
       about 3 seconds for one LiveKit lists after a restart and no node holds), so the saver is never the first to enter
       a room: its token's room configuration would overwrite the meeting's. It leaves on the binding's `reconnecting`
       event instead of reconnecting by itself, and the notice of its departure brings a new one while a person
-      remains. The connection is the only per-replica state. `patches/@livekit__rtc-node@<version>.patch`
+      remains. It gathers its network routes once (`SAVER_RTC_CONFIGURATION`): the binding's default, gathering
+      continually, holds dozens of sockets per meeting and serves a reconnection the saver never makes.
+      The connection is the only per-replica state. `patches/@livekit__rtc-node@<version>.patch`
       initializes the binding without capturing its logs: captured, every native record down to trace level reaches
       every room of the process, which saturated the main thread with a few dozen meetings. A bump of
       `@livekit/rtc-node` carries the patch over until LiveKit ships that default; `RUST_LOG` controls the native logs.
