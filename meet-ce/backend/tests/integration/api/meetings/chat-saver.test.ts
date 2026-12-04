@@ -28,6 +28,7 @@ import { errorBroadcastRoomHasNoParticipants, errorRoomHasNoParticipants } from 
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageStoreService } from '../../../../src/services/chat-message-store.service.js';
+import { ChatSaveLimiter } from '../../../../src/services/chat-save-limiter.js';
 import { ChatSaverService } from '../../../../src/services/chat-saver.service.js';
 import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
@@ -36,7 +37,7 @@ import { MeetingPresenceService } from '../../../../src/services/meeting-presenc
 import { ParticipantTokenRevocationService } from '../../../../src/services/participant-token-revocation.service.js';
 import { WebhookDispatcherService } from '../../../../src/services/webhook-dispatcher.service.js';
 import { expectMeetError } from '../../../helpers/assertion-helpers.js';
-import { ChatSaveReplica, signatureOnlyTokens } from '../../../helpers/chat-save-replica.js';
+import { ChatSaveReplica, signatureOnlyTokens, TestChatSaveLimiter } from '../../../helpers/chat-save-replica.js';
 import { ChatClient, RESEND_INTERVAL_MS, SavingConnection } from '../../../helpers/chat-client.js';
 import { disconnectFakeParticipants } from '../../../helpers/livekit-cli-helpers.js';
 import type { WebSocketReplica } from '../../../helpers/websocket-replica.js';
@@ -952,7 +953,7 @@ describe('Chat saver Tests', () => {
 	 * `websocket` the replicas hold saving connections and check a token by its signature only, since no room of
 	 * Meet stands behind it.
 	 */
-	const newSaverReplica = (save?: ChatMessageRepository['save']) => {
+	const newSaverReplica = (save?: ChatMessageRepository['save'], limiter = new ChatSaveLimiter()) => {
 		const repository = save ? { save } : chatMessageRepository;
 		const saver = new ChatSaverService(
 			container.get(LoggerService),
@@ -962,7 +963,8 @@ describe('Chat saver Tests', () => {
 				container.get(LoggerService),
 				repository as ChatMessageRepository,
 				container.get(WebhookDispatcherService)
-			)
+			),
+			limiter
 		);
 		const replica = { saver, roomIds: new Set<string>() };
 		replicas.push(replica);
@@ -981,16 +983,19 @@ describe('Chat saver Tests', () => {
 	const useRawMeeting = (transport: MeetChatSaveTransport) => {
 		const websocket = transport === MeetChatSaveTransport.WEBSOCKET;
 		let holding: ChatSaveReplica | undefined;
+		let saverReplica: ReturnType<typeof newSaverReplica> | undefined;
 
 		beforeEach(() => {
 			holding = undefined;
+			saverReplica = undefined;
 		});
 
-		const startSaving = async (roomId: string, save?: ChatMessageRepository['save']) => {
+		/** With `participant` the replica joins its saver once somebody is in the meeting: see `joinAs`. */
+		const startSaving = async (roomId: string, save?: ChatMessageRepository['save'], limiter?: ChatSaveLimiter) => {
 			if (websocket) {
-				holding = await startSaveReplica({ save, tokenService: signatureOnlyTokens() });
+				holding = await startSaveReplica({ save, tokenService: signatureOnlyTokens(), limiter });
 			} else {
-				await newSaverReplica(save).ensureSaver(roomId);
+				saverReplica = newSaverReplica(save, limiter);
 			}
 		};
 
@@ -1028,7 +1033,9 @@ describe('Chat saver Tests', () => {
 				canPublishData: true,
 				canSubscribe: true
 			});
-			return connectClient(await token.toJwt(), holding);
+			const client = await connectClient(await token.toJwt(), holding);
+			await saverReplica?.ensureSaver(roomId);
+			return client;
 		};
 
 		const sendAndWait = (client: ChatClient, text: string, options = {}) =>
@@ -1144,6 +1151,220 @@ describe('Chat saver Tests', () => {
 
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['still here']);
 		});
+
+		describe('saving limit', () => {
+			const BURST = INTERNAL_CONFIG.CHAT_SAVE_BURST;
+			const texts = (prefix: string, count: number) =>
+				Array.from({ length: count }, (_, index) => `${prefix} ${index}`);
+			const reaching = (...identities: string[]) =>
+				transport === MeetChatSaveTransport.PARTICIPANT
+					? [MEET_CHAT_SAVER_IDENTITY, ...identities]
+					: identities;
+			let chatWebhook: jest.SpiedFunction<WebhookDispatcherService['sendChatMessageReceivedWebhooks']>;
+
+			beforeEach(() => {
+				chatWebhook = jest.spyOn(container.get(WebhookDispatcherService), 'sendChatMessageReceivedWebhooks');
+			});
+
+			afterEach(() => {
+				chatWebhook.mockRestore();
+			});
+
+			const startFlooded = async () => {
+				const limiter = new TestChatSaveLimiter();
+				const roomId = await startMeeting();
+				await startSaving(roomId, undefined, limiter);
+				const mallory = await joinAs(roomId, 'mallory', 'Mallory');
+				const alice = await joinAs(roomId, 'alice', 'Alice');
+				return { limiter, roomId, mallory, alice };
+			};
+
+			const askedToSave = (limiter: TestChatSaveLimiter, count: number) =>
+				pollUntil(async () => limiter.asked >= count, {
+					errorMessage: `The server was not asked to save ${count} messages`
+				});
+
+			const webhooksOfRoom = (roomId: string) =>
+				chatWebhook.mock.calls.flatMap(([messages]) => messages).filter(({ roomId: id }) => id === roomId);
+
+			/** Sends the message and waits until the server stored it or refused it, which a limited sender sees as no confirmation. */
+			const sendUntilDecided = async (
+				client: ChatClient,
+				limiter: TestChatSaveLimiter,
+				text: string,
+				to: string[],
+				messageId = randomUUID()
+			) => {
+				const refusedBefore = limiter.refused;
+				await client.send(text, { messageId, to });
+				await pollUntil(async () => client.confirmed.includes(messageId) || limiter.refused > refusedBefore, {
+					errorMessage: `'${text}' was neither stored nor refused`
+				});
+				return client.confirmed.includes(messageId);
+			};
+
+			it('stores at most 20 of 100 messages asked at once, with a webhook for those only, and stores what another sender sends', async () => {
+				const { limiter, roomId, mallory, alice } = await startFlooded();
+
+				for (const text of texts('flood', 100)) await mallory.send(text, { to: reaching('alice') });
+				await askedToSave(limiter, 100);
+				await sendAndWait(alice, 'hello');
+				await pollUntil(async () => mallory.confirmed.length > 0, { errorMessage: 'Nothing was stored' });
+				await pollUntil(async () => webhooksOfRoom(roomId).length === (await stored(roomId)).length, {
+					errorMessage: 'The webhooks sent are not those of the messages stored'
+				});
+
+				const messages = await stored(roomId);
+				const ofMallory = messages.filter(({ participant }) => participant.identity === 'mallory');
+				expect(ofMallory.length).toBeGreaterThan(0);
+				expect(ofMallory.length).toBeLessThanOrEqual(BURST);
+				expect(messages.filter(({ participant }) => participant.identity === 'alice')).toHaveLength(1);
+				expect(mallory.confirmed.length).toBeLessThanOrEqual(BURST);
+				expect(webhooksOfRoom(roomId)).toHaveLength(messages.length);
+			});
+
+			it('keeps the sender in the meeting with chatWrite, and shows every message to the others', async () => {
+				const { limiter, roomId, mallory, alice } = await startFlooded();
+
+				for (const text of texts('flood', 100)) await mallory.send(text, { to: reaching('alice') });
+				await askedToSave(limiter, 100);
+
+				await pollUntil(async () => alice.received.length >= 100, {
+					errorMessage: 'The others did not see every message'
+				});
+				const participant = await livekitService.findParticipant(roomId, 'mallory');
+				expect(JSON.parse(participant!.metadata).permissions.chatWrite).toBe(true);
+				expect(limiter.refused).toBe(100 - BURST);
+			});
+
+			it('refills with time: a burst spent, 2 seconds later 20 more store 10', async () => {
+				const { limiter, roomId, mallory } = await startFlooded();
+
+				for (const text of texts('first', BURST)) {
+					expect(await sendUntilDecided(mallory, limiter, text, reaching())).toBe(true);
+				}
+
+				limiter.time += 2000;
+				const decisions = [];
+
+				for (const text of texts('second', BURST)) {
+					decisions.push(await sendUntilDecided(mallory, limiter, text, reaching()));
+				}
+
+				expect(decisions.filter(Boolean)).toHaveLength(10);
+				expect(await stored(roomId)).toHaveLength(BURST + 10);
+				expect(limiter.refused).toBe(BURST - 10);
+			});
+
+			it('counts a message sent again, and stores the next one once its sender sends it again within the limit', async () => {
+				const { limiter, roomId, mallory } = await startFlooded();
+				const messageId = randomUUID();
+				const anotherId = randomUUID();
+
+				for (let sent = 0; sent < 100; sent++) {
+					await mallory.send('same', { messageId, to: reaching() });
+				}
+
+				await askedToSave(limiter, 100);
+				await mallory.send('another', { messageId: anotherId, to: reaching() });
+				await askedToSave(limiter, 101);
+				await mallory.waitUntilConfirmed(messageId);
+
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['same']);
+				expect(mallory.confirmed).not.toContain(anotherId);
+
+				limiter.time += 1000;
+				await sendAndWait(mallory, 'another', { messageId: anotherId });
+
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['same', 'another']);
+			});
+
+			it('stores 30 messages sent one after another, each once and in order, the ones over the limit once they are sent again', async () => {
+				const { limiter, roomId, mallory, alice } = await startFlooded();
+				const sent = texts('message', 30);
+
+				for (const text of sent) {
+					const messageId = randomUUID();
+
+					while (!(await sendUntilDecided(mallory, limiter, text, reaching('alice'), messageId))) {
+						limiter.time += 1000;
+					}
+				}
+
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(sent);
+				expect(webhooksOfRoom(roomId)).toHaveLength(30);
+				expect(new Set(alice.received.map(({ text }) => text))).toEqual(new Set(sent));
+			});
+		});
+
+		describe('grouped writes', () => {
+			it('stores once, with one webhook each, 50 messages of 10 senders sent at once, keeping each sender in order', async () => {
+				const chatWebhook = jest.spyOn(
+					container.get(WebhookDispatcherService),
+					'sendChatMessageReceivedWebhooks'
+				);
+				const storing = jest.spyOn(ChatMessageStoreService.prototype, 'store');
+				const saveMany = jest.spyOn(chatMessageRepository, 'saveMany');
+				const write = chatMessageRepository.save.bind(chatMessageRepository);
+				const save = jest.spyOn(chatMessageRepository, 'save');
+
+				try {
+					const roomId = await startMeeting();
+					await startSaving(roomId);
+					const senders = [];
+
+					for (let index = 0; index < 10; index++) {
+						senders.push(await joinAs(roomId, `sender-${index}`));
+					}
+
+					await Promise.all(senders.map((sender) => sendAndWait(sender, 'message 0')));
+
+					let releaseFirstWrite!: () => void;
+					const firstWriteHeld = new Promise<void>((resolve) => (releaseFirstWrite = resolve));
+					save.mockImplementationOnce(async (message) => {
+						await firstWriteHeld;
+						return write(message);
+					});
+					storing.mockClear();
+
+					const secondIds = await Promise.all(senders.map((sender) => sender.send('message 1')));
+					await pollUntil(async () => storing.mock.calls.length === 10, {
+						errorMessage: 'The ten messages did not reach the store'
+					});
+					releaseFirstWrite();
+					await Promise.all(senders.map((sender, index) => sender.waitUntilConfirmed(secondIds[index])));
+
+					await Promise.all(
+						senders.map(async (sender) => {
+							for (let sent = 2; sent < 5; sent++) await sendAndWait(sender, `message ${sent}`);
+						})
+					);
+
+					const messages = await stored(roomId);
+					const webhooks = chatWebhook.mock.calls
+						.flatMap(([messages]) => messages)
+						.filter(({ roomId: id }) => id === roomId);
+					expect(saveMany).toHaveBeenCalled();
+					expect(messages).toHaveLength(50);
+					expect(webhooks.map(({ messageId }) => messageId).sort()).toEqual(
+						messages.map(({ messageId }) => messageId).sort()
+					);
+
+					for (let index = 0; index < 10; index++) {
+						expect(
+							messages
+								.filter(({ participant }) => participant.identity === `sender-${index}`)
+								.map(({ text }) => text)
+						).toEqual([0, 1, 2, 3, 4].map((sent) => `message ${sent}`));
+					}
+				} finally {
+					chatWebhook.mockRestore();
+					storing.mockRestore();
+					saveMany.mockRestore();
+					save.mockRestore();
+				}
+			});
+		});
 	});
 
 	describe('in a meeting the test runs the replicas of, saving through websocket', () => {
@@ -1217,6 +1438,37 @@ describe('Chat saver Tests', () => {
 				]);
 			});
 
+			it('counts the messages of one participant on each replica by itself, so that each stores at most 20', async () => {
+				const roomId = await startMeeting();
+				const limiters = [new TestChatSaveLimiter(), new TestChatSaveLimiter()];
+				const replicas = await Promise.all(
+					limiters.map((limiter) => startSaveReplica({ tokenService: signatureOnlyTokens(), limiter }))
+				);
+				const mallory = await joinAs(roomId, 'mallory');
+				const confirmations = [0, 0];
+				const connections = replicas.map(
+					(replica, index) => new SavingConnection(replica, mallory.jwt, () => confirmations[index]++)
+				);
+				await Promise.all(connections.map(({ ready }) => ready));
+
+				for (let sent = 1; sent <= INTERNAL_CONFIG.CHAT_SAVE_BURST; sent++) {
+					connections.forEach((connection) => connection.save(randomUUID(), `message ${sent}`));
+					await pollUntil(async () => confirmations.every((confirmed) => confirmed === sent), {
+						errorMessage: `Message ${sent} was not stored on both replicas`
+					});
+				}
+
+				connections.forEach((connection) => {
+					for (let sent = 0; sent < 10; sent++) connection.save(randomUUID(), `over ${sent}`);
+				});
+				await pollUntil(async () => limiters.every(({ asked }) => asked === 30), {
+					errorMessage: 'Each replica was not asked 30 messages'
+				});
+
+				expect(limiters.map(({ refused }) => refused)).toEqual([10, 10]);
+				expect(await stored(roomId)).toHaveLength(2 * INTERNAL_CONFIG.CHAT_SAVE_BURST);
+			});
+
 			it('is reopened through another replica when the one holding the connection stops, which stores what its sender sends again once', async () => {
 				const roomId = await startMeeting();
 				const [a, b] = [await newReplica(), await newReplica()];
@@ -1268,11 +1520,11 @@ describe('Chat saver Tests', () => {
 	});
 
 	describe('in a meeting the test runs the replicas of, saving through participant', () => {
-		const { startMeeting, joinAs, sendAndWait } = useRawMeeting(MeetChatSaveTransport.PARTICIPANT);
+		const { startMeeting, startSaving, joinAs, sendAndWait } = useRawMeeting(MeetChatSaveTransport.PARTICIPANT);
 
 		it('ends a stream over 2,000 bytes with an error: it is neither stored nor confirmed', async () => {
 			const roomId = await startMeeting();
-			await newSaverReplica().ensureSaver(roomId);
+			await startSaving(roomId);
 			const sender = await joinAs(roomId, 'ana');
 
 			await sendAndWait(sender, 'first');
@@ -1287,6 +1539,7 @@ describe('Chat saver Tests', () => {
 		it('does not join a meeting whose metadata says it does not save its chat', async () => {
 			const roomId = await startMeeting({ enabled: true, persist: false });
 			const replica = newSaverReplica();
+			await joinAs(roomId, 'ana');
 
 			await replica.ensureSaver(roomId);
 
@@ -1313,6 +1566,7 @@ describe('Chat saver Tests', () => {
 		it('releases the connection of a meeting LiveKit closed, which the binding would keep listening', async () => {
 			const roomId = await startMeeting();
 			const replica = newSaverReplica();
+			await joinAs(roomId, 'ana');
 			await replica.ensureSaver(roomId);
 			const { room } = (
 				replica.saver as unknown as { connections: Map<string, { room: { onFfiEvent: () => void } }> }
@@ -1333,14 +1587,40 @@ describe('Chat saver Tests', () => {
 			expect(isListening()).toBe(false);
 		});
 
+		it('answers whether a participant is connected with an update its client does not see', async () => {
+			const roomId = await startMeeting();
+			const ana = await joinAs(roomId, 'ana');
+
+			expect(await livekitService.isParticipantConnected(roomId, 'ana')).toBe(true);
+			expect(await livekitService.isParticipantConnected(roomId, 'nobody')).toBe(false);
+			expect(await livekitService.roomHasConnectedParticipant(roomId)).toBe(true);
+			await livekitService.updateParticipant(roomId, 'ana', { attributes: { marker: '1' } });
+			await pollUntil(async () => ana.participantChanges.length > 0, {
+				errorMessage: 'The client was not told of the marker'
+			});
+
+			expect(ana.participantChanges).toEqual(['participantAttributesChanged']);
+		});
+
+		it('joins no saver into a room of Meet nobody is in', async () => {
+			const roomId = await startMeeting();
+			const replica = newSaverReplica();
+
+			await replica.ensureSaver(roomId);
+
+			expect(await saverOf(roomId)).toBeUndefined();
+			expect(holds(replica.saver, roomId)).toBe(false);
+			expect(await livekitService.roomHasConnectedParticipant(roomId)).toBe(false);
+		});
+
 		describe('Saving with several replicas', () => {
 			it('stores a message once when the events of the meeting reach both replicas', async () => {
 				const roomId = await startMeeting();
 				const a = newSaverReplica();
 				const b = newSaverReplica();
+				const sender = await joinAs(roomId, 'ana');
 				await a.ensureSaver(roomId);
 				await b.ensureSaver(roomId);
-				const sender = await joinAs(roomId, 'ana');
 
 				await sendAndWait(sender, 'hello');
 
@@ -1353,8 +1633,8 @@ describe('Chat saver Tests', () => {
 				const roomId = await startMeeting();
 				const a = newSaverReplica();
 				const b = newSaverReplica();
-				await a.ensureSaver(roomId);
 				const sender = await joinAs(roomId, 'ana');
+				await a.ensureSaver(roomId);
 
 				// A stops handling the meeting; LiveKit then tells of the departure of its saver, which it does
 				// after 21 seconds for a process that died
@@ -1371,8 +1651,8 @@ describe('Chat saver Tests', () => {
 				const roomId = await startMeeting();
 				const a = newSaverReplica();
 				const b = newSaverReplica();
-				await a.ensureSaver(roomId);
 				const sender = await joinAs(roomId, 'ana');
+				await a.ensureSaver(roomId);
 				await sendAndWait(sender, 'one');
 
 				await a.saver.leave(roomId);
@@ -1389,11 +1669,32 @@ describe('Chat saver Tests', () => {
 				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['one', 'two']);
 			});
 
+			it('keeps one saver when both replicas get the events of a meeting whose saver was removed, and stores a message once', async () => {
+				const roomId = await startMeeting();
+				const a = newSaverReplica();
+				const b = newSaverReplica();
+				const sender = await joinAs(roomId, 'ana');
+				await a.ensureSaver(roomId);
+				await livekitService.deleteParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
+
+				await Promise.all([a.ensureSaver(roomId), b.ensureSaver(roomId)]);
+				await pollUntil(async () => holds(a.saver, roomId) !== holds(b.saver, roomId), {
+					errorMessage: 'Not exactly one replica kept its saver'
+				});
+				await sendAndWait(sender, 'back');
+
+				const listed = await livekitService.listRoomParticipants(roomId);
+				expect(listed.filter((participant) => participant.identity === MEET_CHAT_SAVER_IDENTITY)).toHaveLength(
+					1
+				);
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['back']);
+			});
+
 			it('rejoins after a restart that left the saver of the dead process listed, and stores what its sender sends again', async () => {
 				const roomId = await startMeeting();
 				const before = newSaverReplica();
-				await before.ensureSaver(roomId);
 				const sender = await joinAs(roomId, 'ana');
+				await before.ensureSaver(roomId);
 				// The process dies: its connection is gone without leaving, the media server still lists the saver
 				(before.saver as unknown as { connections: Map<string, unknown> }).connections.clear();
 				const restarted = newSaverReplica();

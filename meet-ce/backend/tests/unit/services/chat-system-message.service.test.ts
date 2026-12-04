@@ -63,17 +63,17 @@ const build = ({
 		save ?? (async (message: unknown) => ({ ...(message as object), sendDate: 9000 }) as MeetChatMessage)
 	);
 	const sendChatSystemMessageSignal = jest.fn(async (_identities: string[], _message: MeetChatMessage) => {});
-	const sendChatMessageReceivedWebhook = jest.fn((_message: MeetChatMessage) => {});
+	const sendChatMessageReceivedWebhooks = jest.fn((_messages: MeetChatMessage[]) => {});
 	const service = new ChatSystemMessageService(
 		logger as unknown as LoggerService,
 		{ getMeetRoom } as unknown as RoomService,
 		livekitService,
 		{ save: storeMessage } as unknown as ChatMessageRepository,
 		{ sendChatSystemMessageSignal } as unknown as FrontendEventService,
-		{ sendChatMessageReceivedWebhook } as unknown as WebhookDispatcherService
+		{ sendChatMessageReceivedWebhooks } as unknown as WebhookDispatcherService
 	);
 
-	return { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhook };
+	return { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks };
 };
 
 const outcome = (call: Promise<unknown>) =>
@@ -84,7 +84,7 @@ const outcome = (call: Promise<unknown>) =>
 
 describe('ChatSystemMessageService.send', () => {
 	it('stores the message of a meeting that saves its chat and delivers it only to the identities holding chatRead', async () => {
-		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhook } = build({
+		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build({
 			participants: [
 				participant('alice'),
 				participant('bob', { chatRead: true }),
@@ -107,11 +107,11 @@ describe('ChatSystemMessageService.send', () => {
 		});
 		expect(storeMessage).toHaveBeenCalledTimes(1);
 		expect(sendChatSystemMessageSignal).toHaveBeenCalledWith(['alice', 'bob'], message);
-		expect(sendChatMessageReceivedWebhook).toHaveBeenCalledWith(message);
+		expect(sendChatMessageReceivedWebhooks).toHaveBeenCalledWith([message]);
 	});
 
 	it('stores nothing and sends no webhook in a meeting that does not save its chat, but delivers it', async () => {
-		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhook } = build({
+		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build({
 			meeting: { sid: 'RM_1', metadata: NOT_SAVING, creationTime: 7n },
 			participants: [participant('alice')]
 		});
@@ -119,7 +119,7 @@ describe('ChatSystemMessageService.send', () => {
 		const message = await service.send(ROOM_ID, 'hello');
 
 		expect(storeMessage).not.toHaveBeenCalled();
-		expect(sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		expect(sendChatMessageReceivedWebhooks).not.toHaveBeenCalled();
 		expect(message.sendDate).toBeGreaterThan(0);
 		expect(sendChatSystemMessageSignal).toHaveBeenCalledWith(['alice'], message);
 	});
@@ -150,7 +150,7 @@ describe('ChatSystemMessageService.send', () => {
 	});
 
 	it('answers 500 and delivers nothing when a saving meeting cannot store the message', async () => {
-		const { service, sendChatSystemMessageSignal, sendChatMessageReceivedWebhook } = build({
+		const { service, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build({
 			participants: [participant('alice')],
 			save: async () => {
 				throw new Error('MongoDB down');
@@ -159,17 +159,17 @@ describe('ChatSystemMessageService.send', () => {
 
 		await expect(service.send(ROOM_ID, 'hello')).rejects.toThrow('MongoDB down');
 		expect(sendChatSystemMessageSignal).not.toHaveBeenCalled();
-		expect(sendChatMessageReceivedWebhook).not.toHaveBeenCalled();
+		expect(sendChatMessageReceivedWebhooks).not.toHaveBeenCalled();
 	});
 
 	it('still returns a stored message, and sends its webhook, when listing the participants fails', async () => {
-		const { service, sendChatSystemMessageSignal, sendChatMessageReceivedWebhook } = build({
+		const { service, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build({
 			participants: new Error('LiveKit down')
 		});
 
 		await expect(service.send(ROOM_ID, 'hello')).resolves.toMatchObject({ sendDate: 9000 });
 		expect(sendChatSystemMessageSignal).not.toHaveBeenCalled();
-		expect(sendChatMessageReceivedWebhook).toHaveBeenCalledTimes(1);
+		expect(sendChatMessageReceivedWebhooks).toHaveBeenCalledTimes(1);
 	});
 
 	it('fails, as nothing was stored or delivered, when listing the participants fails in a meeting that does not save', async () => {

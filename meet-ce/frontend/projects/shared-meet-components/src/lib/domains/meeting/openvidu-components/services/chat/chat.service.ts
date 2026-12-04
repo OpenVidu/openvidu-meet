@@ -39,7 +39,10 @@ import { ChatSaveWebSocketService } from '../../../services/websocket.service';
 
 /** Long enough to reach the button it offers, which three seconds was not. */
 const CHAT_NOTIFICATION_DURATION_MS = 5_000;
-/** How long the oldest unconfirmed message waits for the server's confirmation before it is sent again. */
+/**
+ * How long the oldest unconfirmed message waits for the server's confirmation before it is sent again, and how
+ * long the server has to announce a saving connection ready before it is taken for lost.
+ */
 const RESEND_AFTER_MS = 5_000;
 /** Failed attempts in a row to open the saving connection after which the console says where it could not connect. */
 const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
@@ -136,9 +139,16 @@ export class ChatService {
 	private readonly savesOverWebSocket = computed(
 		() => parseMeetingChatSaveTransport(this.metadata()) === MeetChatSaveTransport.WEBSOCKET
 	);
+	/** Whether the participant sent a message since they joined or were given `chatWrite`. */
+	private readonly hasSent = signal(false);
 	/** Whether the participant's connection to have their messages saved should be open. */
 	private readonly savesOverConnection = computed(
-		() => this.savesChat() && this.savesOverWebSocket() && this.canSend() && this.meetingLiveKit.isConnected()
+		() =>
+			this.savesChat() &&
+			this.savesOverWebSocket() &&
+			this.canSend() &&
+			this.hasSent() &&
+			this.meetingLiveKit.isConnected()
 	);
 	/** When the meeting started, in server time. */
 	readonly meetingStartDate = computed(() => parseMeetingStartDate(this.metadata()));
@@ -211,20 +221,32 @@ export class ChatService {
 			untracked(() => this.warnSaveConnectionBlocked());
 		}
 	});
+	private readonly unansweredConnectionEffect = effect((onCleanup) => {
+		if (!this.saveSocket.isAwaitingAnswer()) return;
+
+		const timer = setTimeout(() => this.saveSocket.reopen(), RESEND_AFTER_MS);
+		onCleanup(() => clearTimeout(timer));
+	});
 	private readonly unconfirmedLimitEffect = effect(() => {
 		if (!this.canSend()) {
-			untracked(() => this.dropUnconfirmed());
+			untracked(() => this.stopSending());
 		}
 	});
 
 	constructor() {
 		this.saveSocket.messages$(MeetChatSaveMessageType.READY).subscribe(() => {
 			this.tokenRenewedAfterForbidden = false;
+
+			if (this.unconfirmed.length === 0) this.saveSocket.answered();
+
 			void this.sendOldest();
 		});
 		this.saveSocket
 			.messages$<MeetChatSaveConfirmation>(MeetChatSaveMessageType.SAVED)
-			.subscribe(({ messageId }) => this.confirmSaved(messageId));
+			.subscribe(({ messageId }) => {
+				this.saveSocket.answered();
+				this.confirmSaved(messageId);
+			});
 	}
 
 	/**
@@ -280,7 +302,10 @@ export class ChatService {
 
 				const sendToSaver = saves && this.unconfirmed.length === 0;
 
-				if (saves) this.keepUntilConfirmed({ messageId, text: plainTextMessage });
+				if (saves) {
+					this.keepUntilConfirmed({ messageId, text: plainTextMessage });
+					this.hasSent.set(true);
+				}
 
 				try {
 					await this.deliver(plainTextMessage, messageId, sendToSaver);
@@ -400,7 +425,7 @@ export class ChatService {
 		this.held = [];
 		this.gap = undefined;
 		this.readingChat = false;
-		this.dropUnconfirmed();
+		this.stopSending();
 		this.saveSocket.disconnect();
 		this.tokenRenewedAfterForbidden = false;
 		this.saveFailureWarned = false;
@@ -530,7 +555,16 @@ export class ChatService {
 	private armResend() {
 		clearTimeout(this.resendTimer);
 		this.resendTimer =
-			this.unconfirmed.length > 0 ? setTimeout(() => void this.sendOldest(), RESEND_AFTER_MS) : undefined;
+			this.unconfirmed.length > 0 ? setTimeout(() => this.resendOldest(), RESEND_AFTER_MS) : undefined;
+	}
+
+	/** An open saving connection that did not confirm in time is taken for lost and opens again, which sends the oldest. */
+	private resendOldest() {
+		if (this.savesOverWebSocket() && this.saveSocket.isConnected()) {
+			this.saveSocket.reopen();
+		} else {
+			void this.sendOldest();
+		}
 	}
 
 	/** Sends the oldest unconfirmed message to the server only: the others already have it. */
@@ -582,7 +616,8 @@ export class ChatService {
 		);
 	}
 
-	private dropUnconfirmed() {
+	private stopSending() {
+		this.hasSent.set(false);
 		this.unconfirmed = [];
 		this.armResend();
 	}

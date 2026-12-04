@@ -399,6 +399,29 @@ export const trackChatHistoryRequests = (page: Page): (() => number) => {
 export const CHAT_SAVING_CONNECTION = new RegExp(`/internal-api/v1/ws\\?.*${MEET_CHAT_SAVE_CREDENTIAL}=`);
 
 /**
+ * Follows, from before the page loads, the confirmations the server sends on the page's saving connection. The
+ * returned function waits until the server confirmed a message; with the participant transport, which has no such
+ * connection, it returns at once.
+ */
+export const trackChatSavedConfirmation = async (page: Page): Promise<() => Promise<void>> => {
+	if (process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket') return async () => undefined;
+
+	let confirm!: () => void;
+	const confirmed = new Promise<void>((resolve) => (confirm = resolve));
+	await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+		const server = connection.connectToServer();
+
+		server.onMessage((message) => {
+			if (typeof message === 'string' && message.includes(`"${MeetChatSaveMessageType.SAVED}"`)) confirm();
+
+			connection.send(message);
+		});
+	});
+
+	return () => confirmed;
+};
+
+/**
  * Makes the page ignore the server's confirmations that it stored a message, from before the page loads, so every
  * message its participant sends stays unconfirmed, as when the server cannot store it. It covers both save
  * transports: the signal of the hidden participant and the message of the saving connection.

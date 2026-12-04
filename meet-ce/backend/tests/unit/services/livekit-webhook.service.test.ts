@@ -1233,7 +1233,7 @@ describe('LivekitWebhookService chat saver', () => {
 		kind: ParticipantInfo_Kind.STANDARD
 	} as ParticipantInfo;
 
-	const build = ({ participantsRemain = true, activates = true } = {}) => {
+	const build = () => {
 		const webSocket = { recheck: jest.fn() };
 		const chatSaver = {
 			ensureSaver: jest.fn(async (..._args: unknown[]) => {}),
@@ -1249,9 +1249,9 @@ describe('LivekitWebhookService chat saver', () => {
 			[
 				{ startAutoRecordingIfNeeded: async () => {}, reactivateAutoRecording: async () => {} },
 				{ findAllByRoomIdAndStatus: async () => [] },
-				{ roomHasParticipants: async () => participantsRemain },
+				{},
 				{ getMeetRoomName: async () => 'Room 1', getMeetRoom: async () => ({ status: MeetRoomStatus.OPEN }) },
-				{ activateMeeting: async () => (activates ? { roomId: 'room-1', config: {} } : null) },
+				{ activateMeeting: async () => ({ roomId: 'room-1', config: {} }) },
 				webhooks,
 				{},
 				{ releaseParticipantName: released },
@@ -1271,32 +1271,23 @@ describe('LivekitWebhookService chat saver', () => {
 		return { service, chatSaver, webhooks, released, webSocket };
 	};
 
-	it('is told to join when a participant joins and when the room starts', async () => {
+	it('is told to check the meeting when a participant joins, and not when the room starts, since nobody is connected yet', async () => {
 		const { service, chatSaver } = build();
 
-		await service.handleParticipantJoined(room, person);
 		await service.handleRoomStarted(room);
+		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
 
-		expect(chatSaver.ensureSaver.mock.calls).toEqual([
-			['room-1', room.metadata],
-			['room-1', room.metadata]
-		]);
+		await service.handleParticipantJoined(room, person);
+		expect(chatSaver.ensureSaver.mock.calls).toEqual([['room-1', room.metadata]]);
 	});
 
-	it('is not waited for, since the webhook lock lasts 5 seconds and the connection can take longer', async () => {
+	it('is not waited for, since the webhook lock lasts 5 seconds and the check of a saver can take 3', async () => {
 		const { service, chatSaver } = build();
 		chatSaver.ensureSaver.mockReturnValue(new Promise(() => {}));
 
 		await service.handleParticipantJoined(room, person);
-		await service.handleRoomStarted(room);
-	});
-
-	it('is not told to join for a room that is not activated', async () => {
-		const { service, chatSaver } = build({ activates: false });
-
-		await service.handleRoomStarted(room);
-
-		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
+		await service.handleParticipantLeft(room, chatSaverParticipant());
+		await service.handleParticipantConnectionAborted(room, chatSaverParticipant());
 	});
 
 	it('is not announced as a participant when it joins', async () => {
@@ -1308,7 +1299,7 @@ describe('LivekitWebhookService chat saver', () => {
 		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
 	});
 
-	it('joins again when it leaves while participants remain, sending no participantLeft webhook', async () => {
+	it('is told to check the meeting when it leaves, sending no participantLeft webhook', async () => {
 		const { service, chatSaver, webhooks, released } = build();
 
 		await service.handleParticipantLeft(room, chatSaverParticipant());
@@ -1318,7 +1309,7 @@ describe('LivekitWebhookService chat saver', () => {
 		expect(released).not.toHaveBeenCalled();
 	});
 
-	it('joins again when its session is aborted while participants remain, as one that reconnects can be', async () => {
+	it('is told to check the meeting when its session is aborted, as one that reconnects can be', async () => {
 		const { service, chatSaver, webhooks } = build();
 
 		await service.handleParticipantConnectionAborted(room, chatSaverParticipant());
@@ -1333,15 +1324,6 @@ describe('LivekitWebhookService chat saver', () => {
 		await service.handleParticipantConnectionAborted(room, chatSaverParticipant({ identity: 'alice' }));
 
 		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
-	});
-
-	it('does not join again when it leaves a meeting nobody remains in', async () => {
-		const { service, chatSaver, webhooks } = build({ participantsRemain: false });
-
-		await service.handleParticipantLeft(room, chatSaverParticipant());
-
-		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
-		expect(webhooks.sendParticipantLeftWebhook).not.toHaveBeenCalled();
 	});
 
 	it.each([

@@ -328,7 +328,29 @@ describe('WebSocketService', () => {
 			expect(service.failedAttempts()).toBe(4);
 		});
 
-		it('starts again from 1 s and from no failed attempt once the message arrives', () => {
+		it('is awaiting the message from the moment the browser opens the socket until it arrives, is closed or is opened again', () => {
+			service.connect(CREDENTIAL, OPTIONS);
+			expect(service.isAwaitingAnswer()).toBeFalse();
+
+			FakeWebSocket.latest.serverOpens();
+			expect(service.isAwaitingAnswer()).toBeTrue();
+
+			FakeWebSocket.latest.serverSends({ type: 'chat.ready' });
+			expect(service.isAwaitingAnswer()).toBeFalse();
+
+			service.reopen();
+			jasmine.clock().tick(1_000);
+			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverCloses(1006);
+			expect(service.isAwaitingAnswer()).toBeFalse();
+
+			jasmine.clock().tick(2_000);
+			FakeWebSocket.latest.serverOpens();
+			service.reopen();
+			expect(service.isAwaitingAnswer()).toBeFalse();
+		});
+
+		it('has no failed attempt once the message arrives, but keeps the delay growing until the caller reports an answer', () => {
 			service.connect(CREDENTIAL, OPTIONS);
 			FakeWebSocket.latest.serverCloses(1006);
 			jasmine.clock().tick(1_000);
@@ -337,9 +359,80 @@ describe('WebSocketService', () => {
 			expect(service.failedAttempts()).toBe(0);
 
 			FakeWebSocket.latest.serverCloses(1006);
+			jasmine.clock().tick(1_999);
+			expect(FakeWebSocket.instances.length).toBe(2);
+			jasmine.clock().tick(1);
+			expect(FakeWebSocket.instances.length).toBe(3);
+
+			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverSends({ type: 'chat.ready' });
+			service.answered();
+			FakeWebSocket.latest.serverCloses(1006);
 			jasmine.clock().tick(1_000);
 
-			expect(FakeWebSocket.instances.length).toBe(3);
+			expect(FakeWebSocket.instances.length).toBe(4);
+		});
+
+		describe('opened again by the caller', () => {
+			const waitForNewSocket = () => {
+				const socket = FakeWebSocket.latest;
+				let waited = 0;
+
+				while (FakeWebSocket.latest === socket) {
+					jasmine.clock().tick(100);
+					waited += 100;
+				}
+
+				return waited;
+			};
+
+			it('closes the socket and opens another with the same credential, after a wait that grows with each attempt until the caller reports an answer', () => {
+				service.connect(CREDENTIAL, OPTIONS);
+				const delays: number[] = [];
+
+				for (let attempt = 0; attempt < 3; attempt++) {
+					const socket = FakeWebSocket.latest;
+					socket.serverOpens();
+					service.reopen();
+					expect(socket.close).toHaveBeenCalled();
+					delays.push(waitForNewSocket());
+				}
+
+				FakeWebSocket.latest.serverOpens();
+				FakeWebSocket.latest.serverSends({ type: 'chat.ready' });
+				service.reopen();
+				delays.push(waitForNewSocket());
+
+				FakeWebSocket.latest.serverOpens();
+				service.answered();
+				service.reopen();
+				delays.push(waitForNewSocket());
+
+				expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 1_000]);
+				expect(new Set(FakeWebSocket.instances.map(({ url }) => url)).size).toBe(1);
+			});
+
+			it('is not a failed attempt, so the console warning of a connection that cannot open never comes from it', () => {
+				service.connect(CREDENTIAL, OPTIONS);
+
+				for (let attempt = 0; attempt < 5; attempt++) {
+					FakeWebSocket.latest.serverOpens();
+					service.reopen();
+					waitForNewSocket();
+				}
+
+				expect(service.failedAttempts()).toBe(0);
+			});
+
+			it('does nothing without a connection', () => {
+				service.reopen();
+				service.connect(CREDENTIAL, OPTIONS);
+				service.disconnect();
+				service.reopen();
+				jasmine.clock().tick(60_000);
+
+				expect(FakeWebSocket.instances.length).toBe(1);
+			});
 		});
 
 		it('is a failed attempt when it is forbidden too, and stops', () => {

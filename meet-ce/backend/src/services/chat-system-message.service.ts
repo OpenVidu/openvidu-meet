@@ -65,7 +65,7 @@ export class ChatSystemMessageService {
 		const sent: MeetChatMessage = stored ?? { ...message, sendDate: Date.now() };
 
 		if (stored) {
-			this.webhookDispatcher.sendChatMessageReceivedWebhook(stored);
+			this.webhookDispatcher.sendChatMessageReceivedWebhooks([stored]);
 		}
 
 		try {

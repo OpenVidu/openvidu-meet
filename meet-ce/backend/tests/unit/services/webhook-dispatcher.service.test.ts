@@ -56,14 +56,18 @@ describe('WebhookDispatcherService broadcast webhooks', () => {
 	});
 });
 
-describe('WebhookDispatcherService.sendChatMessageReceivedWebhook', () => {
-	it('sends the message as stored as its own event', () => {
+describe('WebhookDispatcherService.sendChatMessageReceivedWebhooks', () => {
+	it('sends each message as stored as its own event', () => {
 		const service = buildService();
-		const message = { roomId: 'room-1', messageId: 'm-1', text: 'hello', sendDate: 9000 } as MeetChatMessage;
+		const messages = ['m-1', 'm-2'].map(
+			(messageId) => ({ roomId: 'room-1', messageId, text: 'hello', sendDate: 9000 }) as MeetChatMessage
+		);
 
-		service.sendChatMessageReceivedWebhook(message);
+		service.sendChatMessageReceivedWebhooks(messages);
 
-		expect(service.calls).toEqual([{ event: MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, payload: message }]);
+		expect(service.calls).toEqual(
+			messages.map((payload) => ({ event: MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, payload }))
+		);
 	});
 });
 
@@ -121,8 +125,16 @@ describe('WebhookDispatcherService event types', () => {
 			(s: WebhookDispatcherService) => s.sendParticipantHandChangedWebhook(participantPayload),
 			'participantHandChanged'
 		],
-		['recordingStarted', (s: WebhookDispatcherService) => s.sendRecordingStartedWebhook(recording), 'recordingStarted'],
-		['recordingUpdated', (s: WebhookDispatcherService) => s.sendRecordingUpdatedWebhook(recording), 'recordingUpdated'],
+		[
+			'recordingStarted',
+			(s: WebhookDispatcherService) => s.sendRecordingStartedWebhook(recording),
+			'recordingStarted'
+		],
+		[
+			'recordingUpdated',
+			(s: WebhookDispatcherService) => s.sendRecordingUpdatedWebhook(recording),
+			'recordingUpdated'
+		],
 		['recordingEnded', (s: WebhookDispatcherService) => s.sendRecordingEndedWebhook(recording), 'recordingEnded']
 	])('sends %s as its own event, carrying its payload', (_name, send, event) => {
 		const service = buildService();
@@ -199,25 +211,40 @@ describe('WebhookDispatcherService delivery', () => {
 	) => {
 		const warnings: string[] = [];
 		const reasons: unknown[] = [];
+		const lookups = { webhooks: 0, apiKeys: 0 };
+		const logged: Record<'info' | 'debug', string[]> = { info: [], debug: [] };
 		const service = new WebhookDispatcherService(
 			...([
 				{
-					info: () => {},
+					info: (message: string) => logged.info.push(message),
+					debug: (message: string) => logged.debug.push(message),
 					verbose: () => {},
 					warn: (message: string, reason?: unknown) => {
 						warnings.push(message);
 						reasons.push(reason);
 					}
 				},
-				{ findEnabled },
-				{ getApiKeys: async () => apiKeys }
+				{ findEnabled: () => (lookups.webhooks++, findEnabled()) },
+				{ getApiKeys: async () => (lookups.apiKeys++, apiKeys) }
 			] as unknown as ConstructorParameters<typeof WebhookDispatcherService>)
 		);
 		const send = (event: MeetWebhookEventType, payload: object) =>
 			(
 				service as unknown as { sendWebhookEvent: (e: MeetWebhookEventType, p: object) => Promise<void> }
 			).sendWebhookEvent(event, payload);
-		return { service, send, warnings, reasons };
+		const sendChatMessages = async (messageIds: string[]) => {
+			const sends = jest.spyOn(
+				service as unknown as { sendWebhookEvent: () => Promise<void> },
+				'sendWebhookEvent'
+			);
+
+			service.sendChatMessageReceivedWebhooks(
+				messageIds.map((messageId) => ({ roomId: 'room-1', messageId, text: 'hello' }) as MeetChatMessage)
+			);
+			await Promise.allSettled(sends.mock.results.map(({ value }) => value));
+		};
+
+		return { service, send, sendChatMessages, warnings, reasons, lookups, logged };
 	};
 
 	it('posts the event to every endpoint it matches, signed over the exact bytes sent', async () => {
@@ -270,6 +297,55 @@ describe('WebhookDispatcherService delivery', () => {
 			.sort((a, b) => a.creationDate - b.creationDate)
 			.map(({ event }) => event);
 		expect(byCreation).toEqual([MeetWebhookEventType.BROADCAST_STARTED, MeetWebhookEventType.BROADCAST_UPDATED]);
+	});
+
+	it('reads the webhooks and the signing key once for the chat messages stored together', async () => {
+		const { sendChatMessages, lookups } = build([webhook('/all')]);
+		const messageIds = ['m-1', 'm-2', 'm-3'];
+
+		await sendChatMessages(messageIds);
+
+		expect(
+			received.map(({ body }) => (JSON.parse(body) as { data: MeetChatMessage }).data.messageId).sort()
+		).toEqual(messageIds);
+		expect(lookups).toEqual({ webhooks: 1, apiKeys: 1 });
+
+		for (const { headers, body } of received) {
+			expect(headers['x-signature']).toBe(
+				crypto.createHmac('sha256', API_KEY).update(`${headers['x-timestamp']}.${body}`).digest('hex')
+			);
+		}
+	});
+
+	it('warns for each chat message when the shared read of the signing key fails', async () => {
+		const { sendChatMessages, warnings } = build([webhook('/all')], []);
+
+		await sendChatMessages(['m-1', 'm-2', 'm-3']);
+
+		expect(received).toEqual([]);
+		expect(
+			warnings.filter((warning) => warning.startsWith("Background webhook 'chatMessageReceived' failed"))
+		).toHaveLength(3);
+	});
+
+	it('logs the delivery of a chat message at debug and of any other event at info', async () => {
+		const { send, sendChatMessages, logged } = build([webhook('/all')]);
+
+		await sendChatMessages(['m-1']);
+		await send(MeetWebhookEventType.MEETING_STARTED, fakeRoom);
+
+		expect(logged).toEqual({
+			debug: ['Sending webhook event chatMessageReceived to 1 endpoint(s)'],
+			info: ['Sending webhook event meetingStarted to 1 endpoint(s)']
+		});
+	});
+
+	it('reads nothing when no chat message was stored', () => {
+		const { service, lookups } = build([webhook('/all')]);
+
+		service.sendChatMessageReceivedWebhooks([]);
+
+		expect(lookups).toEqual({ webhooks: 0, apiKeys: 0 });
 	});
 
 	it('sends nothing when no endpoint matches, without needing an API key', async () => {

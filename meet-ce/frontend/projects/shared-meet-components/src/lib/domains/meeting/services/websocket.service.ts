@@ -19,8 +19,9 @@ export interface WebSocketConnectOptions {
 	giveUpAfterMs?: number;
 	/**
 	 * Type of the message that tells the server accepted the connection. The browser's `open` fires before the
-	 * server checks the credential, so a connection with this option counts as open, and its failed attempts as
-	 * over, only when that message arrives: a close before it keeps the backoff growing.
+	 * server checks the credential, so a connection with this option counts as open only when that message
+	 * arrives, and the wait before the next attempt starts over only when the caller reports an answer
+	 * ({@link WebSocketService.answered}).
 	 */
 	openedBy?: string;
 }
@@ -53,14 +54,18 @@ export class WebSocketService {
 	private readonly log = inject(LoggerService).get('OpenVidu Meet - WebSocketService');
 
 	private session?: Session;
+	private attemptsInARow = 0;
 	private readonly incoming = new Subject<MeetWebSocketMessage>();
 	private readonly _isConnected = signal(false);
 	private readonly _failedAttempts = signal(0);
+	private readonly _isAwaitingAnswer = signal(false);
 	private readonly _stopReason = signal<WebSocketStopReason | undefined>(undefined);
 
 	readonly isConnected = this._isConnected.asReadonly();
 	/** Attempts in a row that ended before the connection opened. */
 	readonly failedAttempts = this._failedAttempts.asReadonly();
+	/** Whether the browser opened the socket and the message of {@link WebSocketConnectOptions.openedBy} has not arrived. */
+	readonly isAwaitingAnswer = this._isAwaitingAnswer.asReadonly();
 	readonly stopReason = this._stopReason.asReadonly();
 
 	private readonly onWake = () => {
@@ -77,6 +82,7 @@ export class WebSocketService {
 		this.disconnect();
 		this._stopReason.set(undefined);
 		this._failedAttempts.set(0);
+		this.attemptsInARow = 0;
 		this.session = { url: this.urlFor(credential), giveUpAfterMs, openedBy, lastMessageAt: Date.now() };
 		window.addEventListener('online', this.onWake);
 		document.addEventListener('visibilitychange', this.onWake);
@@ -102,6 +108,24 @@ export class WebSocketService {
 
 		socket.send(JSON.stringify({ type, data } satisfies MeetWebSocketMessage));
 		return true;
+	}
+
+	/**
+	 * Closes the connection and opens it again after the wait that follows the attempts in a row since the
+	 * connection last {@link answered}, which this attempt joins. It never counts in {@link failedAttempts}.
+	 */
+	reopen(): void {
+		const session = this.session;
+
+		if (!session) return;
+
+		this.closeSocket(session);
+		this.scheduleRetry(session);
+	}
+
+	/** The caller got a useful answer on the connection: the next wait starts from the first one again. */
+	answered(): void {
+		this.attemptsInARow = 0;
 	}
 
 	/** Closes the connection for good. */
@@ -139,7 +163,12 @@ export class WebSocketService {
 		this.watchSilence(session);
 
 		socket.onopen = () => {
-			if (!session.openedBy) this.markOpen();
+			if (session.openedBy) {
+				this._isAwaitingAnswer.set(true);
+			} else {
+				this.markOpen();
+				this.answered();
+			}
 		};
 
 		socket.onmessage = (event: MessageEvent<string>) => this.receive(session, event.data);
@@ -168,6 +197,7 @@ export class WebSocketService {
 
 	private markOpen(): void {
 		this._failedAttempts.set(0);
+		this._isAwaitingAnswer.set(false);
 		this._isConnected.set(true);
 	}
 
@@ -176,6 +206,7 @@ export class WebSocketService {
 
 		session.socket = undefined;
 		this._isConnected.set(false);
+		this._isAwaitingAnswer.set(false);
 
 		switch (code) {
 			case MeetWebSocketCloseCode.FORBIDDEN:
@@ -185,14 +216,14 @@ export class WebSocketService {
 				this.stop('replaced');
 				break;
 			default:
+				this._failedAttempts.update((attempts) => attempts + 1);
 				this.scheduleRetry(session);
 		}
 	}
 
 	private scheduleRetry(session: Session): void {
-		const backoff = Math.min(FIRST_RETRY_DELAY_MS * 2 ** this._failedAttempts(), MAX_RETRY_DELAY_MS);
+		const backoff = Math.min(FIRST_RETRY_DELAY_MS * 2 ** this.attemptsInARow++, MAX_RETRY_DELAY_MS);
 		const delay = backoff * (1 - RETRY_JITTER + Math.random() * 2 * RETRY_JITTER);
-		this._failedAttempts.update((attempts) => attempts + 1);
 		this.log.d(`WebSocket connection lost, reconnecting in ${Math.round(delay)} ms`);
 		clearTimeout(session.retryTimer);
 		session.retryTimer = setTimeout(() => this.open(session), delay);
@@ -233,6 +264,7 @@ export class WebSocketService {
 		socket.onclose = null;
 		socket.close();
 		this._isConnected.set(false);
+		this._isAwaitingAnswer.set(false);
 	}
 
 	private clearTimers(session: Session): void {
