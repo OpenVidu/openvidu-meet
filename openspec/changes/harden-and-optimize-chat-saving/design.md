@@ -109,7 +109,7 @@ Each replica counts on its own (decision 6): the map lives in the process and no
 `participant` one replica saves a meeting, so the count is exact; with `websocket` a modified client is held to the
 limit once per replica it connects to.
 
-### 3. Grouped writes and confirmations in the shared store step
+### 3. Grouped writes in the shared store step
 
 `ChatMessageStoreService.store` keeps its signature. Valid messages go to a queue; one flush runs at a time and takes
 everything queued while the previous one was in flight, so a group forms only under load and a lone message is written
@@ -119,13 +119,18 @@ MongoDB gave them and feed `chatMessageReceived`. A duplicate key in the group m
 failure leaves that message unconfirmed, and a failed `bulkWrite` leaves the whole group unconfirmed for the clients
 to send again.
 
+The `chatMessageReceived` events of the messages one write stored read the registered webhooks and the signing key
+once for all of them (`WebhookDispatcherService.sendChatMessageReceivedWebhooks`) instead of twice per message, which
+the profile of task 6.1 showed to be most of what a loaded replica asked MongoDB. Each event is still its own signed
+request. Its log line goes at `debug`: at `info` it was one line per message (user, 2026-12-04).
+
 Messages of one group were sent at the same time by different senders: their order among themselves is unspecified,
 and each sender's order holds because a sender has one message in flight.
 
-With `participant`, confirmations are grouped the same way per meeting: one data signal per meeting and flush, sent to
-the senders it concerns, whose payload lists the message ids (`MeetChatMessageSavedPayload.messageIds`). A client
-releases the ids it knows and ignores the rest; the ids of a meeting's messages are already known to everyone who
-reads its chat. With `websocket` each connection still gets one `chat.saved` per message.
+Confirmations stay one per message in both transports. Grouping those of `participant` per meeting (one data signal
+whose payload lists the message ids, sent to the senders it concerns) was built and measured: with 200 senders in
+meetings of 5 it changes neither the replica's processor time nor the latency, and in meetings of 25 it lowers the
+latency by about a tenth with the replica already saturated. It was not kept.
 
 Each step is measured before and after on the same bench (`participant` and `websocket` at 50, 200 and 500 messages
 per second) and kept only if it wins.

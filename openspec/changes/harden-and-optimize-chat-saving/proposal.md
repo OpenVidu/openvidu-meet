@@ -51,6 +51,9 @@ Round 5, answered by the user on 2026-12-03, on the optimizations:
 7. Batching happens in the server only. A replica groups the messages of different senders that arrive while its
    previous write is in flight, writes them at once and confirms them at once, with no wait added to form a group. Each
    sender still has one message stored at a time. No requirement changes; it is built and measured in this phase.
+   Measured on 2026-12-04, the grouped writes are kept and the grouped confirmations of `participant` are not, by the
+   user: they change nothing in meetings of 5 and lower the latency by about a tenth in meetings of 25 only with the
+   replica already saturated.
 8. With `websocket`, a saving connection that does not answer within 5 seconds is taken for broken: the client reopens
    it and sends again. The 5 seconds after which an unconfirmed message is sent again stay, in both transports.
 9. With `websocket`, the saving connection opens when the participant sends their first message of the meeting and
@@ -135,8 +138,7 @@ Efficiency:
 - With `websocket`, a participant's saving connection opens at their first message of the meeting, so one who only
   reads costs the server nothing, and a connection that does not answer within 5 seconds is reopened instead of
   waiting for 50 seconds of silence.
-- Each replica writes to MongoDB and confirms in groups, with both transports. With `participant` the confirmation of a
-  group is one request to the media server per meeting instead of one per message. No requirement changes.
+- Each replica writes to MongoDB in groups, with both transports. No requirement changes.
 
 ## Capabilities
 
