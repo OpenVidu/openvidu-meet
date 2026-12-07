@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { Resolver } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,11 +22,14 @@ import {
 } from './local-env.mjs';
 
 // One line per check: `ok`, `warn` or `FAIL`, the check name and a detail; a `fix:` line follows a warn or FAIL.
-// Read-only. Exit code 1 only when a check FAILs. `--json` prints the results as JSON instead.
+// Read-only unless `--fix`, which applies the fixes that need no decision (marked `auto`) and checks again.
+// Exit code 1 only when a check FAILs. `--json` prints the results as JSON instead.
 
 const ok = (name, detail) => ({ status: 'ok', name, detail });
-const warn = (name, detail, fix) => ({ status: 'warn', name, detail, fix });
-const fail = (name, detail, fix) => ({ status: 'FAIL', name, detail, fix });
+const warn = (name, detail, fix, apply) => ({ status: 'warn', name, detail, fix, apply });
+const fail = (name, detail, fix, apply) => ({ status: 'FAIL', name, detail, fix, apply });
+
+const shell = (command) => () => execFileSync('bash', ['-c', command], { cwd: repoRoot, stdio: 'inherit' });
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
@@ -144,7 +148,12 @@ const checkInstalledDependencies = () => {
 		const shown = problems.slice(0, 3).join('; ');
 		const more = problems.length > 3 ? ` (+${problems.length - 3} more)` : '';
 
-		return fail('dependencies', `${problems.length} mismatch(es): ${shown}${more}`, './meet.sh install');
+		return fail(
+			'dependencies',
+			`${problems.length} mismatch(es): ${shown}${more}`,
+			'./meet.sh install',
+			shell('./meet.sh install')
+		);
 	}
 
 	return ok('dependencies', `${checked} pinned dependencies resolve to the declared versions`);
@@ -210,13 +219,17 @@ const checkShallow = () =>
 const checkTypings = () => {
 	const dist = pathOf('meet-ce/typings/dist');
 
-	if (!isDirectory(dist)) return fail('typings-dist', 'meet-ce/typings/dist is missing', './meet.sh build-typings');
+	const build = shell('./meet.sh build-typings');
+
+	if (!isDirectory(dist)) {
+		return fail('typings-dist', 'meet-ce/typings/dist is missing', './meet.sh build-typings', build);
+	}
 
 	const src = newestMtime(pathOf('meet-ce/typings/src'));
 	const built = newestMtime(dist, (name) => name !== 'typings-ready.flag');
 
 	return src > built
-		? warn('typings-dist', 'dist is older than meet-ce/typings/src', './meet.sh build-typings')
+		? warn('typings-dist', 'dist is older than meet-ce/typings/src', './meet.sh build-typings', build)
 		: ok('typings-dist', 'up to date');
 };
 
@@ -298,11 +311,13 @@ const CONTAINERS = [
 	{ name: 'ingress', breaks: 'broadcast sinks' }
 ];
 
+const COMPOSE_UP = 'docker compose up -d --scale openvidu-meet=0';
+const START_COMMAND = `cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && ${COMPOSE_UP}`;
 const START_OPENVIDU = existsSync(deploymentDir())
-	? `start-openvidu  (cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up)`
+	? START_COMMAND
 	: `git clone -b development https://github.com/OpenVidu/openvidu-local-deployment ${dirname(deploymentDir())} ` +
-		'(or set OPENVIDU_LOCAL_DEPLOYMENT_DIR to its community folder), remove its openvidu-meet service, then ' +
-		`cd ${deploymentDir()} && ./configure_lan_private_ip_linux.sh && docker compose up`;
+		`(or set OPENVIDU_LOCAL_DEPLOYMENT_DIR to its community folder), then ${START_COMMAND}`;
+const startOpenvidu = existsSync(deploymentDir()) ? shell(START_COMMAND) : undefined;
 
 const checkContainers = (running) => {
 	if (!running)
@@ -316,7 +331,9 @@ const checkContainers = (running) => {
 	} else {
 		const detail = missing.map(({ name, breaks }) => `${name} down (${breaks})`).join('; ');
 
-		results.push((missing.some(({ required }) => required) ? fail : warn)('docker', detail, START_OPENVIDU));
+		results.push(
+			(missing.some(({ required }) => required) ? fail : warn)('docker', detail, START_OPENVIDU, startOpenvidu)
+		);
 	}
 
 	if (running.has('openvidu-meet')) {
@@ -324,7 +341,8 @@ const checkContainers = (running) => {
 			warn(
 				'meet-container',
 				'the openvidu-meet container is running: it competes for LiveKit webhooks and crash-loops after a newer schema',
-				'docker stop openvidu-meet'
+				'docker stop openvidu-meet',
+				shell('docker stop openvidu-meet')
 			)
 		);
 	}
@@ -492,30 +510,79 @@ const checkTestappPorts = () => {
 	);
 };
 
+const RESTART_LIVEKIT = `cd ${deploymentDir()} && docker compose restart openvidu`;
+
+const addWebhookPorts = (missing) => {
+	const config = livekitConfigPath();
+	const urls = missing.map((port) => `        - http://host.docker.internal:${port}/livekit/webhook\n`).join('');
+	const updated = readFileSync(config, 'utf8').replace(/^webhook:\n(?:.*\n)*?\s*urls:\n/m, (head) => head + urls);
+
+	if (!missing.every((port) => updated.includes(`host.docker.internal:${port}/`))) {
+		throw new Error(`no webhook.urls list in ${config}: add the ports by hand`);
+	}
+
+	copyFileSync(config, `${config}.bak`);
+	writeFileSync(config, updated);
+	console.log(`added :${missing.join(', :')} to ${config} (previous copy: ${config}.bak)`);
+};
+
 const checkWebhooks = (running) => {
 	const ports = webhookPorts();
 	const missing = STACK_WEBHOOK_PORTS.filter((port) => !ports.includes(port));
 	const posts = `LiveKit posts to :${ports.join(', :') || 'no local port'}`;
+	const restart = () => running?.has('openvidu') && shell(RESTART_LIVEKIT)();
 	const startedAt = running?.has('openvidu')
-		? Date.parse(run('docker', ['inspect', '-f', '{{.State.StartedAt}}', 'openvidu']) ?? '')
+		? Date.parse(run('docker', ['inspect', '-f', '{{.State.StartedAt}}', 'openvidu'])?.trim() ?? '')
 		: NaN;
 
 	if (missing.length > 0) {
-		return warn(
+		return fail(
 			'webhooks',
-			`${posts}: a stack on :${missing[0]} to :${missing.at(-1)} gets none, so meetings never start there`,
-			`add "- http://host.docker.internal:<port>/livekit/webhook" for ports ${STACK_WEBHOOK_PORTS[0]} to ${STACK_WEBHOOK_PORTS.at(-1)} under webhook.urls in ${livekitConfigPath()}, then ${START_OPENVIDU}`
+			`${posts}: a stack on :${missing[0]} to :${missing.at(-1)} gets none, so meetings never start there and its integration and e2e suites fail`,
+			`add "- http://host.docker.internal:<port>/livekit/webhook" for ports ${STACK_WEBHOOK_PORTS[0]} to ${STACK_WEBHOOK_PORTS.at(-1)} under webhook.urls in ${livekitConfigPath()}, then ${RESTART_LIVEKIT}`,
+			() => {
+				addWebhookPorts(missing);
+				restart();
+			}
 		);
 	}
 
 	if (startedAt < statSync(livekitConfigPath()).mtimeMs) {
-		return warn('webhooks', `${posts} once LiveKit restarts: it runs with an older livekit.yaml`, START_OPENVIDU);
+		return warn(
+			'webhooks',
+			`${posts} once LiveKit restarts: it runs with an older livekit.yaml`,
+			RESTART_LIVEKIT,
+			restart
+		);
 	}
 
 	return ok('webhooks', posts);
 };
 
-const main = async () => {
+const PLAYWRIGHT_BROWSERS = process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/tmp/ms-playwright';
+
+const checkPlaywrightBrowsers = () => {
+	const playwright = installedPackage(pathOf('meet-ce/frontend'), 'playwright-core');
+
+	if (!playwright) return ok('playwright', 'not installed yet (see dependencies)');
+
+	const missing = readJson(join(dirname(playwright.manifest), 'browsers.json'))
+		.browsers.filter(({ name }) => name.startsWith('chromium'))
+		.map(({ name, revision }) => `${name.replaceAll('-', '_')}-${revision}`)
+		.filter((directory) => !isDirectory(join(PLAYWRIGHT_BROWSERS, directory)));
+	const install = `PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS} pnpm --filter @openvidu-meet/frontend exec playwright install chromium`;
+
+	return missing.length > 0
+		? warn(
+				'playwright',
+				`${missing.join(', ')} missing in ${PLAYWRIGHT_BROWSERS}: e2e suites run outside ./meet.sh test-e2e-* fail at launch`,
+				install,
+				shell(install)
+			)
+		: ok('playwright', `chromium ${playwright.version} in ${PLAYWRIGHT_BROWSERS}`);
+};
+
+const checkAll = async () => {
 	const running = runningContainers();
 	const sections = await Promise.all([
 		checkToolVersions(),
@@ -533,17 +600,42 @@ const main = async () => {
 		checkServicePorts(),
 		checkWebhooks(running),
 		checkBackends(),
-		checkTestappPorts()
+		checkTestappPorts(),
+		checkPlaywrightBrowsers()
 	]);
-	const results = sections.flat();
+
+	return sections.flat();
+};
+
+const applyFixes = (results) => {
+	for (const { status, name, fix, apply } of results) {
+		if (status === 'ok' || !apply) continue;
+
+		console.log(`fixing ${name}: ${fix}`);
+
+		try {
+			apply();
+		} catch (error) {
+			console.log(`could not fix ${name}: ${error.message}`);
+		}
+	}
+};
+
+const main = async () => {
+	let results = await checkAll();
+
+	if (process.argv.includes('--fix') && results.some(({ status, apply }) => status !== 'ok' && apply)) {
+		applyFixes(results);
+		results = await checkAll();
+	}
 
 	if (process.argv.includes('--json')) {
 		console.log(JSON.stringify(results, null, 2));
 	} else {
-		for (const { status, name, detail, fix } of results) {
+		for (const { status, name, detail, fix, apply } of results) {
 			console.log(`${status.padEnd(4)} ${name.padEnd(15)} ${detail}`);
 
-			if (fix) console.log(`     fix: ${fix}`);
+			if (fix) console.log(`     fix${apply ? ' (auto)' : ''}: ${fix}`);
 		}
 	}
 

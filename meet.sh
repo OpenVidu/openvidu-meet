@@ -107,6 +107,7 @@ show_help() {
   echo
   echo -e "  ${BLUE}doctor${NC}"
   echo "    Check the local environment (dependencies, built bundles, Docker deployment, LAN IP), one line per check"
+  echo "    --fix: apply the fixes marked (auto): install, typings, Docker deployment, LiveKit webhooks, Playwright browsers"
   echo
   echo -e "  ${BLUE}verify${NC}"
   echo "    Tell whether the current change is ready: formatting, OpenSpec, OpenAPI and the unit suites it affects"
@@ -487,8 +488,7 @@ test_unit_frontend() {
     && ! command -v chromium >/dev/null 2>&1 \
     && ! command -v chromium-browser >/dev/null 2>&1; then
     ensure_playwright_chromium false false
-    PW_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-/tmp/ms-playwright}
-    CHROME_BIN="$(PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_PATH" node -e 'console.log(require("playwright-core").chromium.executablePath())')"
+    CHROME_BIN="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
     export CHROME_BIN
     echo -e "${YELLOW}Using Playwright Chromium for Karma: ${CHROME_BIN}${NC}"
   fi
@@ -502,16 +502,18 @@ ensure_playwright_chromium() {
   local force_install="$1"
   local skip_install_browsers="$2"
 
+  # Exported so the Playwright run that follows finds the browsers where they were installed, as in CI.
+  export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-/tmp/ms-playwright}
+
   if [ "$skip_install_browsers" = true ]; then
     echo -e "${YELLOW}Skipping Playwright browsers installation (--skip-install-browsers flag).${NC}"
     return 0
   fi
 
   echo -e "${GREEN}Preparing Playwright browsers (chromium)...${NC}"
-  PW_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-/tmp/ms-playwright}
-  mkdir -p "$PW_BROWSERS_PATH"
+  mkdir -p "$PLAYWRIGHT_BROWSERS_PATH"
 
-  MARKER_FILE="$PW_BROWSERS_PATH/.playwright_chromium_installed"
+  MARKER_FILE="$PLAYWRIGHT_BROWSERS_PATH/.playwright_chromium_installed"
 
   local force_arg=""
   if [ "$force_install" = true ]; then
@@ -521,8 +523,8 @@ ensure_playwright_chromium() {
 
   echo -e "${GREEN}Installing Playwright browsers (chromium)...${NC}"
   # Use a single deterministic CLI path to avoid version-resolution discrepancies.
-  PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_PATH" node ./node_modules/@playwright/test/cli.js install chromium $force_arg
-  PLAYWRIGHT_VER=$(PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_PATH" node ./node_modules/@playwright/test/cli.js --version 2>/dev/null || true)
+  node ./node_modules/@playwright/test/cli.js install chromium $force_arg
+  PLAYWRIGHT_VER=$(node ./node_modules/@playwright/test/cli.js --version 2>/dev/null || true)
 
   echo "installed_at=$(date --iso-8601=seconds)" > "$MARKER_FILE" || true
   echo "playwright_version=$PLAYWRIGHT_VER" >> "$MARKER_FILE" || true

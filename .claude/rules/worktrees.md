@@ -7,7 +7,8 @@ description: Working in a git worktree of this repository
 Every change is made in its own git worktree (`.claude/worktrees/<name>`, branched from `origin/main`),
 so the main checkout and the sessions that share it are never switched to another branch.
 
-- A new worktree has no `node_modules` and no built typings: run `./meet.sh install` first. Until it
+- A new worktree has no `node_modules` and no built typings: run `./meet.sh doctor --fix` first (it
+  installs, builds the typings and readies the local deployment). Until it
   ends `npx openspec`, `./meet.sh verify` and every suite fail, and `./meet.sh doctor` says so on its
   `dependencies` line. `meet-pro/` is not there either, which is what a dependency change needs (root
   `CLAUDE.md`, Edition model). A task that runs or changes PRO clones it with `./meet.sh clone-pro`

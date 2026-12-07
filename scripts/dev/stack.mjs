@@ -339,7 +339,7 @@ const callerEnv = () =>
 const webhookLine = (entry) =>
 	webhookPorts().includes(entry.port)
 		? `webhooks: LiveKit posts its webhooks to this stack (:${entry.port})`
-		: `webhooks: this stack does NOT receive LiveKit webhooks (livekit.yaml lists :${webhookPorts().join(', :') || 'none'}), so meetings never start here and scenario, recording and webhook suites cannot pass: see the webhooks line of ./meet.sh doctor`;
+		: `webhooks: this stack does NOT receive LiveKit webhooks (livekit.yaml lists :${webhookPorts().join(', :') || 'none'}), so meetings never start here and scenario, recording and webhook suites cannot pass: ./meet.sh doctor --fix adds the stack ports and restarts LiveKit`;
 
 const isRunning = (entry, service) => {
 	const pid = entry[service.pidKey];

@@ -175,7 +175,7 @@ ordering). `./meet.sh help` lists all commands.
 
 ```bash
 ./meet.sh install                 # pnpm install for the whole workspace
-./meet.sh doctor                  # local environment check: one line per check, with its fix
+./meet.sh doctor [--fix]          # local environment check, one line per check; --fix applies the (auto) fixes
 ./meet.sh verify                  # is this change ready: static checks + the unit suites it affects
 ./meet.sh affected                # the integration and e2e tests this change can break, with their commands
 ./meet.sh stack up <name>         # isolated backend on the shared Docker deployment (--testapp: its own testapp too)
@@ -217,9 +217,13 @@ PRO lives in the private repository cloned at `./meet-pro` and runs through the 
   changed test files first; the whole suites run in CI on the pull request, which a draft is enough to
   start. A selected suite with no targeted test is left to CI.
 - **`./meet.sh doctor`** tells in a second whether the OpenVidu local deployment those tests need is
-  usable (containers, LAN IP, built bundles, who holds :6080 and the testapp ports), with the fix for
-  each problem. When it is up, run them; when it is not, report them as not run instead of reporting a
-  pass.
+  usable (containers, LAN IP, built bundles, LiveKit webhooks, Playwright browsers, who holds :6080 and
+  the testapp ports), with the fix for each problem. Read its whole output, never a `tail` of it.
+  `doctor --fix` applies the fixes marked `(auto)` and checks again: install, typings, starting the
+  deployment without its `openvidu-meet` container, the stack ports in `livekit.yaml` and the browsers.
+  Adding webhook ports restarts LiveKit, which drops the meetings of other sessions' runs: check
+  `stack list` first. When it is up, run them; when it is not, report them as not run instead of
+  reporting a pass.
 - **`./meet.sh stack`** keeps test runs apart: several sessions share that deployment, so a test run
   never uses the default Mongo database, Redis DB 0 or the `openvidu-meet` subbucket.
   `stack up <name>` starts this checkout's backend on its own port, database, Redis DB and subbucket;
@@ -228,8 +232,8 @@ PRO lives in the private repository cloned at `./meet-pro` and runs through the 
   `stack list` shows who runs what. `stack up <name> --testapp` also starts this checkout's testapp and
   webhook bridge on ports of the stack, with the stack's webhook pointed at them, which is what a
   webcomponent e2e run needs: never the testapp on :5080, which may belong to another checkout. LiveKit
-  posts its webhooks to :6080 and to the stack ports its `livekit.yaml` lists; `doctor` shows them and
-  how to add them.
+  posts its webhooks to :6080 and to the stack ports its `livekit.yaml` lists; `doctor --fix` adds the
+  missing ones. Keep the output of `stack up` in view: it says when the stack gets no webhooks.
 
 ## Agents
 
