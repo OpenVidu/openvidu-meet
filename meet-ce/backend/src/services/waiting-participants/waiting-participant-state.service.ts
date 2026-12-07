@@ -11,6 +11,7 @@ import type {
 	WaitingKnockResult,
 	StoredWaitingParticipant,
 	WaitingPresence,
+	WaitingRejectEachResult,
 	WaitingReturnResult,
 	WaitingSweepTick,
 	WaitingTicketChange,
@@ -76,13 +77,24 @@ export class WaitingParticipantStateService {
 		participantIdentity: string | undefined,
 		capacity: number | null
 	): Promise<WaitingDecisionResult> {
-		const result = await this.run<WaitingDecisionResult>(DECIDE_SCRIPT, [
+		const result = await this.runDecision(
 			roomId,
 			decision,
-			capacity ?? '',
-			...(participantIdentity === undefined ? [] : [participantIdentity])
-		]);
-		return 'decided' in result ? { decided: listOf(result.decided) } : result;
+			capacity,
+			participantIdentity === undefined ? [] : [participantIdentity]
+		);
+
+		if ('noPlaces' in result) return result;
+
+		return participantIdentity !== undefined && result.notWaiting.length > 0
+			? { notWaiting: participantIdentity }
+			: { decided: result.decided };
+	}
+
+	/** Rejects each named participant who waits, at once; answers them and the names that do not wait. */
+	async rejectEach(roomId: string, participantIdentities: string[]): Promise<WaitingRejectEachResult> {
+		const result = await this.runDecision(roomId, 'reject', null, participantIdentities);
+		return 'noPlaces' in result ? { decided: [], notWaiting: participantIdentities } : result;
 	}
 
 	/** Makes an admission not used yet wait again, keeping its knock. */
@@ -182,6 +194,21 @@ export class WaitingParticipantStateService {
 
 	protected waitKey(waitId: string): string {
 		return `${this.prefix}_wait:${waitId}`;
+	}
+
+	protected async runDecision(
+		roomId: string,
+		decision: WaitingDecision,
+		capacity: number | null,
+		participantIdentities: string[]
+	): Promise<WaitingRejectEachResult | { noPlaces: true }> {
+		const result = await this.run<
+			{ decided: WaitingEntry[] | object; notWaiting: string[] | object } | { noPlaces: true }
+		>(DECIDE_SCRIPT, [roomId, decision, capacity ?? '', ...participantIdentities]);
+
+		if ('noPlaces' in result) return result;
+
+		return { decided: listOf(result.decided), notWaiting: listOf(result.notWaiting) };
 	}
 
 	protected async run<T>(script: string, args: Array<string | number>): Promise<T> {

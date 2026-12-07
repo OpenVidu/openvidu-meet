@@ -114,16 +114,14 @@ export class WebSocketService {
 		session.socket = socket;
 		this.watchSilence(session);
 
-		socket.onopen = () => {
-			session.failedAttempts = 0;
-			this._isConnected.set(true);
-		};
+		socket.onopen = () => this._isConnected.set(true);
 
 		socket.onmessage = (event: MessageEvent<string>) => this.receive(session, event.data);
 		socket.onclose = (event: CloseEvent) => this.onClosed(session, socket, event.code);
 	}
 
 	private receive(session: Session, frame: string): void {
+		session.failedAttempts = 0;
 		session.lastMessageAt = Date.now();
 		this.watchSilence(session);
 

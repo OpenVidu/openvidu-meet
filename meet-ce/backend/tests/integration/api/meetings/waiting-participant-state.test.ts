@@ -247,6 +247,23 @@ describe('Waiting participant state in Redis', () => {
 			expect(results.filter((result) => 'notWaiting' in result)).toHaveLength(1);
 		});
 
+		it('rejects at once each named participant who waits, and answers the names that do not wait', async () => {
+			const ana = await knock('ana');
+			await knock('ben');
+			await knock('zoe');
+			await state.decide(roomId, 'admit', 'zoe', null);
+
+			const { decided, notWaiting } = await state.rejectEach(roomId, ['ana', 'zoe', 'eva', 'ben']);
+
+			expect(decided.map(({ participantIdentity }) => participantIdentity).sort()).toEqual(['ana', 'ben']);
+			expect(notWaiting.sort()).toEqual(['eva', 'zoe']);
+			expect(await waitingOf()).toEqual([]);
+			expect(await state.findWait(ana.waitId)).toMatchObject({
+				status: MeetWaitingParticipantStatus.REJECTED,
+				ended: true
+			});
+		});
+
 		it('rejects one participant, ending their wait, and refuses to reject an admitted one', async () => {
 			const ben = await knock('ben');
 			await knock('ana');

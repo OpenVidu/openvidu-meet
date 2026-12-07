@@ -22,6 +22,7 @@ import type {
 	WaitingEndResult,
 	WaitingEntry,
 	WaitingKnockResult,
+	WaitingRejectEachResult,
 	ParticipantWait
 } from '../../../src/models/waiting-participant.model.js';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
@@ -51,6 +52,8 @@ class FakeWaitingParticipantState {
 	knockResult: WaitingKnockResult | null = { entry: entry('ana') };
 	decideResult: WaitingDecisionResult = { decided: [] };
 	decideFor: (participantIdentity?: string) => WaitingDecisionResult = () => this.decideResult;
+	rejectEachResult: WaitingRejectEachResult = { decided: [], notWaiting: [] };
+	rejections: unknown[][] = [];
 	endResult: WaitingEndResult = { ended: [], silent: [] };
 	entriesResult: WaitingEntry[] = [];
 	wait: ParticipantWait | null = null;
@@ -68,6 +71,11 @@ class FakeWaitingParticipantState {
 	async decide(...args: unknown[]) {
 		this.decisions.push(args);
 		return this.decideFor(args[2] as string | undefined);
+	}
+
+	async rejectEach(...args: unknown[]) {
+		this.rejections.push(args);
+		return this.rejectEachResult;
 	}
 
 	async end(roomId: string, outcome: MeetWaitingParticipantStatus, options?: WaitingEndOptions) {
@@ -132,6 +140,8 @@ const build = ({
 	const changed: MeetWaitingParticipantStatusChangedPayload[] = [];
 	const webhooks: string[] = [];
 	const admitterSignals: [string[], MeetWaitingParticipantStatusChangedSignalPayload][] = [];
+	const meetingReads: string[] = [];
+	const listSignal = { sending: Promise.resolve() };
 	const service = new WaitingParticipantService(
 		...([
 			{
@@ -140,7 +150,13 @@ const build = ({
 						? null
 						: { config: { maxParticipants }, access: { lock: { enabled: lockedEnabled } } }
 			},
-			{ roomExists: async () => meetingRunning, listRoomParticipants: async () => connected },
+			{
+				roomExists: async () => meetingRunning,
+				listRoomParticipants: async (roomId: string) => {
+					meetingReads.push(roomId);
+					return connected;
+				}
+			},
 			state,
 			new WaitingParticipantAdmissionPolicy(),
 			{
@@ -149,7 +165,10 @@ const build = ({
 				}
 			},
 			{
-				sendWaitingParticipantListUpdatedSignal: async (roomId: string) => signals.push(roomId),
+				sendWaitingParticipantListUpdatedSignal: async (roomId: string) => {
+					signals.push(roomId);
+					await listSignal.sending;
+				},
 				sendWaitingParticipantStatusChangedSignal: async (
 					identities: string[],
 					payload: MeetWaitingParticipantStatusChangedSignalPayload
@@ -171,7 +190,19 @@ const build = ({
 		] as unknown as ConstructorParameters<typeof WaitingParticipantService>)
 	);
 	const stateOf = (waitId: string) => states.filter(([, address]) => address === waitId).map(([, , , data]) => data);
-	return { service, state, states, stateOf, signals, knocked, changed, webhooks, admitterSignals };
+	return {
+		service,
+		state,
+		states,
+		stateOf,
+		signals,
+		listSignal,
+		knocked,
+		changed,
+		webhooks,
+		admitterSignals,
+		meetingReads
+	};
 };
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -249,6 +280,26 @@ describe('WaitingParticipantService', () => {
 			]);
 			expect(signals).toEqual(['room-1']);
 			expect(changed).toEqual([]);
+		});
+
+		it('tells the changes made while the signal of the list is on its way with one more signal after it', async () => {
+			const { service, signals, listSignal } = build();
+			let delivered!: () => void;
+			listSignal.sending = new Promise((resolve) => (delivered = resolve));
+			const knockAs = (participantIdentity: string) =>
+				service.knock(
+					{ roomId: 'room-1', roomName: 'Room 1' },
+					{ participantIdentity, participantName: participantIdentity, role: MeetRoomMemberRole.SPEAKER }
+				);
+
+			await knockAs('ana');
+			await knockAs('ben');
+			await knockAs('zoe');
+			expect(signals).toEqual(['room-1']);
+
+			delivered();
+			await flush();
+			expect(signals).toEqual(['room-1', 'room-1']);
 		});
 
 		it('ends the earlier wait of the same identity as left, telling it and the webhooks before the new knock', async () => {
@@ -486,31 +537,43 @@ describe('WaitingParticipantService', () => {
 	describe('bulkReject', () => {
 		it('rejects each participant named on their own, failing alone those who do not wait', async () => {
 			const { service, state, stateOf, changed, signals } = build({ maxParticipants: 3 });
-			state.decideFor = (identity) =>
-				identity === 'ben' ? { notWaiting: 'ben' } : { decided: [entry(identity!)] };
+			state.rejectEachResult = { decided: [entry('zoe'), entry('ana')], notWaiting: ['ben'] };
 
 			expect(await service.bulkReject('room-1', ['ana', 'ben', 'zoe'])).toEqual({
 				rejected: ['ana', 'zoe'],
 				failed: [{ participantIdentity: 'ben', error: "Participant 'ben' is not waiting in room 'room-1'" }]
 			});
-			expect(state.decisions).toEqual([
-				['room-1', 'reject', 'ana', null],
-				['room-1', 'reject', 'ben', null],
-				['room-1', 'reject', 'zoe', null]
-			]);
+			expect(state.rejections).toEqual([['room-1', ['ana', 'ben', 'zoe']]]);
 			expect(stateOf('wait-ana')).toEqual([
 				{ status: MeetWaitingParticipantStatus.REJECTED, origin: MeetEventOrigin.MODERATOR }
 			]);
 			expect(changed.map(({ participant, status }) => [participant.participantIdentity, status])).toEqual([
-				['ana', MeetWaitingParticipantStatus.REJECTED],
-				['zoe', MeetWaitingParticipantStatus.REJECTED]
+				['zoe', MeetWaitingParticipantStatus.REJECTED],
+				['ana', MeetWaitingParticipantStatus.REJECTED]
 			]);
 			expect(signals).toEqual(['room-1']);
 		});
 
+		it('tells the admitters of everyone rejected with one read of the meeting', async () => {
+			const { service, state, admitterSignals, meetingReads } = build();
+			state.rejectEachResult = { decided: [entry('ana'), entry('ben'), entry('zoe')], notWaiting: [] };
+
+			await service.bulkReject('room-1', ['ana', 'ben', 'zoe']);
+			await flush();
+
+			expect(meetingReads).toEqual(['room-1']);
+			expect(
+				admitterSignals.map(([identities, { participant }]) => [identities, participant.participantIdentity])
+			).toEqual([
+				[['host'], 'ana'],
+				[['host'], 'ben'],
+				[['host'], 'zoe']
+			]);
+		});
+
 		it('tells nobody when none of those named waits', async () => {
 			const { service, state, signals, changed } = build();
-			state.decideFor = (identity) => ({ notWaiting: identity! });
+			state.rejectEachResult = { decided: [], notWaiting: ['ana', 'ben'] };
 
 			const { rejected, failed } = await service.bulkReject('room-1', ['ana', 'ben']);
 
@@ -526,7 +589,7 @@ describe('WaitingParticipantService', () => {
 			expect((await unlocked.service.bulkReject('room-1', ['ana'])).failed).toEqual([
 				{ participantIdentity: 'ana', error: "Participant 'ana' is not waiting in room 'room-1'" }
 			]);
-			expect(unlocked.state.decisions).toEqual([]);
+			expect(unlocked.state.rejections).toEqual([]);
 			await expect(build().service.bulkReject('missing', ['ana'])).rejects.toMatchObject({ statusCode: 404 });
 		});
 	});
