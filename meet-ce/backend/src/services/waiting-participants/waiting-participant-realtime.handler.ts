@@ -7,6 +7,8 @@ import {
 	MeetRoomStatus
 } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
+import ms from 'ms';
+import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import type { WebSocketAddress, WebSocketConnection, WebSocketFeature } from '../../models/websocket.model.js';
 import { RoomRepository } from '../../repositories/room.repository.js';
 import { LoggerService } from '../logger.service.js';
@@ -23,7 +25,8 @@ type LockedRoomFields = Pick<MeetWaitingParticipantState, 'meetingActive' | 'mes
  * state is sent straight to it, so a lost message is made good within one ping cycle.
  *
  * The room read that builds the state also ends a wait whose room was closed, deleted or unlocked without
- * its waits being ended (a replica stopped between the write and the script).
+ * its waits being ended (a replica stopped between the write and the script). The connections of a room that
+ * answer the same ping share one read of the room.
  * When the room cannot be read, nothing is ended and the room fields last sent on the connection are
  * sent again.
  */
@@ -31,6 +34,8 @@ type LockedRoomFields = Pick<MeetWaitingParticipantState, 'meetingActive' | 'mes
 export class WaitingParticipantRealtimeHandler implements WebSocketFeature {
 	readonly credential = 'waitingTicket';
 	protected readonly roomFieldsSent = new WeakMap<WebSocketConnection, LockedRoomFields>();
+	protected readonly roomReads = new Map<string, Promise<LockedRoom | null | undefined>>();
+	protected readonly sendingState = new WeakSet<WebSocketConnection>();
 
 	constructor(
 		@inject(WebSocketService) webSocketService: WebSocketService,
@@ -49,11 +54,24 @@ export class WaitingParticipantRealtimeHandler implements WebSocketFeature {
 	}
 
 	onOpen(connection: WebSocketConnection): Promise<void> {
-		return this.sendState(connection);
+		return this.sendStateUnlessSending(connection);
 	}
 
 	onPong(connection: WebSocketConnection): Promise<void> {
-		return this.sendState(connection);
+		return this.sendStateUnlessSending(connection);
+	}
+
+	/** While Redis or MongoDB stall, a connection's answered pings do not queue up more reads behind the first. */
+	protected async sendStateUnlessSending(connection: WebSocketConnection): Promise<void> {
+		if (this.sendingState.has(connection)) return;
+
+		this.sendingState.add(connection);
+
+		try {
+			await this.sendState(connection);
+		} finally {
+			this.sendingState.delete(connection);
+		}
 	}
 
 	protected async sendState(connection: WebSocketConnection): Promise<void> {
@@ -65,13 +83,18 @@ export class WaitingParticipantRealtimeHandler implements WebSocketFeature {
 		const { status, waitedSeconds } = presence;
 		let state: MeetWaitingParticipantState =
 			status === MeetWaitingParticipantStatus.WAITING ? { status, waitedSeconds } : { status };
-		const room = await this.readRoom(roomId);
-		const outcome = room === undefined ? undefined : this.reconciliationOf(room);
+		let room = await this.readRoom(roomId);
+		const ongoing =
+			status === MeetWaitingParticipantStatus.WAITING || status === MeetWaitingParticipantStatus.ADMITTED;
 
-		if (
-			outcome &&
-			(status === MeetWaitingParticipantStatus.WAITING || status === MeetWaitingParticipantStatus.ADMITTED)
-		) {
+		// A shared read may predate this wait, so only a fresh one ends it.
+		if (ongoing && room !== undefined && this.reconciliationOf(room)) {
+			room = await this.fetchRoom(roomId);
+		}
+
+		const outcome = ongoing && room !== undefined ? this.reconciliationOf(room) : undefined;
+
+		if (outcome) {
 			const ended = await this.waitingParticipantService.endWaits(
 				roomId,
 				outcome,
@@ -94,12 +117,35 @@ export class WaitingParticipantRealtimeHandler implements WebSocketFeature {
 	}
 
 	/** The room, null when it was deleted, undefined when it could not be read. */
-	protected async readRoom(roomId: string): Promise<LockedRoom | null | undefined> {
+	protected readRoom(roomId: string): Promise<LockedRoom | null | undefined> {
+		let read = this.roomReads.get(roomId);
+
+		if (!read) {
+			read = this.fetchRoom(roomId);
+			this.roomReads.set(roomId, read);
+			setTimeout(
+				() => this.roomReads.delete(roomId),
+				ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_ROOM_READ_SHARED_FOR)
+			).unref();
+		}
+
+		return read;
+	}
+
+	/** Gives up after a while, so a stalled read never holds back the presence of the room's waits. */
+	protected async fetchRoom(roomId: string): Promise<LockedRoom | null | undefined> {
+		let timer: NodeJS.Timeout | undefined;
+		const timeout = new Promise<undefined>((resolve) => {
+			timer = setTimeout(() => resolve(undefined), ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_ROOM_READ_TIMEOUT));
+		});
+
 		try {
-			return await this.roomRepository.findByRoomId(roomId, ['status', 'access']);
+			return await Promise.race([this.roomRepository.findByRoomId(roomId, ['status', 'access']), timeout]);
 		} catch (error) {
 			this.logger.debug(`Could not read room '${roomId}' for the state of a waiting participant`, error);
 			return undefined;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

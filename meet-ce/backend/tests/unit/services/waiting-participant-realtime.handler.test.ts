@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
 	MEET_WAITING_PARTICIPANT_STATE_MESSAGE,
 	MeetEventOrigin,
@@ -19,12 +19,14 @@ const openRoom = (overrides: { status?: MeetRoomStatus; enabled?: boolean; messa
 
 const build = () => {
 	const registered: WebSocketFeature[] = [];
-	let presence: WaitingPresence | null = {
+	let presence: WaitingPresence | null | Promise<WaitingPresence | null> = {
 		roomId: 'room-1',
 		status: MeetWaitingParticipantStatus.WAITING,
 		waitedSeconds: 30
 	};
 	let room: unknown = openRoom({ message: 'Hold on' });
+	const roomReads: string[] = [];
+	const presences: string[] = [];
 	const ends: unknown[][] = [];
 	const waitingParticipantService = {
 		findWait: async (ticket: string) =>
@@ -38,10 +40,19 @@ const build = () => {
 		...([
 			{ register: (feature: WebSocketFeature) => registered.push(feature) },
 			waitingParticipantService,
-			{ presence: async () => presence },
 			{
-				findByRoomId: async () => {
+				presence: async (waitId: string) => {
+					presences.push(waitId);
+					return presence instanceof Promise ? await presence : presence;
+				}
+			},
+			{
+				findByRoomId: async (roomId: string) => {
+					roomReads.push(roomId);
+
 					if (room instanceof Error) throw room;
+
+					if (typeof room === 'function') return (room as () => unknown)();
 
 					return room;
 				}
@@ -50,25 +61,32 @@ const build = () => {
 		] as unknown as ConstructorParameters<typeof WaitingParticipantRealtimeHandler>)
 	);
 	const sent: unknown[] = [];
-	const connection: WebSocketConnection = {
-		roomId: 'room-1',
-		address: 'wait-ana',
+	const connectionOf = (roomId: string, address: string): WebSocketConnection => ({
+		roomId,
+		address,
 		lastSeenAt: 0,
 		send: (type: string, data?: unknown) => sent.push({ type, data })
-	};
+	});
 	return {
 		handler,
 		registered,
-		connection,
+		connection: connectionOf('room-1', 'wait-ana'),
+		connectionOf,
 		sent,
+		roomReads,
+		presences,
 		ends,
 		waitingParticipantService,
-		setPresence: (value: WaitingPresence | null) => (presence = value),
+		setPresence: (value: WaitingPresence | null | Promise<WaitingPresence | null>) => (presence = value),
 		setRoom: (value: unknown) => (room = value)
 	};
 };
 
 describe('WaitingParticipantRealtimeHandler', () => {
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
 	it('registers the ticket as the credential of its connections', () => {
 		const { handler, registered } = build();
 
@@ -182,13 +200,87 @@ describe('WaitingParticipantRealtimeHandler', () => {
 		]);
 	});
 
+	it('shares one read of the room among the connections of that room answering the same ping', async () => {
+		jest.useFakeTimers();
+		const { handler, connectionOf, roomReads } = build();
+		const sameRoom = ['wait-ana', 'wait-ben', 'wait-zoe'].map((waitId) => connectionOf('room-1', waitId));
+
+		await Promise.all([...sameRoom, connectionOf('room-2', 'wait-eva')].map((each) => handler.onPong(each)));
+		expect(roomReads).toEqual(['room-1', 'room-2']);
+
+		jest.advanceTimersByTime(1_000);
+		await handler.onPong(sameRoom[0]);
+		expect(roomReads).toEqual(['room-1', 'room-2', 'room-1']);
+	});
+
+	it('starts no new state for a connection while its previous one is still being read', async () => {
+		const { handler, connection, presences, sent, setPresence } = build();
+		let answer!: (value: WaitingPresence) => void;
+		setPresence(new Promise<WaitingPresence>((resolve) => (answer = resolve)));
+
+		const first = handler.onOpen(connection);
+		await handler.onPong(connection);
+		await handler.onPong(connection);
+		answer({ roomId: 'room-1', status: MeetWaitingParticipantStatus.WAITING, waitedSeconds: 30 });
+		await first;
+		await handler.onPong(connection);
+
+		expect(presences).toEqual(['wait-ana', 'wait-ana']);
+		expect(sent).toHaveLength(2);
+	});
+
+	it('gives up a stalled read of the room after 5 s, so the next ping marks the wait as seen again', async () => {
+		jest.useFakeTimers();
+		const { handler, connection, presences, sent, setRoom } = build();
+		setRoom(() => new Promise(() => {}));
+
+		const stalled = handler.onPong(connection);
+		await jest.advanceTimersByTimeAsync(5_000);
+		await stalled;
+		setRoom(openRoom({ message: 'Hold on' }));
+		await handler.onPong(connection);
+
+		expect(presences).toEqual(['wait-ana', 'wait-ana']);
+		expect(sent.map((message) => (message as { data: object }).data)).toEqual([
+			{ status: MeetWaitingParticipantStatus.WAITING, waitedSeconds: 30 },
+			{
+				status: MeetWaitingParticipantStatus.WAITING,
+				waitedSeconds: 30,
+				meetingActive: false,
+				message: 'Hold on'
+			}
+		]);
+	});
+
+	it('ends no wait from a shared read of the room that a fresh read contradicts', async () => {
+		jest.useFakeTimers();
+		const { handler, connectionOf, ends, sent, setRoom } = build();
+		setRoom(openRoom({ enabled: false }));
+		const shared = handler['readRoom']('room-1');
+		await shared;
+		setRoom(openRoom({ message: 'Locked again' }));
+
+		await handler.onOpen(connectionOf('room-1', 'wait-bea'));
+
+		expect(ends).toEqual([]);
+		expect(sent).toEqual([
+			{
+				type: MEET_WAITING_PARTICIPANT_STATE_MESSAGE,
+				data: expect.objectContaining({ status: MeetWaitingParticipantStatus.WAITING, message: 'Locked again' })
+			}
+		]);
+	});
+
 	it('reconciles nothing when the room cannot be read, sending the room fields it last sent', async () => {
+		jest.useFakeTimers();
 		const { handler, connection, sent, ends, setRoom } = build();
 
 		setRoom(new Error('MongoDB down'));
 		await handler.onOpen(connection);
+		jest.advanceTimersByTime(1_000);
 		setRoom(openRoom({ message: 'Hold on' }));
 		await handler.onPong(connection);
+		jest.advanceTimersByTime(1_000);
 		setRoom(new Error('MongoDB down'));
 		await handler.onPong(connection);
 
