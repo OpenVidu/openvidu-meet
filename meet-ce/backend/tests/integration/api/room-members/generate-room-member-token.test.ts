@@ -848,6 +848,28 @@ describe('Room Members API Tests', () => {
 			expectValidRoomMemberTokenResponse(response, { ...expectedToken, participantName: participantName + '_1' });
 		});
 
+		it('should give every participant a token when 40 of them join with the same name at the same time', async () => {
+			const { room, speakerSecret } = await setupSingleRoom();
+
+			const responses = await Promise.all(
+				Array.from({ length: 40 }, () =>
+					generateRoomMemberTokenRequest(room.roomId, {
+						secret: speakerSecret,
+						joinMeeting: true,
+						participantName: 'Guest'
+					})
+				)
+			);
+
+			expect(responses.map((response) => response.status).filter((status) => status !== 200)).toEqual([]);
+			const names = responses.map(
+				(response) => tokenService.getClaimsIgnoringExpiration(response.body.token).name
+			);
+			expect(new Set(names)).toEqual(
+				new Set(['Guest', ...Array.from({ length: 39 }, (_, i) => `Guest_${i + 1}`)])
+			);
+		});
+
 		it('should fail to generate token when anonymous user tries to join meeting without meetingJoin permission', async () => {
 			// Disable meetingJoin permission for anonymous speakers
 			await updateRoomRoles(roomId, {
