@@ -252,6 +252,15 @@ memory, so what it must know lives in the repository.
 - Tests that need the local deployment run through `test-runner`, so their logs stay out of the main
   conversation. An implementer runs the end-to-end tests it wrote or rewrote before reporting them done.
 - A change is made in its own worktree; `.claude/rules/worktrees.md` holds what differs there.
+- `bug-hunter`, `adversary`, `test-gap` and `finding-verifier` look for bugs already on `main`, each proven
+  by a failing test. They run only when the user asks for a bug hunt, through the saved workflow
+  `bug-hunt` (`.claude/workflows/bug-hunt.js`, args `{ capability, hunters?, maxFindings?: 3, fix?: false }`),
+  which may run more than two agents at once. A cheap scout maps the capability once and prepares one
+  worktree that the hunters share; Haiku reproduces each finding and only those that fail reach the
+  verifier, which never sees the hunter's reasoning. With `fix` the confirmed ones are fixed, refactored
+  and reviewed in that worktree, which the main session commits as a draft pull request. The main session
+  appends the report's `ledger` lines to `.claude/bug-hunt/<capability>.md`, so the next hunt skips them,
+  and removes the worktree when there is nothing to commit.
 - An agent's report is a claim, with its commands and exit codes: check it (`./meet.sh verify`, the
   diff) before reporting the work as done. Agents do not commit; the main session does.
 
