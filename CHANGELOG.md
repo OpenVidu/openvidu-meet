@@ -28,6 +28,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 #### Integration
 
+- **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own.
 - **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
 
 ## 3.10.0
