@@ -164,6 +164,10 @@ const checkHandLowerPermission = withRoomPermission('participantLowerHand');
  * it knows the room has a meeting.
  */
 export const withHandUpdatePermission = (req: Request, res: Response, next: NextFunction) => {
+	if (isTokenOfAnotherRoom(req.params.roomId as string)) {
+		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
+	}
+
 	const callerIdentity = container.get(RequestSessionService).getParticipantIdentity();
 
 	if (callerIdentity && callerIdentity === req.params.participantIdentity) {
@@ -172,10 +176,6 @@ export const withHandUpdatePermission = (req: Request, res: Response, next: Next
 
 	if (!(req.body as MeetParticipantHandOptions).handRaised) {
 		return checkHandLowerPermission(req, res, next);
-	}
-
-	if (isTokenOfAnotherRoom(req.params.roomId as string)) {
-		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
 	}
 
 	return next();
