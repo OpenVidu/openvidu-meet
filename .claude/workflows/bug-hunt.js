@@ -3,7 +3,7 @@ export const meta = {
 	description:
 		'Hunt and verify bugs of one OpenSpec capability; with fix, also fix them in a worktree for a draft PR',
 	whenToUse:
-		'Only when the user asks for a bug hunt. args: { capability: "<openspec/specs folder>", hunters?: ["bug-hunter", "adversary", "test-gap"], maxFindings?: 3, fix?: false }',
+		'Only when the user asks for a bug hunt. args: { capability: "<openspec/specs folder>", hunters?: ["bug-hunter", "adversary", "test-gap"], maxFindings?: 3, fix?: false }. To fix what an earlier run found, resume that run (resumeFromRunId) with fix: true: the hunt replays from cache.',
 	phases: [
 		{
 			title: 'Scout',
@@ -11,9 +11,9 @@ export const meta = {
 			model: 'sonnet'
 		},
 		{ title: 'Hunt', detail: 'the chosen hunters, in the shared worktree' },
-		{ title: 'Reproduce', detail: 'each finding run three times, three at a time', model: 'haiku' },
+		{ title: 'Reproduce', detail: 'one cheap agent runs each finding three times', model: 'haiku' },
 		{ title: 'Verify', detail: 'finding-verifier judges the findings that reproduce' },
-		{ title: 'Fix', detail: 'only with fix: one implementer, then refactorer' },
+		{ title: 'Fix', detail: 'only with fix: one implementer' },
 		{ title: 'Review', detail: 'only with fix: change-reviewer' }
 	]
 };
@@ -102,10 +102,20 @@ const FINDINGS = {
 const RUNS = {
 	type: 'object',
 	properties: {
-		failed: { type: 'integer', description: 'how many of the three runs failed' },
-		assertion: { type: 'string', description: 'the failing assertion, verbatim, or empty' }
+		tests: {
+			type: 'array',
+			items: {
+				type: 'object',
+				properties: {
+					index: { type: 'integer', description: 'the number of the test in the list' },
+					failed: { type: 'integer', description: 'how many of the three runs failed' },
+					assertion: { type: 'string', description: 'the failing assertion, verbatim, or empty' }
+				},
+				required: ['index', 'failed', 'assertion']
+			}
+		}
 	},
-	required: ['failed', 'assertion']
+	required: ['tests']
 };
 
 const VERDICT = {
@@ -204,19 +214,30 @@ const inBatches = async (items, run) => {
 };
 
 phase('Reproduce');
-const reproduced = await inBatches(candidates, (finding, offset) =>
-	agent(
-		`In the worktree ${scout.worktree}, run this test three times, each time sending the output to a file and ` +
-			`reading only the result and the failing assertion. Use the stack name "bh-repro-${offset}": when the command ` +
-			`needs a stack, run ./meet.sh stack up bh-repro-${offset} first and ./meet.sh stack down bh-repro-${offset} at ` +
-			`the end. Change no file.\nTest: ${finding.testPath} — ${finding.testName}\nCommand: ${finding.command}`,
-		{ label: `reproduce: ${finding.title}`, phase: 'Reproduce', model: 'haiku', effort: 'low', schema: RUNS }
-	).then((runs) => ({ finding, runs }))
-);
+const runs =
+	candidates.length > 0
+		? await agent(
+				`In the worktree ${scout.worktree}, run each of these tests three times, one test after the other, each ` +
+					`time sending the output to a file and reading only the result and the failing assertion. Use the ` +
+					`stack name "bh-repro": when a command needs a stack, run ./meet.sh stack up bh-repro before it and ` +
+					`./meet.sh stack down bh-repro at the end. Change no file. Return one entry per test, with its number.\n\n` +
+					candidates
+						.map(
+							({ testPath, testName, command }, index) =>
+								`${index}. ${testPath} — ${testName}\n   Command: ${command}`
+						)
+						.join('\n'),
+				{ label: 'reproduce', phase: 'Reproduce', model: 'haiku', effort: 'low', schema: RUNS }
+			)
+		: null;
+const reproduced = candidates.map((finding, index) => ({
+	finding,
+	runs: runs?.tests.find((test) => test.index === index)
+}));
 
 const verdicts = [];
 
-for (const { finding, runs } of reproduced.filter(Boolean)) {
+for (const { finding, runs } of reproduced) {
 	if (runs && runs.failed === 0) {
 		verdicts.push({
 			finding,
@@ -226,7 +247,7 @@ for (const { finding, runs } of reproduced.filter(Boolean)) {
 }
 
 phase('Verify');
-const toJudge = reproduced.filter(Boolean).filter(({ runs }) => !runs || runs.failed > 0);
+const toJudge = reproduced.filter(({ runs }) => !runs || runs.failed > 0);
 const judged = await inBatches(toJudge, ({ finding, runs }, offset) => {
 	const { title, severity, requirement, causeFile, causeLine, testPath, testName, command } = finding;
 	const reproduction = runs
@@ -306,16 +327,12 @@ const fixed = await agent(
 
 if (!fixed) return { ...report, fix: null };
 
-await agent(
-	`Work only in the worktree ${scout.worktree}. Refactor its uncommitted diff against origin/main (the bug fixes ` +
-		`of ${capability}), then run ./meet.sh verify there. Do not commit.`,
-	{ label: 'refactorer', phase: 'Fix', agentType: 'refactorer' }
-);
-
 phase('Review');
 const review = await agent(
 	`Review the uncommitted diff of the worktree ${scout.worktree} against origin/main: bug fixes of the capability ` +
-		`${capability}, level code (no OpenSpec change). Work only in that worktree; use stack name "bh-review".`,
+		`${capability}, level code (no OpenSpec change). Work only in that worktree; use stack name "bh-review". ` +
+		`The implementer already ran ./meet.sh verify (${fixed.verify}) and these tests: ${fixed.testsRun}. Do not ` +
+		`run them again; run only an affected test they leave out.`,
 	{ label: 'change-reviewer', phase: 'Review', agentType: 'change-reviewer' }
 );
 

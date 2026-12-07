@@ -257,8 +257,9 @@ memory, so what it must know lives in the repository.
   `bug-hunt` (`.claude/workflows/bug-hunt.js`, args `{ capability, hunters?, maxFindings?: 3, fix?: false }`),
   which may run more than two agents at once. A cheap scout maps the capability once and prepares one
   worktree that the hunters share; Haiku reproduces each finding and only those that fail reach the
-  verifier, which never sees the hunter's reasoning. With `fix` the confirmed ones are fixed, refactored
-  and reviewed in that worktree, which the main session commits as a draft pull request. The main session
+  verifier, which never sees the hunter's reasoning. With `fix` the confirmed ones are fixed
+  and reviewed in that worktree, which the main session commits as a draft pull request; to fix what a run
+  without `fix` found, resume that run (`resumeFromRunId`) with `fix: true`, so the hunt replays from cache. The main session
   appends the report's `ledger` lines to `.claude/bug-hunt/<capability>.md`, so the next hunt skips them,
   and removes the worktree when there is nothing to commit.
 - An agent's report is a claim, with its commands and exit codes: check it (`./meet.sh verify`, the
