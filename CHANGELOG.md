@@ -24,6 +24,12 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 - **Load time:** Meet downloads only the icons it shows instead of the whole Material Icons font, about 110 KB less on a first visit.
 
+### Fixed
+
+#### Integration
+
+- **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
+
 ## 3.10.0
 
 This release adds live broadcasts, locked rooms with a waiting room, raise hand and reactions, and moves the meeting's

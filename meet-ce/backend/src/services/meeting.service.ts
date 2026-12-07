@@ -319,8 +319,8 @@ export class MeetingService {
 		origin: MeetParticipantHandChangedPayload['origin']
 	): Promise<void> {
 		const attributes = raised ? raisedHandAttributes(Date.now()) : loweredHandAttributes(origin);
-		const updated = await this.livekitService.updateParticipant(roomId, participant.identity, { attributes });
 		const { roomName } = await this.roomService.getRequestRoom(roomId, ['roomName']);
+		const updated = await this.livekitService.updateParticipant(roomId, participant.identity, { attributes });
 		const payload = MeetParticipantHelper.toParticipantHandChangedPayload(roomId, roomName, updated, origin);
 		this.webhookDispatcherService.sendParticipantHandChangedWebhook(payload);
 	}
