@@ -1,4 +1,4 @@
-import { afterRenderEffect, Component, ElementRef, input, viewChildren } from '@angular/core';
+import { afterRenderEffect, Component, ElementRef, input, viewChild } from '@angular/core';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { Caption } from '../../models/captions.model';
 
@@ -11,15 +11,14 @@ import { Caption } from '../../models/captions.model';
 export class MeetingCaptionsComponent {
 	captions = input<Caption[]>([]);
 
-	private readonly captionTextContainers = viewChildren<ElementRef<HTMLElement>>('captionTextContainer');
+	private readonly column = viewChild.required<ElementRef<HTMLElement>>('column');
 
 	constructor() {
 		afterRenderEffect(() => {
 			this.captions();
-
-			for (const { nativeElement } of this.captionTextContainers()) {
-				nativeElement.scrollTop = nativeElement.scrollHeight;
-			}
+			const column = this.column().nativeElement;
+			const lines = column.firstElementChild as HTMLElement;
+			column.classList.toggle('overflowing', lines.offsetHeight > column.clientHeight + 1);
 		});
 	}
 }

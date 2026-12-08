@@ -1,24 +1,29 @@
 <div class="captions-container">
-	<div class="captions-wrapper">
-		@for (caption of captions(); track caption.id) {
-			<div
-				class="caption-item"
-				[class.caption-final]="caption.isFinal"
-				[class.caption-interim]="!caption.isFinal"
-				[attr.data-caption-id]="caption.id"
-				role="region"
-				aria-live="polite"
-				[attr.aria-label]="('CAPTIONS.ARIA_FROM' | translate) + caption.participantName"
-			>
-				<div class="caption-text-container" #captionTextContainer>
-					<div class="caption-text">
+	<div class="captions-wrapper" #column>
+		<div class="captions-lines">
+			@for (caption of captions(); track caption.id) {
+				<div
+					class="caption-item"
+					[attr.data-caption-id]="caption.id"
+					role="region"
+					aria-live="polite"
+					[attr.aria-label]="('CAPTIONS.ARIA_FROM' | translate) + caption.participantName"
+				>
+					<span class="caption-text">
 						<span class="caption-speaker" [style.color]="caption.participantColor">
 							{{ caption.participantName }}:
 						</span>
-						{{ caption.text }}
-					</div>
+						@for (segment of caption.segments; track segment.id; let first = $first) {
+							<span
+								class="caption-segment"
+								[class.caption-final]="segment.isFinal"
+								[class.caption-interim]="!segment.isFinal"
+								>{{ first ? '' : ' ' }}{{ segment.text }}</span
+							>
+						}
+					</span>
 				</div>
-			</div>
-		}
+			}
+		</div>
 	</div>
 </div>

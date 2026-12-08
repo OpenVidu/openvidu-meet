@@ -1,160 +1,79 @@
-@use '_design-tokens.scss';
-
-// =============================================================================
-// CAPTIONS CONTAINER - Responsive to panel width changes
-// =============================================================================
+// The caption font, line height and padding, and the band height derived from them
+// (--ov-footer-height), are set by meeting-custom-layout, which sizes the video grid with the same height.
 
 .captions-container {
 	pointer-events: none;
-	justify-content: center;
-	padding: 0px;
+	box-sizing: border-box;
 	width: 100%;
-	height: var(--ov-footer-height, 250px) !important;
-	// Transition for smooth width changes when panel opens/closes
-	transition: padding 200ms ease-in-out;
-
-	@include design-tokens.ov-tablet-down {
-		bottom: 100px;
-	}
-
-	@include design-tokens.ov-mobile-down {
-		bottom: 90px;
-	}
+	height: var(--ov-footer-height);
+	padding: calc(var(--ov-captions-padding) + var(--ov-captions-breathing-room) / 2) var(--ov-captions-padding);
 }
 
-// =============================================================================
-// CAPTIONS WRAPPER
-// =============================================================================
-
+// A column of fixed width and three lines tall. Text fills it from the top, so a sentence keeps its place
+// as words arrive; once it holds more than three lines the lines stay bottom-aligned and the oldest leaves
+// at the top, faded.
 .captions-wrapper {
 	display: flex;
 	flex-direction: column;
-	// A column of fixed width anchored to the bottom, so text already on screen keeps its place as words arrive
-	align-items: flex-start;
 	justify-content: flex-end;
-	gap: 8px;
-	box-sizing: border-box;
-	padding: 20px;
-	width: 100%;
 	max-width: 860px;
-	height: 100%;
-	margin: auto;
+	height: 3lh;
+	margin: 0 auto;
+	overflow: hidden;
+	font-size: var(--ov-captions-font-size);
+	line-height: var(--ov-captions-line-height);
 
-	// CRITICAL: Fixed max-height to prevent overflow
-	// This is the total available space for ALL captions combined
-	max-height: 230px;
-	overflow: hidden; // Never allow scroll or overflow
-
-	@include design-tokens.ov-tablet-down {
-		padding: 15px;
-	}
-
-	@include design-tokens.ov-mobile-down {
-		padding: 10px;
+	&.overflowing {
+		mask-image: linear-gradient(to bottom, rgb(0 0 0 / 70%), black 1lh);
 	}
 }
 
+.captions-lines {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	flex-shrink: 0;
+	min-height: 100%;
+}
+
 .caption-item {
-	pointer-events: auto;
-	text-align: left;
 	max-width: 100%;
-	padding: 0;
+	text-align: left;
 	font-family: var(--ov-meet-font-family);
 	animation: caption-enter 200ms ease-in-out;
-
-	&.caption-interim .caption-text {
-		opacity: 0.85;
-	}
 }
 
 @keyframes caption-enter {
 	from {
 		opacity: 0;
-		transform: translateY(10px);
 	}
 }
-
-// =============================================================================
-// CAPTION TEXT CONTAINER - Scrollable wrapper with fixed height
-// =============================================================================
-
-.caption-text-container {
-	// CRITICAL: Fixed max-height with scroll to contain long monologues
-	max-height: 140px;
-	overflow-y: auto;
-	overflow-x: hidden;
-
-	// Hide scrollbar but keep functionality (desktop only)
-	scrollbar-width: none; // Firefox
-	-ms-overflow-style: none; // IE/Edge
-
-	&::-webkit-scrollbar {
-		display: none; // Chrome/Safari
-	}
-
-	// Responsive max-heights
-	@include design-tokens.ov-tablet-down {
-		max-height: 100px;
-	}
-
-	@include design-tokens.ov-mobile-down {
-		max-height: 100%;
-		// CRITICAL: Disable touch scroll on mobile to prevent accidental scrolling
-		overflow-y: hidden;
-		touch-action: none;
-		-webkit-overflow-scrolling: auto;
-	}
-}
-
-// =============================================================================
-// CAPTION SPEAKER NAME - Inline bold text (not separate element)
-// =============================================================================
-
-.caption-speaker {
-	display: inline;
-	font-weight: 400;
-	font-size: 16px;
-	margin-right: 6px;
-	font-style: italic;
-	// Inherits all other styles from .caption-text parent
-}
-
 
 .caption-text {
-	display: inline;
-	font-size: 20px;
 	font-weight: 500;
-	line-height: 1.5;
 	color: #ffffff;
 	background-color: rgba(0, 0, 0, 0.7);
-	padding: 4px 8px;
+	padding: 0.1em 0.4em;
 	border-radius: 4px;
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
 	text-shadow:
 		0 1px 3px rgba(0, 0, 0, 0.9),
 		0 0 8px rgba(0, 0, 0, 0.5);
-
-	// Ensure text wraps properly within the scrollable container
-	word-wrap: break-word;
 	overflow-wrap: break-word;
 	word-break: break-word;
-
-	@include design-tokens.ov-tablet-down {
-		font-size: 18px;
-		padding: 3px 7px;
-	}
-
-	@include design-tokens.ov-mobile-down {
-		font-size: 16px;
-		padding: 3px 6px;
-		line-height: 1.4;
-	}
 }
 
-// =============================================================================
-// REDUCED MOTION SUPPORT
-// =============================================================================
+.caption-speaker {
+	font-weight: 400;
+	font-size: 0.8em;
+	margin-right: 6px;
+	font-style: italic;
+}
+
+.caption-interim {
+	opacity: 0.85;
+}
 
 @media (prefers-reduced-motion: reduce) {
 	.caption-item {
