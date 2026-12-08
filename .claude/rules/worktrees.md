@@ -12,7 +12,8 @@ so the main checkout and the sessions that share it are never switched to anothe
   ends `npx openspec`, `./meet.sh verify` and every suite fail, and `./meet.sh doctor` says so on its
   `dependencies` line. `meet-pro/` is not there either, which is what a dependency change needs (root
   `CLAUDE.md`, Edition model). A task that runs or changes PRO clones it with `./meet.sh clone-pro`
-  before the install; it is a clone of its own, committed and pushed from `meet-pro/`.
+  before the install: it copies the main checkout's `meet-pro/` without touching the network or SSH,
+  and is a clone of its own, committed and pushed from `meet-pro/`.
 - Run each command from the worktree root, one simple command per call: a session inside a worktree
   refuses a command it cannot prove stays in the worktree (several commands chained, a `cd` into a
   subfolder, a path of the main checkout). When a wrapper around `git` is refused, call `/usr/bin/git`.

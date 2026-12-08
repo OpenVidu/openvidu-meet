@@ -210,7 +210,7 @@ show_help() {
   echo "    Show this help message"
   echo
   echo -e "  ${BLUE}clone-pro${NC}"
-  echo "    Clone the private 'meet-pro' repository into ./meet-pro if you have access"
+  echo "    Clone the private 'meet-pro' repository into ./meet-pro if you have access (in a worktree, from the main checkout's clone)"
   echo
   echo -e "  ${BLUE}set-version${NC} <version>"
   echo "    Set the \"version\" field in the root, backend, frontend and meet-demo package.json at once,"
@@ -842,6 +842,17 @@ clone_meet_pro() {
     return 0
   fi
 
+  # A worktree copies the main checkout's clone: no network, no SSH key prompt.
+  local main_checkout
+  main_checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+  if [ -z "$repo_url" ] && [ "$main_checkout" != "$(git rev-parse --show-toplevel)" ] && [ -d "$main_checkout/$target_dir/.git" ]; then
+    echo -e "${GREEN}Cloning the main checkout's ./$target_dir into ./$target_dir...${NC}"
+    git clone -q "$main_checkout/$target_dir" "$target_dir" || return 1
+    git -C "$target_dir" remote set-url origin "$(git -C "$main_checkout/$target_dir" remote get-url origin)"
+    echo -e "${GREEN}✓ Repository cloned into ./$target_dir. Next: ./meet.sh install${NC}"
+    return 0
+  fi
+
   # SSH when this machine has a key GitHub accepts, HTTPS with the git credentials (or gh) otherwise.
   if [ -z "$repo_url" ]; then
     if GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" git ls-remote "$ssh_url" HEAD >/dev/null 2>&1; then
@@ -853,7 +864,7 @@ clone_meet_pro() {
 
   echo -e "${GREEN}Cloning '$repo_url' into ./$target_dir...${NC}"
 
-  if GIT_TERMINAL_PROMPT=0 git clone "$repo_url" "$target_dir"; then
+  if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone "$repo_url" "$target_dir"; then
     echo
     echo -e "${GREEN}✓ Repository cloned into ./$target_dir. Next: ./meet.sh install${NC}"
     return 0
