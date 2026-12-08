@@ -22,14 +22,25 @@ describe('MeetingCaptionsService', () => {
 	let room: jasmine.SpyObj<Room>;
 	let handler: TranscriptionHandler | undefined;
 
-	const transcribe = (text: string, { final = true, trackId = 'TR_bob', identity = BOB.identity } = {}) =>
-		handler!(
-			{
-				readAll: async () => text,
-				info: { attributes: { 'lk.transcription_final': String(final), 'lk.transcribed_track_id': trackId } }
-			} as unknown as TextStreamReader,
-			{ identity }
-		);
+	const transcriptionStream = (
+		text: string | Promise<string>,
+		{ final = true, trackId = 'TR_bob', segmentId = undefined as string | undefined } = {}
+	) =>
+		({
+			readAll: async () => text,
+			info: {
+				attributes: {
+					'lk.transcription_final': String(final),
+					'lk.transcribed_track_id': trackId,
+					...(segmentId && { 'lk.segment_id': segmentId })
+				}
+			}
+		}) as unknown as TextStreamReader;
+
+	const transcribe = (
+		text: string,
+		{ final = true, trackId = 'TR_bob', segmentId = undefined as string | undefined, identity = BOB.identity } = {}
+	) => handler!(transcriptionStream(text, { final, trackId, segmentId }), { identity });
 
 	const texts = () => service.captions().map((caption) => caption.text);
 
@@ -102,6 +113,35 @@ describe('MeetingCaptionsService', () => {
 		expect(aiAssistantService.cancelAssistant).toHaveBeenCalledOnceWith(ASSISTANT_ID);
 	});
 
+	it('stays off when the meeting is left while the assistant is starting', async () => {
+		let assistantStarted!: (value: never) => void;
+		aiAssistantService.createLiveCaptionsAssistant.and.returnValue(
+			new Promise((resolve) => (assistantStarted = resolve))
+		);
+
+		const enabled = service.enable();
+		service.destroy();
+		assistantStarted({ id: ASSISTANT_ID, status: 'active' } as never);
+		await enabled;
+
+		expect(service.areCaptionsEnabledByUser()).toBeFalse();
+		expect(room.registerTextStreamHandler).not.toHaveBeenCalled();
+	});
+
+	it('drops a transcription that finishes arriving after captions are turned off', async () => {
+		await service.enable();
+		let finishStream!: (text: string) => void;
+		const arriving = handler!(transcriptionStream(new Promise<string>((resolve) => (finishStream = resolve))), {
+			identity: BOB.identity
+		});
+
+		await service.disable();
+		finishStream('too late');
+		await arriving;
+
+		expect(service.captions()).toEqual([]);
+	});
+
 	it('shows what a participant says with their name and colour', async () => {
 		await service.enable();
 
@@ -138,6 +178,16 @@ describe('MeetingCaptionsService', () => {
 		await transcribe('from the shared tab', { final: false, trackId: 'TR_screen' });
 
 		expect(texts()).toEqual(['from the microphone', 'from the shared tab']);
+	});
+
+	it('keeps a finished speech apart from the next one being transcribed on the same track', async () => {
+		await service.enable();
+
+		await transcribe('first sen', { final: false, segmentId: 'SG_1' });
+		await transcribe('second', { final: false, segmentId: 'SG_2' });
+		await transcribe('first sentence', { segmentId: 'SG_1' });
+
+		expect(texts()).toEqual(['first sentence', 'second']);
 	});
 
 	it('keeps only the three most recent captions', async () => {

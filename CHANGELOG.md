@@ -30,6 +30,10 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 - **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
 
+#### UI
+
+- **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; each sentence now keeps its own caption and nothing shows once captions are off. Captions are left-aligned and anchored to the bottom, so text already shown no longer shifts as new words arrive.
+
 ## 3.10.0
 
 This release adds live broadcasts, locked rooms with a waiting room, raise hand and reactions, and moves the meeting's
