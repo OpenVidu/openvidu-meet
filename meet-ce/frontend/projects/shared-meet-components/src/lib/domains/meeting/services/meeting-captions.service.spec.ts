@@ -15,6 +15,8 @@ type TranscriptionHandler = (reader: TextStreamReader, sender: { identity: strin
 
 const ASSISTANT_ID = 'AD_1';
 const BOB = { identity: 'bob', name: 'Bob', colorProfile: 'rgb(255, 0, 0)' };
+const CARL = { identity: 'carl', name: 'Carl', colorProfile: 'rgb(0, 0, 255)' };
+const PARTICIPANTS = [BOB, CARL];
 
 describe('MeetingCaptionsService', () => {
 	let service: MeetingCaptionsService;
@@ -37,12 +39,15 @@ describe('MeetingCaptionsService', () => {
 			}
 		}) as unknown as TextStreamReader;
 
+	type TranscribeOptions = { final?: boolean; identity?: string; trackId?: string; segmentId?: string };
+
 	const transcribe = (
 		text: string,
-		{ final = true, trackId = 'TR_bob', segmentId = undefined as string | undefined, identity = BOB.identity } = {}
-	) => handler!(transcriptionStream(text, { final, trackId, segmentId }), { identity });
+		{ final = true, identity = BOB.identity, trackId, segmentId }: TranscribeOptions = {}
+	) => handler!(transcriptionStream(text, { final, trackId: trackId ?? `TR_${identity}`, segmentId }), { identity });
 
-	const texts = () => service.captions().map((caption) => caption.text);
+	const texts = () => service.captions().map(({ segments }) => segments.map(({ text }) => text).join(' '));
+	const speakers = () => service.captions().map(({ participantIdentity }) => participantIdentity);
 
 	beforeEach(async () => {
 		aiAssistantService = jasmine.createSpyObj<AiAssistantService>('AiAssistantService', [
@@ -67,7 +72,8 @@ describe('MeetingCaptionsService', () => {
 				{
 					provide: ParticipantService,
 					useValue: {
-						getParticipantByIdentity: (identity: string) => (identity === BOB.identity ? BOB : undefined)
+						getParticipantByIdentity: (identity: string) =>
+							PARTICIPANTS.find((participant) => participant.identity === identity)
 					}
 				}
 			]
@@ -152,64 +158,129 @@ describe('MeetingCaptionsService', () => {
 				participantIdentity: 'bob',
 				participantName: 'Bob',
 				participantColor: 'rgb(255, 0, 0)',
-				text: 'hello everyone',
-				isFinal: true
+				segments: [jasmine.objectContaining({ text: 'hello everyone', isFinal: true })]
 			})
 		]);
 	});
 
-	it('updates a caption being transcribed in place until its final text arrives', async () => {
+	it('updates a sentence being transcribed in place until its final text arrives', async () => {
 		await service.enable();
 
-		await transcribe('hel', { final: false });
-		const [interim] = service.captions();
-		await transcribe('hello wor', { final: false });
-		await transcribe('hello world');
+		await transcribe('hel', { final: false, segmentId: 'SG_1' });
+		const [interim] = service.captions()[0].segments;
+		await transcribe('hello wor', { final: false, segmentId: 'SG_1' });
+		await transcribe('hello world', { segmentId: 'SG_1' });
 
-		expect(service.captions()).toEqual([
-			jasmine.objectContaining({ id: interim.id, text: 'hello world', isFinal: true })
-		]);
+		expect(service.captions().length).toBe(1);
+		expect(service.captions()[0].segments).toEqual([{ id: interim.id, text: 'hello world', isFinal: true }]);
 	});
 
-	it('keeps a separate caption per transcribed track', async () => {
+	it('puts the sentences a participant says in a row in one caption', async () => {
 		await service.enable();
 
-		await transcribe('from the microphone', { final: false, trackId: 'TR_mic' });
-		await transcribe('from the shared tab', { final: false, trackId: 'TR_screen' });
+		await transcribe('First sentence.', { segmentId: 'SG_1' });
+		await transcribe('Second sentence.', { segmentId: 'SG_2' });
 
-		expect(texts()).toEqual(['from the microphone', 'from the shared tab']);
+		expect(speakers()).toEqual(['bob']);
+		expect(texts()).toEqual(['First sentence. Second sentence.']);
 	});
 
-	it('keeps a finished speech apart from the next one being transcribed on the same track', async () => {
+	it('starts a new sentence after a final text without a segment id', async () => {
+		await service.enable();
+
+		await transcribe('First sentence.');
+		await transcribe('Second', { final: false });
+
+		expect(service.captions()[0].segments.map(({ text }) => text)).toEqual(['First sentence.', 'Second']);
+	});
+
+	it('keeps a finished sentence apart from the next one being transcribed', async () => {
 		await service.enable();
 
 		await transcribe('first sen', { final: false, segmentId: 'SG_1' });
 		await transcribe('second', { final: false, segmentId: 'SG_2' });
 		await transcribe('first sentence', { segmentId: 'SG_1' });
 
-		expect(texts()).toEqual(['first sentence', 'second']);
+		expect(service.captions()[0].segments.map(({ text }) => text)).toEqual(['first sentence', 'second']);
+	});
+
+	it('starts a caption with the name each time the speaker changes', async () => {
+		await service.enable();
+
+		await transcribe('Hi Carl.');
+		await transcribe('Hi Bob.', { identity: CARL.identity });
+		await transcribe('How are you?');
+
+		expect(speakers()).toEqual(['bob', 'carl', 'bob']);
+	});
+
+	it('keeps two participants speaking at once in their own captions', async () => {
+		await service.enable();
+
+		await transcribe('I think', { final: false, segmentId: 'SG_B' });
+		await transcribe('Sorry', { final: false, identity: CARL.identity, segmentId: 'SG_C' });
+		await transcribe('I think that', { final: false, segmentId: 'SG_B' });
+
+		expect(speakers()).toEqual(['bob', 'carl']);
+		expect(texts()).toEqual(['I think that', 'Sorry']);
+	});
+
+	it('keeps the microphone and a shared tab of one participant in their own captions', async () => {
+		await service.enable();
+
+		await transcribe('from the microphone', { trackId: 'TR_mic' });
+		await transcribe('from the shared tab', { trackId: 'TR_screen' });
+
+		expect(speakers()).toEqual(['bob', 'bob']);
+		expect(texts()).toEqual(['from the microphone', 'from the shared tab']);
 	});
 
 	it('keeps only the three most recent captions', async () => {
 		await service.enable();
 
-		for (const text of ['one', 'two', 'three', 'four']) {
-			await transcribe(text);
+		for (const [text, identity] of [
+			['one', BOB],
+			['two', CARL],
+			['three', BOB],
+			['four', CARL]
+		] as const) {
+			await transcribe(text, { identity: identity.identity });
 		}
 
 		expect(texts()).toEqual(['two', 'three', 'four']);
 	});
 
-	it('shows a speech still being transcribed again after newer captions pushed it out', async () => {
+	it('keeps only the last ten sentences of a caption', async () => {
 		await service.enable();
 
-		for (const trackId of ['TR_1', 'TR_2', 'TR_3', 'TR_4']) {
-			await transcribe(`speech of ${trackId}`, { final: false, trackId });
+		for (let i = 1; i <= 12; i++) {
+			await transcribe(`s${i}`, { segmentId: `SG_${i}` });
 		}
 
-		await transcribe('still talking', { final: false, trackId: 'TR_1' });
+		expect(service.captions()[0].segments.map(({ text }) => text)).toEqual([
+			's3',
+			's4',
+			's5',
+			's6',
+			's7',
+			's8',
+			's9',
+			's10',
+			's11',
+			's12'
+		]);
+	});
 
-		expect(texts()).toEqual(['speech of TR_3', 'speech of TR_4', 'still talking']);
+	it('shows a sentence still being transcribed again after newer captions pushed it out', async () => {
+		await service.enable();
+
+		await transcribe('still', { final: false, segmentId: 'SG_1' });
+		await transcribe('one', { identity: CARL.identity });
+		await transcribe('two');
+		await transcribe('three', { identity: CARL.identity });
+		await transcribe('still talking', { final: false, segmentId: 'SG_1' });
+
+		expect(texts()).toEqual(['two', 'three', 'still talking']);
 	});
 
 	it('ignores blank transcriptions and speakers the meeting does not know', async () => {
@@ -225,41 +296,40 @@ describe('MeetingCaptionsService', () => {
 		beforeEach(() => jasmine.clock().install());
 		afterEach(() => jasmine.clock().uninstall());
 
-		it('removes a final caption 5 seconds after it arrives', async () => {
+		it('clears every caption 5 seconds after the last text arrived', async () => {
 			await service.enable();
-			await transcribe('final');
+			await transcribe('Hi Carl.');
+			await transcribe('still', { final: false, identity: CARL.identity });
 
 			jasmine.clock().tick(4999);
-			expect(texts()).toEqual(['final']);
+			expect(texts()).toEqual(['Hi Carl.', 'still']);
 
 			jasmine.clock().tick(1);
-			expect(texts()).toEqual([]);
+			expect(service.captions()).toEqual([]);
 		});
 
-		it('removes an unfinished caption 3 seconds after its last update', async () => {
+		it('keeps the captions while text keeps arriving less than 5 seconds apart', async () => {
 			await service.enable();
-			await transcribe('still', { final: false });
+			await transcribe('one', { segmentId: 'SG_1' });
 
-			jasmine.clock().tick(2000);
-			await transcribe('still talking', { final: false });
-			jasmine.clock().tick(2999);
-			expect(texts()).toEqual(['still talking']);
+			jasmine.clock().tick(4000);
+			await transcribe('two', { segmentId: 'SG_2' });
+			jasmine.clock().tick(4000);
+			expect(texts()).toEqual(['one two']);
 
-			jasmine.clock().tick(1);
-			expect(texts()).toEqual([]);
+			jasmine.clock().tick(1000);
+			expect(service.captions()).toEqual([]);
 		});
 
-		it('gives a caption the final lifetime once its final text arrives', async () => {
+		it('does not let an ignored transcription keep the captions on screen', async () => {
 			await service.enable();
-			await transcribe('almost', { final: false });
+			await transcribe('one');
 
-			jasmine.clock().tick(2000);
-			await transcribe('almost done');
-			jasmine.clock().tick(4999);
-			expect(texts()).toEqual(['almost done']);
+			jasmine.clock().tick(4000);
+			await transcribe('   ');
+			jasmine.clock().tick(1000);
 
-			jasmine.clock().tick(1);
-			expect(texts()).toEqual([]);
+			expect(service.captions()).toEqual([]);
 		});
 	});
 });

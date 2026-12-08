@@ -1,11 +1,34 @@
 @use '_design-tokens.scss';
 
+// The captions band fits three lines of caption text with room around them, and the video grid gives up exactly its height.
+:host {
+	--ov-captions-font-size: 20px;
+	--ov-captions-line-height: 1.5;
+	--ov-captions-padding: 20px;
+	--ov-captions-breathing-room: 50px;
+	--ov-footer-height: calc(
+		3 * var(--ov-captions-font-size) * var(--ov-captions-line-height) + 2 * var(--ov-captions-padding) +
+			var(--ov-captions-breathing-room)
+	);
+
+	@include design-tokens.ov-tablet-down {
+		--ov-captions-font-size: 18px;
+		--ov-captions-padding: 15px;
+	}
+
+	@include design-tokens.ov-mobile-down {
+		--ov-captions-font-size: 16px;
+		--ov-captions-line-height: 1.4;
+		--ov-captions-padding: 10px;
+	}
+}
+
 .main-container {
 	height: 100%;
 }
 
 .withFooter {
-	height: calc(100% - var(--ov-footer-height, 250px)) !important;
+	height: calc(100% - var(--ov-footer-height)) !important;
 }
 
 .main-share-room-access-link-container {

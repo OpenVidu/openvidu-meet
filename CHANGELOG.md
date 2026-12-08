@@ -18,6 +18,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 #### UI
 
+- **Live captions:** Captions roll up in a band sized for three lines instead of a fixed 250 px, left-aligned so text already shown keeps its place as words arrive; the sentences a participant says in a row share one caption under their name, and the band clears after 5 seconds without speech.
 - **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
 
 #### UI
@@ -33,7 +34,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 #### UI
 
-- **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; each sentence now keeps its own caption and nothing shows once captions are off. Captions are left-aligned and anchored to the bottom, so text already shown no longer shifts as new words arrive.
+- **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; the final text of a sentence no longer overwrites the next one and nothing shows once captions are off.
 
 ## 3.10.0
 

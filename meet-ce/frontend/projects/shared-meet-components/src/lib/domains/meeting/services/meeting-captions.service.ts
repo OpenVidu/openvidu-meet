@@ -1,6 +1,6 @@
 import { Service, inject, signal } from '@angular/core';
 import { AiAssistantService } from '../../../shared/services/ai-assistant.service';
-import { Caption, CaptionsConfig } from '../models/captions.model';
+import { Caption, CaptionSegment } from '../models/captions.model';
 import type { TextStreamReader } from '../openvidu-components';
 import { ParticipantModel, ParticipantService, Room } from '../openvidu-components';
 import { LoggerService } from '../../../shared/services/logger.service';
@@ -24,15 +24,10 @@ export class MeetingCaptionsService {
 	private readonly logger: ILogger;
 	private readonly aiAssistantService = inject(AiAssistantService);
 
-	// Configuration with defaults
-	private readonly defaultConfig: Required<CaptionsConfig> = {
-		maxVisibleCaptions: 3,
-		finalCaptionDuration: 5000,
-		interimCaptionDuration: 3000,
-		showInterimTranscriptions: true
-	};
-
-	private config: Required<CaptionsConfig> = { ...this.defaultConfig };
+	private static readonly SILENCE_TIMEOUT_MS = 5000;
+	// Every caption takes at least one of the three lines the band shows
+	private static readonly MAX_CAPTIONS = 3;
+	private static readonly MAX_SEGMENTS_PER_CAPTION = 10;
 
 	// Store room reference for dynamic subscription
 	private room: Room | null = null;
@@ -51,34 +46,25 @@ export class MeetingCaptionsService {
 	 */
 	readonly areCaptionsEnabledByUser = this._areCaptionsEnabledByUser.asReadonly();
 
-	// Map to track expiration timeouts
-	private readonly expirationTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+	private silenceTimeout?: ReturnType<typeof setTimeout>;
 
-	// Caption still being transcribed, by speech segment
-	private readonly openCaptionIds = new Map<string, string>();
+	// Sentence still being transcribed, by speech segment
+	private readonly openSegmentIds = new Map<string, string>();
 
 	constructor() {
 		this.logger = this.loggerService.get('OpenVidu Meet - MeetingCaptionsService');
 	}
 
 	/**
-	 * Initializes the captions service by registering text stream handlers.
-	 *
-	 * @param room The LiveKit Room instance
-	 * @param config Optional configuration for caption behavior
+	 * Initializes the captions service with the room whose transcriptions it shows.
 	 */
-	initialize(room: Room, config?: CaptionsConfig): void {
+	initialize(room: Room): void {
 		if (!room) {
 			this.logger.e('Cannot initialize captions: room is undefined');
 			return;
 		}
 
-		// Store room reference
 		this.room = room;
-
-		// Merge provided config with defaults
-		this.config = { ...this.defaultConfig, ...config };
-
 		this.logger.d('Meeting Captions service initialized (ready to subscribe)');
 	}
 
@@ -155,19 +141,15 @@ export class MeetingCaptionsService {
 	 * Manually clears all active captions.
 	 */
 	clearAllCaptions(): void {
-		// Clear all expiration timers
-		this.expirationTimeouts.forEach((timeout) => clearTimeout(timeout));
-		this.expirationTimeouts.clear();
-		this.openCaptionIds.clear();
-
-		// Clear captions
+		clearTimeout(this.silenceTimeout);
+		this.openSegmentIds.clear();
 		this._captions.set([]);
 		this.logger.d('All captions cleared');
 	}
 
 	/**
 	 * Handles incoming transcription data. Interim and final texts of the same speech segment
-	 * share one caption, which is updated in place until its final text arrives.
+	 * are one sentence, updated in place until its final text arrives.
 	 */
 	private async handleTranscription(
 		reader: TextStreamReader,
@@ -180,12 +162,8 @@ export class MeetingCaptionsService {
 
 			const attributes = reader.info.attributes ?? {};
 			const isFinal = attributes['lk.transcription_final'] === 'true';
-
-			if (!isFinal && !this.config.showInterimTranscriptions) return;
-
 			const participant = this.participantService.getParticipantByIdentity(participantIdentity) as
-				| ParticipantModel
-				| undefined;
+				ParticipantModel | undefined;
 
 			if (!participant) {
 				this.logger.w(`Participant with identity ${participantIdentity} not found for transcription`);
@@ -207,94 +185,54 @@ export class MeetingCaptionsService {
 		trackId: string,
 		isFinal: boolean
 	): void {
-		const update = {
+		const openSegmentId = this.openSegmentIds.get(segmentKey);
+		const segment: CaptionSegment = { id: openSegmentId ?? this.generateId('segment'), text, isFinal };
+		const speaker = {
 			participantName: participant.name || participant.identity,
-			participantColor: participant.colorProfile,
-			text,
-			isFinal,
-			timestamp: Date.now()
+			participantColor: participant.colorProfile
 		};
-		let captionId = this.openCaptionIds.get(segmentKey);
 
-		if (captionId) {
-			this._captions.update((captions) =>
-				captions.map((caption) => (caption.id === captionId ? { ...caption, ...update } : caption))
-			);
-		} else {
-			captionId = this.generateCaptionId();
-			const captions = [
-				...this._captions(),
-				{ id: captionId, participantIdentity: participant.identity, trackId, ...update }
-			];
-			const overflow = Math.max(0, captions.length - this.config.maxVisibleCaptions);
-			captions.slice(0, overflow).forEach(({ id }) => this.forgetCaption(id));
-			this._captions.set(captions.slice(overflow));
-		}
+		this._captions.update((captions) => {
+			const withSegment = (caption: Caption, segments: CaptionSegment[]): Caption => ({
+				...caption,
+				...speaker,
+				segments: segments.slice(-MeetingCaptionsService.MAX_SEGMENTS_PER_CAPTION)
+			});
+			const openCaption =
+				openSegmentId && captions.find((caption) => caption.segments.some(({ id }) => id === openSegmentId));
+
+			if (openCaption) {
+				const segments = openCaption.segments.map((current) => (current.id === segment.id ? segment : current));
+				return captions.map((caption) => (caption === openCaption ? withSegment(caption, segments) : caption));
+			}
+
+			const last = captions.at(-1);
+
+			if (last?.participantIdentity === participant.identity && last.trackId === trackId) {
+				return [...captions.slice(0, -1), withSegment(last, [...last.segments, segment])];
+			}
+
+			const caption: Caption = {
+				id: this.generateId('caption'),
+				participantIdentity: participant.identity,
+				trackId,
+				...speaker,
+				segments: [segment]
+			};
+			return [...captions, caption].slice(-MeetingCaptionsService.MAX_CAPTIONS);
+		});
 
 		if (isFinal) {
-			this.openCaptionIds.delete(segmentKey);
+			this.openSegmentIds.delete(segmentKey);
 		} else {
-			this.openCaptionIds.set(segmentKey, captionId);
+			this.openSegmentIds.set(segmentKey, segment.id);
 		}
 
-		const duration = isFinal ? this.config.finalCaptionDuration : this.config.interimCaptionDuration;
-		this.setExpirationTimer(captionId, duration);
+		clearTimeout(this.silenceTimeout);
+		this.silenceTimeout = setTimeout(() => this.clearAllCaptions(), MeetingCaptionsService.SILENCE_TIMEOUT_MS);
 	}
 
-	/**
-	 * Sets an expiration timer for a caption.
-	 *
-	 * @param captionId Caption ID
-	 * @param duration Duration in milliseconds
-	 */
-	private setExpirationTimer(captionId: string, duration: number): void {
-		// Clear existing timer if any
-		this.clearExpirationTimer(captionId);
-
-		// Set new timer
-		const timeout = setTimeout(() => {
-			this.removeCaption(captionId);
-		}, duration);
-
-		this.expirationTimeouts.set(captionId, timeout);
-	}
-
-	/**
-	 * Clears the expiration timer for a caption.
-	 *
-	 * @param captionId Caption ID
-	 */
-	private clearExpirationTimer(captionId: string): void {
-		const timeout = this.expirationTimeouts.get(captionId);
-
-		if (timeout) {
-			clearTimeout(timeout);
-			this.expirationTimeouts.delete(captionId);
-		}
-	}
-
-	private removeCaption(captionId: string): void {
-		this.forgetCaption(captionId);
-		this._captions.update((captions) => captions.filter((caption) => caption.id !== captionId));
-	}
-
-	private forgetCaption(captionId: string): void {
-		this.clearExpirationTimer(captionId);
-
-		for (const [segmentKey, id] of this.openCaptionIds) {
-			if (id === captionId) {
-				this.openCaptionIds.delete(segmentKey);
-				break;
-			}
-		}
-	}
-
-	/**
-	 * Generates a unique caption ID.
-	 *
-	 * @returns Unique caption ID
-	 */
-	private generateCaptionId(): string {
-		return `caption-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+	private generateId(prefix: string): string {
+		return `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 	}
 }
