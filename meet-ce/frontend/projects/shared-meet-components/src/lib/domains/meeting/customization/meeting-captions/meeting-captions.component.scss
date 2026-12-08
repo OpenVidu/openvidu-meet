@@ -29,12 +29,14 @@
 .captions-wrapper {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	justify-content: center; // Center vertically when single caption
+	// A column of fixed width anchored to the bottom, so text already on screen keeps its place as words arrive
+	align-items: flex-start;
+	justify-content: flex-end;
 	gap: 8px;
+	box-sizing: border-box;
 	padding: 20px;
-	max-width: calc(100% - 40px);
-	width: calc(100% - 40px);
+	width: 100%;
+	max-width: 860px;
 	height: 100%;
 	margin: auto;
 
@@ -43,68 +45,32 @@
 	max-height: 230px;
 	overflow: hidden; // Never allow scroll or overflow
 
-	// Wide screens: Limit width to prevent very long text lines
-	// Reduces eye movement required to follow captions
-	@media (min-width: 1400px) {
-		max-width: 900px;
-		padding: 20px 60px;
-	}
-
-	@media (min-width: 1800px) {
-		max-width: 1000px;
-		padding: 20px 100px;
-	}
-
 	@include design-tokens.ov-tablet-down {
-		max-width: calc(100% - 40px);
 		padding: 15px;
 	}
 
 	@include design-tokens.ov-mobile-down {
 		padding: 10px;
 	}
-
-	// When only one caption, it should fill available space and center
-	&.single-caption {
-		justify-content: center;
-
-		.caption-item {
-			flex: 1;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-		}
-	}
 }
 
 .caption-item {
 	pointer-events: auto;
-	display: inline-block;
-	text-align: center;
+	text-align: left;
 	max-width: 100%;
 	padding: 0;
 	font-family: var(--ov-meet-font-family);
-	transition:
-		opacity 200ms ease-in-out,
-		transform 200ms ease-in-out;
-
-	&.caption-entering {
-		opacity: 0;
-		transform: translateY(10px);
-	}
-
-	&.caption-active {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	&.caption-leaving {
-		opacity: 0;
-		transform: translateY(-10px);
-	}
+	animation: caption-enter 200ms ease-in-out;
 
 	&.caption-interim .caption-text {
 		opacity: 0.85;
+	}
+}
+
+@keyframes caption-enter {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
 	}
 }
 
@@ -192,11 +158,6 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.caption-item {
-		transition: opacity 50ms ease-in-out;
-
-		&.caption-entering,
-		&.caption-leaving {
-			transform: none;
-		}
+		animation: none;
 	}
 }

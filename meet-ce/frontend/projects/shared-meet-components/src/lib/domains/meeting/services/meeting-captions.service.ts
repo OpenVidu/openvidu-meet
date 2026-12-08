@@ -52,10 +52,10 @@ export class MeetingCaptionsService {
 	readonly areCaptionsEnabledByUser = this._areCaptionsEnabledByUser.asReadonly();
 
 	// Map to track expiration timeouts
-	private expirationTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+	private readonly expirationTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
-	// Map to track interim captions by participant and track
-	private interimCaptionMap = new Map<string, string>(); // key: `${participantIdentity}-${trackId}`
+	// Caption still being transcribed, by speech segment
+	private readonly openCaptionIds = new Map<string, string>();
 
 	constructor() {
 		this.logger = this.loggerService.get('OpenVidu Meet - MeetingCaptionsService');
@@ -87,7 +87,9 @@ export class MeetingCaptionsService {
 	 * This is called when the user activates captions.
 	 */
 	async enable(): Promise<void> {
-		if (!this.room) {
+		const room = this.room;
+
+		if (!room) {
 			this.logger.e('Cannot enable captions: room is not initialized');
 			return;
 		}
@@ -98,10 +100,12 @@ export class MeetingCaptionsService {
 		}
 
 		try {
-			// Register the LiveKit transcription handler
 			const agent = await this.aiAssistantService.createLiveCaptionsAssistant();
+
+			if (room !== this.room || this._areCaptionsEnabledByUser()) return;
+
 			this._captionsAgentId.set(agent.id);
-			this.room.registerTextStreamHandler('lk.transcription', this.handleTranscription.bind(this));
+			room.registerTextStreamHandler('lk.transcription', this.handleTranscription.bind(this));
 			this._areCaptionsEnabledByUser.set(true);
 			this.logger.d('Captions enabled');
 		} catch (error) {
@@ -119,15 +123,13 @@ export class MeetingCaptionsService {
 			return;
 		}
 
+		const agentId = this._captionsAgentId();
+		this.clearAllCaptions();
+		this._areCaptionsEnabledByUser.set(false);
+		this._captionsAgentId.set(null);
+		this.room?.unregisterTextStreamHandler('lk.transcription');
+
 		try {
-			const agentId = this._captionsAgentId();
-
-			// Clear all active captions and unregister handler immediately so the UI
-			// reflects the disabled state before the async server call completes.
-			this.clearAllCaptions();
-			this._areCaptionsEnabledByUser.set(false);
-			this.room?.unregisterTextStreamHandler('lk.transcription');
-
 			if (agentId) {
 				await this.aiAssistantService.cancelAssistant(agentId);
 			}
@@ -145,6 +147,7 @@ export class MeetingCaptionsService {
 		this.clearAllCaptions();
 		this.room = null;
 		this._areCaptionsEnabledByUser.set(false);
+		this._captionsAgentId.set(null);
 		this.logger.d('Meeting Captions service destroyed');
 	}
 
@@ -155,7 +158,7 @@ export class MeetingCaptionsService {
 		// Clear all expiration timers
 		this.expirationTimeouts.forEach((timeout) => clearTimeout(timeout));
 		this.expirationTimeouts.clear();
-		this.interimCaptionMap.clear();
+		this.openCaptionIds.clear();
 
 		// Clear captions
 		this._captions.set([]);
@@ -163,9 +166,8 @@ export class MeetingCaptionsService {
 	}
 
 	/**
-	 * Handles incoming transcription data.
-	 *
-	 * @param data Transcription data from LiveKit
+	 * Handles incoming transcription data. Interim and final texts of the same speech segment
+	 * share one caption, which is updated in place until its final text arrives.
 	 */
 	private async handleTranscription(
 		reader: TextStreamReader,
@@ -173,191 +175,70 @@ export class MeetingCaptionsService {
 	): Promise<void> {
 		try {
 			const text = await reader.readAll();
-			const isFinal = reader.info.attributes?.['lk.transcription_final'] === 'true';
-			const trackId = reader.info.attributes?.['lk.transcribed_track_id'] || '';
 
-			if (!text || text.trim() === '') {
-				return;
-			}
+			if (!this._areCaptionsEnabledByUser() || !text.trim()) return;
 
-			// Get full participant model from ParticipantService
-			const participant = this.participantService.getParticipantByIdentity(
-				participantIdentity
-			) as ParticipantModel;
+			const attributes = reader.info.attributes ?? {};
+			const isFinal = attributes['lk.transcription_final'] === 'true';
+
+			if (!isFinal && !this.config.showInterimTranscriptions) return;
+
+			const participant = this.participantService.getParticipantByIdentity(participantIdentity) as
+				| ParticipantModel
+				| undefined;
 
 			if (!participant) {
-				this.logger.e(`Participant with identity ${participantIdentity} not found for transcription`);
+				this.logger.w(`Participant with identity ${participantIdentity} not found for transcription`);
 				return;
 			}
 
-			// Generate a unique key for this participant's track
-			const key = `${participantIdentity}-${trackId}`;
-
-			if (isFinal) {
-				// Handle final transcription
-				this.handleFinalTranscription(key, participant, text, trackId);
-			} else {
-				// Handle interim transcription (if enabled)
-				if (this.config.showInterimTranscriptions) {
-					this.handleInterimTranscription(key, participant, text, trackId);
-				}
-			}
+			const trackId = attributes['lk.transcribed_track_id'] ?? '';
+			const segmentKey = `${participantIdentity}-${attributes['lk.segment_id'] ?? trackId}`;
+			this.showTranscription(segmentKey, participant, text, trackId, isFinal);
 		} catch (error) {
 			this.logger.e('Error reading transcription stream:', error);
 		}
 	}
 
-	/**
-	 * Handles final transcription by creating or updating a caption.
-	 *
-	 * @param key Unique key for the participant's track
-	 * @param participantIdentity Participant identity
-	 * @param participantName Participant display name
-	 * @param text Transcribed text
-	 * @param trackId Track ID being transcribed
-	 */
-	private handleFinalTranscription(
-		key: string,
-		participant: ParticipantModel,
-		text: string,
-		trackId: string
-	): void {
-		const currentCaptions = this._captions();
-
-		const displayName = participant?.name || participant?.identity;
-
-		// Check if there's an interim caption for this key
-		const interimCaptionId = this.interimCaptionMap.get(key);
-
-		if (interimCaptionId) {
-			// Update existing interim caption to final
-			const updatedCaptions = currentCaptions.map((caption) => {
-				if (caption.id === interimCaptionId) {
-					// Clear old expiration timer
-					this.clearExpirationTimer(caption.id);
-
-					// Return updated caption
-					return {
-						...caption,
-						text,
-						isFinal: true,
-						timestamp: Date.now(),
-						participantName: participant.name || participant.identity,
-						participantColor: participant.colorProfile
-					};
-				}
-
-				return caption;
-			});
-
-			this._captions.set(updatedCaptions);
-
-			// Set new expiration timer
-			this.setExpirationTimer(interimCaptionId, this.config.finalCaptionDuration);
-
-			// Remove from interim map
-			this.interimCaptionMap.delete(key);
-		} else {
-			// Create new final caption
-			this.addNewCaption(participant, text, trackId, true);
-		}
-
-		this.logger.d(`Final transcription for ${displayName}: "${text}"`);
-	}
-
-	/**
-	 * Handles interim transcription by creating or updating a caption.
-	 *
-	 * @param key Unique key for the participant's track
-	 * @param participantIdentity Participant identity
-	 * @param participantName Participant display name
-	 * @param text Transcribed text
-	 * @param trackId Track ID being transcribed
-	 */
-	private handleInterimTranscription(
-		key: string,
-		participant: ParticipantModel,
-		text: string,
-		trackId: string
-	): void {
-		const currentCaptions = this._captions();
-		const participantName = participant.name || participant.identity;
-
-		// Check if there's already an interim caption for this key
-		const existingInterimId = this.interimCaptionMap.get(key);
-
-		if (existingInterimId) {
-			// Update existing interim caption
-			const updatedCaptions = currentCaptions.map((caption) => {
-				if (caption.id === existingInterimId) {
-					// Clear old expiration timer
-					this.clearExpirationTimer(caption.id);
-
-					// Return updated caption
-					return {
-						...caption,
-						text,
-						timestamp: Date.now(),
-						participantName: participant.name || participant.identity,
-						participantColor: participant.colorProfile
-					};
-				}
-
-				return caption;
-			});
-
-			this._captions.set(updatedCaptions);
-
-			// Reset expiration timer
-			this.setExpirationTimer(existingInterimId, this.config.interimCaptionDuration);
-		} else {
-			// Create new interim caption
-			const captionId = this.addNewCaption(participant, text, trackId, false);
-
-			// Track this interim caption
-			this.interimCaptionMap.set(key, captionId);
-		}
-
-		this.logger.d(`Interim transcription for ${participantName}: "${text}"`);
-	}
-
-	/**
-	 * Adds a new caption to the list.
-	 *
-	 * @param participantIdentity Participant identity
-	 * @param participantName Participant display name
-	 * @param text Transcribed text
-	 * @param trackId Track ID being transcribed
-	 * @param isFinal Whether this is a final transcription
-	 * @returns The ID of the created caption
-	 */
-	private addNewCaption(
+	private showTranscription(
+		segmentKey: string,
 		participant: ParticipantModel,
 		text: string,
 		trackId: string,
 		isFinal: boolean
-	): string {
-		const caption: Caption = {
-			id: this.generateCaptionId(),
-			participantIdentity: participant.identity,
+	): void {
+		const update = {
 			participantName: participant.name || participant.identity,
 			participantColor: participant.colorProfile,
 			text,
 			isFinal,
-			trackId,
 			timestamp: Date.now()
 		};
+		let captionId = this.openCaptionIds.get(segmentKey);
 
-		this._captions.update((captions) => [...captions, caption]);
-		this._captions()
-			.slice(0, -this.config.maxVisibleCaptions)
-			.forEach(({ id }) => this.removeCaption(id));
+		if (captionId) {
+			this._captions.update((captions) =>
+				captions.map((caption) => (caption.id === captionId ? { ...caption, ...update } : caption))
+			);
+		} else {
+			captionId = this.generateCaptionId();
+			const captions = [
+				...this._captions(),
+				{ id: captionId, participantIdentity: participant.identity, trackId, ...update }
+			];
+			const overflow = Math.max(0, captions.length - this.config.maxVisibleCaptions);
+			captions.slice(0, overflow).forEach(({ id }) => this.forgetCaption(id));
+			this._captions.set(captions.slice(overflow));
+		}
 
-		// Set expiration timer
+		if (isFinal) {
+			this.openCaptionIds.delete(segmentKey);
+		} else {
+			this.openCaptionIds.set(segmentKey, captionId);
+		}
+
 		const duration = isFinal ? this.config.finalCaptionDuration : this.config.interimCaptionDuration;
-		this.setExpirationTimer(caption.id, duration);
-
-		return caption.id;
+		this.setExpirationTimer(captionId, duration);
 	}
 
 	/**
@@ -392,28 +273,20 @@ export class MeetingCaptionsService {
 		}
 	}
 
-	/**
-	 * Removes a caption from the list.
-	 *
-	 * @param captionId Caption ID to remove
-	 */
 	private removeCaption(captionId: string): void {
+		this.forgetCaption(captionId);
+		this._captions.update((captions) => captions.filter((caption) => caption.id !== captionId));
+	}
+
+	private forgetCaption(captionId: string): void {
 		this.clearExpirationTimer(captionId);
 
-		const currentCaptions = this._captions();
-		const updatedCaptions = currentCaptions.filter((caption) => caption.id !== captionId);
-
-		this._captions.set(updatedCaptions);
-
-		// Clean up interim map if necessary
-		for (const [key, id] of this.interimCaptionMap.entries()) {
+		for (const [segmentKey, id] of this.openCaptionIds) {
 			if (id === captionId) {
-				this.interimCaptionMap.delete(key);
+				this.openCaptionIds.delete(segmentKey);
 				break;
 			}
 		}
-
-		this.logger.d(`Caption ${captionId} removed`);
 	}
 
 	/**

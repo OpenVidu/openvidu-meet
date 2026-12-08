@@ -167,11 +167,11 @@ test.describe('Captions E2E Tests', () => {
 		agents.push(agent);
 		await enableCaptions(page);
 
-		await agent.transcribe('the quick', { final: false });
+		await agent.transcribe('the quick', { final: false, segmentId: 'SG_1' });
 		await expect(page.locator(`${CAPTION}.caption-interim`)).toContainText('the quick');
 
-		await agent.transcribe('the quick brown', { final: false });
-		await agent.transcribe('the quick brown fox');
+		await agent.transcribe('the quick brown', { final: false, segmentId: 'SG_1' });
+		await agent.transcribe('the quick brown fox', { segmentId: 'SG_1' });
 
 		await expect(page.locator(`${CAPTION}.caption-final`)).toContainText('the quick brown fox');
 		await expect(page.locator(CAPTION)).toHaveCount(1);

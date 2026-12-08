@@ -1,16 +1,17 @@
 <div class="captions-container">
-	<div class="captions-wrapper" [class.single-caption]="captions().length === 1">
+	<div class="captions-wrapper">
 		@for (caption of captions(); track caption.id) {
 			<div
-				[class]="getCaptionClasses(caption)"
+				class="caption-item"
+				[class.caption-final]="caption.isFinal"
+				[class.caption-interim]="!caption.isFinal"
 				[attr.data-caption-id]="caption.id"
 				role="region"
 				aria-live="polite"
 				[attr.aria-label]="('CAPTIONS.ARIA_FROM' | translate) + caption.participantName"
 			>
-				<!-- Scrollable container for caption text -->
 				<div class="caption-text-container" #captionTextContainer>
-					<div class="caption-text" [class.caption-text-interim]="!caption.isFinal">
+					<div class="caption-text">
 						<span class="caption-speaker" [style.color]="caption.participantColor">
 							{{ caption.participantName }}:
 						</span>

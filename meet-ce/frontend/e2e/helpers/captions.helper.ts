@@ -108,7 +108,7 @@ type SpeechAgentWindow = Window & {
 
 export interface SpeechAgent {
 	/** Sends a transcription the way the speech processing agent does, on the `lk.transcription` topic. */
-	transcribe(text: string, options?: { final?: boolean; trackId?: string }): Promise<void>;
+	transcribe(text: string, options?: { final?: boolean; trackId?: string; segmentId?: string }): Promise<void>;
 	leave(): Promise<void>;
 }
 
@@ -143,7 +143,7 @@ export const joinSpeechAgent = async (
 	}
 
 	return {
-		transcribe: (text, { final = true, trackId = 'TR_speech' } = {}) =>
+		transcribe: (text, { final = true, trackId = 'TR_speech', segmentId } = {}) =>
 			page.evaluate(
 				async ({ text, attributes }) => {
 					await (window as unknown as SpeechAgentWindow).speechAgentRoom.localParticipant.sendText(text, {
@@ -151,7 +151,14 @@ export const joinSpeechAgent = async (
 						attributes
 					});
 				},
-				{ text, attributes: { 'lk.transcription_final': String(final), 'lk.transcribed_track_id': trackId } }
+				{
+					text,
+					attributes: {
+						'lk.transcription_final': String(final),
+						'lk.transcribed_track_id': trackId,
+						...(segmentId && { 'lk.segment_id': segmentId })
+					}
+				}
 			),
 		leave: async () => {
 			await page.evaluate(() => (window as unknown as SpeechAgentWindow).speechAgentRoom.disconnect());

@@ -373,6 +373,15 @@ export class RedisService extends EventEmitter {
 		}
 	}
 
+	async isSetMember(key: string, member: string): Promise<boolean> {
+		try {
+			return (await this.client.sismember(key, member)) === 1;
+		} catch (error) {
+			this.logger.error(`Error checking set membership in Redis for key '${key}'`, error);
+			throw error;
+		}
+	}
+
 	/** Reads one field of a Redis hash, `null` when the hash has no such field. */
 	async getHashField(key: string, field: string): Promise<string | null> {
 		try {
