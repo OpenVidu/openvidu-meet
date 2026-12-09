@@ -15,7 +15,7 @@ export interface PermissionItem {
 export interface PermissionGroup {
 	/** i18n key — resolve with the `translate` pipe at render. */
 	label: string;
-	icon: string;
+	icon: RoomMembersMaterialSymbol;
 	permissions: PermissionItem[];
 }
 

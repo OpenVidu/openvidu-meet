@@ -250,6 +250,9 @@
 		"CAMERA_UNAVAILABLE": "Your camera could not be started. Another application may be using it.",
 		"MICROPHONE_UNAVAILABLE": "Your microphone could not be started. Another application may be using it.",
 		"DEVICES_UNAVAILABLE": "Your camera and microphone could not be started. Another application may be using them.",
+		"CAMERA_NOT_SENT": "Your camera could not be sent to the meeting",
+		"MICROPHONE_NOT_SENT": "Your microphone could not be sent to the meeting",
+		"DEVICES_NOT_SENT": "Your camera and microphone could not be sent to the meeting",
 		"E2EE_ERROR_TITLE": "Encryption key error",
 		"E2EE_ERROR_CONTENT": "This participant is using a different encryption key. Video cannot be displayed.",
 		"GENERIC": "An unexpected error occurred. Please try again."

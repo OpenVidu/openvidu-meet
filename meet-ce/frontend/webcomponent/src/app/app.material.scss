@@ -20,42 +20,11 @@
 // unlike global styles (styles.scss → styles.css) which are a separate file
 // that esbuild does NOT include in the webcomponent bundle.
 
-// ── Material icon font classes ────────────────────────────────────────────
+// ── Material Symbols font classes ─────────────────────────────────────────
 // Google Fonts loads the @font-face declarations into document.head.
 // @font-face rules ARE inherited by shadow roots (per spec), so the font
 // files load correctly.  However, the CSS class selectors that set
-// font-family (.material-icons, .material-symbols-outlined) come from
-// Google's stylesheet in document.head and do NOT penetrate Shadow DOM.
-// We must redefine them here so mat-icon renders correctly.
-
-.material-icons {
-	font-family: 'Material Icons';
-	font-weight: normal;
-	font-style: normal;
-	font-size: 24px;
-	line-height: 1;
-	letter-spacing: normal;
-	text-transform: none;
-	display: inline-block;
-	white-space: nowrap;
-	word-wrap: normal;
-	direction: ltr;
-	-webkit-font-feature-settings: 'liga';
-	font-feature-settings: 'liga';
-	-webkit-font-smoothing: antialiased;
-}
-
-.material-symbols-outlined {
-	font-family: 'Material Symbols Outlined';
-	font-weight: normal;
-	font-style: normal;
-	font-size: 24px;
-	line-height: 1;
-	letter-spacing: normal;
-	text-transform: none;
-	display: inline-block;
-	white-space: nowrap;
-	word-wrap: normal;
-	direction: ltr;
-	-webkit-font-smoothing: antialiased;
-}
+// font-family (.material-symbols-outlined) come from Google's stylesheet in
+// document.head and do NOT penetrate Shadow DOM.  We must redefine them here
+// so mat-icon renders correctly.
+@include meta.load-css('_material-symbols.scss');

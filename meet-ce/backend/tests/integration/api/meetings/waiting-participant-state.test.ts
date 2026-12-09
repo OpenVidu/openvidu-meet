@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { MeetParticipantType, MeetRoomMemberRole, MeetWaitingParticipantStatus } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
+import ms from 'ms';
 import { INTERNAL_CONFIG, setInternalConfig } from '../../../../src/config/internal-config.js';
 import type {
 	StoredWaitingParticipant,
@@ -41,6 +42,21 @@ class TestWaitingParticipantState extends WaitingParticipantStateService {
 			"return redis.call('ZINCRBY', KEYS[1], ARGV[1], ARGV[2])",
 			[this.seenKey],
 			[-byMs, `${roomId}:${waitId}`]
+		);
+	}
+
+	/** Leaves the sweep as its first pass leaves it: a last pass and no gap. */
+	async restartSweep(): Promise<void> {
+		await this.redis.delete([`${this.prefix}_sweep`]);
+		await this.sweep();
+	}
+
+	/** Makes the last pass of the sweep older, as the time between two intervals does. */
+	async ageSweep(byMs: number): Promise<void> {
+		await this.redis.runScript(
+			"return redis.call('HINCRBY', KEYS[1], 'lastRun', ARGV[1])",
+			[`${this.prefix}_sweep`],
+			[-byMs]
 		);
 	}
 
@@ -245,6 +261,23 @@ describe('Waiting participant state in Redis', () => {
 
 			expect(results.filter((result) => 'decided' in result)).toHaveLength(1);
 			expect(results.filter((result) => 'notWaiting' in result)).toHaveLength(1);
+		});
+
+		it('rejects at once each named participant who waits, and answers the names that do not wait', async () => {
+			const ana = await knock('ana');
+			await knock('ben');
+			await knock('zoe');
+			await state.decide(roomId, 'admit', 'zoe', null);
+
+			const { decided, notWaiting } = await state.rejectEach(roomId, ['ana', 'zoe', 'eva', 'ben']);
+
+			expect(decided.map(({ participantIdentity }) => participantIdentity).sort()).toEqual(['ana', 'ben']);
+			expect(notWaiting.sort()).toEqual(['eva', 'zoe']);
+			expect(await waitingOf()).toEqual([]);
+			expect(await state.findWait(ana.waitId)).toMatchObject({
+				status: MeetWaitingParticipantStatus.REJECTED,
+				ended: true
+			});
 		});
 
 		it('rejects one participant, ending their wait, and refuses to reject an admitted one', async () => {
@@ -464,28 +497,54 @@ describe('Waiting participant state in Redis', () => {
 	});
 
 	describe('sweep', () => {
+		const interval = ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_INTERVAL);
+
+		beforeEach(() => state.restartSweep());
+
+		const sweepNextInterval = async () => {
+			await state.ageSweep(interval);
+			return (await state.sweep())!;
+		};
+
 		it('records each pass and finds the waits of this prefix unseen for a minute', async () => {
 			const ana = await knock('ana');
 			const ben = await knock('ben');
 			await state.presence(ana.waitId);
 			await state.age(roomId, ben.waitId, 16_000);
 
-			const first = await state.sweep();
-			const second = await state.sweep();
+			const first = await sweepNextInterval();
+			const second = await sweepNextInterval();
 
 			expect(first.due.filter((wait) => wait.roomId === roomId)).toEqual([{ roomId, waitId: ben.waitId }]);
-			expect(second.lastRun).toBe(first.now);
+			expect(second.lastRun).toBe(first.now - interval);
 			expect(second.gapAt).toBeUndefined();
 
-			await state.recordSweepGap(second.now);
+			await state.ageSweep(ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_SWEEP_MAX_GAP) + 1);
+			const afterGap = (await state.sweep())!;
 
-			expect((await state.sweep()).gapAt).toBe(second.now);
+			expect(afterGap.gapAt).toBe(afterGap.now);
+			expect((await sweepNextInterval()).gapAt).toBe(afterGap.now);
 			await state.end(roomId, MeetWaitingParticipantStatus.EXPIRED, {
 				waitIds: [ben.waitId],
 				includeUsed: true,
 				unseenFor: 60_000
 			});
 			expect(await waitingOf()).toEqual(['ana']);
+		});
+
+		it('counts one pass per interval: a pass that follows another one closely answers nothing and records nothing', async () => {
+			const first = await sweepNextInterval();
+			const concurrent = await state.sweep();
+			const next = await sweepNextInterval();
+
+			expect(concurrent).toBeNull();
+			expect(next.lastRun).toBe(first.now - interval);
+		});
+
+		it('counts a pass recorded in the future of the Redis clock', async () => {
+			await state.ageSweep(-ms('1h'));
+
+			expect(await state.sweep()).not.toBeNull();
 		});
 	});
 

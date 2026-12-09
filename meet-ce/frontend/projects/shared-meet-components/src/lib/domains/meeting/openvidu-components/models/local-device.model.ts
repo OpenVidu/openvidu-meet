@@ -71,12 +71,17 @@ export class LocalDevice<T extends LocalTrack = LocalTrack> {
 		follow();
 	}
 
-	/** Stops the capture and forgets the track; the device is back to what a new entry starts with. */
-	release(): void {
+	/** Stops the capture and forgets the track, keeping that an acquisition ran: the device now reads off. */
+	drop(): void {
 		const track = this._track();
 		track?.stop();
 		track?.detach();
 		this.forget();
+	}
+
+	/** Drops the track; the device is back to what a new entry starts with. */
+	release(): void {
+		this.drop();
 		this._acquired.set(false);
 		this._wanted.set(true);
 	}

@@ -31,6 +31,27 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 #### Integration
 
 - **Cross-origin access:** The server exposes `Content-Disposition` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
+- **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before the participant's camera and microphone are sent, and a device that cannot be sent is reported with `origin` `system`.
+
+#### UI
+
+- **Live captions:** Captions roll up in a band sized for three lines instead of a fixed 250 px, left-aligned so text already shown keeps its place as words arrive; the sentences a participant says in a row share one caption under their name, and the band clears after 5 seconds without speech.
+- **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
+
+#### UI
+
+- **Load time:** Meet downloads only the icons it shows instead of the whole Material Icons font, about 110 KB less on a first visit.
+
+### Fixed
+
+#### Integration
+
+- **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own.
+- **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
+
+#### UI
+
+- **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; the final text of a sentence no longer overwrites the next one and nothing shows once captions are off.
 
 #### UI
 

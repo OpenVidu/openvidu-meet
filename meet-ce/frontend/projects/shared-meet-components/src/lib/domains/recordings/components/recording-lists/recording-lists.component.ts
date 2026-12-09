@@ -38,6 +38,7 @@ import {
 	RecordingTableFilter
 } from '../../models/recording-list.model';
 import { RecordingUiUtils } from '../../utils/ui';
+import { RecordingsMaterialSymbol } from '../../icons/recordings-material-symbols';
 
 /**
  * Reusable component for displaying a list of recordings with filtering, selection, and bulk operations.
@@ -153,7 +154,7 @@ export class RecordingListsComponent implements OnInit {
 	// Whether the inline filter panel is expanded
 	showFilterPanel = signal(false);
 
-	nameMatchModeOptions = [
+	nameMatchModeOptions: { value: TextMatchMode; label: string; icon: RecordingsMaterialSymbol }[] = [
 		{
 			value: TextMatchMode.PREFIX,
 			label: this.translateService.translate('RECORDINGS.LIST.MATCH_MODE_STARTS_WITH'),

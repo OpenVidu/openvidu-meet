@@ -146,12 +146,7 @@ export class MeetingComponent implements OnInit, OnDestroy {
 		this.meetingStateService.setLkRoom(lkRoom);
 
 		// Initialize captions service
-		this.captionsService.initialize(lkRoom, {
-			maxVisibleCaptions: 3,
-			finalCaptionDuration: 5000,
-			interimCaptionDuration: 3000,
-			showInterimTranscriptions: true
-		});
+		this.captionsService.initialize(lkRoom);
 
 		// Setup LK room event listeners
 		this.eventHandlerService.setupRoomListeners(lkRoom);

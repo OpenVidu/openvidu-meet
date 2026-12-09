@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MeetingThemeMode } from '../../../models/theme.model';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { MeetingThemeService } from '../../../services/theme/meeting-theme.service';
+import { MeetingMaterialSymbol } from '../../../../icons/meeting-material-symbols';
 
 @Component({
 	selector: 'ov-theme-selector',
@@ -28,7 +29,7 @@ import { MeetingThemeService } from '../../../services/theme/meeting-theme.servi
 export class ThemeSelectorComponent {
 	private readonly themeService = inject(MeetingThemeService);
 
-	protected readonly themes = [
+	protected readonly themes: { mode: MeetingThemeMode; icon: MeetingMaterialSymbol; labelKey: string }[] = [
 		{ mode: MeetingThemeMode.Light, icon: 'light_mode', labelKey: 'PANEL.SETTINGS.THEME_LIGHT' },
 		{ mode: MeetingThemeMode.Dark, icon: 'dark_mode', labelKey: 'PANEL.SETTINGS.THEME_DARK' }
 	];

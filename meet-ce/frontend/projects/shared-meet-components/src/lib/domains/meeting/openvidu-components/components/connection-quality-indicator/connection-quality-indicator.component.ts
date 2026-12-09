@@ -4,6 +4,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ParticipantModel } from '../../models/participant.model';
 import { ConnectionQuality } from '../../services/livekit';
 import { MeetingTranslateService } from '../../services/translate/meeting-translate.service';
+import { MeetingMaterialSymbol } from '../../../icons/meeting-material-symbols';
 
 @Component({
 	selector: 'ov-connection-quality-indicator',
@@ -41,7 +42,7 @@ export class ConnectionQualityIndicatorComponent implements OnDestroy {
 		return `${label}: ${value}`;
 	});
 
-	readonly icon = computed(() => {
+	readonly icon = computed((): MeetingMaterialSymbol => {
 		switch (this.connectionQuality()) {
 			case ConnectionQuality.Excellent:
 				return 'signal_wifi_4_bar';

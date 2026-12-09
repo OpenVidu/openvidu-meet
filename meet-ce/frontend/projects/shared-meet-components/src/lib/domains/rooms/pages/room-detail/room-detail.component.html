@@ -44,11 +44,11 @@
 
 						@if (RoomUiUtils.hasMeetingEndAction(room()!)) {
 							<mat-icon
-								class="meeting-end-info-icon"
+								class="meeting-end-info-icon material-symbols-outlined"
 								[class]="RoomUiUtils.getMeetingEndActionClass(room()!)"
 								[matTooltip]="RoomUiUtils.getMeetingEndActionTooltip(room()!) | translate"
 							>
-								info_outline
+								info
 							</mat-icon>
 						}
 					</div>

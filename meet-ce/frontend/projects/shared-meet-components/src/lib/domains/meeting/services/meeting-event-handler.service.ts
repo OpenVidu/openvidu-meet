@@ -160,6 +160,16 @@ export class MeetingEventHandlerService {
 		this.chatService.newMessage$
 			.pipe(takeUntilDestroyed())
 			.subscribe((message) => void this.emitChatMessageReceived(message));
+
+		this.localMedia.notSent$.pipe(takeUntilDestroyed()).subscribe((kinds) => {
+			if (kinds.includes(Track.Kind.Audio)) {
+				this.notifyMediaStatus(Track.Source.Microphone, false, false, MeetEventOrigin.SYSTEM);
+			}
+
+			if (kinds.includes(Track.Kind.Video)) {
+				this.notifyMediaStatus(Track.Source.Camera, false, false, MeetEventOrigin.SYSTEM);
+			}
+		});
 	}
 
 	// ============================================
@@ -503,7 +513,7 @@ export class MeetingEventHandlerService {
 
 	/** One hand is named, with the offer to lower it; several are the first one's name and how many more. */
 	private handNoticeOptions([first, ...others]: AnnouncedHand[]): NotificationOptions {
-		const notice = { kind: 'hand-raised', icon: 'front_hand', durationMs: HAND_NOTIFICATION_DURATION_MS };
+		const notice = { kind: 'hand-raised', icon: 'front_hand' as const, durationMs: HAND_NOTIFICATION_DURATION_MS };
 
 		if (others.length > 0) {
 			const params = { name: first.name, count: others.length };

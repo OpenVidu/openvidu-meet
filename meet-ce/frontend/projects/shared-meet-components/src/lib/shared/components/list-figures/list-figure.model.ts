@@ -1,3 +1,5 @@
+import type { MeetMaterialSymbol } from '../../icons/material-symbols';
+
 /** One key figure of a list page, shown as a tile (or a chip on a phone). */
 export interface ListFigure<TFilter> {
 	key: string;
@@ -6,7 +8,7 @@ export interface ListFigure<TFilter> {
 	/** CSS color of the figure's icon and bar. */
 	color: string;
 	/** Material icon name. */
-	icon: string;
+	icon: MeetMaterialSymbol;
 	/**
 	 * What selecting the figure applies to the list; `null` for the total, which clears the filter.
 	 * A figure without it only informs.

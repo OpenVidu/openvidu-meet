@@ -434,11 +434,11 @@ test.describe('Room Features E2E Tests', () => {
 		test('should keep the panel buttons in a wide toolbar laid out before its icon font arrives', async ({
 			page
 		}) => {
-			await page.route('https://fonts.googleapis.com/icon?family=Material+Icons', (route) =>
+			await page.route(/fonts\.googleapis\.com.*Material\+Symbols\+Outlined/, (route) =>
 				route.fulfill({
 					contentType: 'text/css',
 					body: `@font-face {
-						font-family: 'Material Icons';
+						font-family: 'Material Symbols Outlined';
 						src: local('DejaVu Sans'), local('Liberation Sans'), local('Arial');
 						size-adjust: 300%;
 					}`

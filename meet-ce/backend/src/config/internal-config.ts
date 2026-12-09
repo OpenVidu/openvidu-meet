@@ -72,6 +72,8 @@ export const INTERNAL_CONFIG = {
 	WAITING_PARTICIPANT_SWEEP_INTERVAL: (process.env.WAITING_PARTICIPANT_SWEEP_INTERVAL || '5s') as StringValue, // Interval of the sweep that expires the waits of WAITING_PARTICIPANT_UNSEEN_TIMEOUT
 	WAITING_PARTICIPANT_SWEEP_MAX_GAP: '15s' as StringValue, // A sweep run following a longer pause since the previous one (a Redis outage, a stalled replica) expires nobody
 	WAITING_PARTICIPANT_SWEEP_GAP_GRACE: '25s' as StringValue, // Nor do the runs within this long after such a pause: one ping cycle plus margin, so every connection has refreshed its presence
+	WAITING_PARTICIPANT_ROOM_READ_SHARED_FOR: '1s' as StringValue, // The waiting connections of a room that answer the same ping share one read of the room within this long
+	WAITING_PARTICIPANT_ROOM_READ_TIMEOUT: '5s' as StringValue, // A read of the room for the state of its waits that takes longer counts as failed: the waits go on and keep the room fields last sent
 
 	// Additional intervals
 	MIN_ROOM_AUTO_DELETE_DURATION: '1h' as StringValue, // Minimum duration before a room can be auto-deleted
@@ -87,7 +89,6 @@ export const INTERNAL_CONFIG = {
 	CHAT_SAVER_SHUTDOWN_TIMEOUT: '5s' as StringValue, // How long a stopping replica waits for its chat savers to leave before exiting
 
 	// Participant name reservation
-	PARTICIPANT_MAX_CONCURRENT_NAME_REQUESTS: 20, // Maximum number of request by the same name at the same time allowed
 	PARTICIPANT_NAME_RESERVATION_TTL: '12h' as StringValue, // Time-to-live for participant name reservations
 
 	MEETING_PRESENCE_TTL: '32d' as StringValue, // Time-to-live for user/room presence mappings used to kick users from meetings
@@ -131,6 +132,7 @@ export const INTERNAL_CONFIG = {
 	CONCURRENCY_BULK_UPDATE_PERMISSIONS: 20, // Concurrency limit for bulk updating room members' permissions
 	CONCURRENCY_BULK_CLEANUP_USER_RESOURCES: 20, // Concurrency limit for bulk cleanup of user resources
 	CONCURRENCY_WAITING_PARTICIPANT_SWEEP: 10, // Concurrency limit for the rooms whose waits one pass of the waiting participant sweep expires
+	CONCURRENCY_WAITING_PARTICIPANT_SIGNALS: 10, // Concurrency limit for the signals that tell the admitters in a meeting how each wait of one change went
 
 	ANALYTICS_EXPIRING_ROOMS_WINDOW: '7d' as StringValue, // How far ahead an auto-deletion date counts a room as expiring soon in the analytics
 

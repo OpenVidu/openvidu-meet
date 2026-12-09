@@ -32,6 +32,7 @@ import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-ro
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { UsersUiUtils } from '../../utils/ui';
+import { UsersMaterialSymbol } from '../../icons/users-material-symbols';
 
 export interface UserTableAction {
 	users: MeetUserDTO[];
@@ -170,7 +171,7 @@ export class UsersListsComponent implements OnInit {
 	// Whether the inline filter panel is expanded
 	showFilterPanel = signal(false);
 
-	nameMatchModeOptions = [
+	nameMatchModeOptions: { value: TextMatchMode; label: string; icon: UsersMaterialSymbol }[] = [
 		{ value: TextMatchMode.PREFIX, label: this.translateService.translate('USERS.LIST.MATCH_MODE_STARTS_WITH'), icon: 'first_page' },
 		{ value: TextMatchMode.PARTIAL, label: this.translateService.translate('USERS.LIST.MATCH_MODE_CONTAINS'), icon: 'more_horiz' },
 		{ value: TextMatchMode.EXACT, label: this.translateService.translate('USERS.LIST.MATCH_MODE_EXACT'), icon: 'format_quote' },

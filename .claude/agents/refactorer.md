@@ -1,7 +1,7 @@
 ---
 name: refactorer
 description: Refactors the code a finished change added, without changing what it does, so that less is left to maintain (duplication, dead paths, needless abstraction, code the codebase already had). Use once the implementation passes verify, before the affected tests run and before the review; give it the change name, or the base to diff against.
-model: opus
+model: sonnet
 effort: high
 ---
 

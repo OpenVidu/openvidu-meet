@@ -19,6 +19,7 @@ import { inject, injectable } from 'inversify';
 import ms from 'ms';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import { MeetParticipantHelper } from '../../helpers/participant.helper.js';
+import { runConcurrently } from '../../utils/concurrency.utils.js';
 import {
 	errorWaitingListFull,
 	errorNotEnoughPlaces,
@@ -28,7 +29,6 @@ import {
 import type {
 	WaitingBulkRejectResult,
 	WaitingDecision,
-	WaitingDecisionResult,
 	WaitingEndResult,
 	WaitingEntry,
 	WaitingKnockRequest,
@@ -82,6 +82,9 @@ const identitiesOf = (entries: WaitingEntry[]): string =>
  */
 @injectable()
 export class WaitingParticipantService {
+	/** Rooms whose list updated signal is on its way, and whether their list changed again meanwhile. */
+	protected readonly listSignalsInFlight = new Map<string, boolean>();
+
 	constructor(
 		@inject(RoomRepository) protected roomRepository: RoomRepository,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
@@ -273,31 +276,32 @@ export class WaitingParticipantService {
 	}
 
 	/**
-	 * Rejects each named participant on their own, so one who does not wait fails alone. Answers the
+	 * Rejects each named participant who waits, so one who does not wait fails alone. Answers the
 	 * participants rejected and those who failed.
 	 *
 	 * @throws The `404` room not found error
 	 */
 	async bulkReject(roomId: string, participantIdentities: string[]): Promise<WaitingBulkRejectResult> {
 		const room = await this.roomOf(roomId);
-		const result: WaitingBulkRejectResult = { rejected: [], failed: [] };
+		const decided = room.access.lock.enabled
+			? (await this.waitingParticipantStateService.rejectEach(roomId, participantIdentities)).decided
+			: [];
+		const rejected = new Set(decided.map(({ participantIdentity }) => participantIdentity));
 
-		for (const participantIdentity of participantIdentities) {
-			const decision = room.access.lock.enabled
-				? await this.runDecision(roomId, 'reject', participantIdentity, null)
-				: { notWaiting: participantIdentity };
-
-			if ('decided' in decision) {
-				result.rejected.push(participantIdentity);
-			} else {
-				const { message } = errorParticipantNotWaiting(participantIdentity, roomId);
-				result.failed.push({ participantIdentity, error: message });
-			}
+		if (decided.length > 0) {
+			this.tellDecision(roomId, decided, MeetWaitingParticipantStatus.REJECTED);
+			this.signalAdmitters(roomId);
 		}
 
-		if (result.rejected.length > 0) this.signalAdmitters(roomId);
-
-		return result;
+		return {
+			rejected: participantIdentities.filter((participantIdentity) => rejected.has(participantIdentity)),
+			failed: participantIdentities
+				.filter((participantIdentity) => !rejected.has(participantIdentity))
+				.map((participantIdentity) => ({
+					participantIdentity,
+					error: errorParticipantNotWaiting(participantIdentity, roomId).message
+				}))
+		};
 	}
 
 	/**
@@ -410,22 +414,6 @@ export class WaitingParticipantService {
 		}
 
 		const capacity = decision === 'admit' ? await this.capacityOf(roomId, room.config) : null;
-		const result = await this.runDecision(roomId, decision, participantIdentity, capacity);
-
-		if ('notWaiting' in result) throw errorParticipantNotWaiting(result.notWaiting, roomId);
-
-		if ('noPlaces' in result) throw errorNotEnoughPlaces(roomId);
-
-		if (result.decided.length > 0) this.signalAdmitters(roomId);
-	}
-
-	/** Runs one decision and tells the participants decided on, but not the admitters. */
-	protected async runDecision(
-		roomId: string,
-		decision: WaitingDecision,
-		participantIdentity: string | undefined,
-		capacity: number | null
-	): Promise<WaitingDecisionResult> {
 		const result = await this.waitingParticipantStateService.decide(
 			roomId,
 			decision,
@@ -433,14 +421,24 @@ export class WaitingParticipantService {
 			capacity
 		);
 
-		if ('decided' in result && result.decided.length > 0) {
-			const status =
-				decision === 'admit' ? MeetWaitingParticipantStatus.ADMITTED : MeetWaitingParticipantStatus.REJECTED;
-			this.logger.verbose(`Participants ${status} in room '${roomId}': ${identitiesOf(result.decided)}`);
-			this.tell(roomId, result.decided, status, MeetEventOrigin.MODERATOR);
-		}
+		if ('notWaiting' in result) throw errorParticipantNotWaiting(result.notWaiting, roomId);
 
-		return result;
+		if ('noPlaces' in result) throw errorNotEnoughPlaces(roomId);
+
+		if (result.decided.length > 0) {
+			this.tellDecision(
+				roomId,
+				result.decided,
+				decision === 'admit' ? MeetWaitingParticipantStatus.ADMITTED : MeetWaitingParticipantStatus.REJECTED
+			);
+			this.signalAdmitters(roomId);
+		}
+	}
+
+	/** Tells the participants a moderator decided on, but not the admitters. */
+	protected tellDecision(roomId: string, decided: WaitingEntry[], status: MeetWaitingParticipantStatus): void {
+		this.logger.verbose(`Participants ${status} in room '${roomId}': ${identitiesOf(decided)}`);
+		this.tell(roomId, decided, status, MeetEventOrigin.MODERATOR);
 	}
 
 	protected afterEnd(
@@ -506,9 +504,11 @@ export class WaitingParticipantService {
 
 			if (admitters.length === 0) return;
 
-			for (const change of changes) {
-				await this.frontendEventService.sendWaitingParticipantStatusChangedSignal(admitters, change);
-			}
+			await runConcurrently(
+				changes,
+				(change) => this.frontendEventService.sendWaitingParticipantStatusChangedSignal(admitters, change),
+				{ concurrency: INTERNAL_CONFIG.CONCURRENCY_WAITING_PARTICIPANT_SIGNALS }
+			);
 		} catch (error) {
 			this.logger.warn(`Could not tell the admitters of room '${roomId}' how its waits changed`, error);
 		}
@@ -522,8 +522,23 @@ export class WaitingParticipantService {
 			);
 	}
 
+	/**
+	 * The signal names nobody, so the changes made while one is on its way are told by one more sent after it,
+	 * which every admitter reads after the last of them.
+	 */
 	protected signalAdmitters(roomId: string): void {
-		void this.frontendEventService.sendWaitingParticipantListUpdatedSignal(roomId);
+		if (this.listSignalsInFlight.has(roomId)) {
+			this.listSignalsInFlight.set(roomId, true);
+			return;
+		}
+
+		this.listSignalsInFlight.set(roomId, false);
+		void this.frontendEventService.sendWaitingParticipantListUpdatedSignal(roomId).finally(() => {
+			const changedMeanwhile = this.listSignalsInFlight.get(roomId);
+			this.listSignalsInFlight.delete(roomId);
+
+			if (changedMeanwhile) this.signalAdmitters(roomId);
+		});
 	}
 
 	protected async roomOf(roomId: string): Promise<Pick<MeetRoom, 'access' | 'config'>> {

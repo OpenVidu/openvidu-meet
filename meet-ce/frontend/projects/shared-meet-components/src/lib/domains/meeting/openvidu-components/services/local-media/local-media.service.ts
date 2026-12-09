@@ -1,4 +1,5 @@
 import { inject, Service } from '@angular/core';
+import { Subject } from 'rxjs';
 import { acquireDevice, switchDevice } from '../../models/device-acquisition.model';
 import { isCapturing, LocalDevice } from '../../models/local-device.model';
 import { cameraCaptureOptions, microphoneCaptureOptions } from '../../models/media-capture.model';
@@ -13,6 +14,7 @@ import type {
 } from '../livekit';
 import { AudioPresets, MediaDeviceFailure, Track } from '../livekit';
 import { LivekitSdkService } from '../livekit/livekit-sdk.service';
+import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { VideoTrackProcessorService } from '../track-processor/video-track-processor.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { NotificationService } from '../../../../../shared/services/notification.service';
@@ -43,6 +45,7 @@ export class LocalMediaService {
 	private readonly deviceService = inject(DeviceService);
 	private readonly livekitSdkService = inject(LivekitSdkService);
 	private readonly videoTrackProcessorService = inject(VideoTrackProcessorService);
+	private readonly meetingLiveKitService = inject(MeetingLiveKitService);
 	private readonly notificationService = inject(NotificationService);
 	private readonly log = inject(LoggerService).get('LocalMediaService');
 
@@ -56,6 +59,10 @@ export class LocalMediaService {
 	private queue: Promise<unknown> = Promise.resolve();
 	/** Each request the browser has not answered yet, given up by calling it. */
 	private readonly unansweredRequests = new Set<() => void>();
+	private readonly notSent = new Subject<Track.Kind[]>();
+
+	/** The kinds of the devices that could not be sent to the meeting, emitted before their state moves. */
+	readonly notSent$ = this.notSent.asObservable();
 
 	/**
 	 * Takes the initial state resolved outside the library. It arrives through a reactive input that
@@ -90,11 +97,23 @@ export class LocalMediaService {
 		});
 	}
 
-	/** Publishes the open devices to the participant, along with any device opened from now on. */
+	/**
+	 * Publishes the open devices to the participant, along with any device opened from now on. Each
+	 * one on its own: a device that cannot be sent is turned off and reported, never failing the entry.
+	 */
 	publish(participant: ParticipantModel): Promise<void> {
 		return this.run(async () => {
 			this.participant = participant;
-			await this.publishTracks(this.openTracks());
+			const entry = this.entry;
+			const tracks = this.openTracks();
+			const outcomes = await Promise.allSettled(tracks.map((track) => this.publishTrack(participant, track)));
+			const unsent = tracks.filter((_, index) => outcomes[index].status === 'rejected');
+
+			participant.bump();
+
+			if (unsent.length > 0 && entry === this.entry && this.meetingLiveKitService.isSessionActive()) {
+				this.turnOffUnsent(unsent.map((track) => track.kind));
+			}
 		});
 	}
 
@@ -161,6 +180,8 @@ export class LocalMediaService {
 		device.setWanted(enabled);
 
 		return this.run(async () => {
+			device.setWanted(enabled);
+
 			try {
 				await this.apply(device, enabled);
 			} catch (error) {
@@ -285,14 +306,53 @@ export class LocalMediaService {
 
 		if (!participant || tracks.length === 0) return;
 
-		await Promise.all(
-			tracks.map((track) =>
-				track.kind === Track.Kind.Audio
-					? participant.publishTrack(track, MICROPHONE_PUBLISH_OPTIONS)
-					: participant.publishTrack(track)
-			)
-		);
+		try {
+			await Promise.all(tracks.map((track) => this.publishTrack(participant, track)));
+		} catch (error) {
+			tracks.forEach((track) => this.deviceOf(track.kind).drop());
+			throw error;
+		}
+
 		participant.bump();
+	}
+
+	private deviceOf(kind: Track.Kind): LocalDevice {
+		return kind === Track.Kind.Video ? this.camera : this.microphone;
+	}
+
+	private publishTrack(participant: ParticipantModel, track: LocalTrack): Promise<unknown> {
+		return track.kind === Track.Kind.Audio
+			? participant.publishTrack(track, MICROPHONE_PUBLISH_OPTIONS)
+			: participant.publishTrack(track);
+	}
+
+	/**
+	 * A device the participant already turned off is dropped without a word. For the others the host
+	 * hears first, so the status effect finds no change left to attribute to the participant.
+	 */
+	private turnOffUnsent(kinds: Track.Kind[]): void {
+		const reported = kinds.filter((kind) => this.deviceOf(kind).wanted());
+
+		if (reported.length > 0) this.notSent.next(reported);
+
+		for (const kind of kinds) {
+			const device = this.deviceOf(kind);
+			device.drop();
+			device.setWanted(false);
+		}
+
+		if (reported.length === 0) return;
+
+		const camera = reported.includes(Track.Kind.Video);
+		const microphone = reported.includes(Track.Kind.Audio);
+		const key =
+			camera && microphone
+				? 'ERRORS.DEVICES_NOT_SENT'
+				: camera
+					? 'ERRORS.CAMERA_NOT_SENT'
+					: 'ERRORS.MICROPHONE_NOT_SENT';
+
+		this.showNotice(key, camera);
 	}
 
 	private openTracks(): LocalTrack[] {
@@ -375,11 +435,15 @@ export class LocalMediaService {
 	reportUnavailable(kind: Track.Kind): void {
 		const camera = kind === Track.Kind.Video;
 
+		this.showNotice(camera ? 'ERRORS.CAMERA_UNAVAILABLE' : 'ERRORS.MICROPHONE_UNAVAILABLE', camera);
+	}
+
+	private showNotice(key: string, camera: boolean): void {
 		this.notificationService.showNotification({
 			kind: 'device-unavailable',
 			icon: camera ? 'videocam_off' : 'mic_off',
 			tone: 'alert',
-			message: { key: camera ? 'ERRORS.CAMERA_UNAVAILABLE' : 'ERRORS.MICROPHONE_UNAVAILABLE' },
+			message: { key },
 			durationMs: NOTICE_DURATION_MS
 		});
 	}

@@ -22,6 +22,10 @@ class FakeRedisSets {
 		return this.sets.get(key)?.delete(member) ? 1 : 0;
 	}
 
+	async isSetMember(key: string, member: string): Promise<boolean> {
+		return this.sets.get(key)?.has(member) ?? false;
+	}
+
 	async getCardinality(key: string): Promise<number> {
 		return this.sets.get(key)?.size ?? 0;
 	}
@@ -146,15 +150,25 @@ describe('AiAssistantService (live captions)', () => {
 	});
 
 	it('answers 409 to a start or a stop while another change of the assistant holds the room', async () => {
+		await service.createLiveCaptionsAssistant(ROOM_ID, 'ana');
 		lockFree = false;
 
-		await expect(service.createLiveCaptionsAssistant(ROOM_ID, 'ana')).rejects.toEqual(
+		await expect(service.createLiveCaptionsAssistant(ROOM_ID, 'ben')).rejects.toEqual(
 			errorAiAssistantAlreadyStarting(ROOM_ID)
 		);
 		await expect(service.cancelAssistant('ignored', ROOM_ID, 'ana')).rejects.toEqual(
 			errorAiAssistantCannotBeStopped(ROOM_ID)
 		);
-		expect(agents.created).toBe(0);
+		expect(agents.created).toBe(1);
+		expect(redis.members()).toEqual(['ana']);
+	});
+
+	it('lets someone who never turned captions on leave without waiting for the room', async () => {
+		await service.createLiveCaptionsAssistant(ROOM_ID, 'ana');
+		lockFree = false;
+
+		await expect(service.cancelAssistant('ignored', ROOM_ID, 'stranger')).resolves.toBeUndefined();
+		expect(redis.members()).toEqual(['ana']);
 	});
 
 	it('refuses to start captions disabled for the deployment or for the room', async () => {

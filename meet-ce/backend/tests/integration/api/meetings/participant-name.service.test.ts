@@ -1,13 +1,18 @@
 import { afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { DisconnectReason } from '@livekit/protocol';
+import type { ParticipantInfo } from 'livekit-server-sdk';
 import ms from 'ms';
 import { container, registerDependencies } from '../../../../src/config/dependency-injector.config.js';
 import { RedisKeyName } from '../../../../src/models/redis.model.js';
+import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { ParticipantNameService } from '../../../../src/services/participant-name.service.js';
 import { RedisService } from '../../../../src/services/redis.service.js';
+import { RoomMemberService } from '../../../../src/services/room-member.service.js';
 
 describe('ParticipantNameService', () => {
 	let participantNameService: ParticipantNameService;
 	let redisService: RedisService;
+	let roomMemberService: RoomMemberService;
 	const testRoomId = 'test-room-unique-names';
 	const holders = new Map<string, string>();
 	let sessions = 0;
@@ -36,6 +41,7 @@ describe('ParticipantNameService', () => {
 		registerDependencies();
 		participantNameService = container.get(ParticipantNameService);
 		redisService = container.get(RedisService);
+		roomMemberService = container.get(RoomMemberService);
 
 		await cleanupTestData();
 	});
@@ -218,6 +224,32 @@ describe('ParticipantNameService', () => {
 		});
 	});
 
+	describe('Numeric suffixes', () => {
+		it('should give the smallest free suffix when the requested numbered name is taken and a lower one is free', async () => {
+			await reserve(testRoomId, 'Ana');
+			await reserve(testRoomId, 'Ana_2');
+
+			expect(await reserve(testRoomId, 'Ana_2')).toBe('Ana_1');
+		});
+
+		it('should not give a numbered name that a request for it already holds', async () => {
+			expect(await reserve(testRoomId, 'Ana_1')).toBe('Ana_1');
+			expect(await reserve(testRoomId, 'Ana')).toBe('Ana');
+			expect(await reserve(testRoomId, 'ana')).toBe('ana_2');
+		});
+
+		it('should number unicode names consistently and release them', async () => {
+			await reserve(testRoomId, 'İsa');
+			const second = await reserve(testRoomId, 'İSA');
+			expect(second).toBe('İSA_1');
+
+			await release(testRoomId, second);
+
+			expect(await participantNameService.isNameReserved(testRoomId, second)).toBe(false);
+			expect(await reserve(testRoomId, 'İsa')).toBe('İsa_1');
+		});
+	});
+
 	describe('releaseName', () => {
 		it('should release a reserved name', async () => {
 			const participantName = 'Participant';
@@ -258,6 +290,45 @@ describe('ParticipantNameService', () => {
 
 			expect(await participantNameService.isNameReserved(testRoomId, 'Ana')).toBe(true);
 			expect(await reserve(testRoomId, 'Ana', 'member-bob')).toBe('Ana_1');
+		});
+
+		const leaveReplaced = async (identity: string, name: string, replacingName: string) => {
+			const replacingSession = { identity, name: replacingName } as ParticipantInfo;
+			const getParticipant = jest
+				.spyOn(container.get(LiveKitService), 'getParticipant')
+				.mockResolvedValue(replacingSession);
+			const replacedSession = {
+				identity,
+				name,
+				joinedAtMs: BigInt(Date.now() + 1500),
+				disconnectReason: DisconnectReason.DUPLICATE_IDENTITY
+			} as unknown as ParticipantInfo;
+
+			try {
+				await roomMemberService.releaseParticipantName(testRoomId, replacedSession);
+			} finally {
+				getParticipant.mockRestore();
+			}
+		};
+
+		it('should keep the name of a session that replaced the leaving one with the same identity and name', async () => {
+			const identity = 'ana-reconnected';
+			await reserve(testRoomId, 'Ana', identity);
+
+			await leaveReplaced(identity, 'Ana', 'Ana');
+
+			expect(await participantNameService.isNameReserved(testRoomId, 'Ana')).toBe(true);
+			expect(await reserve(testRoomId, 'Ana', 'member-bob')).toBe('Ana_1');
+		});
+
+		it('should free the name of a replaced session when the session replacing it holds another name', async () => {
+			const identity = 'member-ana';
+			await reserve(testRoomId, 'Ana', 'anonymous-ana');
+			expect(await reserve(testRoomId, 'Ana', identity)).toBe('Ana_1');
+
+			await leaveReplaced(identity, 'Ana_1', 'Ana');
+
+			expect(await participantNameService.isNameReserved(testRoomId, 'Ana_1')).toBe(false);
 		});
 
 		it('should free the name of the leaving session and return its suffix to the pool', async () => {
@@ -309,25 +380,16 @@ describe('ParticipantNameService', () => {
 	});
 
 	describe('Reserve unique participant name - edge cases', () => {
-		it('should be able to reserve same 20 names', async () => {
-			const requestedName = 'LimitTest';
+		it('should give each of 40 simultaneous requests for the same name a name of its own', async () => {
+			const requests = 40;
 
-			const promises: Promise<string>[] = [];
-			const twentyNames = participantNameService['MAX_CONCURRENT_NAME_REQUESTS'];
+			const reservedNames = await Promise.all(
+				Array.from({ length: requests }, () => reserve(testRoomId, 'LimitTest'))
+			);
 
-			for (let i = 0; i <= twentyNames; i++) {
-				promises.push(reserve(testRoomId, requestedName));
-			}
-
-			// Los primeros MAX_RETRIES deben resolverse bien
-			const results = await Promise.allSettled(promises);
-
-			const fulfilled = results.filter((r) => r.status === 'fulfilled') as PromiseFulfilledResult<string>[];
-			const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
-
-			console.log(fulfilled);
-			expect(fulfilled.length).toBe(twentyNames + 1); // +1 for the original name
-			expect(rejected.length).toBe(0);
+			expect(new Set(reservedNames)).toEqual(
+				new Set(['LimitTest', ...Array.from({ length: requests - 1 }, (_, i) => `LimitTest_${i + 1}`)])
+			);
 		});
 
 		it('should handle race condition when reusing released numbers', async () => {

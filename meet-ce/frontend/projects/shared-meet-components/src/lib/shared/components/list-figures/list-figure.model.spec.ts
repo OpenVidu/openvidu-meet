@@ -5,7 +5,7 @@ const figure = (key: string, filter?: string | string[] | null): ListFigure<stri
 	label: key,
 	count: 1,
 	color: 'red',
-	icon: 'x',
+	icon: 'search',
 	filter
 });
 

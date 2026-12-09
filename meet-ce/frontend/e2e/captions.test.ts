@@ -167,13 +167,133 @@ test.describe('Captions E2E Tests', () => {
 		agents.push(agent);
 		await enableCaptions(page);
 
-		await agent.transcribe('the quick', { final: false });
-		await expect(page.locator(`${CAPTION}.caption-interim`)).toContainText('the quick');
+		await agent.transcribe('the quick', { final: false, segmentId: 'SG_1' });
+		await expect(page.locator(`${CAPTION} .caption-interim`)).toContainText('the quick');
 
-		await agent.transcribe('the quick brown', { final: false });
-		await agent.transcribe('the quick brown fox');
+		await agent.transcribe('the quick brown', { final: false, segmentId: 'SG_1' });
+		await agent.transcribe('the quick brown fox', { segmentId: 'SG_1' });
 
-		await expect(page.locator(`${CAPTION}.caption-final`)).toContainText('the quick brown fox');
+		await expect(page.locator(`${CAPTION} .caption-final`)).toHaveText('the quick brown fox');
 		await expect(page.locator(CAPTION)).toHaveCount(1);
+	});
+
+	const captionLines = (page: Page) =>
+		page.locator('.captions-wrapper').evaluate((wrapper) => {
+			const style = getComputedStyle(wrapper);
+			const lineHeight = parseFloat(style.lineHeight);
+			const column = wrapper.getBoundingClientRect();
+			const captions = wrapper.querySelectorAll('.caption-item');
+			const lastCaption = captions[captions.length - 1].getBoundingClientRect();
+			return {
+				lineHeight,
+				clips: style.overflowY === 'hidden',
+				faded: wrapper.classList.contains('overflowing'),
+				shownLines: Math.round(wrapper.clientHeight / lineHeight),
+				lastCaptionLines: Math.round(lastCaption.height / lineHeight),
+				lastCaptionBottomGap: column.bottom - lastCaption.bottom,
+				firstCaptionTopGap: captions[0].getBoundingClientRect().top - column.top
+			};
+		});
+
+	test('should size the captions band for three caption lines and fill it from the top', async ({
+		page,
+		browser
+	}) => {
+		const { roomId, accessUrl } = await createCaptionsRoom();
+		await mockCaptionsBackend(page);
+		await openMeeting(page, accessUrl);
+		const fullHeightGap = await gridBottomGap(page);
+		const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page]);
+		agents.push(agent);
+		await enableCaptions(page);
+		await agent.transcribe('hello');
+		await expect(page.locator(CAPTION)).toHaveCount(1);
+
+		const band = (await getElementBoundingBox(page, '.captions-container'))!;
+		const { lineHeight, shownLines } = await captionLines(page);
+
+		expect(shownLines).toBe(3);
+		expect(band.height).toBeGreaterThan(3 * lineHeight);
+		const { firstCaptionTopGap, faded } = await captionLines(page);
+		expect(Math.abs(firstCaptionTopGap)).toBeLessThan(2);
+		expect(faded).toBe(false);
+		expect(band.height).toBeLessThan(250);
+		await expect
+			.poll(async () => Math.round((await gridBottomGap(page)) - fullHeightGap))
+			.toBe(Math.round(band.height));
+	});
+
+	test('should show the last three lines of a long sentence', async ({ page, browser }) => {
+		const { roomId, accessUrl } = await createCaptionsRoom();
+		await mockCaptionsBackend(page);
+		await openMeeting(page, accessUrl);
+		const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page]);
+		agents.push(agent);
+		await enableCaptions(page);
+
+		await agent.transcribe(Array.from({ length: 80 }, (_, i) => `word${i}`).join(' '));
+		await expect(page.locator(CAPTION)).toContainText('word79');
+
+		const { clips, faded, shownLines, lastCaptionLines, lastCaptionBottomGap, firstCaptionTopGap } =
+			await captionLines(page);
+		expect(clips).toBe(true);
+		expect(faded).toBe(true);
+		expect(shownLines).toBe(3);
+		expect(lastCaptionLines).toBeGreaterThan(3);
+		expect(Math.abs(lastCaptionBottomGap)).toBeLessThan(2);
+		expect(firstCaptionTopGap).toBeLessThan(0);
+	});
+
+	test('should push the oldest line out when the newest caption grows a line', async ({ page, browser }) => {
+		const { roomId, accessUrl } = await createCaptionsRoom();
+		await mockCaptionsBackend(page);
+		await openMeeting(page, accessUrl);
+		const ana = await joinSpeechAgent(browser, roomId, 'Ana', [page]);
+		const carlos = await joinSpeechAgent(browser, roomId, 'Carlos', [page]);
+		agents.push(ana, carlos);
+		await enableCaptions(page);
+		const speakers = page.locator(`${CAPTION} .caption-speaker`);
+
+		await ana.transcribe('Hi.');
+		await expect(speakers).toHaveText(['Ana:']);
+		await carlos.transcribe('Hello.');
+		await expect(speakers).toHaveText(['Ana:', 'Carlos:']);
+		await ana.transcribe('Short.', { final: false, segmentId: 'SG_1' });
+		await expect(speakers).toHaveText(['Ana:', 'Carlos:', 'Ana:']);
+		expect((await captionLines(page)).firstCaptionTopGap).toBeGreaterThanOrEqual(0);
+
+		const twoLines = Array.from({ length: 16 }, (_, i) => `word${i}`).join(' ');
+		await ana.transcribe(twoLines, { final: false, segmentId: 'SG_1' });
+		await expect(page.locator(CAPTION).last()).toContainText('word15');
+
+		const { shownLines, lastCaptionLines, lastCaptionBottomGap, firstCaptionTopGap } = await captionLines(page);
+		expect(shownLines).toBe(3);
+		expect(lastCaptionLines).toBeGreaterThanOrEqual(2);
+		expect(Math.abs(lastCaptionBottomGap)).toBeLessThan(2);
+		expect(firstCaptionTopGap).toBeLessThan(0);
+	});
+
+	test('should name the speaker once per turn and keep three captions', async ({ page, browser }) => {
+		const { roomId, accessUrl } = await createCaptionsRoom();
+		await mockCaptionsBackend(page);
+		await openMeeting(page, accessUrl);
+		const ana = await joinSpeechAgent(browser, roomId, 'Ana', [page]);
+		const carlos = await joinSpeechAgent(browser, roomId, 'Carlos', [page]);
+		agents.push(ana, carlos);
+		await enableCaptions(page);
+		const speakers = page.locator(`${CAPTION} .caption-speaker`);
+
+		await ana.transcribe('Hi.', { segmentId: 'SG_1' });
+		await ana.transcribe('How are you?', { segmentId: 'SG_2' });
+		await expect(page.locator(CAPTION)).toHaveText([/Ana:\s*Hi\. How are you\?$/]);
+
+		await carlos.transcribe('Fine.', { segmentId: 'SG_3' });
+		await expect(speakers).toHaveText(['Ana:', 'Carlos:']);
+		await ana.transcribe('Good.', { segmentId: 'SG_4' });
+		await expect(speakers).toHaveText(['Ana:', 'Carlos:', 'Ana:']);
+
+		await carlos.transcribe('Bye.', { segmentId: 'SG_5' });
+		await expect(speakers).toHaveText(['Carlos:', 'Ana:', 'Carlos:']);
+		await expect(page.locator(CAPTION).last()).toHaveText(/Carlos:\s*Bye\.$/);
 	});
 });

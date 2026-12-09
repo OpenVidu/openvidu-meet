@@ -56,9 +56,11 @@
 	@else {
 		<div class="video-unavailable-container">
 			<div class="unavailable-content">
-				<mat-icon class="status-icon">{{
-					RecordingUiUtils.getPlayerStatusIcon(this.recordingStatus())
-				}}</mat-icon>
+				<mat-icon
+					class="status-icon"
+					[class.material-symbols-outlined]="RecordingUiUtils.isPlayerStatusIconOutlined(recordingStatus())"
+					>{{ RecordingUiUtils.getPlayerStatusIcon(this.recordingStatus()) }}</mat-icon
+				>
 				<h3>{{ RecordingUiUtils.getPlayerStatusMessage(this.recordingStatus()) }}</h3>
 				@if (RecordingUiUtils.isInProgress(this.recordingStatus())) {
 					<p>{{ 'RECORDINGS.PLAYER.STILL_PROCESSING' | translate }}</p>

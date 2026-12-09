@@ -1,6 +1,15 @@
-/** The icons the shared code shows in the `material-symbols-outlined` font. */
+/** The icons the shared code shows in the Material Symbols font. */
 export const SHARED_MATERIAL_SYMBOLS = [
-	'crown'
+	'arrow_back',
+	'check',
+	'chevron_right',
+	'close',
+	'cloud_off',
+	'crown',
+	'error',
+	'info',
+	'translate',
+	'warning'
 ] as const;
 
 export type SharedMaterialSymbol = (typeof SHARED_MATERIAL_SYMBOLS)[number];

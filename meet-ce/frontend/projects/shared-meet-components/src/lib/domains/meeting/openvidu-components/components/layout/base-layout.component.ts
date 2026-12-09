@@ -186,7 +186,7 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 				stream.streamId,
 				// A tile showing video and the same tile showing the avatar are laid out from
 				// different aspect ratios, so this belongs to the shape.
-				stream.videoTrack?.track && !stream.videoTrack.isMuted ? 'video' : 'poster',
+				stream.isVideoLive ? 'video' : 'poster',
 				stream.isFloating ? 'floating' : '',
 				stream.isPinned ? 'pinned' : ''
 			].join(':');

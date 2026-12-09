@@ -23,7 +23,6 @@ export class AiAssistantService {
 	private readonly ASSISTANT_STATE_LOCK_TTL = ms(INTERNAL_CONFIG.ASSISTANT_STATE_LOCK_TTL);
 	// Defensive TTL on the participant set so a missed cleanup doesn't leak forever.
 	private readonly PARTICIPANT_SET_TTL_MS = ms('24h');
-	// Bounded polling for dispatch visibility when the create lock can't be acquired.
 
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
@@ -52,18 +51,16 @@ export class AiAssistantService {
 				lockKey,
 				this.ASSISTANT_STATE_LOCK_TTL,
 				async () => {
-					const existingDispatch = await this.getActiveAiAssistant(roomId, capability);
-
-					if (existingDispatch) {
-						await this.addParticipant(roomId, participantIdentity, capability);
-						return { id: existingDispatch.id, status: 'active' as const };
-					}
-
-					// Record participant intent first so a backend crash between createAgent
-					// and the state write does not leave a dispatch with no tracked participants.
+					// Recorded first, so a cleanup arriving meanwhile finds the participant and waits for this turn.
 					await this.addParticipant(roomId, participantIdentity, capability);
 
 					try {
+						const existingDispatch = await this.getActiveAiAssistant(roomId, capability);
+
+						if (existingDispatch) {
+							return { id: existingDispatch.id, status: 'active' as const };
+						}
+
 						const { id: assistantId } = await this.livekitService.createAgent(
 							roomId,
 							INTERNAL_CONFIG.CAPTIONS_AGENT_NAME
@@ -139,6 +136,10 @@ export class AiAssistantService {
 		participantIdentity: string,
 		capability: MeetAssistantCapabilityName
 	): Promise<void> {
+		const setKey = this.getParticipantSetKey(roomId, capability);
+
+		if (!(await this.redisService.isSetMember(setKey, participantIdentity))) return;
+
 		const lockKey = MeetLock.getAiAssistantLock(roomId, capability);
 
 		const executionResult = await this.mutexService.withRetryLock(

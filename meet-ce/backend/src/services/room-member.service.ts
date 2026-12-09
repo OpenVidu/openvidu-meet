@@ -1,4 +1,4 @@
-import type { ParticipantPermission } from '@livekit/protocol';
+import { DisconnectReason, type ParticipantPermission } from '@livekit/protocol';
 import type {
 	LiveKitPermissions,
 	MeetWaitingTicketResponse,
@@ -1475,7 +1475,8 @@ export class RoomMemberService {
 
 	/**
 	 * Releases the name a participant's session reserved when that session leaves the meeting, unless a
-	 * newer session of the same participant took it over meanwhile.
+	 * newer session of the same participant took it over meanwhile or replaced it (`duplicate_identity`)
+	 * with the same name: the newer session holds the name and frees it when it leaves.
 	 *
 	 * @param roomId - The room identifier
 	 * @param participant - The participant whose session left
@@ -1484,6 +1485,13 @@ export class RoomMemberService {
 		const { name, identity } = participant;
 
 		try {
+			if (
+				participant.disconnectReason === DisconnectReason.DUPLICATE_IDENTITY &&
+				(await this.replacingSessionHoldsName(roomId, identity, name))
+			) {
+				return;
+			}
+
 			await this.participantNameService.releaseName(
 				roomId,
 				name,
@@ -1492,6 +1500,15 @@ export class RoomMemberService {
 			);
 		} catch (error) {
 			this.logger.warn(`Error releasing participant name '${name}' for room '${roomId}':`, error);
+		}
+	}
+
+	private async replacingSessionHoldsName(roomId: string, identity: string, name: string): Promise<boolean> {
+		try {
+			const current = await this.livekitService.getParticipant(roomId, identity);
+			return current.name.toLowerCase() === name.toLowerCase();
+		} catch {
+			return false;
 		}
 	}
 

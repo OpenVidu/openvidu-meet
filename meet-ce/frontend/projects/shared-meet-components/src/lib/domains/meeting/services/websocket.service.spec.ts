@@ -143,18 +143,40 @@ describe('WebSocketService', () => {
 			expect(FakeWebSocket.instances.length).toBe(2);
 		});
 
-		it('starts again from 1 s once a connection opens', () => {
+		it('starts again from 1 s once a connection delivers a message', () => {
 			service.connect(CREDENTIAL);
 			FakeWebSocket.latest.serverCloses(1006);
 			jasmine.clock().tick(1_000);
 			FakeWebSocket.latest.serverCloses(1006);
 			jasmine.clock().tick(2_000);
 			FakeWebSocket.latest.serverOpens();
+			FakeWebSocket.latest.serverSends({ type: 'heartbeat' });
 
 			FakeWebSocket.latest.serverCloses(1006);
 			jasmine.clock().tick(1_000);
 
 			expect(FakeWebSocket.instances.length).toBe(4);
+		});
+
+		it('keeps backing off while each connection opens and is closed before any message', () => {
+			service.connect(CREDENTIAL);
+			const delays: number[] = [];
+
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const socket = FakeWebSocket.latest;
+				socket.serverOpens();
+				socket.serverCloses(MeetWebSocketCloseCode.TRY_AGAIN_LATER);
+				let waited = 0;
+
+				while (FakeWebSocket.latest === socket) {
+					jasmine.clock().tick(100);
+					waited += 100;
+				}
+
+				delays.push(waited);
+			}
+
+			expect(delays).toEqual([1_000, 2_000, 4_000, 8_000]);
 		});
 
 		it('reconnects after a refusal to try again later', () => {
