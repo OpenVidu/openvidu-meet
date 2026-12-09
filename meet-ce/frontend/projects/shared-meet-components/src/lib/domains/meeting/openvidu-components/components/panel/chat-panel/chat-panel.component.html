@@ -53,7 +53,7 @@
 			}
 			@if (isEmpty()) {
 				<div class="empty-state">
-					<mat-icon>chat_bubble_outline</mat-icon>
+					<mat-icon class="material-symbols-outlined">chat_bubble</mat-icon>
 					<p class="empty-title">{{ 'PANEL.CHAT.EMPTY' | translate }}</p>
 					@if (showsHistory()) {
 						<p class="empty-hint">{{ 'PANEL.CHAT.EMPTY_HINT' | translate }}</p>
@@ -70,7 +70,7 @@
 				@if (data.notice) {
 					<div class="chat-notice" role="status">
 						<span class="chat-notice-title">
-							<mat-icon>error_outline</mat-icon>
+							<mat-icon class="material-symbols-outlined">error</mat-icon>
 							{{ 'PANEL.CHAT.NOTICE' | translate }} &middot; {{ data.sentAt | date: 'HH:mm' }}
 						</span>
 						<p>{{ 'PANEL.CHAT.DIFFERENT_KEY' | translate }}</p>

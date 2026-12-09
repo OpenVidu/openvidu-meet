@@ -32,6 +32,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'group_remove',
 	'groups',
 	'handyman',
+	'history',
 	'hourglass_bottom',
 	'hub',
 	'info',
