@@ -5,18 +5,32 @@ import { RedisKeyName } from '../models/redis.model.js';
 import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
-const RESERVE_NAME_SCRIPT = `
+// Takes the requested name when it is free or held by the same identity (returns 0), otherwise the smallest
+// free numbered name (returns its number)
+const RESERVE_UNIQUE_NAME_SCRIPT = `
+local function reserve(key, member)
+	redis.call('SET', key, ARGV[2], 'PX', ARGV[3])
+	redis.call('SADD', KEYS[2], member)
+	redis.call('PEXPIRE', KEYS[2], ARGV[3])
+end
+
 local current = redis.call('GET', KEYS[1])
+local available = not current
 if current then
 	local ok, reservation = pcall(cjson.decode, current)
-	if not (ok and type(reservation) == 'table' and reservation.identity == ARGV[1]) then
-		return 0
-	end
+	available = ok and type(reservation) == 'table' and reservation.identity == ARGV[1]
 end
-redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
-redis.call('SADD', KEYS[2], ARGV[4])
-redis.call('PEXPIRE', KEYS[2], ARGV[3])
-return 1
+if available then
+	reserve(KEYS[1], ARGV[4])
+	return 0
+end
+
+local number = 1
+while redis.call('EXISTS', ARGV[5] .. number) == 1 do
+	number = number + 1
+end
+reserve(ARGV[5] .. number, ARGV[6] .. number)
+return number
 `;
 
 const RELEASE_NAME_SCRIPT = `
@@ -44,7 +58,6 @@ return #names
 
 @injectable()
 export class ParticipantNameService {
-	private readonly MAX_CONCURRENT_NAME_REQUESTS = INTERNAL_CONFIG.PARTICIPANT_MAX_CONCURRENT_NAME_REQUESTS;
 	private readonly PARTICIPANT_NAME_TTL = ms(INTERNAL_CONFIG.PARTICIPANT_NAME_RESERVATION_TTL);
 
 	constructor(
@@ -53,46 +66,38 @@ export class ParticipantNameService {
 	) {}
 
 	/**
-	 * Reserves a unique participant name for a room using atomic operations.
-	 * If the requested name is taken by another identity, it generates alternatives with incremental
-	 * suffixes. A name held by the same identity, an earlier session of the same member or user, is
-	 * taken over.
+	 * Reserves a unique participant name for a room in one atomic Redis step.
+	 * If the requested name is taken by another identity, it gets the smallest free numeric suffix. A name
+	 * held by the same identity, an earlier session of the same member or user, is taken over.
 	 *
 	 * @param roomId - The room identifier
 	 * @param requestedName - The desired participant name
 	 * @param participantIdentity - The identity of the participant the name is reserved for
 	 * @returns Promise<string> - The reserved unique name
-	 * @throws Error if unable to reserve a unique name after max retries
 	 */
 	async reserveUniqueName(roomId: string, requestedName: string, participantIdentity: string): Promise<string> {
-		// Extract the base name without any numeric suffix
-		// This prevents infinite concatenation of "_1" when user requests "BOB_1" and it's taken
-		const { baseName: extractedBaseName, originalCaseBase } = this.extractBaseName(requestedName);
-		const normalizedBaseName = extractedBaseName.toLowerCase();
-
-		const reservedOriginal = await this.tryReserveName(roomId, requestedName, participantIdentity);
-
-		if (reservedOriginal) {
-			this.logger.verbose(`Reserved original name '${requestedName}' for room '${roomId}'`);
-			return requestedName;
-		}
-
 		// Numbered from the base name, so "BOB_1" taken gives "BOB_2" rather than "BOB_1_1"
-		for (let attempt = 1; attempt <= this.MAX_CONCURRENT_NAME_REQUESTS; attempt++) {
-			const number = await this.findNextAvailableNumber(roomId, normalizedBaseName);
-			const alternativeName = `${normalizedBaseName}_${number}`;
+		const { baseName, originalCaseBase } = this.extractBaseName(requestedName);
+		const normalizedBaseName = baseName.toLowerCase();
+		const normalizedName = requestedName.toLowerCase();
+		const reservation = JSON.stringify({ identity: participantIdentity, reservedAt: Date.now() });
 
-			if (await this.tryReserveName(roomId, alternativeName, participantIdentity)) {
-				this.logger.verbose(
-					`Reserved alternative name '${alternativeName}' for room '${roomId}' (attempt ${attempt})`
-				);
-				return `${originalCaseBase}_${number}`;
-			}
-		}
+		const number = (await this.redisService.runScript(
+			RESERVE_UNIQUE_NAME_SCRIPT,
+			[this.getNameKey(roomId, normalizedName), this.getNamesKey(roomId)],
+			[
+				participantIdentity,
+				reservation,
+				this.PARTICIPANT_NAME_TTL,
+				normalizedName,
+				this.getNameKey(roomId, `${normalizedBaseName}_`),
+				`${normalizedBaseName}_`
+			]
+		)) as number;
+		const reservedName = number === 0 ? requestedName : `${originalCaseBase}_${number}`;
 
-		throw new Error(
-			`Unable to reserve unique name for '${requestedName}' in room '${roomId}' after ${this.MAX_CONCURRENT_NAME_REQUESTS} attempts`
-		);
+		this.logger.verbose(`Reserved name '${reservedName}' for room '${roomId}'`);
+		return reservedName;
 	}
 
 	/**
@@ -157,64 +162,6 @@ export class ParticipantNameService {
 			this.logger.verbose(`Released ${String(released)} participant names of room '${roomId}'`);
 		} catch (error) {
 			this.logger.warn(`Error releasing the participant names of room '${roomId}'`, error);
-		}
-	}
-
-	/**
-	 * Attempts to atomically reserve a specific name for an identity: free names are taken, and a name
-	 * the same identity holds is taken over with a new reservation time.
-	 *
-	 * @private
-	 * @param roomId - The room identifier
-	 * @param name - The name to reserve
-	 * @param participantIdentity - The identity the name is reserved for
-	 * @returns Promise<boolean> - True if reservation was successful
-	 */
-	private async tryReserveName(roomId: string, name: string, participantIdentity: string): Promise<boolean> {
-		const normalizedName = name.toLowerCase();
-		const reservation = JSON.stringify({ identity: participantIdentity, reservedAt: Date.now() });
-
-		try {
-			const reserved = await this.redisService.runScript(
-				RESERVE_NAME_SCRIPT,
-				[this.getNameKey(roomId, normalizedName), this.getNamesKey(roomId)],
-				[participantIdentity, reservation, this.PARTICIPANT_NAME_TTL, normalizedName]
-			);
-			return reserved === 1;
-		} catch (error) {
-			this.logger.warn(`Error trying to reserve name '${name}':`, error);
-			return false;
-		}
-	}
-
-	/**
-	 * Finds the lowest sequential number whose numbered name is not reserved, probing the candidate keys
-	 * one after another inside Redis.
-	 *
-	 * @private
-	 * @param roomId - The room identifier
-	 * @param baseName - The base name
-	 * @returns Promise<number> - The next available number
-	 */
-	private async findNextAvailableNumber(roomId: string, baseName: string): Promise<number> {
-		const prefix = this.getNameKey(roomId, `${baseName}_`);
-		const findFreeNumberScript = `
-			local number = 1
-			while redis.call('EXISTS', ARGV[1] .. number) == 1 do
-				number = number + 1
-			end
-			return number
-		`;
-
-		try {
-			const nextNumber = (await this.redisService.runScript(findFreeNumberScript, [], [prefix])) as number;
-
-			this.logger.verbose(`Generated new sequential number ${nextNumber} for '${baseName}' in room '${roomId}'`);
-			return nextNumber;
-		} catch (error) {
-			this.logger.warn(`Error finding next available number for '${baseName}' in room '${roomId}'`, error);
-			// Fallback to timestamp-based number if everything fails
-			return Date.now() % 10000;
 		}
 	}
 

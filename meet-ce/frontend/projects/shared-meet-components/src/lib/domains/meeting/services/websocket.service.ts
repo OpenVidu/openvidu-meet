@@ -139,7 +139,7 @@ export class WebSocketService {
 		this.watchSilence(session);
 
 		socket.onopen = () => {
-			if (!session.openedBy) this.markOpen();
+			if (!session.openedBy) this._isConnected.set(true);
 		};
 
 		socket.onmessage = (event: MessageEvent<string>) => this.receive(session, event.data);
@@ -147,6 +147,7 @@ export class WebSocketService {
 	}
 
 	private receive(session: Session, frame: string): void {
+		this._failedAttempts.set(0);
 		session.lastMessageAt = Date.now();
 		this.watchSilence(session);
 
@@ -159,16 +160,11 @@ export class WebSocketService {
 			return;
 		}
 
-		if (message.type === session.openedBy) this.markOpen();
+		if (message.type === session.openedBy) this._isConnected.set(true);
 
 		if (message.type !== MEET_WEBSOCKET_HEARTBEAT) {
 			this.incoming.next(message);
 		}
-	}
-
-	private markOpen(): void {
-		this._failedAttempts.set(0);
-		this._isConnected.set(true);
 	}
 
 	private onClosed(session: Session, socket: WebSocket, code: number): void {

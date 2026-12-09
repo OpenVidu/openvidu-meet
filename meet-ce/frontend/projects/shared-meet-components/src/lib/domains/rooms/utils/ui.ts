@@ -27,7 +27,7 @@ export class RoomUiUtils {
 	/**
 	 * Gets the Material icon name for a room status
 	 */
-	static getStatusIcon(room: MeetRoom): string {
+	static getStatusIcon(room: MeetRoom): RoomsMaterialSymbol {
 		switch (room.status) {
 			case MeetRoomStatus.OPEN:
 				return 'meeting_room';
@@ -201,7 +201,7 @@ export class RoomUiUtils {
 	/**
 	 * Gets the icon for toggling room status (open/close)
 	 */
-	static getRoomToggleIcon(room: MeetRoom): string {
+	static getRoomToggleIcon(room: MeetRoom): RoomsMaterialSymbol {
 		return room.status !== MeetRoomStatus.CLOSED ? 'lock' : 'meeting_room';
 	}
 

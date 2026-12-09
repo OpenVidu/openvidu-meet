@@ -205,7 +205,7 @@ export class SmartLayoutComponent implements OnDestroy {
 		const { targetIds } = this.visibleState();
 		return this.remoteParticipants()
 			.filter((p) => !targetIds.has(p.identity))
-			.map((p) => p.streams().find((s) => s.isCameraStream)?.videoTrack?.track);
+			.map((p) => p.streams().find((s) => s.isCameraStream)?.videoTrack);
 	});
 
 	private readonly hiddenCameraPause = new HiddenCameraPause();

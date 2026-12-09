@@ -3,6 +3,7 @@ import { Component, input, signal } from '@angular/core';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatIconModule } from '@angular/material/icon';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
+import { MeetingMaterialSymbol } from '../../../../../icons/meeting-material-symbols';
 
 /** How the activity is doing, which is all its row shows besides the words. */
 export type ActivityState = 'idle' | 'pending' | 'live' | 'failed';
@@ -21,7 +22,7 @@ export type ActivityState = 'idle' | 'pending' | 'live' | 'failed';
 export class ActivityItemComponent {
 	readonly expanded = input(false);
 	/** The Material icon of the activity, shown while nothing has failed. */
-	readonly icon = input.required<string>();
+	readonly icon = input.required<MeetingMaterialSymbol>();
 	readonly titleKey = input.required<string>();
 	readonly statusKey = input.required<string>();
 	readonly state = input<ActivityState>('idle');

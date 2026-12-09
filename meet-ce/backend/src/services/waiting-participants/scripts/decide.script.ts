@@ -1,23 +1,31 @@
 import { WAITING_PARTICIPANT_SCRIPT_PRELUDE } from './prelude.script.js';
 
 /**
- * Rejects one waiting participant, or admits one or everyone waiting, all of them or nobody. An admission
- * fits the room's capacity, from which the admitted entries not joined yet take their places. ARGV: room
- * id, `admit` or `reject`, capacity (empty for none), then the identity, none to admit everyone waiting.
+ * Rejects the named waiting participants, or admits the named ones or everyone waiting, all of them or nobody.
+ * An admission fits the room's capacity, from which the admitted entries not joined yet take their places.
+ * Answers those decided on and the names that do not wait. ARGV: room id, `admit` or `reject`, capacity
+ * (empty for none), then the identities, none for everyone waiting.
  */
 export const DECIDE_SCRIPT = `${WAITING_PARTICIPANT_SCRIPT_PRELUDE}
-local room_id, decision, capacity, identity = ARGV[3], ARGV[4], tonumber(ARGV[5]), ARGV[6]
+local room_id, decision, capacity = ARGV[3], ARGV[4], tonumber(ARGV[5])
+local everyone = #ARGV < 6
+local named = {}
+for index = 6, #ARGV do
+	named[ARGV[index]] = true
+end
 local entries = entries_of(room_id)
 local chosen = {}
 
 for _, entry in ipairs(entries) do
-	if entry.status == 'waiting' and (not identity or entry.participantIdentity == identity) then
+	if entry.status == 'waiting' and (everyone or named[entry.participantIdentity]) then
 		chosen[#chosen + 1] = entry
+		named[entry.participantIdentity] = nil
 	end
 end
 
-if identity and #chosen == 0 then
-	return cjson.encode({ notWaiting = identity })
+local not_waiting = {}
+for identity in pairs(named) do
+	not_waiting[#not_waiting + 1] = identity
 end
 
 if decision == 'admit' and capacity then
@@ -41,5 +49,5 @@ for _, entry in ipairs(chosen) do
 		finish(room_id, entry, 'rejected')
 	end
 end
-return cjson.encode({ decided = chosen })
+return cjson.encode({ decided = chosen, notWaiting = not_waiting })
 `;

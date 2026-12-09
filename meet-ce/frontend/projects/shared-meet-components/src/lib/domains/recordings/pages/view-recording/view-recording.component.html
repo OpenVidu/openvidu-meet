@@ -13,7 +13,7 @@
 	<div class="ov-page-container">
 		<div class="error-container fade-in">
 			<div class="error-content">
-				<mat-icon class="error-icon">error_outline</mat-icon>
+				<mat-icon class="error-icon material-symbols-outlined">error</mat-icon>
 				<h2 class="error-title">{{ 'RECORDINGS.VIEW.NOT_FOUND_TITLE' | translate }}</h2>
 				<p class="error-message">{{ 'RECORDINGS.VIEW.NOT_FOUND_MESSAGE' | translate }}</p>
 				<div class="error-actions">
@@ -106,9 +106,13 @@
 				<!-- Status indicator for non-complete recordings -->
 				@if (recording()!.status !== 'complete') {
 					<div class="status-bar">
-						<mat-icon class="status-icon">{{
-							RecordingUiUtils.getPlayerStatusIcon(this.recording()!.status)
-						}}</mat-icon>
+						<mat-icon
+							class="status-icon"
+							[class.material-symbols-outlined]="
+								RecordingUiUtils.isPlayerStatusIconOutlined(recording()!.status)
+							"
+							>{{ RecordingUiUtils.getPlayerStatusIcon(this.recording()!.status) }}</mat-icon
+						>
 						<span class="status-text">{{
 							RecordingUiUtils.getPlayerStatusMessage(this.recording()!.status)
 						}}</span>
@@ -166,9 +170,13 @@
 									}
 								</div>
 								<div class="recording-status">
-									<mat-icon [class]="'status-icon ' + recording()!.status">{{
-										RecordingUiUtils.getPlayerStatusIcon(recording()!.status)
-									}}</mat-icon>
+									<mat-icon
+										[class]="'status-icon ' + recording()!.status"
+										[class.material-symbols-outlined]="
+											RecordingUiUtils.isPlayerStatusIconOutlined(recording()!.status)
+										"
+										>{{ RecordingUiUtils.getPlayerStatusIcon(recording()!.status) }}</mat-icon
+									>
 									<span class="status-text">{{
 										RecordingUiUtils.getPlayerStatusMessage(recording()!.status)
 									}}</span>

@@ -2,8 +2,9 @@ import { Service, inject } from '@angular/core';
 import { NavigationErrorReason } from '../../../shared/models/navigation.model';
 import { LeaveRedirectService } from '../../../shared/services/leave-redirect.service';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
-import { RoomAccessService } from '../../rooms/services/room-access.service';
+import { RoomAccessService, RoomAccessValidationResult } from '../../rooms/services/room-access.service';
 import { RoomFeatureService } from '../../rooms/services/room-feature.service';
+import { RoomService } from '../../rooms/services/room.service';
 import { MeetingContextService } from './meeting-context.service';
 
 /**
@@ -54,6 +55,15 @@ export type MeetingEntryOutcome =
 	| { kind: 'redirect'; to: string }
 	| { kind: 'error'; reason: NavigationErrorReason };
 
+const loadJoinScreenRoom = (roomService: RoomService, roomId: string) =>
+	roomService.getRoom(roomId, {
+		fields: ['roomId', 'roomName', 'status', 'config', 'access'],
+		extraFields: ['config']
+	});
+
+/** The room as the join screen reads it. */
+export type JoinScreenRoom = Awaited<ReturnType<typeof loadJoinScreenRoom>>;
+
 /**
  * Use-case service that gates entry to a meeting room: seeds the meeting and
  * room-member context from caller-supplied params, then (optionally) validates
@@ -69,7 +79,10 @@ export class MeetingEntryService {
 	private readonly roomMemberContextService = inject(RoomMemberContextService);
 	private readonly roomAccessService = inject(RoomAccessService);
 	private readonly roomFeatureService = inject(RoomFeatureService);
+	private readonly roomService = inject(RoomService);
 	private readonly leaveRedirect = inject(LeaveRedirectService);
+
+	private pendingRoom?: { roomId: string; room: Promise<JoinScreenRoom> };
 
 	/**
 	 * Populates meeting/room-member context from the supplied params and returns
@@ -163,12 +176,37 @@ export class MeetingEntryService {
 			return decision;
 		}
 
-		const access = await this.roomAccessService.validateAccess();
+		const access = await this.validateAccess();
 
 		if (access.allowed) {
 			return { kind: 'ready' };
 		}
 
 		return { kind: 'error', reason: access.reason ?? NavigationErrorReason.INTERNAL_ERROR };
+	}
+
+	/**
+	 * Validates room access and, when it is granted, starts reading the room the join screen shows,
+	 * so the read overlaps the download of the meeting page instead of following it.
+	 */
+	async validateAccess(): Promise<RoomAccessValidationResult> {
+		const roomId = this.meetingContextService.roomId();
+		this.pendingRoom = undefined;
+		const access = await this.roomAccessService.validateAccess();
+
+		if (access.allowed && roomId) {
+			const room = loadJoinScreenRoom(this.roomService, roomId);
+			room.catch(() => undefined);
+			this.pendingRoom = { roomId, room };
+		}
+
+		return access;
+	}
+
+	/** The room for the join screen: the read {@link validateAccess} started, once, or a new one. */
+	takeJoinScreenRoom(roomId: string): Promise<JoinScreenRoom> {
+		const pending = this.pendingRoom;
+		this.pendingRoom = undefined;
+		return pending?.roomId === roomId ? pending.room : loadJoinScreenRoom(this.roomService, roomId);
 	}
 }

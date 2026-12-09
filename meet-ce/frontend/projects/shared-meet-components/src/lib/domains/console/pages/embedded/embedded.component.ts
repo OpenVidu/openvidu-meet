@@ -24,7 +24,8 @@ import { WebhookEditorDialogComponent } from '../../components/webhook-editor-di
 
 const deleteWebhookDialogPreset = (t: Translator, url: string): DialogPreset => ({
 	title: t.translate('EMBEDDED.DIALOGS.DELETE_WEBHOOK_TITLE'),
-	icon: 'delete_outline',
+	icon: 'delete',
+	iconOutlined: true,
 	message: t.translate('EMBEDDED.DIALOGS.DELETE_WEBHOOK_MESSAGE', { url }),
 	confirmText: t.translate('EMBEDDED.DIALOGS.DELETE'),
 	cancelText: t.translate('EMBEDDED.CANCEL')

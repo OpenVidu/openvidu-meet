@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals
 import type { MeetRoomMemberPermissions, MeetRoomMemberTokenMetadata } from '@openvidu-meet/typings';
 import type { NextFunction, Request, Response } from 'express';
 import { container, registerDependencies } from '../../../src/config/dependency-injector.config.js';
-import { withRoomPermission } from '../../../src/middlewares/room.middleware.js';
+import { withHandUpdatePermission, withRoomPermission } from '../../../src/middlewares/room.middleware.js';
 import type { RequestRoomSnapshot } from '../../../src/models/request-context.model.js';
 import { RequestSessionService } from '../../../src/services/request-session.service.js';
 import { RoomAccessService } from '../../../src/services/room-access.service.js';
@@ -101,4 +101,29 @@ describe('withRoomPermission', () => {
 		expect(res.status).toHaveBeenCalledWith(403);
 		expect(next).not.toHaveBeenCalled();
 	});
+});
+
+describe('withHandUpdatePermission', () => {
+	it.each([true, false])(
+		'answers 403 to a token of another room for handRaised %s on the hand of its own identity',
+		async (handRaised) => {
+			const res = mockResponse();
+			const next = jest.fn() as unknown as NextFunction;
+			const req = {
+				params: { roomId: 'room-B', participantIdentity: 'user-1' },
+				body: { handRaised }
+			} as unknown as Request;
+
+			await requestSessionService.run(() => {
+				requestSessionService.setRoomMemberTokenInfo(
+					{ roomId: 'room-A' } as MeetRoomMemberTokenMetadata,
+					'user-1'
+				);
+				return withHandUpdatePermission(req, res, next);
+			});
+
+			expect(res.status).toHaveBeenCalledWith(403);
+			expect(next).not.toHaveBeenCalled();
+		}
+	);
 });

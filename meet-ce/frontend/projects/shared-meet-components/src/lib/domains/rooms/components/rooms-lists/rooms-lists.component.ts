@@ -36,6 +36,7 @@ import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { NotificationService } from '../../../../shared/services/notification.service';
 import { RoomUiUtils } from '../../utils/ui';
+import { RoomsMaterialSymbol } from '../../icons/rooms-material-symbols';
 
 export interface RoomTableAction {
 	rooms: MeetRoom[];
@@ -246,7 +247,7 @@ export class RoomsListsComponent implements OnInit {
 	];
 
 	// Room name match mode options
-	nameMatchModeOptions = [
+	nameMatchModeOptions: { value: TextMatchMode; label: string; icon: RoomsMaterialSymbol }[] = [
 		{ value: TextMatchMode.PREFIX, label: 'ROOMS.LIST.MATCH_MODE_STARTS_WITH', icon: 'first_page' },
 		{ value: TextMatchMode.PARTIAL, label: 'ROOMS.LIST.MATCH_MODE_CONTAINS', icon: 'more_horiz' },
 		{ value: TextMatchMode.EXACT, label: 'ROOMS.LIST.MATCH_MODE_EXACT', icon: 'format_quote' },
