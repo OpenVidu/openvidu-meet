@@ -167,7 +167,6 @@ export class WebSocketService {
 				this._isAwaitingAnswer.set(true);
 			} else {
 				this.markOpen();
-				this.answered();
 			}
 		};
 
@@ -177,6 +176,9 @@ export class WebSocketService {
 
 	private receive(session: Session, frame: string): void {
 		this._failedAttempts.set(0);
+
+		if (!session.openedBy) this.answered();
+
 		session.lastMessageAt = Date.now();
 		this.watchSilence(session);
 
