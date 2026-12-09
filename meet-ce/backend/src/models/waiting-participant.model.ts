@@ -47,6 +47,11 @@ export type WaitingDecision = 'admit' | 'reject';
 
 export type WaitingDecisionResult = { decided: WaitingEntry[] } | { notWaiting: string } | { noPlaces: true };
 
+export interface WaitingRejectEachResult {
+	decided: WaitingEntry[];
+	notWaiting: string[];
+}
+
 export interface WaitingBulkRejectResult {
 	rejected: string[];
 	failed: { participantIdentity: string; error: string }[];

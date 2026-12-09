@@ -8,8 +8,9 @@ import { LoggerService } from '../../../shared/services/logger.service';
 import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import { parseOptionalBoolean } from '../../../shared/utils/url.utils';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
-import { RoomAccessService } from '../../rooms/services/room-access.service';
+import { RoomAccessService, RoomAccessValidationResult } from '../../rooms/services/room-access.service';
 import { RoomFeatureService } from '../../rooms/services/room-feature.service';
+import { RoomService } from '../../rooms/services/room.service';
 import { ViewportService } from '../openvidu-components';
 import { MeetingContextService } from './meeting-context.service';
 import { MeetingEntryService } from './meeting-entry.service';
@@ -51,6 +52,7 @@ describe('MeetingEntryService.prepare (resets the previous room feature state)',
 				{ provide: RoomMemberContextService, useValue: roomMemberContextService },
 				{ provide: RoomAccessService, useValue: roomAccessService },
 				{ provide: RoomFeatureService, useValue: roomFeatureService },
+				{ provide: RoomService, useValue: {} },
 				{ provide: LeaveRedirectService, useValue: leaveRedirectService }
 			]
 		});
@@ -114,6 +116,7 @@ describe('MeetingEntryService.prepare (secret and encryption key kept per room)'
 					])
 				},
 				{ provide: RoomAccessService, useValue: {} },
+				{ provide: RoomService, useValue: {} },
 				{ provide: LeaveRedirectService, useValue: { handleLeaveRedirectUrl: () => undefined } },
 				{ provide: GlobalConfigService, useValue: {} },
 				{ provide: ViewportService, useValue: {} },
@@ -157,5 +160,65 @@ describe('MeetingEntryService.prepare (secret and encryption key kept per room)'
 
 		expect(context.roomSecret()).toBeUndefined();
 		expect(context.e2eeKey()).toBe('');
+	});
+});
+
+describe('MeetingEntryService.validateAccess (reads the room for the join screen once access is granted)', () => {
+	let service: MeetingEntryService;
+	let access: RoomAccessValidationResult;
+	let roomService: jasmine.SpyObj<RoomService>;
+
+	beforeEach(() => {
+		access = { allowed: true };
+		roomService = jasmine.createSpyObj<RoomService>('RoomService', ['getRoom']);
+		roomService.getRoom.and.callFake(async (roomId: string) => ({ roomId }) as never);
+
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				MeetingEntryService,
+				{ provide: MeetingContextService, useValue: { roomId: () => 'room-a' } },
+				{ provide: RoomAccessService, useValue: { validateAccess: async () => access } },
+				{ provide: RoomService, useValue: roomService },
+				{ provide: RoomMemberContextService, useValue: {} },
+				{ provide: RoomFeatureService, useValue: {} },
+				{ provide: LeaveRedirectService, useValue: {} }
+			]
+		});
+		service = TestBed.inject(MeetingEntryService);
+	});
+
+	it('starts the room read before the join screen asks for it, and hands it over once', async () => {
+		await service.validateAccess();
+
+		expect(roomService.getRoom).toHaveBeenCalledTimes(1);
+		expect(await service.takeJoinScreenRoom('room-a')).toEqual({ roomId: 'room-a' } as never);
+		expect(roomService.getRoom).toHaveBeenCalledTimes(1);
+
+		await service.takeJoinScreenRoom('room-a');
+		expect(roomService.getRoom).toHaveBeenCalledTimes(2);
+	});
+
+	it('reads nothing when the access is refused', async () => {
+		access = { allowed: false };
+
+		await service.validateAccess();
+
+		expect(roomService.getRoom).not.toHaveBeenCalled();
+	});
+
+	it('hands over a failed read as a failure', async () => {
+		roomService.getRoom.and.rejectWith(new Error('timeout'));
+
+		await service.validateAccess();
+
+		await expectAsync(service.takeJoinScreenRoom('room-a')).toBeRejected();
+	});
+
+	it('reads the asked room when the read started was for another one', async () => {
+		await service.validateAccess();
+
+		expect(await service.takeJoinScreenRoom('room-b')).toEqual({ roomId: 'room-b' } as never);
+		expect(roomService.getRoom).toHaveBeenCalledTimes(2);
 	});
 });

@@ -250,6 +250,9 @@
 		"CAMERA_UNAVAILABLE": "Non è stato possibile avviare la telecamera. Potrebbe essere in uso da un'altra applicazione.",
 		"MICROPHONE_UNAVAILABLE": "Non è stato possibile avviare il microfono. Potrebbe essere in uso da un'altra applicazione.",
 		"DEVICES_UNAVAILABLE": "Non è stato possibile avviare la telecamera e il microfono. Potrebbero essere in uso da un'altra applicazione.",
+		"CAMERA_NOT_SENT": "Non è stato possibile inviare la tua telecamera alla riunione",
+		"MICROPHONE_NOT_SENT": "Non è stato possibile inviare il tuo microfono alla riunione",
+		"DEVICES_NOT_SENT": "Non è stato possibile inviare la tua telecamera e il tuo microfono alla riunione",
 		"E2EE_ERROR_TITLE": "Errore della chiave di crittografia",
 		"E2EE_ERROR_CONTENT": "Questo partecipante sta utilizzando una chiave di crittografia diversa. Il video non può essere visualizzato.",
 		"GENERIC": "Si è verificato un errore imprevisto. Riprova."

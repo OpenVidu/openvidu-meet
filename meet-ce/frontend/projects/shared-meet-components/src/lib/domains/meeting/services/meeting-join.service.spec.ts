@@ -12,6 +12,7 @@ import { RecordingService } from '../../recordings/services/recording.service';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
 import { RoomService } from '../../rooms/services/room.service';
 import { MeetingContextService } from './meeting-context.service';
+import { MeetingEntryService } from './meeting-entry.service';
 import { MeetingJoinService } from './meeting-join.service';
 import { RoomAccessLinkService } from './room-access-link.service';
 
@@ -88,6 +89,10 @@ describe('MeetingJoinService', () => {
 				MeetingJoinService,
 				{ provide: LoggerService, useClass: LoggerServiceStub },
 				{ provide: RoomService, useValue: roomService },
+				{
+					provide: MeetingEntryService,
+					useValue: { takeJoinScreenRoom: (roomId: string) => roomService.getRoom(roomId) }
+				},
 				{ provide: RoomMemberContextService, useValue: roomMemberContext },
 				{ provide: MeetingContextService, useValue: meetingContextStub },
 				{ provide: RoomAccessLinkService, useValue: { speakerPublicLink: () => speakerPublicLink } },

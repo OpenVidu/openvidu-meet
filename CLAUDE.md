@@ -123,20 +123,9 @@ structure, the open changes with `--strict`. `.claude/skills/openspec-*/` and
 
 ## Documentation (openvidu.io)
 
-The user documentation lives in the openvidu.io repository, expected as a sibling checkout at
-`../openvidu.io`. Meet changes go to its `next` branch (the version in development), edited and
-committed in place, without a worktree. Each spec's `## Purpose` names the pages that document it.
-
-- Feature pages: `docs/meet/` (features, embedded tutorials and reference, deployment).
-- Embedded API reference: when `meet-ce/typings/src/embedded/` changes, regenerate it with
-  `./meet.sh build-webcomponent-doc ../openvidu.io/shared/meet` (writes
-  `shared/meet/webcomponent/{attributes,commands,events}.md`; without a target directory it lands in
-  the git-ignored `docs/webcomponent/`).
-- REST API reference: when the public OpenAPI changes, regenerate it with
-  `./meet.sh build-rest-api-doc ../openvidu.io/docs/meet/embedded/reference/api.html`.
-- Screenshots and videos (`docs/assets/{images,videos}/meet/`): the `meet-docs-sync` skill lists the stale
-  ones and recaptures them in place with `meet-screenshots` and `meet-videos`.
-- Release notes (`docs/meet/releases.md`) are written on release day, not by each change.
+The user documentation lives in the openvidu.io repository, a sibling checkout at `../openvidu.io`; Meet
+changes go to its `next` branch. `.claude/rules/docs.md` holds what to regenerate and where, and loads
+when you touch the embedded typings, the OpenAPI, the specs or the changelog.
 
 ## Edition model (why the code is shaped this way)
 
@@ -186,7 +175,7 @@ ordering). `./meet.sh help` lists all commands.
 
 ```bash
 ./meet.sh install                 # pnpm install for the whole workspace
-./meet.sh doctor                  # local environment check: one line per check, with its fix
+./meet.sh doctor [--fix]          # local environment check, one line per check; --fix applies the (auto) fixes
 ./meet.sh verify                  # is this change ready: static checks + the unit suites it affects
 ./meet.sh affected                # the integration and e2e tests this change can break, with their commands
 ./meet.sh stack up <name>         # isolated backend on the shared Docker deployment (--testapp: its own testapp too)
@@ -210,24 +199,8 @@ Flags on any command: `--skip-install`, `--skip-typings` (typings already built)
 ## PRO edition
 
 PRO lives in the private repository cloned at `./meet-pro` and runs through the same `./meet.sh` with
-`--pro`; without it every command acts on CE. `meet-pro/CLAUDE.md` holds how PRO extends CE and loads
-when a file under `meet-pro/` is touched.
-
-```bash
-./meet.sh clone-pro                    # once: clones meet-pro into ./meet-pro (a worktree too), then ./meet.sh install
-./meet.sh doctor                       # pro-backend / pro-frontend lines: is the PRO build up to date
-./meet.sh build --pro                  # CE typings, backend and webcomponent, then PRO typings, backend and frontend
-./meet.sh dev --pro                    # PRO watchers (never asks for the edition when --pro or --ce is given)
-./meet.sh stack up <name> --pro        # isolated PRO backend (after build --pro); stack run / down as for CE
-./meet.sh stack run <name> -- ./meet.sh test-e2e-frontend --skip-install -- <specs>   # CE suites on PRO
-./meet.sh start --prod --pro           # run the built PRO backend
-./meet.sh verify --pro                 # PRO's definition of done: format, shared versions, PRO OpenSpec, build, backend and frontend unit tests
-./meet.sh build-docker <image> --pro   # PRO Docker image (meet-pro/docker/Dockerfile)
-```
-
-PRO is committed and pushed from `meet-pro/` (branch `master`, its own pull requests and its own CI,
-which checks out CE `main` or the `ce-ref:` a PRO pull request names in its description). Its specs live in
-`meet-pro/openspec/`; run the OpenSpec CLI from `meet-pro/` for them.
+`--pro`; without it every command acts on CE. `.claude/rules/pro.md` holds the PRO commands and
+`meet-pro/CLAUDE.md` how PRO extends CE; both load when you touch `meet-pro/`, `meet.sh` or `scripts/`.
 
 ## Before calling a change done
 
@@ -244,9 +217,13 @@ which checks out CE `main` or the `ce-ref:` a PRO pull request names in its desc
   changed test files first; the whole suites run in CI on the pull request, which a draft is enough to
   start. A selected suite with no targeted test is left to CI.
 - **`./meet.sh doctor`** tells in a second whether the OpenVidu local deployment those tests need is
-  usable (containers, LAN IP, built bundles, who holds :6080 and the testapp ports), with the fix for
-  each problem. When it is up, run them; when it is not, report them as not run instead of reporting a
-  pass.
+  usable (containers, LAN IP, built bundles, LiveKit webhooks, Playwright browsers, who holds :6080 and
+  the testapp ports), with the fix for each problem. Read its whole output, never a `tail` of it.
+  `doctor --fix` applies the fixes marked `(auto)` and checks again: install, typings, starting the
+  deployment without its `openvidu-meet` container, the stack ports in `livekit.yaml` and the browsers.
+  Adding webhook ports restarts LiveKit, which drops the meetings of other sessions' runs: check
+  `stack list` first. When it is up, run them; when it is not, report them as not run instead of
+  reporting a pass.
 - **`./meet.sh stack`** keeps test runs apart: several sessions share that deployment, so a test run
   never uses the default Mongo database, Redis DB 0 or the `openvidu-meet` subbucket.
   `stack up <name>` starts this checkout's backend on its own port, database, Redis DB and subbucket;
@@ -255,8 +232,8 @@ which checks out CE `main` or the `ce-ref:` a PRO pull request names in its desc
   `stack list` shows who runs what. `stack up <name> --testapp` also starts this checkout's testapp and
   webhook bridge on ports of the stack, with the stack's webhook pointed at them, which is what a
   webcomponent e2e run needs: never the testapp on :5080, which may belong to another checkout. LiveKit
-  posts its webhooks to :6080 and to the stack ports its `livekit.yaml` lists; `doctor` shows them and
-  how to add them.
+  posts its webhooks to :6080 and to the stack ports its `livekit.yaml` lists; `doctor --fix` adds the
+  missing ones. Keep the output of `stack up` in view: it says when the stack gets no webhooks.
 
 ## Agents
 
@@ -275,6 +252,16 @@ memory, so what it must know lives in the repository.
 - Tests that need the local deployment run through `test-runner`, so their logs stay out of the main
   conversation. An implementer runs the end-to-end tests it wrote or rewrote before reporting them done.
 - A change is made in its own worktree; `.claude/rules/worktrees.md` holds what differs there.
+- `bug-hunter`, `adversary`, `test-gap` and `finding-verifier` look for bugs already on `main`, each proven
+  by a failing test. They run only when the user asks for a bug hunt, through the saved workflow
+  `bug-hunt` (`.claude/workflows/bug-hunt.js`, args `{ capability, hunters?, maxFindings?: 3, fix?: false }`),
+  which may run more than two agents at once. A cheap scout maps the capability once and prepares one
+  worktree that the hunters share; Haiku reproduces each finding and only those that fail reach the
+  verifier, which never sees the hunter's reasoning. With `fix` the confirmed ones are fixed
+  and reviewed in that worktree, which the main session commits as a draft pull request; to fix what a run
+  without `fix` found, resume that run (`resumeFromRunId`) with `fix: true`, so the hunt replays from cache. The main session
+  appends the report's `ledger` lines to `.claude/bug-hunt/<capability>.md`, so the next hunt skips them,
+  and removes the worktree when there is nothing to commit.
 - An agent's report is a claim, with its commands and exit codes: check it (`./meet.sh verify`, the
   diff) before reporting the work as done. Agents do not commit; the main session does.
 

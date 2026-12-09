@@ -16,21 +16,21 @@ const NOTICE_DURATION_MS = 10_000;
  */
 const ANNOUNCEMENTS = {
 	started: {
-		icon: 'radio_button_checked',
+		icon: 'radio_button_checked' as const,
 		tone: 'alert' as const,
 		title: { key: 'ROOM.RECORDING_STARTED_TITLE' },
 		message: { key: 'ROOM.RECORDING_STARTED_MESSAGE' },
 		durationMs: NOTICE_DURATION_MS
 	},
 	stopped: {
-		icon: 'radio_button_checked',
+		icon: 'radio_button_checked' as const,
 		tone: 'neutral' as const,
 		title: { key: 'ROOM.RECORDING_STOPPED_TITLE' },
 		message: { key: 'ROOM.RECORDING_STOPPED_MESSAGE' },
 		durationMs: NOTICE_DURATION_MS
 	},
 	'waiting-for-media': {
-		icon: 'hourglass_top',
+		icon: 'hourglass_top' as const,
 		tone: 'neutral' as const,
 		title: { key: 'ROOM.RECORDING_WAITING_MEDIA_TITLE' },
 		message: { key: 'ROOM.RECORDING_WAITING_MEDIA_MESSAGE' }

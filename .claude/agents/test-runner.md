@@ -23,8 +23,10 @@ you write is your report.
 ## Procedure
 
 1. Integration and end-to-end tests need the OpenVidu local deployment. Run `./meet.sh doctor` first.
-   A `FAIL` line means the run would fail for a reason that is not the code: report the line and its
-   `fix:` and stop. Do not restart containers yourself. End-to-end tests also need the built bundles in
+   Read its whole output. A `FAIL` line means the run would fail for a reason that is not the code:
+   report the line and its `fix:` and stop (the caller can run `./meet.sh doctor --fix`). Do not
+   restart containers yourself. When `stack up` prints that the stack does NOT receive LiveKit
+   webhooks, stop the same way. End-to-end tests also need the built bundles in
    `meet-ce/backend/public/`: when `doctor` reports them missing or stale, build them with the command
    it prints. Always headless.
 2. Take your own resources with `./meet.sh stack up <name>` (never the default database, Redis DB 0 or

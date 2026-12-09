@@ -5,35 +5,32 @@ import { ParticipantNameService } from '../../../src/services/participant-name.s
 const noopLogger = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {}, verbose: () => {} };
 
 /**
- * Redis for the name reservations: the reserve script takes a free name or one its identity already holds, the
- * release script frees a name its identity holds, and the find script returns the lowest number whose name is free.
- * Every script call is recorded in `scriptCalls`, every keyspace scan in `scans`.
+ * Redis for the name reservations: the reserve script takes the requested name when it is free or its identity
+ * holds it, otherwise the lowest numbered name that is free, and the release script frees a name its identity
+ * holds. Every keyspace scan is counted in `scans`.
  */
 class FakeRedis {
 	readonly names = new Map<string, string>();
-	readonly scriptCalls: string[] = [];
 	scans = 0;
 	failing = false;
 
-	async runScript(script: string, [key]: string[], [identity]: string[]): Promise<number> {
+	async runScript(script: string, [key]: string[], [identity, , , , numberedPrefix]: string[]): Promise<number> {
 		if (this.failing) throw new Error('Redis down');
-
-		if (script.includes("redis.call('EXISTS'")) {
-			this.scriptCalls.push('find');
-			let number = 1;
-
-			while (this.names.has(`${identity}${number}`)) number++;
-
-			return number;
-		}
 
 		const holder = this.names.get(key);
 
-		if (script.includes("redis.call('SET'")) {
-			if (holder !== undefined && holder !== identity) return 0;
+		if (script.includes("redis.call('EXISTS'")) {
+			if (holder === undefined || holder === identity) {
+				this.names.set(key, identity);
+				return 0;
+			}
 
-			this.names.set(key, identity);
-			return 1;
+			let number = 1;
+
+			while (this.names.has(`${numberedPrefix}${number}`)) number++;
+
+			this.names.set(`${numberedPrefix}${number}`, identity);
+			return number;
 		}
 
 		if (holder !== identity) return 0;
@@ -92,7 +89,7 @@ describe('ParticipantNameService', () => {
 		expect(await service.reserveUniqueName('room-1', 'Ana', 'p4')).toBe('Ana_1');
 	});
 
-	it('finds a numbered name without scanning the keyspace', async () => {
+	it('reserves a numbered name without scanning the keyspace', async () => {
 		const { redis, service } = build();
 		await service.reserveUniqueName('room-1', 'Ana', 'p1');
 		await service.reserveUniqueName('room-1', 'Ana', 'p2');
@@ -101,7 +98,6 @@ describe('ParticipantNameService', () => {
 		expect(await service.reserveUniqueName('room-1', 'Ana', 'p4')).toBe('Ana_2');
 		expect(await service.reserveUniqueName('room-2', 'ANA', 'p5')).toBe('ANA_1');
 		expect(redis.scans).toBe(0);
-		expect(redis.scriptCalls).toHaveLength(3);
 	});
 
 	it('hands every concurrent request for a name its own number', async () => {
@@ -115,18 +111,6 @@ describe('ParticipantNameService', () => {
 		expect(names).toContain('Ana');
 	});
 
-	it('still reserves a numbered name when the free number cannot be looked up', async () => {
-		const { redis, service } = build();
-		await service.reserveUniqueName('room-1', 'Ana', 'p1');
-		const reserve = redis.runScript.bind(redis);
-		redis.runScript = async (script, keys, args) =>
-			script.includes("redis.call('EXISTS'")
-				? Promise.reject(new Error('Redis down'))
-				: reserve(script, keys, args);
-
-		expect(await service.reserveUniqueName('room-1', 'Ana', 'p2')).toMatch(/^Ana_\d{1,4}$/);
-	});
-
 	it('keeps a name released by an identity that does not hold it', async () => {
 		const { service } = build();
 		await service.reserveUniqueName('room-1', 'Ana', 'p1');
@@ -134,22 +118,6 @@ describe('ParticipantNameService', () => {
 		await service.releaseName('room-1', 'Ana', 'p2', Date.now());
 
 		expect(await service.reserveUniqueName('room-1', 'Ana', 'p3')).toBe('Ana_1');
-	});
-
-	it('gives up after the requested name and 20 numbered ones cannot be reserved', async () => {
-		const { redis, service } = build();
-		let attempts = 0;
-		redis.runScript = async (script) => {
-			if (script.includes("redis.call('EXISTS'")) return 1;
-
-			attempts++;
-			return 0;
-		};
-
-		await expect(service.reserveUniqueName('room-1', 'Ana', 'p1')).rejects.toThrow(
-			"Unable to reserve unique name for 'Ana' in room 'room-1' after 20 attempts"
-		);
-		expect(attempts).toBe(21);
 	});
 
 	it('never fails the departure whose name it cannot release', async () => {

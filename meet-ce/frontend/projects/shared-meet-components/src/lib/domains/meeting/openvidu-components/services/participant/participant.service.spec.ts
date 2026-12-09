@@ -1,9 +1,11 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { MeetStorageService } from '../../../../../shared/services/storage.service';
 import { E2eeService } from '../e2ee/e2ee.service';
-import type { RemoteParticipant, TrackPublication } from '../livekit';
+import { LocalDevice } from '../../models/local-device.model';
+import type { LocalAudioTrack, LocalVideoTrack, RemoteParticipant, TrackPublication } from '../livekit';
+import { Track } from '../livekit';
 import { StreamLayoutStateService } from '../layout/stream-layout-state.service';
 import { LocalMediaService } from '../local-media/local-media.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
@@ -26,29 +28,44 @@ const remoteParticipant = (identity: string) => {
 describe('ParticipantService', () => {
 	let service: ParticipantService;
 	let decrypt: (name: string, identity: string) => Promise<string>;
-	let connectRoom: () => Promise<void>;
-	let room: { localParticipant: unknown; remoteParticipants: Map<string, RemoteParticipant> };
+	let meetingLiveKit: { connect: jasmine.Spy; getRoom: jasmine.Spy; hasRemoteParticipant: () => boolean };
+	let localMedia: {
+		camera: LocalDevice<LocalVideoTrack>;
+		microphone: LocalDevice<LocalAudioTrack>;
+		publish: jasmine.Spy;
+	};
+	let remoteParticipants: Map<string, RemoteParticipant>;
 
 	beforeEach(() => {
 		decrypt = async (name) => name;
-
-		connectRoom = async () => {};
-
-		room = {
-			localParticipant: { ...remoteParticipant('me').participant, isLocal: true },
-			remoteParticipants: new Map()
+		remoteParticipants = new Map();
+		meetingLiveKit = {
+			connect: jasmine.createSpy('connect').and.resolveTo(),
+			getRoom: jasmine.createSpy('getRoom').and.callFake(() => ({
+				localParticipant: {
+					identity: 'alice',
+					sid: 'PA_alice',
+					name: 'alice',
+					isLocal: true,
+					getTrackPublications: () => []
+				},
+				remoteParticipants
+			})),
+			hasRemoteParticipant: () => true
+		};
+		localMedia = {
+			camera: new LocalDevice<LocalVideoTrack>(Track.Kind.Video, signal(true)),
+			microphone: new LocalDevice<LocalAudioTrack>(Track.Kind.Audio, signal(true)),
+			publish: jasmine.createSpy('publish').and.returnValue(new Promise(() => {}))
 		};
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
 				ParticipantService,
 				StreamLayoutStateService,
-				{
-					provide: MeetingLiveKitService,
-					useValue: { hasRemoteParticipant: () => true, connect: () => connectRoom(), getRoom: () => room }
-				},
-				{ provide: LocalMediaService, useValue: { publish: async () => {} } },
-				{ provide: MeetStorageService, useValue: { getLocalTileFloating: () => false } },
+				{ provide: MeetingLiveKitService, useValue: meetingLiveKit },
+				{ provide: LocalMediaService, useValue: localMedia },
+				{ provide: MeetStorageService, useValue: { getLocalTileFloating: () => undefined } },
 				{
 					provide: E2eeService,
 					useValue: { decrypt: (name: string, identity: string) => decrypt(name, identity) }
@@ -69,6 +86,39 @@ describe('ParticipantService', () => {
 		service.addRemoteParticipant(participant);
 
 		expect(service.hasRoomTracksPublished()).toBeTrue();
+	});
+
+	describe('connecting', () => {
+		it('resolves while the local devices are still being published, with the participants in the meeting added', async () => {
+			const { participant } = remoteParticipant('bob');
+			remoteParticipants.set('bob', participant);
+
+			await service.connect();
+
+			expect(localMedia.publish).toHaveBeenCalledOnceWith(service.localParticipant());
+			expect(service.remoteParticipants().map((p) => p.identity)).toEqual(['bob']);
+		});
+
+		it('starts publishing once the participants in the meeting are added', async () => {
+			const { participant } = remoteParticipant('bob');
+			remoteParticipants.set('bob', participant);
+			let remotesWhenPublishing: string[] = [];
+			localMedia.publish.and.callFake(() => {
+				remotesWhenPublishing = service.remoteParticipants().map((p) => p.identity);
+				return new Promise(() => {});
+			});
+
+			await service.connect();
+
+			expect(remotesWhenPublishing).toEqual(['bob']);
+		});
+
+		it('rejects when the room connection fails, without publishing', async () => {
+			meetingLiveKit.connect.and.rejectWith(new Error('no connection'));
+
+			await expectAsync(service.connect()).toBeRejectedWithError('no connection');
+			expect(localMedia.publish).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('participants with another encryption key', () => {
@@ -118,7 +168,7 @@ describe('ParticipantService', () => {
 
 		it('tells the participants who were in the meeting when the local one joined from those who came later', async () => {
 			cannotDecrypt('eve', 'mallory');
-			room.remoteParticipants.set('eve', remoteParticipant('eve').participant);
+			remoteParticipants.set('eve', remoteParticipant('eve').participant);
 
 			await service.connect();
 			service.addRemoteParticipant(remoteParticipant('mallory').participant);
@@ -133,9 +183,9 @@ describe('ParticipantService', () => {
 		it('counts as present at the join a participant whose name fails to decrypt before the connection resolves', async () => {
 			cannotDecrypt('eve');
 			const eve = remoteParticipant('eve').participant;
-			room.remoteParticipants.set('eve', eve);
+			remoteParticipants.set('eve', eve);
 			let resolveConnect!: () => void;
-			connectRoom = () => new Promise<void>((resolve) => (resolveConnect = resolve));
+			meetingLiveKit.connect.and.callFake(() => new Promise<void>((resolve) => (resolveConnect = resolve)));
 
 			const connecting = service.connect();
 			service.addRemoteParticipant(eve);

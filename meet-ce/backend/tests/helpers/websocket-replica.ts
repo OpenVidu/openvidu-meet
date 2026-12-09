@@ -34,8 +34,14 @@ export class WebSocketReplica extends WebSocketService {
 		return `ws://127.0.0.1:${port}${this.path}?${query}`;
 	}
 
+	/**
+	 * Runs a ping cycle once every connection answered the previous ping: tests run cycles back to back, and
+	 * one that came before a slow pong would terminate a connection whose closing the test checks.
+	 */
 	runLivenessCycle(): void {
-		this.checkLiveness();
+		const pending = [...this.connections.values()].flat().some(({ answeredPing }) => !answeredPing);
+
+		if (!pending) this.checkLiveness();
 	}
 
 	/** Drops this replica's Redis subscription, as an outage of its connection would. */

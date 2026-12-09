@@ -176,6 +176,7 @@ export class WebSocketService {
 	}
 
 	private receive(session: Session, frame: string): void {
+		this._failedAttempts.set(0);
 		session.lastMessageAt = Date.now();
 		this.watchSilence(session);
 
@@ -196,7 +197,6 @@ export class WebSocketService {
 	}
 
 	private markOpen(): void {
-		this._failedAttempts.set(0);
 		this._isAwaitingAnswer.set(false);
 		this._isConnected.set(true);
 	}

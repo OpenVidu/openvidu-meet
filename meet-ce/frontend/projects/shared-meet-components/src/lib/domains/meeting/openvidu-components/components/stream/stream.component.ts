@@ -61,7 +61,7 @@ export class StreamComponent implements OnDestroy {
 		}
 
 		return {
-			show: stream.isCameraStream && (!stream.videoTrack?.track || !stream.participant.isCameraEnabled),
+			show: stream.isCameraStream && (!stream.videoTrack || !stream.participant.isCameraEnabled),
 			name: stream.participant.name ?? '',
 			color: stream.participant.colorProfile,
 			isSpeaking: this.showAudioDetection() && stream.participant.isSpeaking && stream.isCameraStream,
