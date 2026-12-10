@@ -98,6 +98,7 @@ describe('Waiting participant state in Redis', () => {
 	let roomId: string;
 	const rooms: string[] = [];
 	const originalMaxEntries = INTERNAL_CONFIG.WAITING_PARTICIPANT_MAX_ENTRIES;
+	const unseenFor = ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_UNSEEN_TIMEOUT);
 
 	const knock = async (identity: string, waitId = `wait-${identity}-${randomUUID()}`, principal?: string) => {
 		const result = await state.knock(roomId, waitId, participant(identity), principal);
@@ -146,7 +147,9 @@ describe('Waiting participant state in Redis', () => {
 			expect(ana).toMatchObject({ participantIdentity: 'ana', status: MeetWaitingParticipantStatus.WAITING });
 			expect(await waitingOf()).toEqual(['ana', 'ben']);
 			const seenAt = await state.seenAt(roomId, ben.waitId);
-			expect(ben.knockDate - seenAt!).toBe(45_000);
+			expect(ben.knockDate - seenAt!).toBe(
+				unseenFor - ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_UNCONNECTED_KNOCK_TIMEOUT)
+			);
 		});
 
 		it('refuses a participant beyond the most entries a room holds, admitted ones included', async () => {
@@ -483,12 +486,12 @@ describe('Waiting participant state in Redis', () => {
 			const ben = await knock('ben');
 			await state.presence(ana.waitId);
 			await state.presence(ben.waitId);
-			await state.age(roomId, ben.waitId, 61_000);
+			await state.age(roomId, ben.waitId, unseenFor + 1000);
 
 			const result = await state.end(roomId, MeetWaitingParticipantStatus.EXPIRED, {
 				waitIds: [ana.waitId, ben.waitId],
 				includeUsed: true,
-				unseenFor: 60_000
+				unseenFor
 			});
 
 			expect(result.ended.map(({ waitId }) => waitId)).toEqual([ben.waitId]);
@@ -506,11 +509,15 @@ describe('Waiting participant state in Redis', () => {
 			return (await state.sweep())!;
 		};
 
-		it('records each pass and finds the waits of this prefix unseen for a minute', async () => {
+		it('records each pass and finds the waits of this prefix unseen for too long', async () => {
 			const ana = await knock('ana');
 			const ben = await knock('ben');
 			await state.presence(ana.waitId);
-			await state.age(roomId, ben.waitId, 16_000);
+			await state.age(
+				roomId,
+				ben.waitId,
+				ms(INTERNAL_CONFIG.WAITING_PARTICIPANT_UNCONNECTED_KNOCK_TIMEOUT) + 1000
+			);
 
 			const first = await sweepNextInterval();
 			const second = await sweepNextInterval();
@@ -527,7 +534,7 @@ describe('Waiting participant state in Redis', () => {
 			await state.end(roomId, MeetWaitingParticipantStatus.EXPIRED, {
 				waitIds: [ben.waitId],
 				includeUsed: true,
-				unseenFor: 60_000
+				unseenFor
 			});
 			expect(await waitingOf()).toEqual(['ana']);
 		});
