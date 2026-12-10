@@ -58,6 +58,8 @@ content:
                     config:
                         chat:
                             enabled: true
+                            persist: true
+                            history: current_meeting
                         recording:
                             enabled: true
                             layout: grid
@@ -95,6 +97,8 @@ content:
                     config:
                         chat:
                             enabled: true
+                            persist: true
+                            history: current_meeting
                         recording:
                             enabled: true
                             layout: grid

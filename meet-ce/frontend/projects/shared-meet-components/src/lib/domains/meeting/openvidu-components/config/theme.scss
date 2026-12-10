@@ -12,6 +12,7 @@
 		--ov-primary-action-color: #{mat.get-theme-color($theme, primary)};
 		--ov-secondary-action-color: #{mat.get-theme-color($theme, secondary)};
 		--ov-accent-action-color: #{mat.get-theme-color($theme, tertiary)};
+		--ov-text-on-accent-color: #{mat.get-theme-color($theme, on-tertiary)};
 
 		// === State Colors ===
 		--ov-error-color: #{mat.get-theme-color($theme, error)};
@@ -47,6 +48,7 @@
 		--ov-primary-action-color: #4a5a5d;
 		--ov-secondary-action-color: #e1e1e1;
 		--ov-accent-action-color: #00b3d6;
+		--ov-text-on-accent-color: #0d1b1e;
 
 		// === State Colors ===
 		--ov-error-color: #ff6b6b;
@@ -82,6 +84,7 @@
 		--ov-primary-action-color: #273235;
 		--ov-secondary-action-color: #6c757d;
 		--ov-accent-action-color: #0089ab;
+		--ov-text-on-accent-color: #000000;
 
 		// === State Colors ===
 		--ov-error-color: #dc3545;

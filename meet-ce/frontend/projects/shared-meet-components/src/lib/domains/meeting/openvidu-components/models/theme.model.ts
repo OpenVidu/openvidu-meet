@@ -21,6 +21,7 @@ export interface MeetingThemeVariables {
 	'--ov-primary-action-color'?: string;
 	'--ov-secondary-action-color'?: string;
 	'--ov-accent-action-color'?: string;
+	'--ov-text-on-accent-color'?: string;
 
 	// === State Colors ===
 	'--ov-error-color'?: string;
@@ -75,6 +76,7 @@ export const MEETING_LIGHT_THEME: MeetingThemeVariables = {
 	'--ov-primary-action-color': '#d6d6d6ff',
 	'--ov-secondary-action-color': '#d6d6d6ff',
 	'--ov-accent-action-color': '#a9e3f0ff',
+	'--ov-text-on-accent-color': '#0d1b1e',
 	'--ov-error-color': '#dc3545',
 	'--ov-warn-color': '#eea300',
 	'--ov-success-color': '#28a745',
@@ -109,6 +111,7 @@ export const MEETING_DARK_THEME: MeetingThemeVariables = {
 	'--ov-primary-action-color': '#4a4e4e',
 	'--ov-secondary-action-color': '#5c5c5cff',
 	'--ov-accent-action-color': '#009ab9',
+	'--ov-text-on-accent-color': '#0d1b1e',
 	'--ov-error-color': '#dc3545',
 	'--ov-warn-color': '#eea300',
 	'--ov-success-color': '#69db7c',

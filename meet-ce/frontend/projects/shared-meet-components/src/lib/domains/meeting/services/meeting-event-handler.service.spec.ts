@@ -39,6 +39,7 @@ import { RecordingService } from '../../recordings/services/recording.service';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
 import { RoomFeatureService } from '../../rooms/services/room-feature.service';
 import type { Participant } from '../openvidu-components';
+import type { ChatMessage } from '../openvidu-components/models/chat.model';
 import {
 	BroadcastStateService,
 	ConnectionState,
@@ -52,6 +53,8 @@ import {
 	RoomEvent,
 	Track
 } from '../openvidu-components';
+import { ChatService } from '../openvidu-components/services/chat/chat.service';
+import { parseMeetingStartDate } from '../utils/room-metadata.utils';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -98,6 +101,7 @@ describe('MeetingEventHandlerService', () => {
 	let serverTimeSkewMs: WritableSignal<number>;
 	let isEmbeddedMode: boolean;
 	let meetSignals: Subject<MeetSignal>;
+	let chatMessages: Subject<ChatMessage>;
 	let meetingContextStub: {
 		endedBySelf: () => boolean;
 		markMeetingEndedBySelf: jasmine.Spy;
@@ -148,6 +152,7 @@ describe('MeetingEventHandlerService', () => {
 		serverTimeSkewMs = signal(0);
 		isEmbeddedMode = true;
 		meetSignals = new Subject<MeetSignal>();
+		chatMessages = new Subject<ChatMessage>();
 		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
 			endedBySelf: () => endedBySelf(),
@@ -223,6 +228,13 @@ describe('MeetingEventHandlerService', () => {
 				{ provide: ScreenShareService, useValue: screenShare },
 				{ provide: RuntimeConfigService, useValue: { isEmbeddedMode: () => isEmbeddedMode } },
 				{ provide: MeetingEventsService, useValue: { meetSignals$: meetSignals.asObservable() } },
+				{
+					provide: ChatService,
+					useValue: {
+						newMessage$: chatMessages.asObservable(),
+						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
+					}
+				},
 				{ provide: MeetingContextService, useValue: meetingContextStub },
 				{
 					provide: MeetingStateService,
@@ -554,6 +566,111 @@ describe('MeetingEventHandlerService', () => {
 
 			expect(meetingReactions.receive).toHaveBeenCalledOnceWith('bob', MeetReaction.GRINNING_FACE);
 			expect(reactionEvents()).toEqual([]);
+		});
+	});
+
+	describe('chat messages', () => {
+		const MEETING_START = 1_700_000_000_000;
+		const participantOf = (identity: string, name: string, metadata?: Record<string, unknown>) => ({
+			identity,
+			name,
+			metadata: metadata && JSON.stringify({ badge: 'other', ...metadata }),
+			attributes: {}
+		});
+
+		const chatEvents = () =>
+			eventBus
+				.events()
+				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_RECEIVED)
+				.map((event) => ('payload' in event ? event.payload : undefined));
+
+		const arrive = async (message: Partial<ChatMessage>): Promise<void> => {
+			chatMessages.next({ isLocal: false, participantName: '', message: '', sentAt: 5_000, ...message });
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		beforeEach(() => {
+			lkRoom.set({
+				metadata: JSON.stringify({ startDate: MEETING_START }),
+				getSid: () => Promise.resolve('RM_1'),
+				localParticipant: participantOf('alice', 'Alice', { userId: 'u1' }),
+				remoteParticipants: new Map([
+					['bob', participantOf('bob', 'Bob', { memberId: 'm1' })],
+					['dave', participantOf('dave', 'Dave')]
+				])
+			} as unknown as Room);
+		});
+
+		it('tells the host about a message from another participant, built from what the browser has', async () => {
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob', participantName: 'Bob' });
+
+			expect(chatEvents()).toEqual([
+				{
+					messageId: 'id-1',
+					roomId: 'room1',
+					meetingId: 'RM_1',
+					channel: 'all',
+					sendDate: 5_000,
+					meetingStartDate: MEETING_START,
+					text: 'hello',
+					participant: { identity: 'bob', name: 'Bob', type: MeetParticipantType.IDENTIFIED_GUEST }
+				}
+			]);
+		});
+
+		it('tells the host about the own message when sent, with the own type', async () => {
+			await arrive({ messageId: 'id-2', message: 'mine', isLocal: true, identity: 'alice' });
+
+			expect(chatEvents()).toEqual([
+				jasmine.objectContaining({
+					text: 'mine',
+					participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
+				})
+			]);
+		});
+
+		it('reports a sender who joined with a shared link as anonymous', async () => {
+			await arrive({ messageId: 'id-3', message: 'hi', identity: 'dave' });
+
+			expect(chatEvents()).toEqual([
+				jasmine.objectContaining({
+					participant: jasmine.objectContaining({ type: MeetParticipantType.ANONYMOUS })
+				})
+			]);
+		});
+
+		it('tells the host about a system message with a system participant and no identity', async () => {
+			await arrive({ messageId: 's1', message: 'Recording will start shortly', system: true });
+
+			expect(chatEvents()).toEqual([
+				jasmine.objectContaining({
+					messageId: 's1',
+					text: 'Recording will start shortly',
+					participant: { type: 'system' }
+				})
+			]);
+		});
+
+		it('tells the host about a message once, in the order they arrived', async () => {
+			await arrive({ messageId: 'one', message: 'one', identity: 'bob' });
+			await arrive({ messageId: 'two', message: 'two', identity: 'bob' });
+
+			expect(chatEvents().map((payload) => (payload as { text: string }).text)).toEqual(['one', 'two']);
+		});
+
+		it('tells no host outside the embedded modes', async () => {
+			isEmbeddedMode = false;
+
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
+
+			expect(chatEvents()).toEqual([]);
+		});
+
+		it('tells the host nothing about a message whose sender is not in the meeting', async () => {
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'carol' });
+
+			expect(chatEvents()).toEqual([]);
 		});
 	});
 

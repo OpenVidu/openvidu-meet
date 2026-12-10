@@ -31,6 +31,8 @@ import {
 import {
 	askToJoin,
 	broadcastStartCommand,
+	chatMessageReceivedLocator,
+	chatSendMessageCommand,
 	broadcastStartToCommand,
 	broadcastStopAllCommand,
 	broadcastStopCommand,
@@ -636,6 +638,94 @@ for (const integration of INTEGRATIONS) {
 				});
 
 				await observerContext.close();
+			});
+		});
+
+		test.describe('CHAT_SEND_MESSAGE Command', () => {
+			const joinParticipant = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const participantPage = await context.newPage();
+				await openMeeting(participantPage, room, options);
+				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
+				return { page: participantPage, context };
+			};
+
+			/** Sends `control` from a participant who may and waits until `reader`'s host has it, so what was sent before it has arrived by now. */
+			const expectControlMessage = async (sender: Page, reader: Page, control = 'control message') => {
+				await chatSendMessageCommand(sender, control);
+				await expect(chatMessageReceivedLocator(reader, control)).toHaveCount(1, { timeout: 15_000 });
+			};
+
+			test('should send the text to everyone holding chatRead as the local participant, and tell the host', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const hostIdentity = await joinedParticipantIdentity(page);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+
+				await chatSendMessageCommand(page, '  hello  ');
+
+				const line = meetLocator(reader.page, 'webcomponent', '.message').filter({ hasText: 'hello' });
+				await expect(line).toHaveCount(1, { timeout: 15_000 });
+				await expect(line.locator('.participant-name-container')).toContainText('Host');
+				await expect(line.locator('.chat-message')).toHaveText('hello');
+				const received = chatMessageReceivedLocator(page, 'hello');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').participant.identity).toBe(hostIdentity);
+
+				await reader.context.close();
+			});
+
+			test('should reject the command of a participant without chatWrite, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: readOnlyRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatWrite: false } } }
+				});
+				createdRoomIds.push(readOnlyRoomId);
+				await openMeeting(page, readOnlyRoomId, { integration, role: 'speaker', name: 'Read only' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, readOnlyRoomId, {
+					role: 'moderator',
+					name: 'Moderator'
+				});
+
+				await chatSendMessageCommand(page, 'blocked');
+				await expectControlMessage(moderator.page, page);
+
+				await expect(chatMessageReceivedLocator(page, 'blocked')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(moderator.page, 'blocked')).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+
+			test('should reject a text of 501 characters with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+
+				await chatSendMessageCommand(page, 'a'.repeat(501));
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
+				await expectControlMessage(reader.page, page);
+
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(1);
+				await expect(eventLocator(reader.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(1);
+
+				await reader.context.close();
 			});
 		});
 

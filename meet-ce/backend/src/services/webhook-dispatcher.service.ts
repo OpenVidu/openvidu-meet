@@ -1,5 +1,6 @@
 import type {
 	MeetBroadcastInfo,
+	MeetChatMessage,
 	MeetWaitingParticipantStatusChangedPayload,
 	MeetMeetingEndedPayload,
 	MeetParticipantJoinedPayload,
@@ -232,6 +233,19 @@ export class WebhookDispatcherService {
 			MeetWebhookEventType.BROADCAST_ENDED,
 			broadcastInfo,
 			`Broadcast ID: ${broadcastInfo.broadcastId}`
+		);
+	}
+
+	/**
+	 * Sends a webhook notification when a chat message has been stored.
+	 *
+	 * @param message - The message as stored, with the time the server stored it at
+	 */
+	sendChatMessageReceivedWebhook(message: MeetChatMessage) {
+		this.sendWebhookEventInBackground(
+			MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+			message,
+			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
 		);
 	}
 

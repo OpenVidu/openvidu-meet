@@ -50,6 +50,19 @@
 
 	@include design-tokens.ov-settings-rows;
 
+	.sub-feature-row {
+		margin-left: var(--ov-meet-spacing-xl);
+	}
+
+	.history-row {
+		margin-left: calc(var(--ov-meet-spacing-xl) * 2);
+	}
+
+	.history-options {
+		display: flex;
+		flex-direction: column;
+	}
+
 	.limit-field {
 		flex-shrink: 0;
 		width: 150px;

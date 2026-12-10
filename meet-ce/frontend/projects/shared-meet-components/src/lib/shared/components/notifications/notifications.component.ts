@@ -22,6 +22,7 @@ interface NotificationView {
 	tone: NotificationTone;
 	title?: string;
 	message: string;
+	preview: boolean;
 	action?: ActionView;
 	secondaryAction?: ActionView;
 }
@@ -93,6 +94,7 @@ export class NotificationsComponent {
 			tone: notification.tone ?? 'neutral',
 			title: this.resolve(notification.title),
 			message: this.resolve(notification.message)!,
+			preview: notification.preview ?? false,
 			action: this.toActionView(notification.action),
 			secondaryAction: this.toActionView(notification.secondaryAction)
 		};

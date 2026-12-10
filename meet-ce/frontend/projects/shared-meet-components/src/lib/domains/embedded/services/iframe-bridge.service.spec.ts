@@ -56,6 +56,7 @@ describe('IframeBridgeService', () => {
 			'participantLowerHand',
 			'participantLowerAllHands',
 			'participantSendReaction',
+			'chatSendMessage',
 			'broadcastStart',
 			'broadcastStop',
 			'broadcastStopAll',
@@ -79,6 +80,7 @@ describe('IframeBridgeService', () => {
 		commandService.participantLowerHand.and.resolveTo();
 		commandService.participantLowerAllHands.and.resolveTo();
 		commandService.participantSendReaction.and.resolveTo();
+		commandService.chatSendMessage.and.resolveTo();
 		commandService.broadcastStart.and.resolveTo();
 		commandService.broadcastStop.and.resolveTo();
 		commandService.broadcastStopAll.and.resolveTo();
@@ -616,6 +618,24 @@ describe('IframeBridgeService', () => {
 			postFromHost({ command: EmbeddedCommandName.PARTICIPANT_SEND_REACTION });
 
 			expect(commandService.participantSendReaction).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('chat commands', () => {
+		it('forwards CHAT_SEND_MESSAGE with its message', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message: { text: 'hello' } } });
+
+			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith({ text: 'hello' });
+		});
+
+		it('ignores CHAT_SEND_MESSAGE without a message', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE });
+
+			expect(commandService.chatSendMessage).not.toHaveBeenCalled();
 		});
 	});
 

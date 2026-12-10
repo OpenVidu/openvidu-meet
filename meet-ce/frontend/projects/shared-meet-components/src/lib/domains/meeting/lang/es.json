@@ -81,13 +81,29 @@
 		"CHAT": {
 			"TITLE": "Chat",
 			"YOU": "Tú",
-			"SUBTITLE": "Los mensajes se borrarán al finalizar la reunión",
-			"PLACEHOLDER": "Enviar mensaje...",
+			"NOT_SAVED": "Los mensajes se borran al terminar la reunión",
+			"ANONYMOUS": "Anónimo",
+			"FORMER_MEMBER": "Antiguo miembro",
+			"TODAY": "Hoy",
+			"YESTERDAY": "Ayer",
+			"PLACEHOLDER": "Envía un mensaje",
 			"SEND": "Enviar",
-			"WRITE_DISABLED": "No tienes permiso para enviar mensajes",
+			"WRITE_DISABLED": "Puedes leer el chat, pero en esta sala no tienes permitido enviar mensajes.",
 			"MESSAGE_SENT_NOTIFICATION": "{name} mensaje enviado",
 			"OPEN_CHAT": "ABRIR",
-			"ENCRYPTION_KEY_MISMATCH": "Hay participantes conectados con una clave de cifrado diferente a la tuya. No recibirás mensajes de ellos."
+			"SAVED": "Los mensajes de esta sala serán guardados",
+			"ENCRYPTED_TITLE": "Cifrado de extremo a extremo.",
+			"ENCRYPTED_BODY": "Solo las personas de esta reunión pueden leer estos mensajes. No se guardan cuando termina.",
+			"LOADING_EARLIER": "Cargando mensajes anteriores",
+			"EMPTY": "Todavía no hay mensajes",
+			"EMPTY_HINT": "Lo que se escriba aquí lo verán quienes entren después.",
+			"NEW_MESSAGES": "{count, plural, one {# mensaje nuevo} other {# mensajes nuevos}}",
+			"SEND_HINT": "Intro para enviar",
+			"NOTICE": "Aviso del chat",
+			"SYSTEM_MESSAGE_TITLE": "Aviso",
+			"DIFFERENT_KEY": "Alguien ha entrado con otra clave de cifrado. No recibirás sus mensajes y no verá los tuyos.",
+			"MEETING_OF": "Reunión del {date}",
+			"BACK": "Volver a la reunión"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Actividades"

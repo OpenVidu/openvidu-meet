@@ -141,11 +141,16 @@ export class TranslateService {
 		});
 	}
 
+	/** The CLDR locale of the active language, which `Intl` formats dates and numbers by. */
+	get locale(): string {
+		return CLDR_LOCALES[this.activeLang] ?? this.activeLang;
+	}
+
 	private rules(): LanguageRules {
 		let rules = this.rulesByLang.get(this.activeLang);
 
 		if (!rules) {
-			const locale = CLDR_LOCALES[this.activeLang] ?? this.activeLang;
+			const locale = this.locale;
 			rules = {
 				plural: new Intl.PluralRules(locale),
 				selectordinal: new Intl.PluralRules(locale, { type: 'ordinal' }),

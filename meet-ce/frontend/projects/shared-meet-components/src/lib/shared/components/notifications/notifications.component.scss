@@ -109,6 +109,14 @@
 	line-height: 1.5;
 	color: var(--ov-text-secondary-color);
 	text-wrap: pretty;
+
+	&.preview {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
 }
 
 .notification-action {

@@ -83,7 +83,7 @@ describe('RoomOptionsSchema defaults', () => {
 			config: {
 				recording: { enabled: true, layout: 'grid', encoding: 'H264_720P_30' },
 				broadcast: { enabled: false, destinations: [], layout: 'grid', encoding: 'H264_720P_30' },
-				chat: { enabled: true },
+				chat: { enabled: true, persist: true, history: 'current_meeting' },
 				virtualBackground: { enabled: true },
 				e2ee: { enabled: false },
 				captions: { enabled: true },
@@ -109,7 +109,11 @@ describe('RoomOptionsSchema defaults', () => {
 		first.config.chat.enabled = false;
 		first.config.recording.layout = 'speaker';
 
-		expect(parseRoom({ config: {} }).config.chat).toEqual({ enabled: true });
+		expect(parseRoom({ config: {} }).config.chat).toEqual({
+			enabled: true,
+			persist: true,
+			history: 'current_meeting'
+		});
 		expect(parseRoom({ config: {} }).config.recording.layout).toBe('grid');
 	});
 
@@ -295,7 +299,7 @@ describe('RoomOptionsSchema config', () => {
 			expect(config.recording).toEqual({ enabled: false, layout: 'grid', encoding: 'H264_720P_30' });
 			expect(config.broadcast).toMatchObject({ enabled: false });
 			expect(config.captions).toEqual({ enabled: false });
-			expect(config.chat).toEqual({ enabled: true });
+			expect(config.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
 		});
 
 		it('turns off the features that are on by default', () => {
@@ -311,6 +315,55 @@ describe('RoomOptionsSchema config', () => {
 			expect(config.recording.enabled).toBe(true);
 			expect(config.captions.enabled).toBe(true);
 		});
+	});
+});
+
+describe('RoomOptionsSchema chat history', () => {
+	it.each(['none', 'current_meeting', 'all_meetings'])('keeps the value %s it is given', (history) => {
+		expect(parseRoom({ config: { chat: { enabled: true, history } } }).config.chat.history).toBe(history);
+	});
+
+	it('names chat.history when the value is not one of the three', () => {
+		expect(configIssues({ chat: { enabled: true, history: 'forever' } })).toEqual([
+			expect.stringContaining('config.chat.history')
+		]);
+	});
+});
+
+describe('RoomOptionsSchema chat saving', () => {
+	it('saves the chat of a room whose chat object omits it', () => {
+		expect(parseRoom({ config: { chat: { enabled: true } } }).config.chat).toEqual({
+			enabled: true,
+			persist: true,
+			history: 'current_meeting'
+		});
+		expect(parseRoom({ config: { chat: { enabled: false } } }).config.chat).toEqual({
+			enabled: false,
+			persist: true,
+			history: 'current_meeting'
+		});
+	});
+
+	it('keeps the value it is given', () => {
+		expect(parseRoom({ config: { chat: { enabled: true, persist: false } } }).config.chat).toEqual({
+			enabled: true,
+			persist: false,
+			history: 'current_meeting'
+		});
+	});
+
+	it('rejects a value that is not a boolean', () => {
+		expect(configIssues({ chat: { enabled: true, persist: 'true' } })).toEqual([
+			'config.chat.persist: Expected boolean, received string'
+		]);
+	});
+
+	it('is off in an encrypted room, whatever it is given and also when it is omitted', () => {
+		expect(parseRoom({ config: { e2ee: { enabled: true } } }).config.chat.persist).toBe(false);
+		expect(
+			parseRoom({ config: { e2ee: { enabled: true }, chat: { enabled: true, persist: true } } }).config.chat
+				.persist
+		).toBe(false);
 	});
 });
 
@@ -486,6 +539,38 @@ describe('room update schemas', () => {
 		expect(UpdateRoomConfigReqSchema.parse({ config: { broadcast: { enabled: true } } })).toEqual({
 			config: { broadcast: { enabled: true } }
 		});
+	});
+
+	it('UpdateRoomConfigReqSchema leaves chat saving out when the request does, so the stored value stays', () => {
+		expect(UpdateRoomConfigReqSchema.parse({ config: { chat: { enabled: false } } })).toEqual({
+			config: { chat: { enabled: false } }
+		});
+		expect(UpdateRoomConfigReqSchema.parse({ config: { chat: { enabled: true, persist: false } } })).toEqual({
+			config: { chat: { enabled: true, persist: false } }
+		});
+		expect(issues(UpdateRoomConfigReqSchema, { config: { chat: { enabled: true, persist: 1 } } })).toEqual([
+			'config.chat.persist: Expected boolean, received number'
+		]);
+	});
+
+	it('UpdateRoomConfigReqSchema leaves chat history out when the request does and rejects an unknown value', () => {
+		expect(UpdateRoomConfigReqSchema.parse({ config: { chat: { enabled: true, persist: false } } })).toEqual({
+			config: { chat: { enabled: true, persist: false } }
+		});
+		expect(
+			UpdateRoomConfigReqSchema.parse({ config: { chat: { enabled: true, history: 'all_meetings' } } })
+		).toEqual({ config: { chat: { enabled: true, history: 'all_meetings' } } });
+		expect(issues(UpdateRoomConfigReqSchema, { config: { chat: { enabled: true, history: 'forever' } } })).toEqual([
+			expect.stringContaining('config.chat.history')
+		]);
+	});
+
+	it('UpdateRoomConfigReqSchema turns chat saving off when it comes with encryption', () => {
+		expect(
+			UpdateRoomConfigReqSchema.parse({
+				config: { e2ee: { enabled: true }, chat: { enabled: true, persist: true } }
+			})
+		).toEqual({ config: { e2ee: { enabled: true }, chat: { enabled: true, persist: false } } });
 	});
 
 	it('UpdateRoomAccessReqSchema keeps a null lock message, which removes the stored one', () => {

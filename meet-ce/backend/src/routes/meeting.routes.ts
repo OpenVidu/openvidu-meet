@@ -7,9 +7,11 @@ import { apiLimiter } from '../middlewares/rate-limit.middleware.js';
 import {
 	validateBulkRejectWaitingParticipantsReq,
 	validateGetMeetingReq,
+	validateListChatMessagesReq,
 	validateWaitingParticipantLeaveReq,
 	validateLowerAllHandsReq,
 	validateMuteParticipantMediaReq,
+	validateSendChatSystemMessageReq,
 	validateSendParticipantReactionReq,
 	validateUpdateParticipantHandReq,
 	validateUpdateParticipantRoleReq
@@ -100,6 +102,15 @@ meetingRouter.put(
 	meetingCtrl.updateParticipantHand
 );
 
+// Only the integrator's backend sends a system message, so only the API key is accepted.
+meetingRouter.post(
+	'/:roomId/chat/messages',
+	withAuth(apiKeyValidator),
+	withValidRoomId,
+	validateSendChatSystemMessageReq,
+	meetingCtrl.sendChatSystemMessage
+);
+
 // Waiting participant routes: they answer with no meeting running, since participants wait before it starts.
 meetingRouter.get(
 	'/:roomId/waiting-participants',
@@ -167,4 +178,14 @@ internalMeetingRouter.post(
 	withValidRoomId,
 	validateWaitingParticipantLeaveReq,
 	waitingParticipantCtrl.leaveWaiting
+);
+
+// Only a participant in the meeting reads its chat, so only the room member token they joined with is accepted.
+internalMeetingRouter.get(
+	'/:roomId/chat/messages',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	validateListChatMessagesReq,
+	withRoomPermission('chatRead'),
+	meetingCtrl.listChatMessages
 );

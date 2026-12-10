@@ -73,6 +73,7 @@ export class SidenavLayoutDirective implements OnDestroy {
 	/** SIDE (pushes the content) or OVER (overlays it), driven by the container width. */
 	readonly mode = this._mode.asReadonly();
 	readonly hasBackdrop = computed(() => this._mode() === SidenavMode.OVER);
+	private readonly panelModeEffect = effect(() => this.panelService.sidenavMode.set(this._mode()));
 
 	private boundSidenav: MatSidenav | undefined = undefined;
 	private layoutUpdateTimeoutId: ReturnType<typeof setTimeout> | null = null;

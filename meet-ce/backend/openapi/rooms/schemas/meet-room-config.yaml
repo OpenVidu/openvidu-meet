@@ -89,6 +89,34 @@ MeetChatConfig:
             description: |
                 If true, the room's meetings offer a chat. If false, the meeting shows no chat and the media server
                 refuses chat messages from every participant, whatever their `chatRead` and `chatWrite` permissions.
+        persist:
+            type: boolean
+            default: true
+            example: true
+            description: |
+                If true, the server saves the chat messages of the room's meetings; what a participant who joins sees
+                of them is set by `history`. Defaults to `true` when a room is created,
+                and a config update that omits it keeps the saved value; it is `false` in rooms created before
+                this setting existed. Saving needs `enabled` true and `e2ee.enabled` false: end-to-end encryption
+                forces it to `false`, and turning encryption off again does not turn it back on. Turning `enabled`
+                off keeps the value. The setting applies from the next meeting.
+        history:
+            type: string
+            enum:
+                - none
+                - current_meeting
+                - all_meetings
+            default: current_meeting
+            example: current_meeting
+            description: |
+                Which saved messages a participant sees when they join, reload, reconnect or are granted `chatRead`
+                in a meeting that saves its chat: `none` shows no earlier message, as in a room that does not save its
+                chat (messages are still saved); `current_meeting` shows what was said in the meeting in progress; and
+                `all_meetings` also shows the room's earlier meetings, each under its date. Defaults to
+                `current_meeting` when a room is created or when the `chat` object sent omits it, a config update that
+                omits it keeps the saved value, and rooms created before this setting existed have
+                `current_meeting`. It only matters while `persist` is true and keeps its value while `persist` or
+                `enabled` is off. The setting applies from the next meeting.
 MeetRecordingConfig:
     type: object
     required:

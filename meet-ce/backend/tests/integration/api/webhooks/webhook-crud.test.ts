@@ -135,6 +135,24 @@ describe('Webhooks API Tests (CRUD)', () => {
 			expect(webhook.enabled).toBe(false);
 		});
 
+		it('should register a webhook filtered to any event type, and reject the test event as one', async () => {
+			const events = Object.values(MeetWebhookEventType);
+
+			const response = await createWebhook({ url: 'https://example.com/hook', events });
+			const chatOnly = await createWebhook({
+				url: 'https://example.com/hook',
+				events: [MeetWebhookEventType.CHAT_MESSAGE_RECEIVED]
+			});
+			const testEvent = await createWebhook({ url: 'https://example.com/hook', events: ['testEvent'] as never });
+
+			expect(events).toHaveLength(15);
+			expect(response.status).toBe(201);
+			expect((response.body as MeetWebhook).events).toEqual(events);
+			expect(chatOnly.status).toBe(201);
+			expect((chatOnly.body as MeetWebhook).events).toEqual(['chatMessageReceived']);
+			expectValidationError(testEvent, 'events.0', 'Invalid enum value');
+		});
+
 		it('should keep a webhook scoped to a room unchanged when that room is deleted', async () => {
 			const room = await createRoom();
 			const created = (

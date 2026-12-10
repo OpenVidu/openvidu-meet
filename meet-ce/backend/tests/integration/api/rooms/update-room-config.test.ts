@@ -1,6 +1,7 @@
 import { errorUnreachableRecordingAutoStart } from '../../../../src/models/error.model.js';
 import { afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import {
+	MeetChatHistory,
 	MeetRecordingAudioCodec,
 	MeetRecordingAutoStartMode,
 	MeetRecordingEncodingOptions,
@@ -18,6 +19,7 @@ import {
 	createRoom,
 	deleteAllRooms,
 	getRoom,
+	getRoomConfig,
 	startTestServer,
 	updateRoomConfig
 } from '../../../helpers/request-helpers.js';
@@ -85,6 +87,7 @@ describe('Room API Tests', () => {
 				initialAudioActive: true, // Creation default, unchanged
 				initialVideoActive: true, // Creation default, unchanged
 				recording: { ...updatedConfig.recording, layout: MeetRecordingLayout.GRID }, // Layout remains unchanged
+				chat: { enabled: false, persist: false, history: 'current_meeting' }, // Encryption turns chat saving off
 				captions: { enabled: false } // Encryption turns live captions off
 			});
 
@@ -96,6 +99,7 @@ describe('Room API Tests', () => {
 				initialAudioActive: true, // Creation default, unchanged
 				initialVideoActive: true, // Creation default, unchanged
 				recording: { ...updatedConfig.recording, layout: MeetRecordingLayout.GRID }, // Layout remains unchanged
+				chat: { enabled: false, persist: false, history: 'current_meeting' }, // Encryption turns chat saving off
 				captions: { enabled: false } // Encryption turns live captions off
 			});
 		});
@@ -209,7 +213,7 @@ describe('Room API Tests', () => {
 					layout: MeetRecordingLayout.SPEAKER,
 					encoding: DEFAULT_RECORDING_ENCODING_PRESET
 				},
-				chat: { enabled: true },
+				chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 				virtualBackground: { enabled: true },
 				e2ee: { enabled: false },
 				broadcast: {
@@ -428,7 +432,7 @@ describe('Room API Tests', () => {
 					layout: MeetRecordingLayout.SPEAKER,
 					encoding: MeetRecordingEncodingPreset.H264_1080P_30
 				},
-				chat: { enabled: true },
+				chat: { enabled: true, persist: true, history: 'current_meeting' },
 				virtualBackground: { enabled: true },
 				e2ee: { enabled: false },
 				broadcast: {
@@ -444,6 +448,61 @@ describe('Room API Tests', () => {
 				initialVideoActive: true // Creation default
 			};
 			expect(getResponse.body.config).toEqual(expectedConfig);
+		});
+
+		it('should keep the chat saving setting when the chat is switched off', async () => {
+			const createdRoom = await createRoom({ roomName: 'chat-off-keeps-saving' });
+
+			const response = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: false } });
+
+			expect(response.status).toBe(200);
+			expect(response.body.chat).toEqual({ enabled: false, persist: true, history: 'current_meeting' });
+		});
+
+		it('should keep the stored chat saving setting when the update leaves it out', async () => {
+			const createdRoom = await createRoom({
+				roomName: 'chat-saving-kept',
+				config: { chat: { enabled: true, persist: false } }
+			});
+
+			const response = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true } });
+
+			expect(response.status).toBe(200);
+			expect(response.body.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
+		});
+
+		it('should turn chat saving off and on again', async () => {
+			const createdRoom = await createRoom({ roomName: 'chat-saving-toggle' });
+
+			const off = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true, persist: false } });
+			const on = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true, persist: true } });
+
+			expect(off.body.chat).toEqual({ enabled: true, persist: false, history: 'current_meeting' });
+			expect(on.body.chat).toEqual({ enabled: true, persist: true, history: 'current_meeting' });
+		});
+
+		it('should keep the chat history setting when saving is turned off', async () => {
+			const createdRoom = await createRoom({
+				roomName: 'chat-history-kept',
+				config: { chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS } }
+			});
+
+			const response = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true, persist: false } });
+
+			expect(response.status).toBe(200);
+			expect(response.body.chat).toEqual({ enabled: true, persist: false, history: 'all_meetings' });
+		});
+
+		it('should change the chat history setting and keep it when the update leaves it out', async () => {
+			const createdRoom = await createRoom({ roomName: 'chat-history-change' });
+
+			const changed = await updateRoomConfig(createdRoom.roomId, {
+				chat: { enabled: true, history: MeetChatHistory.NONE }
+			});
+			const kept = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true } });
+
+			expect(changed.body.chat).toEqual({ enabled: true, persist: true, history: 'none' });
+			expect(kept.body.chat).toEqual({ enabled: true, persist: true, history: 'none' });
 		});
 	});
 
@@ -466,6 +525,29 @@ describe('Room API Tests', () => {
 			expect(response.status).toBe(422);
 			expect(response.body.error).toContain('Unprocessable Entity');
 			expect(JSON.stringify(response.body.details)).toContain('recording.enabled');
+		});
+
+		it('should reject a chat saving setting that is not a boolean', async () => {
+			const createdRoom = await createRoom({ roomName: 'chat-saving-type-test' });
+
+			const response = await updateRoomConfig(createdRoom.roomId, {
+				chat: { enabled: true, persist: 'true' }
+			} as unknown as MeetRoomConfig);
+
+			expectValidationError(response, 'config.chat.persist', 'Expected boolean, received string');
+			expect((await getRoomConfig(createdRoom.roomId)).body.chat.persist).toBe(true);
+		});
+
+		it('should reject a chat history setting that is not one of its values and keep the stored config', async () => {
+			const createdRoom = await createRoom({ roomName: 'chat-history-type-test' });
+
+			const response = await updateRoomConfig(createdRoom.roomId, {
+				chat: { enabled: true, history: 'forever' }
+			} as unknown as MeetRoomConfig);
+
+			expect(response.status).toBe(422);
+			expect(JSON.stringify(response.body.details)).toContain('config.chat.history');
+			expect((await getRoomConfig(createdRoom.roomId)).body.chat.history).toBe('current_meeting');
 		});
 
 		it('should reject meeting limits outside the accepted range', async () => {

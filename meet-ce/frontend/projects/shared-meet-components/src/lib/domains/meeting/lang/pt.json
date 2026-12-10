@@ -81,13 +81,29 @@
 		"CHAT": {
 			"TITLE": "Chat",
 			"YOU": "Eu",
-			"SUBTITLE": "As mensagens serão removidas no final da reunião",
-			"PLACEHOLDER": "Enviar uma mensagem...",
+			"NOT_SAVED": "As mensagens são removidas quando a reunião termina",
+			"ANONYMOUS": "Anónimo",
+			"FORMER_MEMBER": "Antigo membro",
+			"TODAY": "Hoje",
+			"YESTERDAY": "Ontem",
+			"PLACEHOLDER": "Enviar uma mensagem",
 			"SEND": "Enviar",
-			"WRITE_DISABLED": "Não tem permissão para enviar mensagens",
+			"WRITE_DISABLED": "Pode ler o chat, mas não tem permissão para enviar mensagens nesta sala.",
 			"MESSAGE_SENT_NOTIFICATION": "{name} mensagem enviada",
 			"OPEN_CHAT": "ABRIR",
-			"ENCRYPTION_KEY_MISMATCH": "Existem participantes ligados com uma chave de encriptação diferente. Não receberá mensagens deles."
+			"SAVED": "As mensagens desta sala serão guardadas",
+			"ENCRYPTED_TITLE": "Encriptado de ponta a ponta.",
+			"ENCRYPTED_BODY": "Só as pessoas desta reunião podem ler estas mensagens. Não são guardadas quando termina.",
+			"LOADING_EARLIER": "A carregar mensagens anteriores",
+			"EMPTY": "Ainda não há mensagens",
+			"EMPTY_HINT": "O que for escrito aqui será visto por quem entrar mais tarde.",
+			"NEW_MESSAGES": "{count, plural, one {# mensagem nova} other {# mensagens novas}}",
+			"SEND_HINT": "Prima Enter para enviar",
+			"NOTICE": "Aviso do chat",
+			"SYSTEM_MESSAGE_TITLE": "Aviso",
+			"DIFFERENT_KEY": "Alguém entrou com outra chave de encriptação. Não receberá as mensagens dessa pessoa e ela não verá as suas.",
+			"MEETING_OF": "Reunião de {date}",
+			"BACK": "Voltar à reunião"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Atividades"

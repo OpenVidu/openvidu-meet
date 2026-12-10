@@ -144,6 +144,7 @@ export class App {
 	readonly recordingEnded = output<EmbeddedEventPayloadFor<EmbeddedEventName.RECORDING_ENDED>>();
 	readonly participantHandChanged = output<EmbeddedEventPayloadFor<EmbeddedEventName.PARTICIPANT_HAND_CHANGED>>();
 	readonly participantReactionSent = output<EmbeddedEventPayloadFor<EmbeddedEventName.PARTICIPANT_REACTION_SENT>>();
+	readonly chatMessageReceived = output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_RECEIVED>>();
 	readonly broadcastStarted = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_STARTED>>();
 	readonly broadcastUpdated = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_UPDATED>>();
 	readonly broadcastEnded = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_ENDED>>();
@@ -373,6 +374,10 @@ export class App {
 		return this.commandService.participantSendReaction(reaction);
 	}
 
+	chatSendMessage(message: { text: string }): Promise<void> {
+		return this.commandService.chatSendMessage(message);
+	}
+
 	broadcastStart(options?: MeetBroadcastStartOptions): Promise<void> {
 		return this.commandService.broadcastStart(options);
 	}
@@ -460,6 +465,9 @@ export class App {
 				break;
 			case EmbeddedEventName.PARTICIPANT_REACTION_SENT:
 				this.participantReactionSent.emit(payload);
+				break;
+			case EmbeddedEventName.CHAT_MESSAGE_RECEIVED:
+				this.chatMessageReceived.emit(payload);
 				break;
 			case EmbeddedEventName.BROADCAST_STARTED:
 				this.broadcastStarted.emit(payload);

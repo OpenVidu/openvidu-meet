@@ -381,6 +381,31 @@
 
 	<section class="ta-card">
 		<div class="ta-card__header">
+			<h2>Chat</h2>
+			<span class="ta-hint">chatSendMessage() with the text typed</span>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-text-input">Message text</label>
+			<input
+				id="chat-text-input"
+				type="text"
+				placeholder="message"
+				data-testid="input-chat-text"
+				[(ngModel)]="commands.chatText"
+			/>
+		</div>
+		<button
+			id="chat-send-message-btn"
+			class="ta-btn"
+			data-testid="btn-chat-send-message"
+			(click)="commands.chatSendMessage()"
+		>
+			chatSendMessage()
+		</button>
+	</section>
+
+	<section class="ta-card">
+		<div class="ta-card__header">
 			<h2>Reactions</h2>
 			<span class="ta-hint">participantSendReaction() with the reaction clicked</span>
 		</div>

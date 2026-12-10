@@ -1,3 +1,4 @@
+import { Overlay } from '@angular/cdk/overlay';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../services/i18n/translate.service';
@@ -99,5 +100,47 @@ describe('NotificationsComponent', () => {
 		});
 
 		chatInput.remove();
+	});
+	it('previews a long message cut with an ellipsis after two lines, and leaves the others whole', async () => {
+		const long = 'A long notice that goes on and on. '.repeat(30);
+		notificationService.showNotification({
+			kind: 'chat-message',
+			icon: 'chat',
+			title: 'Notice',
+			message: long,
+			preview: true,
+			placement: 'pinned'
+		});
+		notificationService.showNotification({ kind: 'message', icon: 'info', message: long, placement: 'pinned' });
+		await render();
+
+		const [previewed, whole]: HTMLElement[] = Array.from(
+			fixture.nativeElement.querySelectorAll('.notification-message')
+		);
+
+		expect(getComputedStyle(previewed).webkitLineClamp).toBe('2');
+		expect(previewed.clientHeight).toBeLessThan(previewed.scrollHeight);
+		expect(previewed.clientHeight).toBeLessThanOrEqual(2 * 20);
+		expect(whole.clientHeight).toBeGreaterThan(previewed.clientHeight);
+	});
+
+	it('places a bottom-corner notification in the outlet that asks for that placement only, with no floating stack of its own', async () => {
+		const create = spyOn(TestBed.inject(Overlay), 'create');
+		fixture.componentRef.setInput('placement', 'bottom-corner');
+		notificationService.showNotification({
+			kind: 'chat-message',
+			icon: 'chat',
+			message: 'bottom',
+			placement: 'bottom-corner'
+		});
+		notificationService.showNotification({ kind: 'message', icon: 'info', message: 'pinned', placement: 'pinned' });
+		await render();
+
+		expect(
+			Array.from(fixture.nativeElement.querySelectorAll('.notification-message')).map(
+				(message) => (message as HTMLElement).textContent
+			)
+		).toEqual(['bottom']);
+		expect(create).not.toHaveBeenCalled();
 	});
 });

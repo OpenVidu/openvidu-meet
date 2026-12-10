@@ -27,6 +27,7 @@ const remoteParticipant = (identity: string) => {
 
 describe('ParticipantService', () => {
 	let service: ParticipantService;
+	let decrypt: (name: string, identity: string) => Promise<string>;
 	let meetingLiveKit: { connect: jasmine.Spy; getRoom: jasmine.Spy; hasRemoteParticipant: () => boolean };
 	let localMedia: {
 		camera: LocalDevice<LocalVideoTrack>;
@@ -36,6 +37,7 @@ describe('ParticipantService', () => {
 	let remoteParticipants: Map<string, RemoteParticipant>;
 
 	beforeEach(() => {
+		decrypt = async (name) => name;
 		remoteParticipants = new Map();
 		meetingLiveKit = {
 			connect: jasmine.createSpy('connect').and.resolveTo(),
@@ -64,7 +66,10 @@ describe('ParticipantService', () => {
 				{ provide: MeetingLiveKitService, useValue: meetingLiveKit },
 				{ provide: LocalMediaService, useValue: localMedia },
 				{ provide: MeetStorageService, useValue: { getLocalTileFloating: () => undefined } },
-				{ provide: E2eeService, useValue: { decryptOrMask: async (name: string) => name } },
+				{
+					provide: E2eeService,
+					useValue: { decrypt: (name: string, identity: string) => decrypt(name, identity) }
+				},
 				{ provide: LoggerService, useValue: { get: () => ({ d: () => {}, w: () => {}, e: () => {} }) } }
 			]
 		});
@@ -113,6 +118,85 @@ describe('ParticipantService', () => {
 
 			await expectAsync(service.connect()).toBeRejectedWithError('no connection');
 			expect(localMedia.publish).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('participants with another encryption key', () => {
+		const settle = async () => {
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+		};
+
+		const cannotDecrypt = (...identities: string[]) => {
+			decrypt = async (name, identity) => {
+				if (identities.includes(identity)) throw new Error('Decryption failed');
+
+				return name;
+			};
+		};
+
+		it('lists a remote participant whose name cannot be decrypted, and shows it masked', async () => {
+			cannotDecrypt('eve');
+			await service.connect();
+			service.addRemoteParticipant(remoteParticipant('eve').participant);
+			service.addRemoteParticipant(remoteParticipant('bob').participant);
+			await settle();
+
+			expect(service.differentKeyParticipants().map(({ identity }) => identity)).toEqual(['eve']);
+			expect(service.getRemoteParticipantByIdentity('eve')!.name).toBe('******');
+		});
+
+		it('does not list a participant whose decrypted name reads like a mask', async () => {
+			decrypt = async () => '******';
+			await service.connect();
+			service.addRemoteParticipant(remoteParticipant('bob').participant);
+			await settle();
+
+			expect(service.differentKeyParticipants()).toEqual([]);
+		});
+
+		it('does not list a participant whose name is not encrypted, and keeps the name', async () => {
+			cannotDecrypt('dave');
+			const { participant } = remoteParticipant('dave');
+			Object.assign(participant, { name: 'Dave Smith' });
+			await service.connect();
+			service.addRemoteParticipant(participant);
+			await settle();
+
+			expect(service.differentKeyParticipants()).toEqual([]);
+			expect(service.getRemoteParticipantByIdentity('dave')!.name).toBe('Dave Smith');
+		});
+
+		it('tells the participants who were in the meeting when the local one joined from those who came later', async () => {
+			cannotDecrypt('eve', 'mallory');
+			remoteParticipants.set('eve', remoteParticipant('eve').participant);
+
+			await service.connect();
+			service.addRemoteParticipant(remoteParticipant('mallory').participant);
+			await settle();
+
+			expect(service.differentKeyParticipants()).toEqual([
+				{ identity: 'eve', presentAtJoin: true },
+				{ identity: 'mallory', presentAtJoin: false }
+			]);
+		});
+
+		it('counts as present at the join a participant whose name fails to decrypt before the connection resolves', async () => {
+			cannotDecrypt('eve');
+			const eve = remoteParticipant('eve').participant;
+			remoteParticipants.set('eve', eve);
+			let resolveConnect!: () => void;
+			meetingLiveKit.connect.and.callFake(() => new Promise<void>((resolve) => (resolveConnect = resolve)));
+
+			const connecting = service.connect();
+			service.addRemoteParticipant(eve);
+			await settle();
+
+			expect(service.differentKeyParticipants()).toEqual([]);
+
+			resolveConnect();
+			await connecting;
+
+			expect(service.differentKeyParticipants()).toEqual([{ identity: 'eve', presentAtJoin: true }]);
 		});
 	});
 });

@@ -1,0 +1,85 @@
+import { MeetParticipantType } from '../response/participant-response.js';
+
+/**
+ * Who sent a chat message.
+ */
+export interface MeetChatMessageParticipant {
+	/**
+	 * Identity the sender had in the meeting. Absent for a message no participant sent.
+	 */
+	identity?: string;
+	/**
+	 * Display name the sender had when the message was sent. Absent for a message no participant sent.
+	 */
+	name?: string;
+	/**
+	 * How the sender joined the meeting, or `system` for a message no participant sent.
+	 * See {@link MeetParticipantType}.
+	 */
+	type: MeetParticipantType | 'system';
+}
+
+/**
+ * A chat message of a meeting, saved or not, as integrators receive it: in the response of the
+ * `chatSendMessage` REST operation, the `chatMessageReceived` webhook and the `chatMessageReceived`
+ * embedded event. The server saves it when the room's `config.chat.persist` is on.
+ */
+export interface MeetChatMessage {
+	/**
+	 * Identifier of the message (a UUID): the sender's client gives it, the server gives it to a system
+	 * message. Unique per sender within a room; it ties the webhook and the embedded event of a message.
+	 */
+	messageId: string;
+	/**
+	 * ID of the room the message was sent in.
+	 */
+	roomId: string;
+	/**
+	 * Identifier of the meeting the message was sent in.
+	 */
+	meetingId: string;
+	/**
+	 * Who the message was sent to. `all` is the whole meeting, the only channel today; more values may
+	 * be added.
+	 */
+	channel: 'all';
+	/**
+	 * Timestamp of the message (milliseconds since epoch): when the server stored it in the REST
+	 * response and the webhook of a room that saves its chat (saved messages are ordered by it), the
+	 * server's time in a room that does not save, and the time the browser received it in the embedded
+	 * event.
+	 */
+	sendDate: number;
+	/**
+	 * Timestamp when the meeting the message was sent in started (milliseconds since epoch).
+	 */
+	meetingStartDate: number;
+	/**
+	 * Text of the message.
+	 */
+	text: string;
+	/**
+	 * Who sent the message. See {@link MeetChatMessageParticipant}.
+	 */
+	participant: MeetChatMessageParticipant;
+}
+
+/**
+ * A saved chat message as the meeting's chat history serves it.
+ */
+export interface MeetChatHistoryMessage extends MeetChatMessage {
+	/**
+	 * Who sent the message. See {@link MeetChatHistoryMessageParticipant}.
+	 */
+	participant: MeetChatHistoryMessageParticipant;
+}
+
+/**
+ * Who sent a served chat message, with whether they still have access to the room.
+ */
+export interface MeetChatHistoryMessageParticipant extends MeetChatMessageParticipant {
+	/**
+	 * Present when the sender no longer has access to the room.
+	 */
+	formerMember?: true;
+}
