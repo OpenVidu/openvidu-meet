@@ -36,8 +36,8 @@ const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
 
 /**
  * The saving connection of a participant, opened with their room member token and addressed by their
- * identity, in a meeting that saves its chat. It stores the messages its
- * participant sends as the participant the server authenticated, and confirms each on the connection.
+ * identity, in a meeting that saves its chat. It stores the messages its participant sends as the
+ * participant the server authenticated, and confirms each on the connection.
  *
  * It stores one message at a time: a message that arrives while the previous one is being stored is ignored and
  * its sender sends it again. So is one over the limit of messages saved per participant (`ChatSaveLimiter`).
@@ -161,7 +161,13 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 
 		const room = await this.livekitService.findRoom(roomId);
 
-		if (!room || !this.savesItsChat(room.metadata)) return null;
+		if (
+			!room ||
+			!MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(room.metadata) ||
+			!MeetRoomHelper.metadataSavesChat(room.metadata)
+		) {
+			return null;
+		}
 
 		const participant = await this.livekitService.findParticipant(roomId, identity);
 		const participantMetadata = participant && MeetParticipantHelper.parseMeetingMetadata(participant);
@@ -198,12 +204,5 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 
 			throw error;
 		}
-	}
-
-	protected savesItsChat(roomMetadata: string): boolean {
-		return (
-			MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(roomMetadata) &&
-			MeetRoomHelper.metadataSavesChat(roomMetadata)
-		);
 	}
 }

@@ -288,7 +288,7 @@ export class ChatService {
 				const saves = this.savesChat();
 				const identity = this.participantService.getMyIdentity()!;
 
-				const sendToSaver = saves && this.unconfirmed.length === 0;
+				const sendToServer = saves && this.unconfirmed.length === 0;
 
 				if (saves) {
 					this.keepUntilConfirmed({ messageId, text: plainTextMessage });
@@ -296,7 +296,7 @@ export class ChatService {
 				}
 
 				try {
-					await this.deliver(plainTextMessage, messageId, sendToSaver);
+					await this.deliver(plainTextMessage, messageId, sendToServer);
 				} catch (error) {
 					if (saves) this.release(messageId);
 
@@ -488,25 +488,21 @@ export class ChatService {
 		for (const message of held) this.receive(message, true);
 	}
 
-	private async deliver(text: string, messageId: string, sendToSaver: boolean) {
+	private async deliver(text: string, messageId: string, sendToServer: boolean) {
 		const readers = this.participantService
 			.remoteParticipants()
 			.filter((participant) => participant.canReadChat)
 			.map((participant) => participant.identity);
 
-		await this.sendStream({ messageId, text }, readers);
-
-		if (sendToSaver) this.sendCopy({ messageId, text });
-	}
-
-	private async sendStream({ messageId, text }: UnconfirmedMessage, destinationIdentities: string[]) {
-		if (destinationIdentities.length > 0) {
+		if (readers.length > 0) {
 			await this.participantService.sendText(text, {
 				topic: DataTopic.CHAT,
-				destinationIdentities,
+				destinationIdentities: readers,
 				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId }
 			});
 		}
+
+		if (sendToServer) this.sendCopy({ messageId, text });
 	}
 
 	private sendCopy({ messageId, text }: UnconfirmedMessage) {

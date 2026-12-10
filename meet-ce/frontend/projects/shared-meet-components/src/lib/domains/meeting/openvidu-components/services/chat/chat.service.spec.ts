@@ -1147,7 +1147,7 @@ describe('ChatService', () => {
 		describe('sending', () => {
 			beforeEach(() => start(SAVES));
 
-			it('sends the text stream to the readers only, never to the hidden participant, and the copy on the saving connection', async () => {
+			it('sends the text stream to the readers only, and the copy on the saving connection', async () => {
 				saveSocket.serverAccepts();
 
 				await service.sendMessage('hello');

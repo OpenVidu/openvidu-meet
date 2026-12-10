@@ -852,7 +852,7 @@ describe('Chat saver Tests', () => {
 					await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
 					return attempts.includes(messageId);
 				},
-				{ errorMessage: 'The saver did not try to store it' }
+				{ errorMessage: 'The server did not try to store it' }
 			);
 			expect(sender.confirmed).toEqual([]);
 

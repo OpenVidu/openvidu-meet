@@ -162,7 +162,7 @@ describe('MeetRoomHelper.extractMeetingStartDateFromMetadata', () => {
 	});
 });
 
-// The config the meeting started with decides whether it saves its chat, for the saver, the history read and every
+// The config the meeting started with decides whether it saves its chat, for the saving connection, the history read and every
 // browser, whatever the room's stored config says by now.
 describe('MeetRoomHelper.metadataSavesChat', () => {
 	const savesWith = (config: unknown) =>

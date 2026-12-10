@@ -56,7 +56,7 @@ export const setupSingleRoom = async (
 	const room = await createRoom(
 		{
 			roomName,
-			// A room saves its chat unless the test exercises saving, so no hidden participant joins its meetings
+			// A room saves its chat unless the test exercises saving
 			config: { ...config, chat: { enabled: true, persist: false, ...config?.chat } },
 			access
 		},
