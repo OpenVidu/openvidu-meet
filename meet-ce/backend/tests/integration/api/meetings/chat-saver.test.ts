@@ -429,6 +429,25 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
+		describe('One saving connection per participant on a replica', () => {
+			it('closes the first connection with 1008 when a second opens with the same token, and stores through the second', async () => {
+				const room = await savingRoom();
+				const { client } = await joinMeeting(room, 'Sender');
+				const first = client.saving!;
+
+				const second = new SavingConnection(savingReplica(), client.jwt, (messageId) =>
+					client.confirmed.push(messageId)
+				);
+				await second.ready;
+				client.saving = second;
+
+				expect(await first.closed).toBe(MeetWebSocketCloseCode.REPLACED);
+				expect(second.messages.map(({ type }) => type)).toContain(MeetChatSaveMessageType.READY);
+				const messageId = await client.sendUntilConfirmed('hello again');
+				expect(await stored(room.room.roomId)).toMatchObject([{ messageId, text: 'hello again' }]);
+			});
+		});
+
 		describe('A saving connection ends with the right to write', () => {
 			it('closes the connection when chatWrite is revoked through another replica, and refuses the token it held', async () => {
 				const room = await savingRoom();

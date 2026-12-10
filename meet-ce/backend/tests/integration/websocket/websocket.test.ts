@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { MeetWebSocketCloseCode, type MeetWebSocketMessage } from '@openvidu-meet/typings';
 import { WebSocket } from 'ws';
+import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
 import type { WebSocketConnection, WebSocketFeature } from '../../../src/models/websocket.model.js';
 import { LoggerService } from '../../../src/services/logger.service.js';
@@ -332,6 +333,19 @@ describe('WebSocket channel', () => {
 			await replicaB.send(ROOM_ID, 'carol', 'test.state');
 			expect(await second.next()).toEqual({ type: 'test.state' });
 			expect(second.socket.readyState).toBe(WebSocket.OPEN);
+		});
+
+		it('survives an oversized frame sent while its credential resolves, and keeps serving', async () => {
+			let release!: () => void;
+			slow.gate = new Promise((resolve) => (release = resolve));
+			const oversized = connect(replicaA.url('slowTicket=ticket-carol'));
+			await new Promise((resolve) => oversized.socket.once('open', resolve));
+
+			oversized.socket.send(Buffer.alloc(INTERNAL_CONFIG.WEBSOCKET_MAX_PAYLOAD_BYTES + 1));
+
+			expect(await oversized.closed).toBe(1009);
+			release();
+			await connectAs(replicaA, 'carol');
 		});
 
 		it('closes an abandoned attempt whose credential resolves late, and keeps the newer connection', async () => {

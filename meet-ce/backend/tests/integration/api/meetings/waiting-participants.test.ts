@@ -995,6 +995,26 @@ describe('Waiting participants', () => {
 			expect(await waiting(roomData.room.roomId)).toEqual(['Ana']);
 		});
 
+		it('closes the first connection of a waiter who connects twice to one replica, and keeps the second', async () => {
+			const roomData = await setupLockedRoom();
+			const { waitingTicket } = await knock(roomData, 'Ana');
+			const first = connect(replicaA.url(waitingTicket));
+			await nextWith(first, MeetWaitingParticipantStatus.WAITING);
+
+			const second = connect(replicaA.url(waitingTicket));
+
+			expect(await first.closed).toBe(MeetWebSocketCloseCode.REPLACED);
+			expect(await nextWith(second, MeetWaitingParticipantStatus.WAITING)).toMatchObject({
+				status: MeetWaitingParticipantStatus.WAITING
+			});
+			replicaA.ping();
+			expect(await nextWith(second, MeetWaitingParticipantStatus.WAITING)).toMatchObject({
+				status: MeetWaitingParticipantStatus.WAITING
+			});
+			expect(second.socket.readyState).toBe(WebSocket.OPEN);
+			expect(await waiting(roomData.room.roomId)).toEqual(['Ana']);
+		});
+
 		it('reports a rejection made while the waiter was disconnected, starting no new wait', async () => {
 			const roomData = await setupLockedRoom();
 			const { waitingTicket, participantIdentity } = await knock(roomData, 'Ana');

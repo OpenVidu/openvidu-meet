@@ -186,6 +186,8 @@ export class WebSocketService {
 
 			if (!webSocket) return;
 
+			webSocket.on('error', (error) => this.logger.debug('WebSocket connection error', error));
+
 			const resolution = await this.resolveCredential(feature, query.searchParams.get(feature.credential)!);
 
 			if (webSocket.readyState !== WebSocket.OPEN) return;
@@ -256,7 +258,6 @@ export class WebSocketService {
 			this.forget(connection);
 			this.runHook(connection, 'onClose', (feature) => feature.onClose?.(connection));
 		});
-		webSocket.on('error', (error) => this.logger.debug(`WebSocket connection error in room '${roomId}'`, error));
 
 		this.logger.debug(`WebSocket connection opened in room '${roomId}'`);
 		this.runHook(connection, 'onOpen', (feature) => feature.onOpen?.(connection));
