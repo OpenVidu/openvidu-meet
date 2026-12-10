@@ -21,7 +21,7 @@
 ## 3. Frontend
 
 - [x] 3.1 `ChatService` always saves through the saving connection: remove `savesOverWebSocket`, the stream to the saver and its confirmation by signal; remove the `MEET_CHAT_MESSAGE_SAVED` branch of `MeetingEventsService` (`confirmSaved` becomes private) and `parseMeetingChatSaveTransport`; update `chat.service.spec.ts`, `meeting-events.service.spec.ts` and `room-metadata.utils.spec.ts`.
-- [ ] 3.2 `e2e/chat.test.ts`: remove both `test.skip` on `MEET_CHAT_SAVE_TRANSPORT`; `e2e/helpers/chat.helper.ts` drops its variable check and stops waiting for the saver. Run the saved chat blocks on a stack.
+- [x] 3.2 `e2e/chat.test.ts`: remove both `test.skip` on `MEET_CHAT_SAVE_TRANSPORT`; `e2e/helpers/chat.helper.ts` drops its variable check and stops waiting for the saver. Run the saved chat blocks on a stack.
 - [x] 3.3 Update the "Chat saving connection" gotcha of `meet-ce/frontend/CLAUDE.md`.
 
 ## 4. Image, dev tooling and CI
@@ -30,7 +30,7 @@
 - [x] 4.2 Delete `openspec/changes/pin-docker-node-image/`.
 - [x] 4.3 `scripts/dev/stack.mjs` stops passing `MEET_CHAT_SAVE_TRANSPORT`; `meet.sh` drops its help line; `scripts/dev/affected-tests.mjs` and its test drop the extra WebSocket run.
 - [x] 4.4 `.github/workflows/ci.yaml` drops the `Chat saved over WebSocket` job, the `chat-websocket-e2e` output of the `changes` job and the final job's `needs` entry; `scripts/ci/changed-suites.mjs` drops `CHAT_WEBSOCKET` and its output; `.claude/rules/ci.md` drops its paragraph.
-- [ ] 4.5 With `meet-pro/` cloned (`./meet.sh clone-pro`), `./meet.sh verify` passes: the constructors of `LivekitWebhookService` and `RoomScheduledTasksService` change.
+- [x] 4.5 With `meet-pro/` cloned (`./meet.sh clone-pro`), `./meet.sh verify` passes: the constructors of `LivekitWebhookService` and `RoomScheduledTasksService` change.
 
 ## 5. Release surfaces
 

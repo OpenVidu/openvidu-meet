@@ -245,7 +245,7 @@ describe('Chat saver Tests', () => {
 		});
 
 		describe('chatMessageReceived webhook', () => {
-			it('is sent once for a message a participant sent, carrying it as stored', async () => {
+			it('is sent once for a message a participant sent and nobody received, carrying it as stored with its sender', async () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;
 				const { client } = await joinMeeting(room, 'Sender');
@@ -793,7 +793,7 @@ describe('Chat saver Tests', () => {
 			]);
 		});
 
-		it('stores a message under the sender LiveKit reports, whoever the client claims to be', async () => {
+		it('stores a message under the participant whose token opened the saving connection, whoever the client claims to be', async () => {
 			const roomId = await startMeeting();
 			await startSaving(roomId);
 			await joinAs(roomId, 'alice', 'Alice');
