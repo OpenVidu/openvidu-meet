@@ -6,7 +6,6 @@ import {
 	MeetChatHistoryMessage,
 	MeetChatMessage,
 	MeetChatSaveConfirmation,
-	MeetChatSaveTransport,
 	MeetParticipantType
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
@@ -30,28 +29,17 @@ import { DifferentKeyParticipant, ParticipantService } from '../participant/part
 import { ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
-const roomMetadata = (
-	persist: boolean,
-	history?: MeetChatHistory,
-	{ transport, e2ee = false }: { transport?: MeetChatSaveTransport; e2ee?: boolean } = {}
-) =>
+const roomMetadata = (persist: boolean, history?: MeetChatHistory, { e2ee = false }: { e2ee?: boolean } = {}) =>
 	JSON.stringify({
 		createdBy: 'openvidu-meet',
 		startDate: MEETING_START,
-		chatSaveTransport: transport,
 		roomOptions: { config: { chat: { enabled: true, persist, history }, e2ee: { enabled: e2ee } } }
 	});
 const SAVES = roomMetadata(true);
-const SAVES_OVER_WEBSOCKET = roomMetadata(true, undefined, { transport: MeetChatSaveTransport.WEBSOCKET });
-const SAVES_OVER_PARTICIPANT = roomMetadata(true, undefined, { transport: MeetChatSaveTransport.PARTICIPANT });
-const ENCRYPTED_OVER_WEBSOCKET = roomMetadata(true, undefined, {
-	transport: MeetChatSaveTransport.WEBSOCKET,
-	e2ee: true
-});
+const ENCRYPTED = roomMetadata(true, undefined, { e2ee: true });
 const SAVES_NO_HISTORY = roomMetadata(true, MeetChatHistory.NONE);
 const SAVES_ALL_MEETINGS = roomMetadata(true, MeetChatHistory.ALL_MEETINGS);
 const DOES_NOT_SAVE = roomMetadata(false);
-const SAVER = 'meet.chatStore';
 
 const alice: ChatSender = { identity: 'alice', name: 'Alice', isAnonymous: false };
 const dave: ChatSender = { identity: 'dave-1', name: 'Dave', isAnonymous: true };
@@ -503,214 +491,7 @@ describe('ChatService', () => {
 			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 		});
 
-		const sentTo = (call: number) => sendText.calls.argsFor(call)[1].destinationIdentities;
 		const idOf = (call: number): string => sendText.calls.argsFor(call)[1].attributes['meet.messageId'];
-
-		describe('sending', () => {
-			beforeEach(() => start(SAVES));
-
-			it('sends the message to the readers and the server, with an id', async () => {
-				await service.sendMessage('hello');
-
-				expect(sendText).toHaveBeenCalledOnceWith('hello', {
-					topic: 'chat',
-					destinationIdentities: ['reader', SAVER],
-					attributes: { 'meet.messageId': idOf(0) }
-				});
-				expect(idOf(0)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-			});
-
-			it('sends the message to the server even when nobody reads the chat', async () => {
-				remoteParticipants = [];
-
-				await service.sendMessage('hello');
-
-				expect(sentTo(0)).toEqual([SAVER]);
-			});
-
-			it('sends a message live without the server while an earlier one is unconfirmed, and keeps it in order', async () => {
-				await service.sendMessage('one');
-				await service.sendMessage('two');
-
-				expect(sentTo(1)).toEqual(['reader']);
-				expect(idOf(1)).not.toBe(idOf(0));
-				expect(texts()).toEqual(['one', 'two']);
-			});
-
-			it('only buffers a message sent while one is unconfirmed and nobody reads the chat', async () => {
-				remoteParticipants = [];
-				await service.sendMessage('one');
-
-				await service.sendMessage('two');
-
-				expect(sendText).toHaveBeenCalledTimes(1);
-				expect(texts()).toEqual(['one', 'two']);
-			});
-
-			it('neither shows nor buffers a message whose first send throws', async () => {
-				sendText.and.rejectWith(new Error('connection lost'));
-
-				await expectAsync(service.sendMessage('lost')).toBeRejected();
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(service.chatMessages()).toEqual([]);
-				expect(sendText).toHaveBeenCalledTimes(1);
-			});
-
-			it('sends only the first of two messages sent in quick succession to the server, the second once the first is confirmed', async () => {
-				const first = service.sendMessage('one');
-				const second = service.sendMessage('two');
-				await Promise.all([first, second]);
-
-				expect(sendText).toHaveBeenCalledTimes(2);
-				expect(sentTo(0)).toEqual(['reader', SAVER]);
-				expect(sentTo(1)).toEqual(['reader']);
-				expect(texts()).toEqual(['one', 'two']);
-
-				service.confirmSaved(idOf(0));
-				await settle();
-
-				expect(sendText).toHaveBeenCalledTimes(3);
-				expect(sendText.calls.mostRecent().args[0]).toBe('two');
-				expect(sentTo(2)).toEqual([SAVER]);
-				expect(idOf(2)).toBe(idOf(1));
-			});
-
-			it('sends the second of two messages sent in quick succession to the server when the first one throws', async () => {
-				sendText.and.rejectWith(new Error('connection lost'));
-				const first = service.sendMessage('lost');
-				sendText.and.resolveTo();
-				const second = service.sendMessage('two');
-				await expectAsync(first).toBeRejected();
-				await second;
-				await settle();
-
-				expect(texts()).toEqual(['two']);
-				expect(sendText).toHaveBeenCalledTimes(3);
-				expect(sendText.calls.mostRecent().args[0]).toBe('two');
-				expect(sentTo(2)).toEqual([SAVER]);
-
-				service.confirmSaved(idOf(2));
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(sendText).toHaveBeenCalledTimes(3);
-			});
-
-			it('shows the message and raises no error while the server never confirms it', async () => {
-				await service.sendMessage('hello');
-				jasmine.clock().tick(20_000);
-				await settle();
-
-				expect(texts()).toEqual(['hello']);
-				expect(notificationService.showNotification).not.toHaveBeenCalled();
-			});
-		});
-
-		describe('resending', () => {
-			beforeEach(() => start(SAVES));
-
-			it('sends the unconfirmed message again to the server only, every 5 seconds', async () => {
-				await service.sendMessage('hello');
-				sendText.calls.reset();
-
-				jasmine.clock().tick(4_999);
-				expect(sendText).not.toHaveBeenCalled();
-
-				jasmine.clock().tick(1);
-				await settle();
-				jasmine.clock().tick(5_000);
-				await settle();
-
-				expect(sendText).toHaveBeenCalledTimes(2);
-				expect(sentTo(0)).toEqual([SAVER]);
-				expect(sentTo(1)).toEqual([SAVER]);
-			});
-
-			it('sends one message at a time, the oldest, and the next as soon as the previous is confirmed', async () => {
-				await service.sendMessage('one');
-				await service.sendMessage('two');
-				await service.sendMessage('three');
-				const [one, two, three] = [0, 1, 2].map(idOf);
-				sendText.calls.reset();
-
-				jasmine.clock().tick(5_000);
-				await settle();
-				expect(sendText).toHaveBeenCalledOnceWith(
-					'one',
-					jasmine.objectContaining({ destinationIdentities: [SAVER] })
-				);
-
-				service.confirmSaved(one);
-				await settle();
-				expect(sendText.calls.mostRecent().args[0]).toBe('two');
-				expect(sendText.calls.mostRecent().args[1].attributes['meet.messageId']).toBe(two);
-
-				service.confirmSaved(two);
-				await settle();
-				expect(sendText.calls.mostRecent().args[0]).toBe('three');
-				expect(sendText.calls.mostRecent().args[1].attributes['meet.messageId']).toBe(three);
-			});
-
-			it('stops sending once every message is confirmed', async () => {
-				await service.sendMessage('hello');
-				service.confirmSaved(idOf(0));
-				sendText.calls.reset();
-
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(sendText).not.toHaveBeenCalled();
-			});
-
-			it('keeps trying when a resend fails', async () => {
-				await service.sendMessage('hello');
-				sendText.and.rejectWith(new Error('connection lost'));
-
-				jasmine.clock().tick(5_000);
-				await settle();
-				jasmine.clock().tick(5_000);
-				await settle();
-
-				expect(sendText).toHaveBeenCalledTimes(3);
-			});
-
-			it('forgets the unconfirmed messages when the participant leaves', async () => {
-				await service.sendMessage('hello');
-				sendText.calls.reset();
-
-				service.clear();
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(sendText).not.toHaveBeenCalled();
-			});
-
-			it('forgets the unconfirmed messages when the participant loses chatWrite', async () => {
-				await service.sendMessage('hello');
-				sendText.calls.reset();
-
-				chatInput.set(false);
-				TestBed.tick();
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(sendText).not.toHaveBeenCalled();
-			});
-
-			it('forgets the unconfirmed messages when the participant loses chatRead', async () => {
-				await service.sendMessage('hello');
-				sendText.calls.reset();
-
-				chatPanelButton.set(false);
-				TestBed.tick();
-				jasmine.clock().tick(60_000);
-				await settle();
-
-				expect(sendText).not.toHaveBeenCalled();
-			});
-		});
 
 		describe('messages still being saved reaching those who start reading', () => {
 			beforeEach(() => start(SAVES));
@@ -758,7 +539,7 @@ describe('ChatService', () => {
 
 			it('forwards nothing once the messages are confirmed', async () => {
 				await service.sendMessage('pending');
-				service.confirmSaved(idOf(0));
+				saveSocket.serverConfirms(idOf(0));
 				sendText.calls.reset();
 
 				await service.forwardUnconfirmedTo('carol');
@@ -1121,7 +902,7 @@ describe('ChatService', () => {
 		});
 	});
 
-	describe('in a meeting that saves its chat over the websocket transport', () => {
+	describe('in a meeting that saves its chat, the saving connection', () => {
 		const SKIP_AUTH_RECOVERY = { [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' };
 
 		beforeEach(() => {
@@ -1133,7 +914,7 @@ describe('ChatService', () => {
 		const sentToTheServer = () => saveSocket.sent.map(({ data }) => data);
 		const streamedIds = () => sendText.calls.allArgs().map(([, options]) => options.attributes['meet.messageId']);
 
-		describe('the saving connection', () => {
+		describe('opening and closing', () => {
 			const sendFirstMessage = async () => {
 				await service.sendMessage('first');
 				TestBed.tick();
@@ -1143,7 +924,7 @@ describe('ChatService', () => {
 				[{ name: 'roomMemberToken', value }, { openedBy: 'chat.ready' }] as const;
 
 			it('stays closed for a participant who only reads, whatever arrives', () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				service.addRemoteMessage('hello', alice);
 				TestBed.tick();
 
@@ -1151,7 +932,7 @@ describe('ChatService', () => {
 			});
 
 			it('opens with the room member token at the first message, asks to be told when the server accepts it, and sends the message when it does', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 
 				await sendFirstMessage();
 
@@ -1164,7 +945,7 @@ describe('ChatService', () => {
 			});
 
 			it('stays the same connection for the next messages', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 				saveSocket.serverAccepts();
 				saveSocket.disconnect.calls.reset();
@@ -1176,13 +957,8 @@ describe('ChatService', () => {
 				expect(saveSocket.disconnect).not.toHaveBeenCalled();
 			});
 
-			it('stays closed in a meeting that does not save its chat, is encrypted or saves through the participant', async () => {
-				for (const metadata of [
-					roomMetadata(false, undefined, { transport: MeetChatSaveTransport.WEBSOCKET }),
-					ENCRYPTED_OVER_WEBSOCKET,
-					SAVES_OVER_PARTICIPANT,
-					SAVES
-				]) {
+			it('stays closed in a meeting that does not save its chat or is encrypted', async () => {
+				for (const metadata of [DOES_NOT_SAVE, ENCRYPTED]) {
 					TestBed.resetTestingModule();
 					configure();
 					start(metadata);
@@ -1195,7 +971,7 @@ describe('ChatService', () => {
 
 			it('stays closed while the participant cannot send, and opens at their first message once they can', async () => {
 				chatInput.set(false);
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				expect(saveSocket.connect).not.toHaveBeenCalled();
 
 				chatInput.set(true);
@@ -1208,7 +984,7 @@ describe('ChatService', () => {
 			});
 
 			it('closes when the participant loses chatWrite or chatRead, and when they leave the meeting', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 				saveSocket.disconnect.calls.reset();
 
@@ -1233,7 +1009,7 @@ describe('ChatService', () => {
 			});
 
 			it('stays closed after chatWrite is given back until the participant sends again', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 				chatInput.set(false);
 				TestBed.tick();
@@ -1249,7 +1025,7 @@ describe('ChatService', () => {
 			});
 
 			it('stays closed in the next meeting until the participant sends there', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 				service.clear();
 				TestBed.tick();
@@ -1264,7 +1040,7 @@ describe('ChatService', () => {
 			});
 
 			it('opens another one with the new token when the token is renewed', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 
 				roomMemberToken.set('token-3');
@@ -1278,7 +1054,7 @@ describe('ChatService', () => {
 			});
 
 			it('stays closed while the connection to the meeting is being restored, and opens with the current token when it is back', async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await sendFirstMessage();
 				saveSocket.connect.calls.reset();
 
@@ -1302,7 +1078,7 @@ describe('ChatService', () => {
 
 		describe('a connection that does not answer', () => {
 			beforeEach(async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await service.sendMessage('hello');
 				TestBed.tick();
 			});
@@ -1369,9 +1145,9 @@ describe('ChatService', () => {
 		});
 
 		describe('sending', () => {
-			beforeEach(() => start(SAVES_OVER_WEBSOCKET));
+			beforeEach(() => start(SAVES));
 
-			it('sends the text stream to the readers only, never to the hidden participant, and the copy on the saving connection', async () => {
+			it('sends the text stream to the readers only, and the copy on the saving connection', async () => {
 				saveSocket.serverAccepts();
 
 				await service.sendMessage('hello');
@@ -1473,6 +1249,71 @@ describe('ChatService', () => {
 				]);
 			});
 
+			it('sends only the first of two messages sent in quick succession, the second once the first is confirmed', async () => {
+				saveSocket.serverAccepts();
+
+				await Promise.all([service.sendMessage('one'), service.sendMessage('two')]);
+				const [one, two] = streamedIds();
+
+				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one' }]);
+				expect(texts()).toEqual(['one', 'two']);
+
+				saveSocket.serverConfirms(one);
+
+				expect(sentToTheServer().at(-1)).toEqual({ messageId: two, text: 'two' });
+			});
+
+			it('neither shows nor saves a message whose text stream throws', async () => {
+				saveSocket.serverAccepts();
+				sendText.and.rejectWith(new Error('connection lost'));
+
+				await expectAsync(service.sendMessage('lost')).toBeRejected();
+				jasmine.clock().tick(60_000);
+				await settle();
+
+				expect(service.chatMessages()).toEqual([]);
+				expect(saveSocket.sent).toEqual([]);
+			});
+
+			it('sends the second of two messages sent in quick succession to the server when the first one throws', async () => {
+				saveSocket.serverAccepts();
+				sendText.and.rejectWith(new Error('connection lost'));
+				const first = service.sendMessage('lost');
+				sendText.and.resolveTo();
+				const second = service.sendMessage('two');
+				await expectAsync(first).toBeRejected();
+				await second;
+
+				expect(texts()).toEqual(['two']);
+				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[1], text: 'two' }]);
+			});
+
+			it('forgets the unconfirmed messages when the participant loses chatWrite', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('hello');
+
+				chatInput.set(false);
+				TestBed.tick();
+				saveSocket.serverAccepts();
+				jasmine.clock().tick(60_000);
+				await settle();
+
+				expect(saveSocket.sent.length).toBe(1);
+			});
+
+			it('forgets the unconfirmed messages when the participant loses chatRead', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('hello');
+
+				chatPanelButton.set(false);
+				TestBed.tick();
+				saveSocket.serverAccepts();
+				jasmine.clock().tick(60_000);
+				await settle();
+
+				expect(saveSocket.sent.length).toBe(1);
+			});
+
 			it('forgets the unconfirmed messages when the participant leaves', async () => {
 				saveSocket.serverAccepts();
 				await service.sendMessage('hello');
@@ -1488,7 +1329,7 @@ describe('ChatService', () => {
 
 		describe('after the server closes the connection as forbidden', () => {
 			beforeEach(async () => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await service.sendMessage('hello');
 				TestBed.tick();
 				saveSocket.serverAccepts();
@@ -1592,7 +1433,7 @@ describe('ChatService', () => {
 				await TestBed.inject(RoomMemberContextService).generateToken('room1', { joinMeeting: true });
 				requestJoinToken.calls.reset();
 				requestJoinToken.and.callFake(() => Promise.reject(new HttpErrorResponse({ status: 401 })));
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				await service.sendMessage('hello');
 				TestBed.tick();
 				saveSocket.serverAccepts();
@@ -1618,7 +1459,7 @@ describe('ChatService', () => {
 
 		describe('when the connection cannot be opened', () => {
 			beforeEach(() => {
-				start(SAVES_OVER_WEBSOCKET);
+				start(SAVES);
 				spyOn(console, 'warn');
 			});
 
@@ -1694,23 +1535,19 @@ describe('ChatService', () => {
 			expect(getRequest).not.toHaveBeenCalled();
 		});
 
-		it('still sends each message to the saver, with an id, until it is confirmed, and still saves', async () => {
+		it('still sends each message to the server, with an id, until it is confirmed, and still saves', async () => {
 			start(SAVES_NO_HISTORY);
+			saveSocket.serverAccepts();
 
 			await service.sendMessage('hello');
-			const [, { destinationIdentities, attributes }] = sendText.calls.argsFor(0);
-			sendText.calls.reset();
+			const messageId = sendText.calls.argsFor(0)[1].attributes['meet.messageId'];
 			jasmine.clock().tick(5_000);
 			await settle();
+			saveSocket.serverAccepts();
 
 			expect(service.savesChat()).toBeTrue();
-			expect(destinationIdentities).toEqual(['reader', SAVER]);
-			expect(attributes['meet.messageId']).toEqual(jasmine.any(String));
-			expect(sendText).toHaveBeenCalledOnceWith('hello', {
-				topic: 'chat',
-				destinationIdentities: [SAVER],
-				attributes
-			});
+			expect(messageId).toEqual(jasmine.any(String));
+			expect(saveSocket.sent).toEqual(Array(2).fill({ type: 'chat.save', data: { messageId, text: 'hello' } }));
 		});
 
 		it('forwards no unconfirmed message to a participant who starts reading the chat', async () => {

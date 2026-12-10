@@ -9,11 +9,6 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 ## 3.11.0 (unreleased)
 
-### Upgrade notes
-
-- The `openvidu/openvidu-meet` image is based on Debian slim instead of Alpine; derived images that install packages with `apk` switch to `apt-get`.
-- To save the chat of a room, the Meet server needs WebRTC reach to the media nodes, as a browser has.
-
 ### Added
 
 #### Integration

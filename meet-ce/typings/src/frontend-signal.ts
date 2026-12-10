@@ -23,8 +23,6 @@ export enum MeetSignalType {
 	MEET_WAITING_PARTICIPANT_LIST_UPDATED = 'meet_waiting_participant_list_updated',
 	/** Emitted to the participants in the meeting who hold `waitingParticipantAdmin` when a wait changes after the knock */
 	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet_waiting_participant_status_changed',
-	/** Emitted to the sender of a chat message once the server has stored it */
-	MEET_CHAT_MESSAGE_SAVED = 'meet_chat_message_saved',
 	/** Emitted to the participants holding `chatRead` with a system message sent through the REST API */
 	MEET_CHAT_SYSTEM_MESSAGE = 'meet_chat_system_message'
 }
@@ -126,20 +124,11 @@ export interface MeetWaitingParticipantStatusChangedSignalPayload extends Omit<
 }
 
 /**
- * Payload for MEET_CHAT_MESSAGE_SAVED signal: the server stored the chat message, so its sender stops
- * sending it again.
- */
-export interface MeetChatMessageSavedPayload {
-	/** Identifier the sender's client gave the message */
-	messageId: string;
-}
-
-/**
  * Union type representing the payload of a MeetSignal.
  * It can be either a {@link MeetRecordingUpdatedPayload}, {@link MeetBroadcastUpdatedPayload},
  * {@link MeetParticipantPermissionsUpdatedPayload}, {@link MeetParticipantMediaMutedPayload},
  * {@link MeetParticipantReactionSentPayload}, {@link MeetWaitingParticipantListUpdatedPayload},
- * {@link MeetWaitingParticipantStatusChangedSignalPayload}, {@link MeetChatMessageSavedPayload} or
+ * {@link MeetWaitingParticipantStatusChangedSignalPayload} or
  * {@link MeetChatMessage} (for MEET_CHAT_SYSTEM_MESSAGE), depending on the signal type.
  */
 export type MeetSignalPayload =
@@ -150,5 +139,4 @@ export type MeetSignalPayload =
 	| MeetParticipantReactionSentPayload
 	| MeetWaitingParticipantListUpdatedPayload
 	| MeetWaitingParticipantStatusChangedSignalPayload
-	| MeetChatMessageSavedPayload
 	| MeetChatMessage;

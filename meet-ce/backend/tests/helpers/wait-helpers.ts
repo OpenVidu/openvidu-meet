@@ -202,6 +202,26 @@ export const waitForParticipantToConnect = async (
 };
 
 /**
+ * Waits until the media server no longer lists a participant.
+ *
+ * @param roomId              - Room identifier to query.
+ * @param participantIdentity - Participant identity expected to disappear.
+ * @param timeoutMs           - Maximum wait time in milliseconds (default: 15 000).
+ */
+export const waitForParticipantToDisconnect = async (
+	roomId: string,
+	participantIdentity: string,
+	timeoutMs = DEFAULT_PARTICIPANT_TIMEOUT_MS
+): Promise<void> => {
+	const livekitService = container.get(LiveKitService);
+
+	await pollUntil(async () => !(await livekitService.participantExists(roomId, participantIdentity)), {
+		timeoutMs,
+		errorMessage: `Participant '${participantIdentity}' did not leave room '${roomId}'`
+	});
+};
+
+/**
  * Waits until a participant's published tracks read as the expected media state, exactly as
  * `MeetParticipantHelper.extractMediaState` serializes them for the live snapshots — the
  * authoritative view of what LiveKit currently publishes.

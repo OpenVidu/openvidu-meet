@@ -1,23 +1,4 @@
 /**
- * Identity of the hidden participant the server joins to a meeting that saves its chat through the
- * {@link MeetChatSaveTransport.PARTICIPANT} transport. A browser adds it to the destinations of a chat
- * message so the server stores it. No participant who joins through OpenVidu Meet can hold it: their
- * identities never contain a dot.
- */
-export const MEET_CHAT_SAVER_IDENTITY = 'meet.chatStore';
-
-/**
- * How the messages of a meeting that saves its chat reach the server. Internal: the server chooses it when
- * the meeting starts, writes it in the meeting's LiveKit room metadata and keeps it until the meeting ends.
- */
-export enum MeetChatSaveTransport {
-	/** The server joins the meeting as the hidden participant {@link MEET_CHAT_SAVER_IDENTITY}, which receives each message */
-	PARTICIPANT = 'participant',
-	/** The browser of each sender sends a copy of its messages on a WebSocket connection of its own, the saving connection */
-	WEBSOCKET = 'websocket'
-}
-
-/**
  * Query parameter that carries the credential of a saving connection: the current room member token of its
  * participant. Internal.
  */

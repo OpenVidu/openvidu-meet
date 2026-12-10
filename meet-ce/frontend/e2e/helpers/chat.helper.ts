@@ -1,4 +1,4 @@
-import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType, MeetSignalType } from '@openvidu-meet/typings';
+import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
 import { expect, type Page } from '@playwright/test';
 import { getChatHistory } from './meet-api.helper';
 
@@ -395,17 +395,14 @@ export const trackChatHistoryRequests = (page: Page): (() => number) => {
 	return () => count;
 };
 
-/** The connection a participant's browser opens to have their messages saved, with the websocket save transport. */
+/** The connection a participant's browser opens to have their messages saved. */
 export const CHAT_SAVING_CONNECTION = new RegExp(`/internal-api/v1/ws\\?.*${MEET_CHAT_SAVE_CREDENTIAL}=`);
 
 /**
  * Follows, from before the page loads, the confirmations the server sends on the page's saving connection. The
- * returned function waits until the server confirmed a message; with the participant transport, which has no such
- * connection, it returns at once.
+ * returned function waits until the server confirmed a message.
  */
 export const trackChatSavedConfirmation = async (page: Page): Promise<() => Promise<void>> => {
-	if (process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket') return async () => undefined;
-
 	let confirm!: () => void;
 	const confirmed = new Promise<void>((resolve) => (confirm = resolve));
 	await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
@@ -423,8 +420,7 @@ export const trackChatSavedConfirmation = async (page: Page): Promise<() => Prom
 
 /**
  * Makes the page ignore the server's confirmations that it stored a message, from before the page loads, so every
- * message its participant sends stays unconfirmed, as when the server cannot store it. It covers both save
- * transports: the signal of the hidden participant and the message of the saving connection.
+ * message its participant sends stays unconfirmed, as when the server cannot store it.
  */
 export const ignoreChatSavedConfirmations = async (page: Page): Promise<void> => {
 	await page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
@@ -436,24 +432,4 @@ export const ignoreChatSavedConfirmations = async (page: Page): Promise<void> =>
 			connection.send(message);
 		});
 	});
-	await page.addInitScript((topic: string) => {
-		const onmessage = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onmessage')!;
-
-		Object.defineProperty(RTCDataChannel.prototype, 'onmessage', {
-			...onmessage,
-			set(this: RTCDataChannel, handler: ((event: MessageEvent) => unknown) | null) {
-				onmessage.set!.call(
-					this,
-					handler &&
-						((event: MessageEvent) => {
-							const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : undefined;
-
-							if (bytes && new TextDecoder().decode(bytes).includes(topic)) return;
-
-							return handler.call(this, event);
-						})
-				);
-			}
-		});
-	}, MeetSignalType.MEET_CHAT_MESSAGE_SAVED);
 };

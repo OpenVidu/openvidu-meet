@@ -10,11 +10,9 @@ import type {
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
 import {
-	MEET_CHAT_SAVER_IDENTITY,
 	MEET_ROOM_EXTRA_FIELDS,
 	MEET_ROOM_FIELDS,
 	MeetChatHistory,
-	MeetChatSaveTransport,
 	MeetRecordingAutoStartMode
 } from '@openvidu-meet/typings';
 import type { Room } from 'livekit-server-sdk';
@@ -23,7 +21,6 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import { addHttpResponseMetadata, applyHttpFieldFiltering, buildFieldsForDbQuery } from './field-filter.helper.js';
 import { RecordingHelper } from './recording.helper.js';
-import { MeetParticipantHelper } from './participant.helper.js';
 import { MeetRoomMemberHelper } from './room-member.helper.js';
 
 type MeetRoomAnonymousLink = keyof MeetRoomAnonymousUsers;
@@ -205,9 +202,8 @@ export class MeetRoomHelper {
 
 	/**
 	 * Builds the metadata OpenVidu Meet embeds in a LiveKit room when it creates it: the creator
-	 * mark, the room options, the start of the meeting that starts with that very creation, `nowMs`,
-	 * the chat save transport when it is not the default one and, for a room that declares a duration limit,
-	 * that meeting's deadline.
+	 * mark, the room options, the start of the meeting that starts with that very creation, `nowMs` and,
+	 * for a room that declares a duration limit, that meeting's deadline.
 	 */
 	static toLivekitRoomMetadata(room: MeetRoom, nowMs: number): string {
 		const { maxDurationMinutes } = room.config;
@@ -217,10 +213,6 @@ export class MeetRoomHelper {
 			endDate: maxDurationMinutes
 				? nowMs + maxDurationMinutes * ms(INTERNAL_CONFIG.MEETING_DURATION_MINUTE)
 				: undefined,
-			chatSaveTransport:
-				MEET_ENV.CHAT_SAVE_TRANSPORT === MeetChatSaveTransport.WEBSOCKET
-					? MeetChatSaveTransport.WEBSOCKET
-					: undefined,
 			roomOptions: this.toRoomOptions(room)
 		});
 	}
@@ -231,25 +223,6 @@ export class MeetRoomHelper {
 	 */
 	static checkIfMeetingBelogsToOpenViduMeet(metadata?: string): boolean {
 		return this.parseMetadata(metadata)?.createdBy === MEET_ENV.NAME_ID;
-	}
-
-	private static readonly CHAT_SAVER_CREATOR = MEET_CHAT_SAVER_IDENTITY;
-
-	/**
-	 * The metadata of the LiveKit room the chat saver's join creates when the meeting it was joining has
-	 * closed. It is never a Meet meeting, so it carries no mark of Meet's, and it carries the chat saver's
-	 * internal service mark, which the OpenVidu analytics read to leave the room out.
-	 */
-	static readonly CHAT_SAVER_ROOM_METADATA = JSON.stringify({
-		createdBy: MeetRoomHelper.CHAT_SAVER_CREATOR,
-		...MeetParticipantHelper.CHAT_SAVER_ATTRIBUTES
-	});
-
-	/**
-	 * Whether a LiveKit room's metadata is the one a chat saver's join gives the room it creates.
-	 */
-	static isChatSaverRoomMetadata(metadata?: string): boolean {
-		return this.parseMetadata(metadata)?.createdBy === this.CHAT_SAVER_CREATOR;
 	}
 
 	/**
@@ -281,18 +254,6 @@ export class MeetRoomHelper {
 	static metadataSavesChat(metadata?: string): boolean {
 		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
 		return !!config?.chat?.enabled && !!config.chat.persist && !config.e2ee?.enabled;
-	}
-
-	/**
-	 * How the meeting a LiveKit room hosts saves its chat: the transport it started with, which its metadata
-	 * carries. A meeting whose metadata carries none saves through the participant.
-	 *
-	 * @param metadata - The raw LiveKit room metadata.
-	 */
-	static metadataChatSaveTransport(metadata?: string): MeetChatSaveTransport {
-		return this.parseMetadata(metadata)?.chatSaveTransport === MeetChatSaveTransport.WEBSOCKET
-			? MeetChatSaveTransport.WEBSOCKET
-			: MeetChatSaveTransport.PARTICIPANT;
 	}
 
 	/**

@@ -37,7 +37,6 @@ jobs:
       console-e2e: ${{ steps.select.outputs.console-e2e }}
       wc-e2e: ${{ steps.select.outputs.wc-e2e }}
       storage: ${{ steps.select.outputs.storage }}
-      chat-websocket-e2e: ${{ steps.select.outputs.chat-websocket-e2e }}
       static-base: ${{ steps.select.outputs.static-base }}
     steps:
       - name: Checkout the merge commit and its base
@@ -561,37 +560,6 @@ jobs:
       - *collect-deployment-logs
       - *upload-deployment-logs
 
-  # The chat spec once more, on a server that saves the chat through the WebSocket transport instead of the
-  # default one, only when the change touches the saved chat or the WebSocket channel.
-  chat-websocket-e2e:
-    name: Chat saved over WebSocket
-    needs: [changes, backend-unit, frontend-unit, wc-unit]
-    if: ${{ !cancelled() && !failure() && needs.changes.outputs.chat-websocket-e2e == 'true' }}
-    runs-on: ubuntu-24.04
-    env:
-      MEET_CHAT_SAVE_TRANSPORT: websocket
-    steps:
-      - *checkout
-      - *setup-node
-      - *setup-pnpm
-      - *install-safe-chain
-      - *install-lk
-      - *start-local-deployment
-      - *start-meet
-      - *type-check-e2e
-
-      - name: Run chat E2E tests
-        run: ./meet.sh test-e2e-frontend --skip-install -- chat.test.ts
-        env:
-          RUN_MODE: CI
-          PLAYWRIGHT_BROWSERS_PATH: /tmp/ms-playwright
-
-      - *upload-e2e-results
-      - *e2e-report
-
-      - *collect-deployment-logs
-      - *upload-deployment-logs
-
   wc-e2e:
     name: ${{ matrix.group }}
     needs: [changes, backend-unit, frontend-unit, wc-unit]
@@ -672,7 +640,7 @@ jobs:
   # check behind.
   all-tests-passed:
     name: All tests passed
-    needs: [changes, static-checks, backend-unit, frontend-unit, wc-unit, backend-integration, backend-recordings, frontend-e2e, console-e2e, chat-websocket-e2e, wc-e2e]
+    needs: [changes, static-checks, backend-unit, frontend-unit, wc-unit, backend-integration, backend-recordings, frontend-e2e, console-e2e, wc-e2e]
     if: always()
     runs-on: ubuntu-24.04
     steps:

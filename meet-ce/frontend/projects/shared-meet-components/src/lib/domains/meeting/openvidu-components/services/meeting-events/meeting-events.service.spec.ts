@@ -29,7 +29,6 @@ const chatServiceSpy = () =>
 	jasmine.createSpyObj<ChatService>('ChatService', [
 		'addRemoteMessage',
 		'addSystemMessage',
-		'confirmSaved',
 		'forwardUnconfirmedTo',
 		'connectionLost',
 		'connectionRestored'
@@ -248,12 +247,6 @@ describe('MeetingEventsService', () => {
 
 			expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
 		});
-	});
-
-	it('hands the chat the confirmation the server sends for a stored message', async () => {
-		await receive(MeetSignalType.MEET_CHAT_MESSAGE_SAVED, { messageId: 'id-1' });
-
-		expect(chatService.confirmSaved).toHaveBeenCalledOnceWith('id-1');
 	});
 
 	it('hands the chat a system message the server sends', async () => {

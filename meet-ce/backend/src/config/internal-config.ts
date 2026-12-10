@@ -80,13 +80,8 @@ export const INTERNAL_CONFIG = {
 	MEETING_EMPTY_TIMEOUT: (process.env.MEETING_EMPTY_TIMEOUT || '20s') as StringValue, // Seconds to keep the meeting (LK room) open until the first participant joins
 	MEETING_DEPARTURE_TIMEOUT: (process.env.MEETING_DEPARTURE_TIMEOUT || '20s') as StringValue, // Seconds to keep the meeting (LK room) open after the last participant leaves
 
-	// Chat saving: the hidden participant or the saving connection that stores the chat of a meeting
-	CHAT_MESSAGE_MAX_LENGTH: 500, // Longest chat message the saver stores, in UTF-16 code units, which is what the chat input's maxlength counts
-	CHAT_SAVER_MAX_STREAM_BYTES: 2000, // Largest chat text stream the saver reads; the binding ends a bigger one with an error
-	CHAT_SAVER_STREAM_TIMEOUT: '10s' as StringValue, // How long the saver waits for a chat text stream to end before dropping it
-	CHAT_SAVER_ROOM_CLOSE_WAIT: '5s' as StringValue, // How long a join token request waits for the room a saver's join created to close
-	CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL: '250ms' as StringValue, // How often that wait reads the room again
-	CHAT_SAVER_SHUTDOWN_TIMEOUT: '5s' as StringValue, // How long a stopping replica waits for its chat savers to leave before exiting
+	// Chat saving: the saving connection that stores the chat of a meeting
+	CHAT_MESSAGE_MAX_LENGTH: 500, // Longest chat message the server stores, in UTF-16 code units, which is what the chat input's maxlength counts
 	CHAT_SAVE_RECHECK_INTERVAL: (process.env.CHAT_SAVE_RECHECK_INTERVAL || '5m') as StringValue, // The longest a saving connection goes unchecked, which ends one whose notice between replicas was lost; each is checked a little earlier, at the ping cycle that follows
 	CHAT_SAVE_BURST: 20, // Messages one participant's client may ask a replica to save at once, per meeting
 	CHAT_SAVE_RATE_PER_SECOND: 5, // Messages per second a replica saves of one participant once the burst is spent

@@ -89,7 +89,7 @@ describe('ChatSystemMessageService.send', () => {
 				participant('alice'),
 				participant('bob', { chatRead: true }),
 				participant('carol', { chatRead: false }),
-				{ identity: 'saver' } as ParticipantInfo
+				{ identity: 'agent' } as ParticipantInfo
 			]
 		});
 
@@ -142,7 +142,7 @@ describe('ChatSystemMessageService.send', () => {
 
 	it('sends no signal when no participant holds chatRead, since no destination would reach everyone', async () => {
 		const { service, sendChatSystemMessageSignal } = build({
-			participants: [participant('alice', { chatRead: false }), { identity: 'saver' } as ParticipantInfo]
+			participants: [participant('alice', { chatRead: false }), { identity: 'agent' } as ParticipantInfo]
 		});
 
 		await expect(service.send(ROOM_ID, 'hello')).resolves.toMatchObject({ text: 'hello' });

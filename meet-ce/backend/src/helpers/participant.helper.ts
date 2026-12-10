@@ -11,7 +11,6 @@ import type {
 } from '@openvidu-meet/typings';
 import {
 	handRaiseDateOf,
-	MEET_CHAT_SAVER_IDENTITY,
 	MeetRoomMemberRole,
 	normalizePermissions,
 	participantLeaveReasonOf,
@@ -42,27 +41,6 @@ export class MeetParticipantHelper {
 	 */
 	static isStandardParticipant(participant: ParticipantInfo): boolean {
 		return participant.kind === ParticipantInfo_Kind.STANDARD;
-	}
-
-	/**
-	 * The attributes the chat saver joins with. Together with its identity, its kind and its `hidden` grant
-	 * they tell it apart from every other participant of the meeting, and they mark it as an internal service,
-	 * which the OpenVidu analytics leave out.
-	 */
-	static readonly CHAT_SAVER_ATTRIBUTES: Readonly<Record<string, string>> = { 'openvidu.internal': 'meet' };
-
-	/**
-	 * Whether the participant is the hidden one the server joins to a meeting to save its chat.
-	 */
-	static isChatSaver(participant: ParticipantInfo): boolean {
-		return (
-			participant.identity === MEET_CHAT_SAVER_IDENTITY &&
-			participant.kind === ParticipantInfo_Kind.AGENT &&
-			!!participant.permission?.hidden &&
-			Object.entries(MeetParticipantHelper.CHAT_SAVER_ATTRIBUTES).every(
-				([name, value]) => participant.attributes?.[name] === value
-			)
-		);
 	}
 
 	/**

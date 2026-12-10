@@ -33,8 +33,7 @@ import {
 //                                      free; --testapp also starts the testapp and its webhook bridge on ports of
 //                                      their own and points the stack's Meet webhook at them; --pro runs the PRO
 //                                      backend of ./meet-pro, which needs `./meet.sh build --pro` first).
-//                                      MEET_CHAT_SAVE_TRANSPORT of the caller reaches the backend, and the command
-//                                      of `run`; every other MEET_* variable of the caller is dropped
+//                                      Every MEET_* variable of the caller is dropped
 //   run <name> -- <command>            run a command (jest, playwright) with the stack environment; a suite where a
 //                                      meeting starts needs `up` first, because only a listening backend receives
 //                                      LiveKit's webhooks
@@ -333,14 +332,10 @@ const stackEnv = (entry) => ({
 
 const formatEnv = (entry) => Object.entries(stackEnv(entry)).map(([key, value]) => `${key}=${value}`);
 
-// The caller's Meet configuration never reaches a stack, except what a run has to choose for itself.
-const PASSED_THROUGH = ['MEET_CHAT_SAVE_TRANSPORT'];
-
+// The caller's Meet configuration never reaches a stack.
 const callerEnv = () =>
 	Object.fromEntries(
-		Object.entries(process.env).filter(
-			([key]) => PASSED_THROUGH.includes(key) || (!key.startsWith('MEET_') && key !== 'SERVER_PORT')
-		)
+		Object.entries(process.env).filter(([key]) => !key.startsWith('MEET_') && key !== 'SERVER_PORT')
 	);
 
 const webhookLine = (entry) =>
