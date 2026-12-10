@@ -10,6 +10,7 @@ import type {
 	MeetParticipantRoleChangedPayload,
 	MeetRecordingInfo,
 	MeetRoom,
+	MeetWebhook,
 	MeetWebhookEvent,
 	MeetWebhookPayload,
 	MeetWebhookTestEvent
@@ -29,6 +30,12 @@ import { WebhookRepository } from '../repositories/webhook.repository.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
 import { ApiKeyService } from './api-key.service.js';
 import { LoggerService } from './logger.service.js';
+
+/** What every event raised together reads once: the webhooks that receive events and the key that signs them. */
+export interface WebhookDelivery {
+	enabledWebhooks: () => Promise<MeetWebhook[]>;
+	apiKey: () => Promise<string>;
+}
 
 @injectable()
 export class WebhookDispatcherService {
@@ -237,15 +244,20 @@ export class WebhookDispatcherService {
 	}
 
 	/**
-	 * Sends a webhook notification when a chat message has been stored.
+	 * Sends a webhook notification for each chat message stored, reading the registered webhooks and the
+	 * signing key once for all of them.
 	 *
-	 * @param message - The message as stored, with the time the server stored it at
+	 * @param messages - The messages as stored, with the time the server stored them at
 	 */
-	sendChatMessageReceivedWebhook(message: MeetChatMessage) {
-		this.sendWebhookEventInBackground(
-			MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
-			message,
-			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
+	sendChatMessageReceivedWebhooks(messages: MeetChatMessage[]) {
+		const delivery = this.readDelivery();
+		messages.forEach((message) =>
+			this.sendWebhookEventInBackground(
+				MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+				message,
+				`Room ID: ${message.roomId}, Message ID: ${message.messageId}`,
+				delivery
+			)
 		);
 	}
 
@@ -297,9 +309,10 @@ export class WebhookDispatcherService {
 	protected sendWebhookEventInBackground(
 		event: MeetWebhookEventType,
 		payload: MeetWebhookPayload,
-		context?: string
+		context?: string,
+		delivery?: WebhookDelivery
 	): void {
-		this.sendWebhookEvent(event, payload).catch((error) => {
+		this.sendWebhookEvent(event, payload, delivery).catch((error) => {
 			const contextInfo = context ? ` (${context})` : '';
 			this.logger.warn(`Background webhook '${event}' failed${contextInfo}`, error);
 		});
@@ -314,9 +327,13 @@ export class WebhookDispatcherService {
 	 * down never delays or drops the others, and its failure is logged per webhook instead of
 	 * rejecting the whole send.
 	 */
-	protected async sendWebhookEvent(event: MeetWebhookEventType, payload: MeetWebhookPayload) {
+	protected async sendWebhookEvent(
+		event: MeetWebhookEventType,
+		payload: MeetWebhookPayload,
+		delivery = this.readDelivery()
+	) {
 		const creationDate = Date.now();
-		const enabledWebhooks = await this.webhookRepository.findEnabled();
+		const enabledWebhooks = await delivery.enabledWebhooks();
 		const roomId = extractWebhookRoomId(payload);
 		const webhooks = enabledWebhooks.filter((webhook) => webhookMatchesEvent(webhook, event, roomId));
 
@@ -328,9 +345,10 @@ export class WebhookDispatcherService {
 			data: payload
 		};
 		const body = JSON.stringify(data);
-		const signature = await this.generateWebhookSignature(creationDate, body);
+		const signature = await this.generateWebhookSignature(creationDate, body, delivery.apiKey());
 
-		this.logger.info(`Sending webhook event ${data.event} to ${webhooks.length} endpoint(s)`);
+		const level = event === MeetWebhookEventType.CHAT_MESSAGE_RECEIVED ? 'debug' : 'info';
+		this.logger[level](`Sending webhook event ${event} to ${webhooks.length} endpoint(s)`);
 
 		const requestInit: RequestInit = {
 			method: 'POST',
@@ -360,9 +378,24 @@ export class WebhookDispatcherService {
 	 * Signs the serialized event envelope with the global webhook secret (the deployment's first
 	 * API key). Takes the payload already serialized so the signed bytes are exactly the bytes sent.
 	 */
-	protected async generateWebhookSignature(timestamp: number, serializedPayload: string): Promise<string> {
-		const apiKey = await this.getApiKey();
-		return crypto.createHmac('sha256', apiKey).update(`${timestamp}.${serializedPayload}`).digest('hex');
+	protected async generateWebhookSignature(
+		timestamp: number,
+		serializedPayload: string,
+		apiKey = this.getApiKey()
+	): Promise<string> {
+		return crypto
+			.createHmac('sha256', await apiKey)
+			.update(`${timestamp}.${serializedPayload}`)
+			.digest('hex');
+	}
+
+	protected readDelivery(): WebhookDelivery {
+		let enabledWebhooks: Promise<MeetWebhook[]> | undefined;
+		let apiKey: Promise<string> | undefined;
+		return {
+			enabledWebhooks: () => (enabledWebhooks ??= this.webhookRepository.findEnabled()),
+			apiKey: () => (apiKey ??= this.getApiKey())
+		};
 	}
 
 	protected async fetchWithRetry(

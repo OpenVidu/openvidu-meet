@@ -7,7 +7,7 @@ import { LivekitWebhookService } from '../services/livekit-webhook.service.js';
 import { LoggerService } from '../services/logger.service.js';
 import { MutexService } from '../services/mutex.service.js';
 
-type WebhookHandler = (service: LivekitWebhookService, event: WebhookEvent) => Promise<void>;
+type WebhookHandler = (service: LivekitWebhookService, event: WebhookEvent) => Promise<void> | void;
 
 const handlers: Partial<Record<WebhookEventNames, WebhookHandler>> = {
 	egress_started: (service, { egressInfo }) => service.handleEgressStarted(egressInfo!),

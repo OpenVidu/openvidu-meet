@@ -786,6 +786,50 @@ describe('Meetings API Tests', () => {
 			expect(await storedMessages(roomData.room.roomId)).toBe(2);
 		});
 
+		describe('saving several at once', () => {
+			it('should store each as sent, once, and leave what was already stored as it was', async () => {
+				const { roomId } = roomData.room;
+				const earlier = message(roomId, 'RM_1', 'earlier');
+				const group = [message(roomId, 'RM_1', '$5 off $$ROOT'), earlier, message(roomId, 'RM_1', 'last')];
+				await chatMessageRepository.save(earlier);
+				const [before] = await MeetChatMessageModel.find({ roomId }).lean();
+
+				const { inserted, failedIndexes } = await chatMessageRepository.saveMany(group);
+
+				const documents = await MeetChatMessageModel.find({ roomId }).lean();
+				expect(failedIndexes.size).toBe(0);
+				expect(inserted.map(({ text }) => text).sort()).toEqual(['$5 off $$ROOT', 'last']);
+				expect(documents).toHaveLength(3);
+				expect(documents.find(({ messageId }) => messageId === earlier.messageId)?.sendDate).toBe(
+					before.sendDate
+				);
+
+				for (const stored of inserted) {
+					const document = documents.find(({ messageId }) => messageId === stored.messageId)!;
+					expect(stored).toEqual({
+						...group.find(({ messageId }) => messageId === stored.messageId),
+						sendDate: document.sendDate
+					});
+					expect(Math.abs(stored.sendDate - Date.now())).toBeLessThan(60_000);
+				}
+			});
+
+			it('should store once, and report as stored, a message that appears twice in a group', async () => {
+				const { roomId } = roomData.room;
+				const repeated = message(roomId, 'RM_1', 'repeated');
+
+				const { inserted, failedIndexes } = await chatMessageRepository.saveMany([
+					repeated,
+					message(roomId, 'RM_1', 'other'),
+					repeated
+				]);
+
+				expect(failedIndexes.size).toBe(0);
+				expect(inserted).toHaveLength(2);
+				expect(await storedMessages(roomId)).toBe(2);
+			});
+		});
+
 		describe('deletion', () => {
 			it('should delete the messages of a room with it, and only those', async () => {
 				const otherRoom = await setupSingleRoom(false, 'TEST_ROOM', savingChat);

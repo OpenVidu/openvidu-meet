@@ -189,6 +189,107 @@ describe('LiveKitService.roomHasParticipants', () => {
 	});
 });
 
+describe('LiveKitService.isParticipantConnected', () => {
+	const buildUpdatingService = (updateParticipant: () => Promise<unknown>) => {
+		const service = Object.create(LiveKitService.prototype) as LiveKitService;
+		Object.assign(service as object, { lk: { room: { updateParticipant } }, logger });
+		return service;
+	};
+
+	it('asks with an update that changes nothing, and is true when the media server answers', async () => {
+		const updateParticipant = jest.fn(async (..._args: unknown[]) => ({}));
+
+		await expect(buildUpdatingService(updateParticipant).isParticipantConnected('room-1', 'ana')).resolves.toBe(
+			true
+		);
+		expect(updateParticipant).toHaveBeenCalledWith('room-1', 'ana', {});
+	});
+
+	it.each([
+		['does not know the participant', new TwirpError('not_found', 'participant does not exist', 404, 'not_found')],
+		['lists it and no node holds it', new TwirpError('unavailable', 'no response from servers', 503, 'unavailable')]
+	])('is false when the media server %s', async (_, failure) => {
+		await expect(
+			buildUpdatingService(() => Promise.reject(failure)).isParticipantConnected('room-1', 'ana')
+		).resolves.toBe(false);
+	});
+
+	it.each([
+		['the media server fails', new TwirpError('internal', 'boom', 500, 'internal')],
+		['it cannot be reached', new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })],
+		['the call times out', timeout()]
+	])('throws when %s, since that says nothing about the participant', async (_, failure) => {
+		await expect(
+			buildUpdatingService(() => Promise.reject(failure)).isParticipantConnected('room-1', 'ana')
+		).rejects.toMatchObject({ statusCode: 500 });
+	});
+});
+
+describe('LiveKitService.roomHasConnectedParticipant', () => {
+	const standard = (identity: string, joinedAtMs: number) => ({
+		identity,
+		kind: ParticipantInfo_Kind.STANDARD,
+		joinedAtMs: BigInt(joinedAtMs)
+	});
+	const saver = {
+		identity: MEET_CHAT_SAVER_IDENTITY,
+		kind: ParticipantInfo_Kind.AGENT,
+		permission: { hidden: true },
+		attributes: { 'openvidu.internal': 'meet' },
+		joinedAtMs: 9000n
+	};
+	const egress = { identity: 'EG_1', kind: ParticipantInfo_Kind.EGRESS, joinedAtMs: 8000n };
+
+	const build = (listed: () => Promise<unknown[]>, connected: string[] = []) => {
+		const updateParticipant = jest.fn(async (_room: string, identity: string) => {
+			if (!connected.includes(identity)) {
+				throw new TwirpError('unavailable', 'no response from servers', 503, 'unavailable');
+			}
+		});
+		const service = Object.create(LiveKitService.prototype) as LiveKitService;
+		Object.assign(service as object, { lk: { room: { listParticipants: listed, updateParticipant } }, logger });
+		return { service, updateParticipant };
+	};
+
+	it('asks about the person who joined last only, and is true when that one is connected', async () => {
+		const { service, updateParticipant } = build(
+			async () => [standard('old', 1000), standard('new', 2000)],
+			['new']
+		);
+
+		await expect(service.roomHasConnectedParticipant('room-1')).resolves.toBe(true);
+		expect(updateParticipant.mock.calls.map(([, identity]) => identity)).toEqual(['new']);
+	});
+
+	it('is false when the person who joined last is a participant LiveKit lists and no node holds', async () => {
+		const { service } = build(async () => [standard('old', 1000), standard('new', 2000)], ['old']);
+
+		await expect(service.roomHasConnectedParticipant('room-1')).resolves.toBe(false);
+	});
+
+	it('takes the saver and an egress for nobody in the meeting, whenever they joined', async () => {
+		const { service, updateParticipant } = build(async () => [saver, egress, standard('ana', 1000)], ['ana']);
+
+		await expect(service.roomHasConnectedParticipant('room-1')).resolves.toBe(true);
+		expect(updateParticipant.mock.calls.map(([, identity]) => identity)).toEqual(['ana']);
+
+		const onlyThose = build(async () => [saver, egress], [saver.identity, egress.identity]);
+
+		await expect(onlyThose.service.roomHasConnectedParticipant('room-1')).resolves.toBe(false);
+		expect(onlyThose.updateParticipant).not.toHaveBeenCalled();
+	});
+
+	it('is false for a room the media server does not have, and throws when it cannot list it', async () => {
+		const missing = build(() =>
+			Promise.reject(new TwirpError('not_found', 'room does not exist', 404, 'not_found'))
+		);
+		const failing = build(() => Promise.reject(new Error('boom')));
+
+		await expect(missing.service.roomHasConnectedParticipant('room-1')).resolves.toBe(false);
+		await expect(failing.service.roomHasConnectedParticipant('room-1')).rejects.toMatchObject({ statusCode: 500 });
+	});
+});
+
 describe('LiveKitService.findParticipant', () => {
 	const buildGettingService = (getParticipant: () => Promise<unknown>) => {
 		const service = Object.create(LiveKitService.prototype) as LiveKitService;

@@ -1,4 +1,4 @@
-import { Room as RtcRoom } from '@livekit/rtc-node';
+import { Room as RtcRoom, RoomEvent } from '@livekit/rtc-node';
 import type { MeetChatMessage, MeetChatSaveConfirmation, MeetWebSocketMessage } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
@@ -92,6 +92,8 @@ export class ChatClient {
 	readonly confirmed: string[] = [];
 	readonly systemMessages: MeetChatMessage[] = [];
 	readonly received: { identity: string; text: string }[] = [];
+	/** The changes of a participant the media server told this client of, in the order it did. */
+	readonly participantChanges: string[] = [];
 	saving?: SavingConnection;
 
 	private constructor(
@@ -102,6 +104,14 @@ export class ChatClient {
 		room.registerTextStreamHandler('chat', async (reader, { identity: sender }) => {
 			this.received.push({ identity: sender, text: await reader.readAll() });
 		});
+		for (const event of [
+			RoomEvent.ParticipantMetadataChanged,
+			RoomEvent.ParticipantNameChanged,
+			RoomEvent.ParticipantAttributesChanged
+		]) {
+			room.on(event, () => this.participantChanges.push(event));
+		}
+
 		room.on('dataReceived', (payload, _participant, _kind, topic) => {
 			if (topic === MeetSignalType.MEET_CHAT_MESSAGE_SAVED) {
 				this.confirmed.push((JSON.parse(new TextDecoder().decode(payload)) as { messageId: string }).messageId);
