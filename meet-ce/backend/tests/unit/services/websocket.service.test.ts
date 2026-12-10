@@ -130,24 +130,18 @@ describe('WebSocketService', () => {
 	});
 
 	describe('connections of one address', () => {
-		it('closes the first with 1008 when a second one opens, and keeps the second', async () => {
-			const first = webSocket.connect(feature, 'room', 'alice');
-			const second = webSocket.connect(feature, 'room', 'alice');
-			await flush();
-
-			expect(first.close).toHaveBeenCalledWith(MeetWebSocketCloseCode.REPLACED);
-			expect(second.close).not.toHaveBeenCalled();
-			expect(feature.onClose).toHaveBeenCalledTimes(1);
-		});
-
-		it('sends a message only to the connection it keeps', async () => {
+		it('closes the first with 1008 when a second one opens, and sends only to the second', async () => {
 			const first = webSocket.connect(feature, 'room', 'alice');
 			const second = webSocket.connect(feature, 'room', 'alice');
 
 			await webSocket.send('room', 'alice', 'test.state');
+			await flush();
 
+			expect(first.close).toHaveBeenCalledWith(MeetWebSocketCloseCode.REPLACED);
 			expect(first.sent).toEqual([]);
+			expect(second.close).not.toHaveBeenCalled();
 			expect(second.sent).toEqual([{ type: 'test.state' }]);
+			expect(feature.onClose).toHaveBeenCalledTimes(1);
 		});
 
 		it('closes an older handshake that resolves after a newer one, and keeps the newer', async () => {
