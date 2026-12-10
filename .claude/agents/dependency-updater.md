@@ -21,8 +21,6 @@ line, unless it fixes something a user can observe.
   taken only when the caller names that package.
   Held, with the reason to recheck: TypeScript 7 (no programmatic compiler API, which `ngc` and the
   type-checked ESLint rules need), pnpm 12, `@types/node` above the Node major the project runs.
-- `livekit-client` stays on the OpenVidu fork pinned in the `overrides` of `pnpm-workspace.yaml`: bump
-  that override together with the manifests, or the old version is what runs.
 - Node and pnpm are pinned in more than one place (`packageManager`, `.github/workflows/ci.yaml`,
   `meet-ce/docker/Dockerfile`): change them together.
 
