@@ -136,7 +136,9 @@ what LiveKit's webhooks never told.
   feature calls `register({ credential, resolve, onOpen, onPong, onClose, onMessage, onRecheck })`:
   the query parameter that carries its credential, how it resolves to a room and address (and to a
   context the connection keeps and every hook receives), and hooks that run only for its own
-  connections. `onMessage` receives what a client sends on the connection (anything else the
+  connections. A replica keeps one connection per room and address: of two, the one whose upgrade reached it
+  last stays (its order is taken before the rate limit and the credential are checked) and the other is closed
+  with `REPLACED`. `onMessage` receives what a client sends on the connection (anything else the
   server ignores), and a hook can close its connection with a code. `send` / `sendMany` publish on
   the one Redis channel `ov_meet:realtime:<db>`, which every replica subscribes to and delivers to
   its local connections; `recheck(roomId, address?)` publishes on it, without awaiting, the notice

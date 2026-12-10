@@ -35,7 +35,9 @@ class Connection implements WebSocketConnection<unknown> {
 	lastSeenAt = Date.now();
 	answeredPing = true;
 
+	/** `handshake` orders the connections of a replica by the arrival of their handshake. */
 	constructor(
+		readonly handshake: number,
 		readonly roomId: string,
 		readonly address: string,
 		readonly context: unknown,
@@ -64,12 +66,13 @@ const UNRESOLVED = Symbol('credential unresolved');
 @injectable()
 export class WebSocketService {
 	protected readonly features: WebSocketFeature<unknown>[] = [];
-	protected readonly connections = new Map<string, Connection[]>();
+	protected readonly connections = new Map<string, Connection>();
 	protected readonly webSocketServer = new WebSocketServer({
 		noServer: true,
 		maxPayload: INTERNAL_CONFIG.WEBSOCKET_MAX_PAYLOAD_BYTES
 	});
 	protected pendingHandshakes = 0;
+	protected handshakes = 0;
 	protected livenessTimer?: NodeJS.Timeout;
 
 	constructor(
@@ -136,7 +139,7 @@ export class WebSocketService {
 	close(): void {
 		clearInterval(this.livenessTimer);
 
-		for (const connection of [...this.connections.values()].flat()) {
+		for (const connection of this.connections.values()) {
 			connection.socket.terminate();
 		}
 
@@ -166,6 +169,7 @@ export class WebSocketService {
 			return;
 		}
 
+		const handshake = ++this.handshakes;
 		this.pendingHandshakes++;
 
 		try {
@@ -191,7 +195,7 @@ export class WebSocketService {
 			} else if (!resolution) {
 				webSocket.close(MeetWebSocketCloseCode.FORBIDDEN);
 			} else {
-				this.open(webSocket, feature, resolution);
+				this.open(webSocket, feature, resolution, handshake);
 			}
 		} finally {
 			this.pendingHandshakes--;
@@ -225,17 +229,20 @@ export class WebSocketService {
 	protected open(
 		webSocket: WebSocket,
 		feature: WebSocketFeature<unknown>,
-		{ roomId, address, context }: WebSocketResolution<unknown>
+		{ roomId, address, context }: WebSocketResolution<unknown>,
+		handshake: number
 	): void {
-		const connection = new Connection(roomId, address, context, feature, webSocket);
+		const connection = new Connection(handshake, roomId, address, context, feature, webSocket);
 		const key = this.keyOf(roomId, address);
-		const sameAddress = this.connections.get(key) ?? [];
+		const earlier = this.connections.get(key);
 
-		if (sameAddress.length >= INTERNAL_CONFIG.WEBSOCKET_MAX_CONNECTIONS_PER_ADDRESS) {
-			sameAddress.shift()!.socket.close(MeetWebSocketCloseCode.REPLACED);
+		if (earlier && earlier.handshake > handshake) {
+			connection.close(MeetWebSocketCloseCode.REPLACED);
+			return;
 		}
 
-		this.connections.set(key, [...sameAddress, connection]);
+		earlier?.close(MeetWebSocketCloseCode.REPLACED);
+		this.connections.set(key, connection);
 
 		webSocket.on('pong', () => {
 			connection.answeredPing = true;
@@ -256,7 +263,7 @@ export class WebSocketService {
 	}
 
 	protected checkLiveness(): void {
-		for (const connection of [...this.connections.values()].flat()) {
+		for (const connection of this.connections.values()) {
 			if (!connection.answeredPing) {
 				connection.socket.terminate();
 				continue;
@@ -297,17 +304,15 @@ export class WebSocketService {
 		}
 
 		for (const address of message.addresses) {
-			for (const connection of this.connections.get(this.keyOf(message.roomId, address)) ?? []) {
-				connection.send(message.type, message.data);
-			}
+			this.connections.get(this.keyOf(message.roomId, address))?.send(message.type, message.data);
 		}
 	}
 
 	protected recheckConnections({ roomId, address }: PublishedRecheck): void {
 		const connections =
 			address === undefined
-				? [...this.connections.values()].flat().filter((connection) => connection.roomId === roomId)
-				: (this.connections.get(this.keyOf(roomId, address)) ?? []);
+				? [...this.connections.values()].filter((connection) => connection.roomId === roomId)
+				: [this.connections.get(this.keyOf(roomId, address))].filter((connection) => connection !== undefined);
 
 		for (const connection of connections) {
 			this.runHook(connection, 'onRecheck', (feature) => feature.onRecheck?.(connection));
@@ -316,13 +321,8 @@ export class WebSocketService {
 
 	protected forget(connection: Connection): void {
 		const key = this.keyOf(connection.roomId, connection.address);
-		const remaining = (this.connections.get(key) ?? []).filter((other) => other !== connection);
 
-		if (remaining.length > 0) {
-			this.connections.set(key, remaining);
-		} else {
-			this.connections.delete(key);
-		}
+		if (this.connections.get(key) === connection) this.connections.delete(key);
 	}
 
 	protected runHook(

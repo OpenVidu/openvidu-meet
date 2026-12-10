@@ -18,6 +18,18 @@ const testFeature: WebSocketFeature = {
 	onPong: (connection) => connection.send('test.pong')
 };
 
+/** Resolves like `testFeature`, once the test opens its gate: a credential a replica takes long to check. */
+const slow = { gate: Promise.resolve() };
+
+const slowFeature: WebSocketFeature = {
+	credential: 'slowTicket',
+	resolve: async (ticket) => {
+		await slow.gate;
+		return testFeature.resolve(ticket);
+	},
+	onOpen: testFeature.onOpen
+};
+
 const OTHER_ROOM_ID = `${ROOM_ID}_other`;
 
 interface HookedContext {
@@ -56,6 +68,7 @@ class TestReplica extends WebSocketReplica {
 		super(redis);
 		this.register(testFeature);
 		this.register(hookedFeature);
+		this.register(slowFeature);
 	}
 }
 
@@ -135,6 +148,7 @@ describe('WebSocket channel', () => {
 		hooked.messages.length = 0;
 		hooked.rechecked.length = 0;
 		hooked.closeOnRecheck = false;
+		slow.gate = Promise.resolve();
 	});
 
 	afterAll(async () => {
@@ -306,15 +320,45 @@ describe('WebSocket channel', () => {
 
 			expect(await client.closed).toBe(MeetWebSocketCloseCode.FORBIDDEN);
 		});
+	});
 
-		it('closes the oldest of six connections of one address with 1008', async () => {
-			const oldest = await connectAs(replicaA, 'carol');
+	describe('One connection per address on a replica', () => {
+		it('closes the first connection with 1008 when a second one opens, and keeps the second', async () => {
+			const first = await connectAs(replicaA, 'carol');
+			const second = await connectAs(replicaA, 'carol');
 
-			for (let i = 0; i < 5; i++) {
-				await connectAs(replicaA, 'carol');
-			}
+			expect(await first.closed).toBe(MeetWebSocketCloseCode.REPLACED);
 
-			expect(await oldest.closed).toBe(MeetWebSocketCloseCode.REPLACED);
+			await replicaB.send(ROOM_ID, 'carol', 'test.state');
+			expect(await second.next()).toEqual({ type: 'test.state' });
+			expect(second.socket.readyState).toBe(WebSocket.OPEN);
+		});
+
+		it('closes an abandoned attempt whose credential resolves late, and keeps the newer connection', async () => {
+			let release!: () => void;
+			slow.gate = new Promise((resolve) => (release = resolve));
+			const abandoned = connect(replicaA.url('slowTicket=ticket-carol'));
+			await new Promise((resolve) => abandoned.socket.once('open', resolve));
+			const current = await connectAs(replicaA, 'carol');
+
+			release();
+
+			expect(await abandoned.closed).toBe(MeetWebSocketCloseCode.REPLACED);
+			await replicaB.send(ROOM_ID, 'carol', 'test.state');
+			expect(await current.next()).toEqual({ type: 'test.state' });
+			expect(current.socket.readyState).toBe(WebSocket.OPEN);
+		});
+
+		it('leaves open the connection of the same address held by another replica', async () => {
+			const onA = await connectAs(replicaA, 'carol');
+			const onB = await connectAs(replicaB, 'carol');
+
+			await replicaA.send(ROOM_ID, 'carol', 'test.state');
+
+			expect(await onA.next()).toEqual({ type: 'test.state' });
+			expect(await onB.next()).toEqual({ type: 'test.state' });
+			expect(onA.socket.readyState).toBe(WebSocket.OPEN);
+			expect(onB.socket.readyState).toBe(WebSocket.OPEN);
 		});
 	});
 

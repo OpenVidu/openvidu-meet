@@ -39,7 +39,7 @@ export class WebSocketReplica extends WebSocketService {
 	 * one that came before a slow pong would terminate a connection whose closing the test checks.
 	 */
 	runLivenessCycle(): void {
-		const pending = [...this.connections.values()].flat().some(({ answeredPing }) => !answeredPing);
+		const pending = [...this.connections.values()].some(({ answeredPing }) => !answeredPing);
 
 		if (!pending) this.checkLiveness();
 	}

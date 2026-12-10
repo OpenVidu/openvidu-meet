@@ -341,6 +341,27 @@ describe('WaitingParticipantService', () => {
 			);
 		});
 
+		it('says the place was lost when a duplicated tab took over the connection, telling the host it expired', () => {
+			send({ status: MeetWaitingParticipantStatus.WAITING });
+
+			webSocket.stopReason.set('replaced');
+			TestBed.tick();
+
+			expect(service.outcome()).toBe('expired');
+			expect(service.isWaiting()).toBeFalse();
+			expect(webSocket.disconnect).toHaveBeenCalled();
+			expect(waitingStatuses()).toEqual([
+				MeetWaitingParticipantStatus.WAITING,
+				MeetWaitingParticipantStatus.EXPIRED
+			]);
+			expect(waitingEvents()[1]).toEqual(
+				jasmine.objectContaining({
+					origin: MeetEventOrigin.SYSTEM,
+					reason: MeetWaitingParticipantReason.CONNECTION_LOST
+				})
+			);
+		});
+
 		it('tells the host why the wait ended when the server says it', () => {
 			send({
 				status: MeetWaitingParticipantStatus.LEFT,
