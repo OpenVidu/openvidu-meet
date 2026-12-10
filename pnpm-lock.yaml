@@ -5,7 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  livekit-client: github:OpenVidu/client-sdk-js#v2.25.0-openvidu.1
   '@azure/identity>@azure/msal-browser': '-'
 
 patchedDependencies:
@@ -273,7 +272,7 @@ importers:
         version: 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.3.0(@angular/animations@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@livekit/track-processors':
         specifier: 0.8.3
-        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22))
+        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))
       '@openvidu-meet/shared-components':
         specifier: workspace:*
         version: link:projects/shared-meet-components
@@ -290,8 +289,8 @@ importers:
         specifier: 4.4.0
         version: 4.4.0
       livekit-client:
-        specifier: github:OpenVidu/client-sdk-js#v2.25.0-openvidu.1
-        version: https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22)
+        specifier: 2.26.3
+        version: 2.26.3(@types/dom-mediacapture-record@1.0.22)
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
@@ -397,13 +396,13 @@ importers:
         version: 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.3.0(@angular/animations@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@livekit/track-processors':
         specifier: 0.8.3
-        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22))
+        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))
       jwt-decode:
         specifier: 4.0.0
         version: 4.0.0
       livekit-client:
-        specifier: github:OpenVidu/client-sdk-js#v2.25.0-openvidu.1
-        version: https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22)
+        specifier: 2.26.3
+        version: 2.26.3(@types/dom-mediacapture-record@1.0.22)
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
@@ -445,7 +444,7 @@ importers:
         version: 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.3.0(@angular/animations@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@livekit/track-processors':
         specifier: 0.8.3
-        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22))
+        version: 0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))
       '@openvidu-meet/shared-components':
         specifier: workspace:*
         version: link:../projects/shared-meet-components
@@ -456,8 +455,8 @@ importers:
         specifier: 4.0.0
         version: 4.0.0
       livekit-client:
-        specifier: github:OpenVidu/client-sdk-js#v2.25.0-openvidu.1
-        version: https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22)
+        specifier: 2.26.3
+        version: 2.26.3(@types/dom-mediacapture-record@1.0.22)
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
@@ -2887,11 +2886,11 @@ packages:
   '@livekit/mutex@1.1.1':
     resolution: {integrity: sha512-EsshAucklmpuUAfkABPxJNhzj9v2sG7JuzFDL4ML1oJQSV14sqrpTYnsaOudMAw9yOaW53NU3QQTlUQoRs4czw==}
 
-  '@livekit/protocol@1.53.0':
-    resolution: {integrity: sha512-dM562Q7sEQbJ9ZghjIpcVuRxRApGNwJW/JfXRub+dJT8J1cC2Tep0SyYkDzOawix7+0x969fnjXt0qEZOxkjbQ==}
-
   '@livekit/protocol@1.54.1':
     resolution: {integrity: sha512-eW6iAeKQdljAD4aDmANnV2SE0iQ06Atw2F1F4kIiy4lXaD5bNTlfAnH27B+ZKgu49Nrnn172JnRQ3WxXVBhlBQ==}
+
+  '@livekit/protocol@1.56.0':
+    resolution: {integrity: sha512-HpC/MAyqfKLXZvQFjrtnQAOl809RUfAARxyThyrgACOvo4hh3oONOidHcwSqCT1MlyHtfWGqK7OnxnFVm93QAg==}
 
   '@livekit/rtc-ffi-bindings-darwin-arm64@0.15.0':
     resolution: {integrity: sha512-oCtNfA1/HcjU59yL9OvBCNFf+151JCJipbyAL2RByA93NncuDrWV828T78b7JpY5pBJlTefr+cvIpaQQtGTo9Q==}
@@ -2935,7 +2934,6 @@ packages:
 
   '@livekit/track-processors@0.8.3':
     resolution: {integrity: sha512-68hetu9AV0mHjOM4UDSgdJRjpckcy2LFxEYh4iN1X6niP2qiaQCz826wDKn7ULl4a+czyfAkiN9gzwKuRCOlUQ==}
-    version: 0.8.3
     peerDependencies:
       '@types/dom-mediacapture-transform': ^0.1.9
       livekit-client: ^1.12.0 || ^2.1.0
@@ -6904,9 +6902,8 @@ packages:
     resolution: {integrity: sha512-Mc8GEdPxl6b7bxFNwUJPOuGlrLSbnudPqF6F2EkgNr9dZQWezIrCfwywoGhy4eIdQvfJgbT7/rITN9S7uX89gQ==}
     engines: {node: '>=22.13.0'}
 
-  livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a:
-    resolution: {gitHosted: true, integrity: sha512-rH8WaiiEZnDqPYS/e07rK87AKli3nM1DfxbdTmn/BGJc0mu/irMTWsth2rtDB8J1XiV9eueFR6x4fNskWhOs6w==, tarball: https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a}
-    version: 2.25.0
+  livekit-client@2.26.3:
+    resolution: {integrity: sha512-KCSbg8+TLPjTMmGRs2orkpnqigpRheJO6l/gBmhjYDfUj6owe2uRi8T9eRUdKpen4uQ5u/Qb+9sZ8ckEvtJ39g==}
     peerDependencies:
       '@types/dom-mediacapture-record': ^1
 
@@ -12855,11 +12852,11 @@ snapshots:
 
   '@livekit/mutex@1.1.1': {}
 
-  '@livekit/protocol@1.53.0':
+  '@livekit/protocol@1.54.1':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
-  '@livekit/protocol@1.54.1':
+  '@livekit/protocol@1.56.0':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
@@ -12897,11 +12894,11 @@ snapshots:
       pino: 9.14.0
       pino-pretty: 13.2.0
 
-  '@livekit/track-processors@0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22))':
+  '@livekit/track-processors@0.8.3(@types/dom-mediacapture-transform@0.1.11)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.14
       '@types/dom-mediacapture-transform': 0.1.11
-      livekit-client: https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.3(@types/dom-mediacapture-record@1.0.22)
 
   '@livekit/typed-emitter@3.0.0': {}
 
@@ -17519,10 +17516,10 @@ snapshots:
       log-update: 8.0.0
       wrap-ansi: 10.0.2
 
-  livekit-client@https://codeload.github.com/OpenVidu/client-sdk-js/tar.gz/2b705e616c93cdb85957ebf7e586c570922eb29a(@types/dom-mediacapture-record@1.0.22):
+  livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22):
     dependencies:
       '@livekit/mutex': 1.1.1
-      '@livekit/protocol': 1.53.0
+      '@livekit/protocol': 1.56.0
       '@types/dom-mediacapture-record': 1.0.22
       '@types/sdp-transform': 2.15.0
       events: 3.3.0
