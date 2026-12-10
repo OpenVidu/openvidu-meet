@@ -1,12 +1,27 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { MeetChatHistory, MeetChatHistoryMessage, MeetChatMessage, MeetParticipantType } from '@openvidu-meet/typings';
+import {
+	MeetChatHistory,
+	MeetChatHistoryMessage,
+	MeetChatMessage,
+	MeetChatSaveConfirmation,
+	MeetChatSaveTransport,
+	MeetParticipantType
+} from '@openvidu-meet/typings';
+import { Subject } from 'rxjs';
+import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
 import { AssetsService } from '../../../../../shared/services/assets.service';
 import { HttpService } from '../../../../../shared/services/http.service';
 import { NotificationService } from '../../../../../shared/services/notification.service';
+import { NavigationService } from '../../../../../shared/services/navigation.service';
+import { MeetStorageService } from '../../../../../shared/services/storage.service';
+import { AuthService } from '../../../../auth/services/auth.service';
+import { RoomMemberContextService } from '../../../../room-members/services/room-member-context.service';
+import { RoomMemberService } from '../../../../room-members/services/room-member.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
+import { ChatSaveWebSocketService, WebSocketStopReason } from '../../../services/websocket.service';
 import { ChatMessage, ChatSender } from '../../models/chat.model';
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
@@ -15,13 +30,24 @@ import { DifferentKeyParticipant, ParticipantService } from '../participant/part
 import { ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
-const roomMetadata = (persist: boolean, history?: MeetChatHistory) =>
+const roomMetadata = (
+	persist: boolean,
+	history?: MeetChatHistory,
+	{ transport, e2ee = false }: { transport?: MeetChatSaveTransport; e2ee?: boolean } = {}
+) =>
 	JSON.stringify({
 		createdBy: 'openvidu-meet',
 		startDate: MEETING_START,
-		roomOptions: { config: { chat: { enabled: true, persist, history }, e2ee: { enabled: false } } }
+		chatSaveTransport: transport,
+		roomOptions: { config: { chat: { enabled: true, persist, history }, e2ee: { enabled: e2ee } } }
 	});
 const SAVES = roomMetadata(true);
+const SAVES_OVER_WEBSOCKET = roomMetadata(true, undefined, { transport: MeetChatSaveTransport.WEBSOCKET });
+const SAVES_OVER_PARTICIPANT = roomMetadata(true, undefined, { transport: MeetChatSaveTransport.PARTICIPANT });
+const ENCRYPTED_OVER_WEBSOCKET = roomMetadata(true, undefined, {
+	transport: MeetChatSaveTransport.WEBSOCKET,
+	e2ee: true
+});
 const SAVES_NO_HISTORY = roomMetadata(true, MeetChatHistory.NONE);
 const SAVES_ALL_MEETINGS = roomMetadata(true, MeetChatHistory.ALL_MEETINGS);
 const DOES_NOT_SAVE = roomMetadata(false);
@@ -29,6 +55,49 @@ const SAVER = 'meet.chatStore';
 
 const alice: ChatSender = { identity: 'alice', name: 'Alice', isAnonymous: false };
 const dave: ChatSender = { identity: 'dave-1', name: 'Dave', isAnonymous: true };
+
+/** The connection that has the messages saved, as the server and the network leave it. */
+class FakeSaveSocket {
+	readonly stopReason = signal<WebSocketStopReason | undefined>(undefined);
+	readonly failedAttempts = signal(0);
+	readonly sent: { type: string; data: unknown }[] = [];
+	readonly connect = jasmine.createSpy('connect').and.callFake(() => this.stopReason.set(undefined));
+	readonly disconnect = jasmine.createSpy('disconnect').and.callFake(() => {
+		this.isOpen = false;
+	});
+	isOpen = false;
+	private readonly ready = new Subject<void>();
+	private readonly saved = new Subject<MeetChatSaveConfirmation>();
+
+	messages$(type: string) {
+		return type === 'chat.ready' ? this.ready : this.saved;
+	}
+
+	send(type: string, data?: unknown): boolean {
+		if (this.isOpen) this.sent.push({ type, data });
+
+		return this.isOpen;
+	}
+
+	endpoint(): string {
+		return 'ws://meet.test/meet/internal-api/v1/ws';
+	}
+
+	serverAccepts(): void {
+		this.stopReason.set(undefined);
+		this.isOpen = true;
+		this.ready.next();
+	}
+
+	serverConfirms(messageId: string): void {
+		this.saved.next({ messageId });
+	}
+
+	serverClosesAsForbidden(): void {
+		this.isOpen = false;
+		this.stopReason.set('forbidden');
+	}
+}
 
 describe('ChatService', () => {
 	const NOTICE_ID = 7;
@@ -54,6 +123,11 @@ describe('ChatService', () => {
 	const chatPanelButton = signal(true);
 	const chatInput = signal(true);
 	const sessionActive = signal(true);
+	const meetingConnected = signal(true);
+	const roomMemberToken = signal<string | undefined>('token-1');
+	let saveSocket: FakeSaveSocket;
+	let refreshToken: jasmine.Spy;
+	let updateTokenInMeeting: jasmine.Spy;
 
 	const saved = (
 		text: string,
@@ -91,6 +165,14 @@ describe('ChatService', () => {
 		chatPanelButton.set(true);
 		chatInput.set(true);
 		sessionActive.set(true);
+		meetingConnected.set(true);
+		roomMemberToken.set('token-1');
+		saveSocket = new FakeSaveSocket();
+		refreshToken = jasmine.createSpy('refreshToken').and.callFake(async () => {
+			roomMemberToken.set('token-2');
+			return 'token-2';
+		});
+		updateTokenInMeeting = jasmine.createSpy('updateTokenInMeeting');
 		notificationService = jasmine.createSpyObj<NotificationService>('NotificationService', [
 			'showNotification',
 			'dismissNotification'
@@ -141,12 +223,18 @@ describe('ChatService', () => {
 					useValue: {
 						connectionState: signal('connected'),
 						isSessionActive: sessionActive,
+						isConnected: meetingConnected,
 						isInitialized: () => true,
 						getRoom: () => ({ metadata, getSid: () => Promise.resolve(meetingSid) })
 					}
 				},
 				{ provide: MeetingContextService, useValue: { roomId: () => 'room1' } },
 				{ provide: HttpService, useValue: { getRequest } },
+				{ provide: ChatSaveWebSocketService, useValue: saveSocket },
+				{
+					provide: RoomMemberContextService,
+					useValue: { roomMemberToken, refreshToken, updateTokenInMeeting }
+				},
 				{
 					provide: BrowserStorageService,
 					useValue: {
@@ -1017,6 +1105,403 @@ describe('ChatService', () => {
 
 				expect(texts()).toEqual(['before', 'later']);
 				expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
+			});
+		});
+	});
+
+	describe('in a meeting that saves its chat over the websocket transport', () => {
+		const SKIP_AUTH_RECOVERY = { [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' };
+
+		beforeEach(() => {
+			jasmine.clock().install();
+			configure();
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+		});
+
+		const sentToTheServer = () => saveSocket.sent.map(({ data }) => data);
+		const streamedIds = () => sendText.calls.allArgs().map(([, options]) => options.attributes['meet.messageId']);
+
+		describe('the saving connection', () => {
+			it('opens with the room member token when the participant can send in the meeting, and asks to be told when the server accepts it', () => {
+				start(SAVES_OVER_WEBSOCKET);
+
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(
+					{ name: 'roomMemberToken', value: 'token-1' },
+					{ openedBy: 'chat.ready' }
+				);
+			});
+
+			it('stays closed in a meeting that does not save its chat, is encrypted or saves through the participant', () => {
+				for (const metadata of [
+					roomMetadata(false, undefined, { transport: MeetChatSaveTransport.WEBSOCKET }),
+					ENCRYPTED_OVER_WEBSOCKET,
+					SAVES_OVER_PARTICIPANT,
+					SAVES
+				]) {
+					TestBed.resetTestingModule();
+					configure();
+					start(metadata);
+
+					expect(saveSocket.connect).not.toHaveBeenCalled();
+				}
+			});
+
+			it('stays closed while the participant cannot send, and opens when they can', () => {
+				chatInput.set(false);
+				start(SAVES_OVER_WEBSOCKET);
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+
+				chatInput.set(true);
+				TestBed.tick();
+
+				expect(saveSocket.connect).toHaveBeenCalledTimes(1);
+			});
+
+			it('closes when the participant loses chatWrite or chatRead, and when they leave the meeting', () => {
+				start(SAVES_OVER_WEBSOCKET);
+				saveSocket.disconnect.calls.reset();
+
+				chatInput.set(false);
+				TestBed.tick();
+				expect(saveSocket.disconnect).toHaveBeenCalledTimes(1);
+
+				chatInput.set(true);
+				TestBed.tick();
+				saveSocket.disconnect.calls.reset();
+				chatPanelButton.set(false);
+				TestBed.tick();
+				expect(saveSocket.disconnect).toHaveBeenCalledTimes(1);
+
+				chatPanelButton.set(true);
+				TestBed.tick();
+				saveSocket.disconnect.calls.reset();
+				service.clear();
+				expect(saveSocket.disconnect).toHaveBeenCalled();
+			});
+
+			it('opens another one with the new token when the token is renewed', () => {
+				start(SAVES_OVER_WEBSOCKET);
+
+				roomMemberToken.set('token-3');
+				TestBed.tick();
+
+				expect(saveSocket.connect).toHaveBeenCalledTimes(2);
+				expect(saveSocket.connect.calls.mostRecent().args[0]).toEqual({
+					name: 'roomMemberToken',
+					value: 'token-3'
+				});
+			});
+
+			it('stays closed while the connection to the meeting is being restored, and opens with the current token when it is back', () => {
+				start(SAVES_OVER_WEBSOCKET);
+				saveSocket.connect.calls.reset();
+
+				meetingConnected.set(false);
+				TestBed.tick();
+				expect(saveSocket.disconnect).toHaveBeenCalled();
+
+				saveSocket.serverClosesAsForbidden();
+				roomMemberToken.set('token-3');
+				TestBed.tick();
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+				expect(refreshToken).not.toHaveBeenCalled();
+
+				meetingConnected.set(true);
+				TestBed.tick();
+
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(
+					{ name: 'roomMemberToken', value: 'token-3' },
+					{ openedBy: 'chat.ready' }
+				);
+				expect(refreshToken).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('sending', () => {
+			beforeEach(() => start(SAVES_OVER_WEBSOCKET));
+
+			it('sends the text stream to the readers only, never to the hidden participant, and the copy on the saving connection', async () => {
+				saveSocket.serverAccepts();
+
+				await service.sendMessage('hello');
+
+				expect(sendText).toHaveBeenCalledOnceWith('hello', {
+					topic: 'chat',
+					destinationIdentities: ['reader'],
+					attributes: { 'meet.messageId': streamedIds()[0] }
+				});
+				expect(saveSocket.sent).toEqual([
+					{ type: 'chat.save', data: { messageId: streamedIds()[0], text: 'hello' } }
+				]);
+			});
+
+			it('sends no text stream when nobody reads the chat, and still the copy', async () => {
+				remoteParticipants = [];
+				saveSocket.serverAccepts();
+
+				await service.sendMessage('hello');
+
+				expect(sendText).not.toHaveBeenCalled();
+				expect(sentToTheServer()).toEqual([{ messageId: jasmine.any(String), text: 'hello' }]);
+				expect(texts()).toEqual(['hello']);
+			});
+
+			it('sends nothing to the server before the server accepts the connection, then the message at once', async () => {
+				await service.sendMessage('hello');
+				jasmine.clock().tick(4_000);
+				expect(saveSocket.sent).toEqual([]);
+
+				saveSocket.serverAccepts();
+
+				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'hello' }]);
+				expect(texts()).toEqual(['hello']);
+			});
+
+			it('stops sending a message once the server confirms it, so it is stored once', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('hello');
+
+				saveSocket.serverConfirms(streamedIds()[0]);
+				jasmine.clock().tick(60_000);
+				await settle();
+
+				expect(saveSocket.sent.length).toBe(1);
+			});
+
+			it('sends the copy again every 5 seconds while the server does not confirm it', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('hello');
+
+				jasmine.clock().tick(5_000);
+				await settle();
+				jasmine.clock().tick(5_000);
+				await settle();
+
+				expect(sentToTheServer()).toEqual(Array(3).fill({ messageId: streamedIds()[0], text: 'hello' }));
+				expect(sendText).toHaveBeenCalledTimes(1);
+			});
+
+			it('sends one message at a time, in order, the next once the previous is confirmed', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('one');
+				await service.sendMessage('two');
+				await service.sendMessage('three');
+				const [one, two, three] = streamedIds();
+				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one' }]);
+
+				saveSocket.serverConfirms(one);
+				await settle();
+				expect(sentToTheServer().at(-1)).toEqual({ messageId: two, text: 'two' });
+
+				saveSocket.serverConfirms(two);
+				await settle();
+				expect(sentToTheServer().at(-1)).toEqual({ messageId: three, text: 'three' });
+				expect(sendText.calls.allArgs().map(([, { destinationIdentities }]) => destinationIdentities)).toEqual([
+					['reader'],
+					['reader'],
+					['reader']
+				]);
+			});
+
+			it('sends the oldest unconfirmed message again when the connection is lost and opens again', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('one');
+				await service.sendMessage('two');
+				saveSocket.isOpen = false;
+				jasmine.clock().tick(5_000);
+				await settle();
+				expect(saveSocket.sent.length).toBe(1);
+
+				saveSocket.serverAccepts();
+
+				expect(sentToTheServer()).toEqual([
+					{ messageId: streamedIds()[0], text: 'one' },
+					{ messageId: streamedIds()[0], text: 'one' }
+				]);
+			});
+
+			it('forgets the unconfirmed messages when the participant leaves', async () => {
+				saveSocket.serverAccepts();
+				await service.sendMessage('hello');
+
+				service.clear();
+				saveSocket.serverAccepts();
+				jasmine.clock().tick(60_000);
+				await settle();
+
+				expect(saveSocket.sent.length).toBe(1);
+			});
+		});
+
+		describe('after the server closes the connection as forbidden', () => {
+			beforeEach(() => {
+				start(SAVES_OVER_WEBSOCKET);
+				saveSocket.serverAccepts();
+			});
+
+			it('renews the token once through refreshToken, never through updateTokenInMeeting, and opens another connection with it', async () => {
+				saveSocket.connect.calls.reset();
+
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+				TestBed.tick();
+
+				expect(refreshToken).toHaveBeenCalledOnceWith('room1', SKIP_AUTH_RECOVERY);
+				expect(updateTokenInMeeting).not.toHaveBeenCalled();
+				expect(saveSocket.connect).toHaveBeenCalledOnceWith(
+					{ name: 'roomMemberToken', value: 'token-2' },
+					{ openedBy: 'chat.ready' }
+				);
+			});
+
+			it('does not renew it again while the new connection is forbidden too, but does once one has opened', async () => {
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+				TestBed.tick();
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+				TestBed.tick();
+				expect(refreshToken).toHaveBeenCalledTimes(1);
+
+				saveSocket.serverAccepts();
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+
+				expect(refreshToken).toHaveBeenCalledTimes(2);
+			});
+
+			it('keeps the participant in the meeting with the connection closed when the renewal is refused, and chatting goes on', async () => {
+				refreshToken.and.rejectWith(new HttpErrorResponse({ status: 404 }));
+				saveSocket.connect.calls.reset();
+
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+				TestBed.tick();
+
+				expect(refreshToken).toHaveBeenCalledTimes(1);
+				expect(updateTokenInMeeting).not.toHaveBeenCalled();
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+
+				await service.sendMessage('still here');
+				expect(texts()).toEqual(['still here']);
+			});
+
+			it('does not renew the token when the participant can no longer send', async () => {
+				chatInput.set(false);
+				TestBed.tick();
+
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+
+				expect(refreshToken).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('after the server closes the connection of a participant who was kicked, with the real token service', () => {
+			const base64Url = (value: string) => btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+			const joinToken = `${base64Url('{"alg":"HS256"}')}.${base64Url(
+				JSON.stringify({ metadata: JSON.stringify({ roomId: 'room1' }) })
+			)}.signature`;
+			let redirectToErrorPage: jasmine.Spy;
+			let requestJoinToken: jasmine.Spy;
+			let logOut: jasmine.Spy;
+
+			beforeEach(async () => {
+				redirectToErrorPage = jasmine.createSpy('redirectToErrorPage').and.resolveTo(undefined);
+				requestJoinToken = jasmine
+					.createSpy('requestJoinToken')
+					.and.callFake(() => Promise.reject(new HttpErrorResponse({ status: 401 })));
+				logOut = jasmine.createSpy('logout');
+				TestBed.configureTestingModule({
+					providers: [
+						RoomMemberContextService,
+						{
+							provide: RoomMemberService,
+							useValue: {
+								requestJoinToken,
+								refreshRoomMemberToken: () => Promise.reject(new HttpErrorResponse({ status: 401 }))
+							}
+						},
+						{ provide: NavigationService, useValue: { redirectToErrorPage } },
+						{ provide: AuthService, useValue: { logout: logOut } },
+						{ provide: MeetStorageService, useValue: {} }
+					]
+				});
+				requestJoinToken.and.resolveTo({ token: joinToken });
+				await TestBed.inject(RoomMemberContextService).generateToken('room1', { joinMeeting: true });
+				requestJoinToken.calls.reset();
+				requestJoinToken.and.callFake(() => Promise.reject(new HttpErrorResponse({ status: 401 })));
+				start(SAVES_OVER_WEBSOCKET);
+				saveSocket.serverAccepts();
+				saveSocket.connect.calls.reset();
+			});
+
+			it('asks for the token again without the sign-in recovery, and neither logs out nor navigates when both are refused', async () => {
+				saveSocket.serverClosesAsForbidden();
+				TestBed.tick();
+				await settle();
+				TestBed.tick();
+
+				expect(requestJoinToken).toHaveBeenCalledOnceWith(
+					'room1',
+					{ secret: undefined, joinMeeting: true },
+					SKIP_AUTH_RECOVERY
+				);
+				expect(redirectToErrorPage).not.toHaveBeenCalled();
+				expect(logOut).not.toHaveBeenCalled();
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('when the connection cannot be opened', () => {
+			beforeEach(() => {
+				start(SAVES_OVER_WEBSOCKET);
+				spyOn(console, 'warn');
+			});
+
+			it('shows the message at once to the others, with no error to the sender, and keeps it to be stored', async () => {
+				await service.sendMessage('hello');
+				jasmine.clock().tick(20_000);
+				await settle();
+
+				expect(sendText).toHaveBeenCalledTimes(1);
+				expect(texts()).toEqual(['hello']);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(saveSocket.sent).toEqual([]);
+
+				saveSocket.serverAccepts();
+
+				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'hello' }]);
+			});
+
+			it('warns once per meeting in the console, naming the address, after three failed attempts in a row', () => {
+				saveSocket.failedAttempts.set(2);
+				TestBed.tick();
+				expect(console.warn).not.toHaveBeenCalled();
+
+				saveSocket.failedAttempts.set(3);
+				TestBed.tick();
+				saveSocket.failedAttempts.set(4);
+				TestBed.tick();
+
+				expect(console.warn).toHaveBeenCalledTimes(1);
+				expect((console.warn as jasmine.Spy).calls.mostRecent().args[0]).toContain(
+					'ws://meet.test/meet/internal-api/v1/ws'
+				);
+
+				service.clear();
+				saveSocket.failedAttempts.set(0);
+				TestBed.tick();
+				saveSocket.failedAttempts.set(3);
+				TestBed.tick();
+
+				expect(console.warn).toHaveBeenCalledTimes(2);
 			});
 		});
 	});

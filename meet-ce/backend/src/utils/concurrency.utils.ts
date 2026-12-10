@@ -89,3 +89,19 @@ export async function runConcurrently<T, R>(
 
 	return results as PromiseSettledResult<R>[];
 }
+
+/**
+ * Settles with `value` when `promise` has not settled within `timeoutMs`. The work behind `promise` goes on.
+ */
+export async function withTimeout<T, V>(promise: Promise<T>, timeoutMs: number, value: V): Promise<T | V> {
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<V>((resolve) => {
+		timer = setTimeout(() => resolve(value), timeoutMs);
+	});
+
+	try {
+		return await Promise.race([promise, timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
+}

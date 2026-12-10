@@ -1,0 +1,197 @@
+import type { MeetChatMessageParticipant } from '@openvidu-meet/typings';
+import {
+	MEET_CHAT_SAVE_CREDENTIAL,
+	MeetChatSaveMessageType,
+	MeetChatSaveTransport,
+	MeetWebSocketCloseCode,
+	participantTypeOf
+} from '@openvidu-meet/typings';
+import { inject, injectable } from 'inversify';
+import ms from 'ms';
+import { INTERNAL_CONFIG } from '../config/internal-config.js';
+import { MeetParticipantHelper } from '../helpers/participant.helper.js';
+import { MeetRoomHelper } from '../helpers/room.helper.js';
+import { OpenViduMeetError } from '../models/error.model.js';
+import type { WebSocketConnection, WebSocketFeature, WebSocketResolution } from '../models/websocket.model.js';
+import { withTimeout } from '../utils/concurrency.utils.js';
+import { ChatMessageStoreService } from './chat-message-store.service.js';
+import type { ChatMeeting } from './chat-message-store.service.js';
+import { LiveKitService } from './livekit.service.js';
+import { LoggerService } from './logger.service.js';
+import { TokenService } from './token.service.js';
+import { WebSocketService } from './websocket.service.js';
+
+/** What the connection of a participant keeps of the check that opened it. */
+export interface ChatSaveContext {
+	token: string;
+	meeting: ChatMeeting;
+	participant: MeetChatMessageParticipant;
+	nextCheckAt: number;
+}
+
+type ChatSaveConnection = WebSocketConnection<ChatSaveContext>;
+
+const CHECK_TIMED_OUT = Symbol('check timed out');
+const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
+
+/**
+ * The saving connection of a participant, opened with their room member token and addressed by their
+ * identity, in a meeting that saves its chat through the `websocket` transport. It stores the messages its
+ * participant sends as the participant the server authenticated, and confirms each on the connection.
+ *
+ * It stores one message at a time: a message that arrives while the previous one is being stored is ignored and
+ * its sender sends it again.
+ *
+ * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
+ * whatever happens, at the ping cycle that follows each `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be
+ * made changes nothing: the connection stays open and is checked again later.
+ */
+@injectable()
+export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext> {
+	readonly credential = MEET_CHAT_SAVE_CREDENTIAL;
+	protected readonly checking = new WeakSet<ChatSaveConnection>();
+	protected readonly storing = new WeakSet<ChatSaveConnection>();
+
+	constructor(
+		@inject(WebSocketService) webSocketService: WebSocketService,
+		@inject(TokenService) protected tokenService: TokenService,
+		@inject(LiveKitService) protected livekitService: LiveKitService,
+		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService,
+		@inject(LoggerService) protected logger: LoggerService
+	) {
+		webSocketService.register(this);
+	}
+
+	/**
+	 * @returns The connection the token opens, or null when it is refused, the `401` of a token that is no
+	 * longer valid included
+	 * @throws A failure to check: LiveKit, MongoDB or Redis not answering
+	 */
+	async resolve(token: string): Promise<WebSocketResolution<ChatSaveContext> | null> {
+		const context = await this.check(token);
+		return context && { roomId: context.meeting.roomId, address: context.participant.identity!, context };
+	}
+
+	onOpen(connection: ChatSaveConnection): void {
+		connection.send(MeetChatSaveMessageType.READY);
+	}
+
+	onPong(connection: ChatSaveConnection): Promise<void> | void {
+		if (Date.now() >= connection.context.nextCheckAt) return this.onRecheck(connection);
+	}
+
+	async onMessage(connection: ChatSaveConnection, type: string, data: unknown): Promise<void> {
+		const { messageId, text } = (data ?? {}) as Partial<Record<'messageId' | 'text', unknown>>;
+
+		if (type !== SAVE_MESSAGE || typeof messageId !== 'string' || typeof text !== 'string') return;
+
+		if (this.storing.has(connection)) return;
+
+		this.storing.add(connection);
+
+		try {
+			const { meeting, participant } = connection.context;
+			const confirmed = await this.chatMessageStore.store(meeting, participant, { messageId, text });
+
+			if (confirmed) {
+				connection.send(MeetChatSaveMessageType.SAVED, { messageId });
+			}
+		} finally {
+			this.storing.delete(connection);
+		}
+	}
+
+	async onRecheck(connection: ChatSaveConnection): Promise<void> {
+		if (this.checking.has(connection)) return;
+
+		this.checking.add(connection);
+		connection.context.nextCheckAt = this.nextCheckAt();
+
+		try {
+			const context = await withTimeout(
+				this.check(connection.context.token),
+				ms(INTERNAL_CONFIG.WEBSOCKET_CREDENTIAL_TIMEOUT),
+				CHECK_TIMED_OUT
+			);
+
+			if (context === CHECK_TIMED_OUT) {
+				this.logger.warn(`Could not check a chat saving connection of room '${connection.roomId}' in time`);
+			} else if (context?.meeting.meetingId !== connection.context.meeting.meetingId) {
+				connection.close(MeetWebSocketCloseCode.FORBIDDEN);
+			}
+		} catch (error) {
+			this.logger.warn(`Could not check a chat saving connection of room '${connection.roomId}'`, error);
+		} finally {
+			this.checking.delete(connection);
+		}
+	}
+
+	/** Slightly short of the interval, so that the ping cycle that follows still checks within it. */
+	protected nextCheckAt(): number {
+		return Date.now() + ms(INTERNAL_CONFIG.CHAT_SAVE_RECHECK_INTERVAL) * (0.8 + Math.random() * 0.1);
+	}
+
+	/**
+	 * Whether the token's participant may save the chat of the meeting they are in: the token is valid and
+	 * holds `chatRead` and `chatWrite`, and LiveKit lists the participant in a meeting of Meet that saves its
+	 * chat through the websocket transport.
+	 */
+	protected async check(token: string): Promise<ChatSaveContext | null> {
+		const verified = await this.verifyToken(token);
+
+		if (!verified) return null;
+
+		const { participantIdentity: identity, metadata } = verified;
+		const { roomId, permissions } = metadata;
+
+		if (!identity || !permissions.chatRead || !permissions.chatWrite) return null;
+
+		const room = await this.livekitService.findRoom(roomId);
+
+		if (!room || !this.savesThroughWebsocket(room.metadata)) return null;
+
+		const participant = await this.livekitService.findParticipant(roomId, identity);
+		const participantMetadata = participant && MeetParticipantHelper.parseMeetingMetadata(participant);
+
+		if (!participant || !MeetParticipantHelper.isStandardParticipant(participant) || !participantMetadata) {
+			return null;
+		}
+
+		return {
+			token,
+			meeting: {
+				roomId,
+				meetingId: room.sid,
+				meetingStartDate:
+					MeetRoomHelper.extractMeetingStartDateFromMetadata(room.metadata) ??
+					Number(room.creationTime) * 1000
+			},
+			participant: {
+				identity,
+				...(participant.name && { name: participant.name }),
+				type: participantTypeOf(participantMetadata)
+			},
+			nextCheckAt: this.nextCheckAt()
+		};
+	}
+
+	protected async verifyToken(
+		token: string
+	): Promise<Awaited<ReturnType<TokenService['verifyRoomMemberToken']>> | null> {
+		try {
+			return await this.tokenService.verifyRoomMemberToken(token);
+		} catch (error) {
+			if (error instanceof OpenViduMeetError && error.statusCode === 401) return null;
+
+			throw error;
+		}
+	}
+
+	protected savesThroughWebsocket(roomMetadata: string): boolean {
+		return (
+			MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(roomMetadata) &&
+			MeetRoomHelper.metadataSavesChat(roomMetadata) &&
+			MeetRoomHelper.metadataChatSaveTransport(roomMetadata) === MeetChatSaveTransport.WEBSOCKET
+		);
+	}
+}

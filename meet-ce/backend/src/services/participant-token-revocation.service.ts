@@ -4,6 +4,7 @@ import ms from 'ms';
 import { MEET_ENV } from '../environment.js';
 import { RedisKeyName } from '../models/redis.model.js';
 import { RedisService } from './redis.service.js';
+import { WebSocketService } from './websocket.service.js';
 
 type TokenIssue = Pick<MeetRoomMemberTokenMetadata, 'iat' | 'issuedAfterRevocation'>;
 
@@ -17,11 +18,19 @@ type TokenIssue = Pick<MeetRoomMemberTokenMetadata, 'iat' | 'issuedAfterRevocati
  */
 @injectable()
 export class ParticipantTokenRevocationService {
-	constructor(@inject(RedisService) protected redisService: RedisService) {}
+	constructor(
+		@inject(RedisService) protected redisService: RedisService,
+		@inject(WebSocketService) protected webSocketService: WebSocketService
+	) {}
 
+	/**
+	 * Revokes the tokens issued to the participant so far, and has the realtime connections their tokens opened
+	 * checked again.
+	 */
 	async revokeIssuedTokens(roomId: string, participantIdentity: string): Promise<void> {
 		const tokenLifetimeMs = ms(MEET_ENV.ROOM_MEMBER_TOKEN_EXPIRATION);
 		await this.redisService.set(this.getKey(roomId, participantIdentity), Date.now(), tokenLifetimeMs);
+		this.webSocketService.recheck(roomId, participantIdentity);
 	}
 
 	async getTokenIssue(roomId: string, participantIdentity: string): Promise<TokenIssue> {

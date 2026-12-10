@@ -65,7 +65,9 @@ const build = () => {
 		roomId,
 		address,
 		lastSeenAt: 0,
-		send: (type: string, data?: unknown) => sent.push({ type, data })
+		context: undefined,
+		send: (type: string, data?: unknown) => sent.push({ type, data }),
+		close: () => {}
 	});
 	return {
 		handler,

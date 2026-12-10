@@ -133,13 +133,18 @@ what LiveKit's webhooks never told.
   at 24h. Cross-replica state lives in Redis keys, never in process memory.
 - **WebSocket channel**: `WebSocketService` serves WebSockets at `<basePath>internal-api/v1/ws` on
   the HTTP server's `upgrade` event, outside Express (no middleware, no request validators). A
-  feature calls `register({ credential, resolve, onOpen, onPong, onClose })`: the query parameter
-  that carries its credential, how it resolves to a room and address, and hooks that run only for
-  its own connections. `send` / `sendMany` publish on the one Redis channel
-  `ov_meet:realtime:<db>`, which every replica subscribes to and delivers to its local
-  connections; this is the only pub/sub between replicas. Nothing is resent when a replica's
-  subscription comes back, so a feature sends its state with `connection.send` (straight to the
-  socket) from `onOpen` and `onPong`, and recovers from a lost message on its own. Do not rely on
+  feature calls `register({ credential, resolve, onOpen, onPong, onClose, onMessage, onRecheck })`:
+  the query parameter that carries its credential, how it resolves to a room and address (and to a
+  context the connection keeps and every hook receives), and hooks that run only for its own
+  connections. `onMessage` receives what a client sends on the connection (anything else the
+  server ignores), and a hook can close its connection with a code. `send` / `sendMany` publish on
+  the one Redis channel `ov_meet:realtime:<db>`, which every replica subscribes to and delivers to
+  its local connections; `recheck(roomId, address?)` publishes on it, without awaiting, the notice
+  that makes the replica holding a connection run its `onRecheck`, so a change handled by one
+  replica reaches the connection another holds. This is the only pub/sub between replicas. Nothing
+  is resent when a replica's subscription comes back, so a feature sends its state with
+  `connection.send` (straight to the socket) from `onOpen` and `onPong`, and recovers from a lost
+  message or notice on its own (a periodic check at the ping cycle). Do not rely on
   `redisDisconnected` to detect an outage: ioredis retries forever and emits `end` only when it
   gives up, which it never does here.
 - **Waiting participants** (`services/waiting-participants/`): the participants waiting to join a locked room live
@@ -150,18 +155,32 @@ what LiveKit's webhooks never told.
   call it and `WaitingParticipantAdmissionPolicy` holds the pure rules (the waiting gate, the permissions of a token
   without a participant identity). A wait is identified by `sha256(ticket)`; the ticket itself is never stored or
   logged.
-- **Chat saver** (`ChatSaverService`): a meeting that saves its chat (the config in its LiveKit room metadata) has
-  one hidden, subscribe-only participant of kind `agent` per meeting, held by whichever replica joined it through
-  `@livekit/rtc-node` (a native binding, loaded on the first join). It is not part of the meeting:
-  `MeetParticipantHelper.isChatSaver` recognizes it in the webhook handlers, `roomHasParticipants` does not count it
-  and the LiveKit room its join may create carries `MeetRoomHelper.CHAT_SAVER_ROOM_METADATA`, which Meet ignores. It
-  stores each text stream with `ChatMessageRepository.save` and confirms it to the sender; a message it cannot
-  attribute yet (it learns of a participant about two seconds after they join) or fails to store stays unconfirmed
-  and its sender sends it again. Webhooks and the room status sweep call `ensureSaver`; the connection is the only
-  per-replica state. `patches/@livekit__rtc-node@<version>.patch` initializes the binding without capturing its
-  logs: captured, every native record down to trace level reaches every room of the process, which saturated the
-  main thread with a few dozen meetings. A bump of `@livekit/rtc-node` carries the patch over until LiveKit ships
-  that default; `RUST_LOG` controls the native logs.
+- **Chat saver**: a meeting that saves its chat (the config in its LiveKit room metadata) saves it through one of two
+  transports, stamped in that metadata (`chatSaveTransport`, absent means `participant`) by the replica that starts it
+  from `MEET_CHAT_SAVE_TRANSPORT`, so every replica follows the meeting whatever its own variable says. Both end in
+  `ChatMessageStoreService.store`, which drops what it cannot store, stores the rest with `ChatMessageRepository.save`,
+  sends its `chatMessageReceived` webhook and tells whether the message is confirmed.
+    - `participant` (`ChatSaverService`): one hidden, subscribe-only participant of kind `agent` per meeting, held by
+      whichever replica joined it through `@livekit/rtc-node` (a native binding, loaded on the first join). It is not
+      part of the meeting: `MeetParticipantHelper.isChatSaver` recognizes it in the webhook handlers,
+      `roomHasParticipants` does not count it and the LiveKit room its join may create carries
+      `MeetRoomHelper.CHAT_SAVER_ROOM_METADATA`, which Meet ignores. It reads each text stream, finds the sender in
+      LiveKit and confirms by signal; a message it cannot attribute yet (it learns of a participant about two seconds
+      after they join) or fails to store stays unconfirmed and its sender sends it again. Webhooks and the room status
+      sweep call `ensureSaver`; the connection is the only per-replica state. `patches/@livekit__rtc-node@<version>.patch`
+      initializes the binding without capturing its logs: captured, every native record down to trace level reaches
+      every room of the process, which saturated the main thread with a few dozen meetings. A bump of
+      `@livekit/rtc-node` carries the patch over until LiveKit ships that default; `RUST_LOG` controls the native logs.
+    - `websocket` (`ChatSaveRealtimeHandler`): nothing joins the meeting. Each participant who can send keeps a saving
+      connection on the realtime channel, opened with their room member token and addressed by their identity; any
+      replica stores what it receives, as that participant, and confirms on the same socket (`chat.saved`). The
+      handler checks the right to open one (a current token holding `chatRead` and `chatWrite`, the participant listed
+      in a Meet meeting that saves through `websocket`, read through `findRoom` and `findParticipant` so that a failure
+      to ask is thrown, answered as try again, and never taken for a refusal) when it opens, on every `recheck` and at
+      the ping cycle after `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be made leaves the connection open.
+      `recheck` is published by `ParticipantTokenRevocationService.revokeIssuedTokens`,
+      `FrontendEventService.sendParticipantPermissionsUpdatedSignal` and the `participant_left` and `room_finished`
+      webhooks.
 - **Scheduled tasks**: `TaskSchedulerService` + `*-scheduled-tasks.service.ts` (cron), plus
   `MeetingDurationLimitService`, which owns its sweep next to the per-meeting timers. Intervals,
   batch sizes and concurrency limits are all constants in `config/internal-config.ts`; reuse them
@@ -205,7 +224,7 @@ pnpm run lint                      # --max-warnings 0
   the heap keeps growing across files, so a big shard (`test:integration-room-management`) runs in one
   worker that Jest recycles past 1 GB (`--maxWorkers=1 --workerIdleMemoryLimit=1GB`) instead of
   `--runInBand`, which ran out of heap in CI.
-- `@openvidu-meet/typings` is mapped to the typings *source* in `jest.config.mjs`, so unit tests do
+- `@openvidu-meet/typings` is mapped to the typings _source_ in `jest.config.mjs`, so unit tests do
   not need a typings build.
 - No test waits out a product time bound in real time. `environment.ts` loads `.env.test` under
   `NODE_ENV` `test` or `ci`, so the integration tests and the backends of the e2e suites run with the

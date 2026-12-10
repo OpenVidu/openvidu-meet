@@ -1,0 +1,49 @@
+import { container } from '../../src/config/dependency-injector.config.js';
+import { ChatMessageRepository } from '../../src/repositories/chat-message.repository.js';
+import { ChatMessageStoreService } from '../../src/services/chat-message-store.service.js';
+import { ChatSaveRealtimeHandler } from '../../src/services/chat-save-realtime.handler.js';
+import { LiveKitService } from '../../src/services/livekit.service.js';
+import { LoggerService } from '../../src/services/logger.service.js';
+import { TokenService } from '../../src/services/token.service.js';
+import { WebhookDispatcherService } from '../../src/services/webhook-dispatcher.service.js';
+import { WebSocketReplica } from './websocket-replica.js';
+
+/**
+ * Checks the signature of a room member token and reads what it carries, and nothing else, so that a meeting
+ * made straight in LiveKit, with no room of Meet behind it, can open saving connections.
+ */
+export const signatureOnlyTokens = (): TokenService => {
+	const tokenService = container.get(TokenService);
+	return {
+		verifyRoomMemberToken: async (token: string) => {
+			const claims = await tokenService.verifyToken(token);
+			return {
+				participantIdentity: claims.sub,
+				participantName: claims.name,
+				metadata: tokenService.parseRoomMemberTokenMetadata(claims.metadata!),
+				room: {}
+			};
+		}
+	} as unknown as TokenService;
+};
+
+/** A replica this process plays that holds saving connections, over the services of the process. */
+export class ChatSaveReplica extends WebSocketReplica {
+	readonly handler: ChatSaveRealtimeHandler;
+
+	constructor({
+		save,
+		tokenService = container.get(TokenService)
+	}: { save?: ChatMessageRepository['save']; tokenService?: TokenService } = {}) {
+		super();
+		const logger = container.get(LoggerService);
+		const repository = save ? ({ save } as ChatMessageRepository) : container.get(ChatMessageRepository);
+		this.handler = new ChatSaveRealtimeHandler(
+			this,
+			tokenService,
+			container.get(LiveKitService),
+			new ChatMessageStoreService(logger, repository, container.get(WebhookDispatcherService)),
+			logger
+		);
+	}
+}

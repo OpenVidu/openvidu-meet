@@ -1,6 +1,8 @@
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it } from '@jest/globals';
 import type { MeetRoom } from '@openvidu-meet/typings';
+import { MeetChatSaveTransport } from '@openvidu-meet/typings';
 import { MeetRoomHelper } from '../../../src/helpers/room.helper.js';
+import { MEET_ENV } from '../../../src/environment.js';
 
 // What `RoomService.createLivekitRoom` sends to LiveKit, and what the extractors below read back.
 describe('MeetRoomHelper.toLivekitRoomMetadata', () => {
@@ -45,6 +47,43 @@ describe('MeetRoomHelper.toLivekitRoomMetadata', () => {
 
 		expect(MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(metadata)).toBe(true);
 		expect(MeetRoomHelper.extractRoomOptionsFromMetadata(metadata)?.roomName).toBe('Weekly sync');
+	});
+
+	describe('save transport of the chat', () => {
+		afterEach(() => {
+			MEET_ENV.CHAT_SAVE_TRANSPORT = MeetChatSaveTransport.PARTICIPANT;
+		});
+
+		it('leaves the metadata of a default deployment without a trace of it', () => {
+			const metadata = MeetRoomHelper.toLivekitRoomMetadata(meetRoom(30), nowMs);
+
+			expect(Object.keys(JSON.parse(metadata))).toEqual(['createdBy', 'startDate', 'endDate', 'roomOptions']);
+			expect(MeetRoomHelper.metadataChatSaveTransport(metadata)).toBe(MeetChatSaveTransport.PARTICIPANT);
+		});
+
+		it('writes websocket when the deployment says so', () => {
+			MEET_ENV.CHAT_SAVE_TRANSPORT = MeetChatSaveTransport.WEBSOCKET;
+
+			const metadata = MeetRoomHelper.toLivekitRoomMetadata(meetRoom(), nowMs);
+
+			expect(JSON.parse(metadata).chatSaveTransport).toBe('websocket');
+			expect(MeetRoomHelper.metadataChatSaveTransport(metadata)).toBe(MeetChatSaveTransport.WEBSOCKET);
+		});
+	});
+});
+
+describe('MeetRoomHelper.metadataChatSaveTransport', () => {
+	it.each([undefined, '', 'not json', '{}', '{"chatSaveTransport":"redis"}', '{"chatSaveTransport":"participant"}'])(
+		'reads participant from %p',
+		(metadata) => {
+			expect(MeetRoomHelper.metadataChatSaveTransport(metadata)).toBe(MeetChatSaveTransport.PARTICIPANT);
+		}
+	);
+
+	it('reads websocket', () => {
+		expect(MeetRoomHelper.metadataChatSaveTransport('{"chatSaveTransport":"websocket"}')).toBe(
+			MeetChatSaveTransport.WEBSOCKET
+		);
 	});
 });
 
