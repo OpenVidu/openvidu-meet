@@ -506,7 +506,7 @@ A realtime connection (see `deployment`) SHALL open only with a credential that 
 
 #### Scenario: Room member token of a participant in the meeting
 
-- **GIVEN** a participant holding `chatRead` and `chatWrite` in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant holding `chatRead` and `chatWrite` in a meeting that saves its chat
 - **WHEN** their browser opens a realtime connection with their current room member token
 - **THEN** the connection stays open
 

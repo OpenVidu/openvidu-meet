@@ -11,7 +11,7 @@ Surfaces: the meeting's chat panel and its toolbar button, the room config field
 `meet-ce/backend/openapi/rooms/`) with their toggle and question in the console room wizard, and the permissions
 `chatRead` and `chatWrite` (deprecated `canReadChat` and `canWriteChat` until 3.12.0, see `permissions`), the public
 REST operation `chatSendMessage` (`meet-ce/backend/openapi/meetings/`) and embedded command `chatSendMessage`, and the
-webhook and embedded event `chatMessageReceived`, the experimental `MEET_CHAT_SAVE_TRANSPORT` (see `deployment`) that chooses how a meeting's messages reach the server; the internal `chatListMessages` serves a room's saved history to
+webhook and embedded event `chatMessageReceived`; the internal `chatListMessages` serves a room's saved history to
 the meeting interface. Documented in openvidu.io
 `docs/meet/features/meetings/configuration.md`, `docs/meet/features/rooms/access.md`,
 `docs/meet/features/rooms/management.md` and `docs/meet/features/meetings/e2e-encryption.md`.
@@ -136,7 +136,7 @@ A participant who can write SHALL send a message with the send button or the Ent
 
 ### Requirement: Delivery and display
 
-A sent message SHALL reach, through the media server, only the participants of the meeting who hold `chatRead` when it is sent, in the order it was sent, so a participant without `chatRead` does not receive it even with a client that bypasses the interface. In a room that saves its chat (`Saving the room's chat`) it SHALL also reach the server, in that order, through the meeting's save transport (`Save transport of a meeting`). In a room that saves its chat and whose `chat.history` is not `none`, it SHALL also reach those who start holding `chatRead` while it is unconfirmed (`Messages still being saved reach those who join`). It SHALL be shown labelled with the sender's display name; the sender sees it labelled as their own. Addresses in a message SHALL be shown as links.
+A sent message SHALL reach, through the media server, only the participants of the meeting who hold `chatRead` when it is sent, in the order it was sent, so a participant without `chatRead` does not receive it even with a client that bypasses the interface. In a room that saves its chat (`Saving the room's chat`) it SHALL also reach the server, in that order, through the sender's saving connection (`Saving connection of a participant`). In a room that saves its chat and whose `chat.history` is not `none`, it SHALL also reach those who start holding `chatRead` while it is unconfirmed (`Messages still being saved reach those who join`). It SHALL be shown labelled with the sender's display name; the sender sees it labelled as their own. Addresses in a message SHALL be shown as links.
 
 #### Scenario: Receiving a message
 
@@ -421,7 +421,7 @@ The chat panel SHALL show the last 20 messages of the history `chat.history` all
 
 ### Requirement: Senders and their labels
 
-The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant the media server reports as its sender with the `participant` save transport, the participant whose room member token opened the saving connection with `websocket`. In both it SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
+The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant whose room member token opened the saving connection. It SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
 
 #### Scenario: Anonymous participant reloads
 
@@ -540,7 +540,7 @@ In a meeting whose `chat.history` is not `none`, while a message is unconfirmed,
 
 ### Requirement: Saving is invisible in the meeting
 
-What the server does to save a meeting's chat SHALL NOT show as a participant: it SHALL NOT appear in the participants panel or in `participantList`, count in `participantCount`, towards `maxParticipants` or as someone connected when `recordingStart` or `broadcastStart` checks the meeting has participants, emit `participantJoined` or `participantLeft` as a webhook or embedded event, or keep the meeting going once every participant has left.
+What the server does to save a meeting's chat SHALL NOT show as a participant: it SHALL NOT appear in the participants panel or in `participantList`, count in `participantCount`, towards `maxParticipants` or as someone connected when `recordingStart` or `broadcastStart` checks the meeting has participants, emit `participantJoined` or `participantLeft` as a webhook or embedded event, or keep the meeting going once every participant has left. To save the chat the server SHALL join no participant to the meeting and SHALL create no LiveKit room.
 
 #### Scenario: Participants of a meeting that saves its chat
 
@@ -549,7 +549,7 @@ What the server does to save a meeting's chat SHALL NOT show as a participant: i
 - **THEN** both list two participants
 - **AND** no `participantJoined` webhook or embedded event is emitted beyond those two participants
 
-#### Scenario: Recording with only the saver left
+#### Scenario: Recording once every participant has left
 
 - **GIVEN** a meeting of a room that saves its chat, with recording and live broadcast enabled and a broadcast destination saved, whose participants have all left, before it ends
 - **WHEN** an integrator calls `recordingStart` or `broadcastStart`
@@ -568,31 +568,15 @@ What the server does to save a meeting's chat SHALL NOT show as a participant: i
 - **THEN** the meeting ends after the same wait as in a room that does not save, and `meetingEnded` is emitted once
 - **AND** no `participantLeft` webhook is sent for anyone but the participants who were in it
 
-### Requirement: Saving is marked as an internal OpenVidu service
+#### Scenario: Nothing joins the meeting to save it
 
-With the `participant` save transport, the participant the server joins to save a meeting's chat SHALL be of kind agent, hidden, and carry the attribute `openvidu.internal: meet`, and a LiveKit room its own join creates SHALL carry `"openvidu.internal": "meet"` in its metadata from its creation, so that the OpenVidu analytics and the OpenVidu Dashboard leave both out. With `websocket` the server SHALL join no participant to the meeting and its saving SHALL create no LiveKit room.
-
-#### Scenario: Marked as an internal service
-
-- **GIVEN** a meeting of a room that saves its chat through `participant`, with one participant
-- **WHEN** LiveKit lists the participants of its room, the hidden ones included
-- **THEN** the participant the server joined to save the chat is of kind agent, hidden, and carries the attribute `openvidu.internal: meet`
-
-#### Scenario: Room created by the saver's join is marked
-
-- **GIVEN** a room that saves its chat through `participant` whose meeting closes just before the server's participant joins it
-- **WHEN** that join creates a new LiveKit room
-- **THEN** the new room's metadata holds `"openvidu.internal": "meet"` from its creation and Meet never takes it for a meeting
-
-#### Scenario: Nothing joins with the websocket transport
-
-- **GIVEN** a meeting of a room that saves its chat through `websocket`, with one participant who sent `hello`
+- **GIVEN** a meeting of a room that saves its chat, with one participant who sent `hello`
 - **WHEN** LiveKit lists the participants of its room, the hidden ones included
 - **THEN** it lists that participant only
 
 ### Requirement: Saving with several replicas
 
-With several Meet replicas, each message of a meeting SHALL be stored once, whichever replicas handle the meeting. When a replica that was saving messages of a meeting stops, the others SHALL go on saving them while the meeting goes on (with `participant` one of them takes the meeting over, with `websocket` the browsers it served reconnect to the others), and the messages sent meanwhile SHALL be stored once their senders send them again.
+With several Meet replicas, each message of a meeting SHALL be stored once, whichever replicas handle the meeting. When a replica that was saving messages of a meeting stops, the others SHALL go on saving them while the meeting goes on (the browsers it served reconnect to the others), and the messages sent meanwhile SHALL be stored once their senders send them again.
 
 #### Scenario: Two replicas, one meeting
 
@@ -1154,73 +1138,26 @@ The embedded command `chatSendMessage(message)` SHALL send `message.text` to the
 - **WHEN** the host calls `chatSendMessage` with a text of 501 characters
 - **THEN** the command is rejected with a console warning and nobody receives a message
 
-### Requirement: Save transport of a meeting
-
-A meeting that saves its chat SHALL save it through one transport from start to end: the one `MEET_CHAT_SAVE_TRANSPORT` (`deployment`) names on the replica that starts it. With `participant`, a participant the server joins receives each message through the media server. With `websocket`, the sender's browser sends the server a copy over a realtime connection, and the others receive it through the media server. Replicas and browsers SHALL follow it, whatever the variable says.
-
-#### Scenario: Default transport
-
-- **GIVEN** a deployment that does not set `MEET_CHAT_SAVE_TRANSPORT` and a meeting of a room that saves its chat
-- **WHEN** a participant sends `hello`
-- **THEN** the room's history holds `hello`
-- **AND** LiveKit lists, hidden, the participant the server joined to save the chat
-
-#### Scenario: websocket transport
-
-- **GIVEN** a deployment with `MEET_CHAT_SAVE_TRANSPORT` `websocket` and a meeting of a room that saves its chat, with `alice` and `bob`
-- **WHEN** `alice` sends `hello`
-- **THEN** `bob` receives it through the media server and the room's history holds `hello` with `alice` as its sender
-- **AND** LiveKit lists no participant but `alice` and `bob`, the hidden ones included
-
-#### Scenario: Variable changed while a meeting goes on
-
-- **GIVEN** a meeting of a room that saves its chat, started with `participant`
-- **WHEN** the deployment restarts with `MEET_CHAT_SAVE_TRANSPORT` `websocket` and a participant who stays sends `hello`
-- **THEN** `hello` is stored through the participant the server joins to the meeting
-- **AND** the room's next meeting saves through `websocket`
-
-#### Scenario: Replicas with different values
-
-- **GIVEN** two Meet replicas during a restart of the deployment, A already with `websocket` and B still with `participant`, and a meeting of a room that saves its chat started through A
-- **WHEN** a participant's saving connection reaches B and they send `hello`
-- **THEN** B stores `hello` and joins no participant to the meeting
-
-### Requirement: Requirements hold with both save transports
-
-Every requirement of this capability SHALL hold with both save transports unless it names one, and so SHALL a scenario that names none.
-
-#### Scenario: Late joiner with the websocket transport
-
-- **GIVEN** a meeting of a room that saves its chat through `websocket`, with `chat.history` `current_meeting`, where `alice` sent `hello`
-- **WHEN** `carol`, holding `chatRead`, joins the meeting and opens the chat panel
-- **THEN** the panel shows `hello` labelled `alice`
-
-#### Scenario: Resend with the websocket transport
-
-- **GIVEN** a meeting of a room that saves its chat through `websocket` whose server cannot store messages for a minute
-- **WHEN** a participant sends `still here` during that minute and stays in the meeting
-- **THEN** the other participants see `still here` at once, and a participant who joins after storage is back sees it in the history, once
-
 ### Requirement: Saving connection of a participant
 
-With the `websocket` save transport, the client of a participant who can send SHALL open one realtime connection to have theirs saved, with their current room member token, when they send their first message of the meeting, or their first since they were given `chatWrite` again, and SHALL keep it until they leave. It SHALL reopen it when lost, on a renewed token and when their connection to the meeting comes back, and SHALL send its unconfirmed messages again, in order, once it opens. Any replica SHALL store what it receives on one, one message at a time, and confirm it on that connection; no replica holds a meeting.
+The client of a participant who can send SHALL open one realtime connection to have theirs saved, with their current room member token, when they send their first message of the meeting, or their first since they were given `chatWrite` again, and SHALL keep it until they leave. It SHALL reopen it when lost, on a renewed token and when their connection to the meeting comes back, and SHALL send its unconfirmed messages again, in order, once it opens. Any replica SHALL store what it receives on one, one message at a time, and confirm it on that connection; no replica holds a meeting.
 
 #### Scenario: Message stored and confirmed
 
-- **GIVEN** a meeting of a room that saves its chat through `websocket` and a participant holding `chatRead` and `chatWrite`
+- **GIVEN** a meeting of a room that saves its chat and a participant holding `chatRead` and `chatWrite`
 - **WHEN** they send `hello`
 - **THEN** the room's history holds `hello` with that participant as its sender, and their client stops sending it again
 
 #### Scenario: Message sent before the previous one is confirmed
 
-- **GIVEN** a participant's saving connection in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant's saving connection in a meeting that saves its chat
 - **WHEN** a modified client of theirs sends `second` while the server is still storing `first`
 - **THEN** the server ignores `second` and confirms `first`
 - **AND** the history holds `second` once the client sends it again
 
 #### Scenario: Connections on different replicas
 
-- **GIVEN** two Meet replicas and a meeting that saves its chat through `websocket`, with `alice`'s saving connection held by replica A and `bob`'s by replica B
+- **GIVEN** two Meet replicas and a meeting that saves its chat, with `alice`'s saving connection held by replica A and `bob`'s by replica B
 - **WHEN** `alice` sends `one` and, once it is confirmed, `bob` sends `two`
 - **THEN** the room's history holds `one` before `two`, each once
 
@@ -1233,26 +1170,26 @@ With the `websocket` save transport, the client of a participant who can send SH
 
 #### Scenario: Connection to the meeting lost and back
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`, whose network drops long enough for the media server to report them gone
+- **GIVEN** a participant in a meeting that saves its chat, whose network drops long enough for the media server to report them gone
 - **WHEN** their connection to the meeting comes back and they send `back`
 - **THEN** the room's history holds `back`
 
 #### Scenario: Participant who never writes
 
-- **GIVEN** a meeting of a room that saves its chat through `websocket` and a participant holding `chatRead` and `chatWrite` who reads the chat and sends nothing
+- **GIVEN** a meeting of a room that saves its chat and a participant holding `chatRead` and `chatWrite` who reads the chat and sends nothing
 - **WHEN** the meeting goes on
 - **THEN** their client opens no saving connection
 
 #### Scenario: First message opens the connection
 
-- **GIVEN** a participant holding `chatRead` and `chatWrite` who has sent nothing in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant holding `chatRead` and `chatWrite` who has sent nothing in a meeting that saves its chat
 - **WHEN** they send `first` and, later, `second`
 - **THEN** the other participants see `first` at once, their client opens a saving connection and the room's history holds `first`
 - **AND** `second` is stored through the same connection
 
 ### Requirement: Who may open a saving connection
 
-The server SHALL open a saving connection only for a participant in the meeting who holds `chatRead` and `chatWrite`, in a meeting that saves its chat through `websocket`. It SHALL close any other as forbidden, and SHALL close one it cannot check so that the client tries again. It SHALL store the messages of a connection under that participant and the meeting they are in.
+The server SHALL open a saving connection only for a participant in the meeting who holds `chatRead` and `chatWrite`, in a meeting that saves its chat. It SHALL close any other as forbidden, and SHALL close one it cannot check so that the client tries again. It SHALL store the messages of a connection under that participant and the meeting they are in.
 
 #### Scenario: Without chatWrite
 
@@ -1266,52 +1203,52 @@ The server SHALL open a saving connection only for a participant in the meeting 
 - **WHEN** a client opens a saving connection with it
 - **THEN** the server closes it as forbidden
 
-#### Scenario: Meeting that does not save through websocket
+#### Scenario: Meeting that does not save its chat
 
-- **GIVEN** a participant holding `chatRead` and `chatWrite` in a meeting that does not save its chat, is encrypted, or saves through `participant`
+- **GIVEN** a participant holding `chatRead` and `chatWrite` in a meeting that does not save its chat or is encrypted
 - **WHEN** a modified client of theirs opens a saving connection and sends a message on it
 - **THEN** the server closes the connection as forbidden and stores nothing
 
 #### Scenario: Media server unreachable when the connection opens
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`, while the server cannot connect to the media server
+- **GIVEN** a participant in a meeting that saves its chat, while the server cannot connect to the media server
 - **WHEN** their client opens the saving connection
 - **THEN** the server closes it to be tried again, and the client opens it again later
 
 ### Requirement: A saving connection ends with the right to write
 
-With the `websocket` save transport, once a participant loses `chatWrite` or `chatRead`, is kicked, leaves the meeting, or the meeting ends, the replica holding their saving connection SHALL close it as forbidden as soon as it learns of it, whichever replica handled the change. The client of a participant who can send again SHALL open a new one. The server SHALL check every saving connection again at least every 5 minutes, which ends one whose notice between replicas was lost.
+Once a participant loses `chatWrite` or `chatRead`, is kicked, leaves the meeting, or the meeting ends, the replica holding their saving connection SHALL close it as forbidden as soon as it learns of it, whichever replica handled the change. The client of a participant who can send again SHALL open a new one. The server SHALL check every saving connection again at least every 5 minutes, which ends one whose notice between replicas was lost.
 
 #### Scenario: chatWrite revoked through another replica
 
-- **GIVEN** two Meet replicas and an identified guest in a meeting that saves its chat through `websocket`, whose saving connection replica A holds
+- **GIVEN** two Meet replicas and an identified guest in a meeting that saves its chat, whose saving connection replica A holds
 - **WHEN** replica B handles a member update that sets their `chatWrite` false
 - **THEN** replica A closes their saving connection as forbidden
 - **AND** a connection a modified client of theirs then opens with the token it held is closed as forbidden, and nothing it sends is stored or sent as a `chatMessageReceived` webhook
 
 #### Scenario: Kicked participant
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant in a meeting that saves its chat
 - **WHEN** a moderator kicks them
 - **THEN** the server closes their saving connection as forbidden
 - **AND** a connection a modified client of theirs then opens with the token it held is closed as forbidden
 
 #### Scenario: Participant who left
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`, whose modified client keeps its saving connection
+- **GIVEN** a participant in a meeting that saves its chat, whose modified client keeps its saving connection
 - **WHEN** they leave the meeting
 - **THEN** the server closes the connection as forbidden, and one the client then opens with the same token too
 
 #### Scenario: Meeting ended
 
-- **GIVEN** a meeting that saves its chat through `websocket` and a modified client that keeps its saving connection
+- **GIVEN** a meeting that saves its chat and a modified client that keeps its saving connection
 - **WHEN** the meeting ends
 - **THEN** the server closes the connection as forbidden
 - **AND** one the client then opens with the same token is closed as forbidden, also once the room's next meeting has started without its participant
 
 #### Scenario: chatWrite granted again
 
-- **GIVEN** an identified guest whose `chatWrite` was revoked in a meeting that saves its chat through `websocket`
+- **GIVEN** an identified guest whose `chatWrite` was revoked in a meeting that saves its chat
 - **WHEN** a room manager updates the member with `chatWrite` true and they send `back`
 - **THEN** the room's history holds `back`
 
@@ -1323,11 +1260,11 @@ With the `websocket` save transport, once a participant loses `chatWrite` or `ch
 
 ### Requirement: A saving connection that cannot be checked stays open
 
-With the `websocket` save transport, when the server cannot check an open saving connection again because Redis, MongoDB or the media server does not answer, it SHALL keep the connection open, keep storing its messages, and check it again at its next check. A loss of the right to write during that time (see `A saving connection ends with the right to write`) SHALL close the connection at the first check that can be done.
+When the server cannot check an open saving connection again because Redis, MongoDB or the media server does not answer, it SHALL keep the connection open, keep storing its messages, and check it again at its next check. A loss of the right to write during that time (see `A saving connection ends with the right to write`) SHALL close the connection at the first check that can be done.
 
 #### Scenario: Redis unreachable during a meeting
 
-- **GIVEN** a participant with an open saving connection in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant with an open saving connection in a meeting that saves its chat
 - **WHEN** Redis stops answering for longer than the time between two checks and they send `hello`
 - **THEN** the connection stays open and the room's history holds `hello`
 
@@ -1339,27 +1276,27 @@ With the `websocket` save transport, when the server cannot check an open saving
 
 ### Requirement: A stored copy is not compared with the delivered message
 
-With the `websocket` save transport, the server SHALL store the text the sender's browser sends it without comparing it with what the media server delivered: a modified client of a participant holding `chatRead` and `chatWrite` in the meeting MAY store, under its own participant, a message the others did not receive or received with another text. `chatMessageReceived` SHALL be sent for it, and `Saving the room's chat` and `Senders and their labels` SHALL hold.
+The server SHALL store the text the sender's browser sends it without comparing it with what the media server delivered: a modified client of a participant holding `chatRead` and `chatWrite` in the meeting MAY store, under its own participant, a message the others did not receive or received with another text. `chatMessageReceived` SHALL be sent for it, and `Saving the room's chat` and `Senders and their labels` SHALL hold.
 
 #### Scenario: Copy that was never delivered
 
-- **GIVEN** a participant `mallory` holding `chatRead` and `chatWrite` in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant `mallory` holding `chatRead` and `chatWrite` in a meeting that saves its chat
 - **WHEN** a modified client of hers sends `only stored` on its saving connection and to no participant
 - **THEN** no participant in the meeting receives it, the room's history holds it with `mallory` as its sender, and one `chatMessageReceived` webhook is delivered for it
 
 #### Scenario: Copy claiming another sender
 
-- **GIVEN** a participant `mallory` in a meeting that saves its chat through `websocket`
+- **GIVEN** a participant `mallory` in a meeting that saves its chat
 - **WHEN** a modified client of hers sends on its saving connection a message claiming it was sent by `alice`
 - **THEN** the history holds the message with `mallory` as its sender
 
 ### Requirement: Saving connection that cannot open
 
-With the `websocket` save transport, while a participant's browser cannot open its saving connection, the meeting and its live chat SHALL go on, the participant SHALL see no error, and their messages SHALL stay unconfirmed and be stored once the connection opens. After three failed attempts in a row the browser console SHALL show, once per meeting, a warning naming the address it could not reach.
+While a participant's browser cannot open its saving connection, the meeting and its live chat SHALL go on, the participant SHALL see no error, and their messages SHALL stay unconfirmed and be stored once the connection opens. After three failed attempts in a row the browser console SHALL show, once per meeting, a warning naming the address it could not reach.
 
 #### Scenario: Network that blocks the connection
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`, whose network blocks WebSocket connections to Meet
+- **GIVEN** a participant in a meeting that saves its chat, whose network blocks WebSocket connections to Meet
 - **WHEN** they send `hello`
 - **THEN** the other participants see `hello` at once and the sender sees no error
 - **AND** the browser console shows a warning naming the address of the connection
@@ -1367,7 +1304,7 @@ With the `websocket` save transport, while a participant's browser cannot open i
 
 #### Scenario: Connection opens later
 
-- **GIVEN** a participant who sent `hello` in a meeting that saves its chat through `websocket` while their network blocked WebSocket connections to Meet
+- **GIVEN** a participant who sent `hello` in a meeting that saves its chat while their network blocked WebSocket connections to Meet
 - **WHEN** the network lets the connection open and they stay in the meeting
 - **THEN** the room's history holds `hello`, once
 
@@ -1380,36 +1317,6 @@ A restart or a failure of the media server SHALL leave a meeting that saves its 
 - **GIVEN** a meeting of a room that saves its chat, with two participants, whose media server restarts
 - **WHEN** both participants are back in the meeting and one of them sends `back`
 - **THEN** the other sees `back`, and once its sender's client has sent it again if it was not confirmed, the room's history holds `back`, once
-
-### Requirement: The saving participant does not return by itself
-
-With the `participant` save transport, the participant the server joins to save the chat SHALL leave the meeting when it loses its connection to the media server instead of reconnecting by itself. The server SHALL join one again only while a participant is in the meeting, so that it is never the first to enter the meeting's room.
-
-#### Scenario: The media server is back before the participants
-
-- **GIVEN** a meeting of a room that saves its chat through `participant`, older than the wait after which an empty meeting ends, whose media server restarts and is reachable again before any participant has reconnected
-- **WHEN** its participants reconnect
-- **THEN** they are in the same meeting, whose LiveKit room keeps the metadata and the timeouts it started with
-- **AND** the server joins its saving participant only after one of them is in the meeting
-
-#### Scenario: The saving replica loses the media server for a moment
-
-- **GIVEN** a meeting of a room that saves its chat through `participant`, whose saving replica loses its connection to a media server that keeps running
-- **WHEN** a participant sends `hello` while the saving participant is out of the meeting
-- **THEN** the other participants see `hello` at once
-- **AND** once a replica has joined a saving participant again and the sender's client has sent `hello` again, the room's history holds it, once
-
-#### Scenario: Meeting ends as one that does not save
-
-- **GIVEN** a meeting of a room that saves its chat through `participant` whose media server restarted and whose participants came back
-- **WHEN** its last participant leaves
-- **THEN** the meeting ends after the same wait as in a room that does not save, and `meetingEnded` is emitted once
-
-#### Scenario: Two replicas learn of the restart
-
-- **GIVEN** two Meet replicas that both receive the media server's events, and a meeting of a room that saves its chat through `participant` whose media server restarted
-- **WHEN** its participants are back and one of them sends `back`
-- **THEN** LiveKit lists one saving participant in the meeting, and the room's history holds `back`, once
 
 ### Requirement: Saving limit per sender
 
@@ -1453,17 +1360,17 @@ A participant who reaches the saving limit SHALL keep their place in the meeting
 
 #### Scenario: Each replica counts on its own
 
-- **GIVEN** two Meet replicas, a meeting that saves its chat through `websocket` and a modified client that holds a saving connection of the same participant on each replica
+- **GIVEN** two Meet replicas, a meeting that saves its chat and a modified client that holds a saving connection of the same participant on each replica
 - **WHEN** it sends each replica 30 different messages, one every 10 milliseconds
 - **THEN** each replica stores at most 20 of them, plus 5 for each second the sending lasted
 
 ### Requirement: A saving connection that does not answer
 
-With the `websocket` save transport, a participant's client SHALL take a saving connection for lost when, 5 seconds after it opened, the server has not announced it is ready, or when, 5 seconds after a message was sent on it, the server has not confirmed that message. It SHALL then reopen it as it does with one that cannot open, waiting longer after each attempt in a row that fails, and send its unconfirmed messages again once it opens.
+A participant's client SHALL take a saving connection for lost when, 5 seconds after it opened, the server has not announced it is ready, or when, 5 seconds after a message was sent on it, the server has not confirmed that message. It SHALL then reopen it as it does with one that cannot open, waiting longer after each attempt in a row that fails, and send its unconfirmed messages again once it opens.
 
 #### Scenario: Connection that opens and stays silent
 
-- **GIVEN** a participant in a meeting that saves its chat through `websocket`, whose saving connection opens through a replica that stopped answering
+- **GIVEN** a participant in a meeting that saves its chat, whose saving connection opens through a replica that stopped answering
 - **WHEN** they send `hello` and 5 seconds pass without the connection being ready
 - **THEN** their client closes it and opens another one, and the room's history holds `hello`, once, when a replica that answers takes it
 
@@ -1476,7 +1383,7 @@ With the `websocket` save transport, a participant's client SHALL take a saving 
 
 #### Scenario: Storage down for longer
 
-- **GIVEN** a meeting that saves its chat through `websocket` whose server cannot store messages for a minute
+- **GIVEN** a meeting that saves its chat whose server cannot store messages for a minute
 - **WHEN** a participant sends `still here` during that minute
 - **THEN** their client reopens the saving connection after 5 seconds without confirmation and then waits longer before each new attempt
 - **AND** the room's history holds `still here`, once, after storage is back
