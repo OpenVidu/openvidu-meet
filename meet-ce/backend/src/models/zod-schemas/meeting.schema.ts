@@ -36,7 +36,7 @@ export const MuteParticipantMediaReqSchema = z
 		screenShareActive: z.literal(false).optional()
 	})
 	.refine((media) => Object.values(media).some((active) => active === false), {
-		message: 'At least one of audioActive, videoActive or screenShareActive must be set to false'
+		error: 'At least one of audioActive, videoActive or screenShareActive must be set to false'
 	});
 
 export const UpdateParticipantHandReqSchema: z.ZodType<MeetParticipantHandOptions> = z.object({
@@ -74,9 +74,9 @@ export const BulkRejectWaitingParticipantsReqSchema = z.object({
 				: [],
 		z
 			.array(z.string())
-			.min(1, { message: 'At least one participantIdentity is required' })
+			.min(1, { error: 'At least one participantIdentity is required' })
 			.max(INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS, {
-				message: `participantIdentities cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
+				error: `participantIdentities cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
 			})
 	)
 });
