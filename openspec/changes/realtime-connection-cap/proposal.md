@@ -10,6 +10,8 @@
 6. Of two connections of one address on a replica, the one whose handshake reached it last stays, even if its credential was checked first, so the late check of an attempt the client abandoned never replaces the client's current connection. Taken by the user on 2026-12-10 (answer "La del handshake más reciente"), after `spec-reviewer` found that with a cap of one a single late check would stop the client for good.
 7. In the tab a duplicate replaced, an embedded host still receives `waitingParticipantStatusChanged` with `expired` (`connection_lost`), as today, while the wait goes on in the duplicate. Taken by the user on 2026-12-10 (answer "Sí, como hoy").
 
+8. A member or user who joins from a second tab while the first opens its saving connection at that very moment may have the second tab's saving connection replaced by the first's, stopping it until they leave. The window is the time the first tab takes to receive `duplicate_identity`; the change accepts it and the saving connection keeps stopping on `replaced`. Taken by the user on 2026-12-10 ("no, lo dejamos así").
+
 ## Why
 
 The realtime channel caps the connections one replica keeps for a room and address at five, closing the oldest with code `1008` when a sixth opens. No spec says so, so the code chose what Meet does, and five has no reason behind it: a meeting client opens one connection per feature and closes it before opening the next one, and a second connection of the same address only comes from a duplicated tab or a modified client. One connection per address bounds what a client can hold on a replica to what it needs, and makes the replacement the spec's behavior instead of an internal constant.
