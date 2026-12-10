@@ -1217,11 +1217,6 @@ test.describe('Chat E2E Tests', () => {
 			);
 
 		test.describe('Saving connection opened at the first message', () => {
-			test.skip(
-				process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket',
-				'Runs only against a backend that saves the chat through the websocket transport'
-			);
-
 			/** Routes the saving connections of a page through `handle`, which gets each one with its number, and counts them. */
 			const routeSavingConnections = async (
 				page: Page,
@@ -1310,11 +1305,6 @@ test.describe('Chat E2E Tests', () => {
 		});
 
 		test.describe('Saving connection that cannot open', () => {
-			test.skip(
-				process.env.MEET_CHAT_SAVE_TRANSPORT !== 'websocket',
-				'Runs only against a backend that saves the chat through the websocket transport'
-			);
-
 			/** A participant whose network refuses the saving connection until the test lets it through. */
 			const joinBehindBlockedNetwork = async (browser: Browser) => {
 				let blocked = true;

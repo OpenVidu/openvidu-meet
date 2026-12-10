@@ -1,17 +1,12 @@
-import { Room as RtcRoom, RoomEvent } from '@livekit/rtc-node';
-import type { MeetChatMessage, MeetChatSaveConfirmation, MeetWebSocketMessage } from '@openvidu-meet/typings';
-import {
-	MEET_CHAT_SAVE_CREDENTIAL,
-	MEET_CHAT_SAVER_IDENTITY,
-	MeetChatSaveMessageType,
-	MeetChatStreamAttribute,
-	MeetSignalType
-} from '@openvidu-meet/typings';
+import type { MeetChatSaveConfirmation, MeetWebSocketMessage } from '@openvidu-meet/typings';
+import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
+import { RoomServiceClient } from 'livekit-server-sdk';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { MEET_ENV } from '../../src/environment.js';
+import { joinFakeParticipant, leaveFakeParticipant } from './livekit-cli-helpers.js';
 import { pollUntil } from './wait-helpers.js';
 import type { WebSocketReplica } from './websocket-replica.js';
 
@@ -78,56 +73,41 @@ export class SavingConnection {
 
 interface SendOptions {
 	messageId?: string;
-	/** Extra attributes of the stream, and fields of the copy sent on the saving connection. */
+	/** Extra fields of the copy sent on the saving connection. */
 	attributes?: Record<string, string>;
-	/** Who the text goes to through the media server. */
-	to?: string[];
 }
 
 /**
- * A participant of the meeting that sends chat as the browser does and hears the server confirm each message:
- * through the hidden participant, or, once it has opened its saving connection, through that.
+ * A participant in the meeting, joined with the `lk` CLI under the identity and metadata of a token, that saves
+ * its chat the way the browser does: through its saving connection, whose confirmations it hears.
  */
 export class ChatClient {
 	readonly confirmed: string[] = [];
-	readonly systemMessages: MeetChatMessage[] = [];
-	readonly received: { identity: string; text: string }[] = [];
-	/** The changes of a participant the media server told this client of, in the order it did. */
-	readonly participantChanges: string[] = [];
 	saving?: SavingConnection;
 
 	private constructor(
 		readonly identity: string,
-		private readonly room: RtcRoom,
+		private readonly roomId: string,
 		readonly jwt: string
-	) {
-		room.registerTextStreamHandler('chat', async (reader, { identity: sender }) => {
-			this.received.push({ identity: sender, text: await reader.readAll() });
-		});
-		for (const event of [
-			RoomEvent.ParticipantMetadataChanged,
-			RoomEvent.ParticipantNameChanged,
-			RoomEvent.ParticipantAttributesChanged
-		]) {
-			room.on(event, () => this.participantChanges.push(event));
-		}
-
-		room.on('dataReceived', (payload, _participant, _kind, topic) => {
-			if (topic === MeetSignalType.MEET_CHAT_MESSAGE_SAVED) {
-				this.confirmed.push((JSON.parse(new TextDecoder().decode(payload)) as { messageId: string }).messageId);
-			}
-
-			if (topic === MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE) {
-				this.systemMessages.push(JSON.parse(new TextDecoder().decode(payload)) as MeetChatMessage);
-			}
-		});
-	}
+	) {}
 
 	/** Joins the meeting, and opens the saving connection on the replica when one is given. */
 	static async connect(jwt: string, savingReplica?: WebSocketReplica): Promise<ChatClient> {
-		const room = new RtcRoom();
-		await room.connect(MEET_ENV.LIVEKIT_URL_PRIVATE, jwt, { autoSubscribe: false, dynacast: false });
-		const client = new ChatClient(jwtDecode<ClaimGrants>(jwt).sub!, room, jwt);
+		const { sub, name, metadata, video } = jwtDecode<ClaimGrants>(jwt);
+		const roomId = video!.room!;
+
+		await joinFakeParticipant(roomId, sub!, metadata, { publishDemo: false });
+
+		if (name) {
+			const roomService = new RoomServiceClient(
+				MEET_ENV.LIVEKIT_URL_PRIVATE.replace(/^ws/, 'http'),
+				MEET_ENV.LIVEKIT_API_KEY,
+				MEET_ENV.LIVEKIT_API_SECRET
+			);
+			await roomService.updateParticipant(roomId, sub!, { name });
+		}
+
+		const client = new ChatClient(sub!, roomId, jwt);
 
 		if (savingReplica) await client.openSaving(savingReplica);
 
@@ -142,28 +122,9 @@ export class ChatClient {
 		return this.saving;
 	}
 
-	/**
-	 * Sends a text the way the chat does: to the saver only, unless told otherwise. With a saving connection
-	 * the saver is not addressed: the copy goes on the connection and the text only to who `to` names.
-	 */
-	async send(
-		text: string,
-		{
-			messageId = randomUUID(),
-			attributes = {},
-			to = this.saving ? [] : [MEET_CHAT_SAVER_IDENTITY]
-		}: SendOptions = {}
-	): Promise<string> {
+	/** Sends a text the way the chat does, on the saving connection. */
+	async send(text: string, { messageId = randomUUID(), attributes = {} }: SendOptions = {}): Promise<string> {
 		this.saving?.save(messageId, text, attributes);
-
-		if (to.length > 0) {
-			await this.room.localParticipant!.sendText(text, {
-				topic: 'chat',
-				destinationIdentities: to,
-				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId, ...attributes }
-			});
-		}
-
 		return messageId;
 	}
 
@@ -173,18 +134,7 @@ export class ChatClient {
 		});
 	}
 
-	async waitUntilSystemMessage(messageId: string): Promise<MeetChatMessage> {
-		await pollUntil(async () => this.systemMessages.some((message) => message.messageId === messageId), {
-			errorMessage: `System message '${messageId}' was not received`
-		});
-		return this.systemMessages.find((message) => message.messageId === messageId)!;
-	}
-
-	/**
-	 * Sends the message again, as the chat does while the server has not confirmed it. The saver learns of a
-	 * participant a moment after they join, and drops what it cannot attribute yet, so the first message of a
-	 * test is stored by a resend.
-	 */
+	/** Sends the message again, as the chat does while the server has not confirmed it. */
 	async sendUntilConfirmed(
 		text: string,
 		{ messageId = randomUUID(), ...options }: SendOptions = {}
@@ -208,6 +158,6 @@ export class ChatClient {
 
 	/** Leaves the meeting and keeps the saving connection, as a modified client would. */
 	leaveMeeting(): Promise<void> {
-		return this.room.disconnect();
+		return leaveFakeParticipant(this.roomId, this.identity);
 	}
 }

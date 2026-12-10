@@ -1,10 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetRoomMember, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
-	MEET_CHAT_SAVER_IDENTITY,
 	MEET_PERMISSION_KEYS,
 	MeetChatSaveMessageType,
-	MeetChatSaveTransport,
 	MeetParticipantType,
 	MeetRoomMemberRole,
 	MeetRoomMemberUIBadge,
@@ -12,25 +10,20 @@ import {
 	MeetWebhookEventType,
 	MeetWebSocketCloseCode
 } from '@openvidu-meet/typings';
-import { ParticipantInfo_Kind } from '@livekit/protocol';
 import { Express } from 'express';
 import type { ClaimGrants } from 'livekit-server-sdk';
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import { AccessToken } from 'livekit-server-sdk';
 import { jwtDecode } from 'jwt-decode';
-import ms from 'ms';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import { INTERNAL_CONFIG, setInternalConfig } from '../../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
-import { MeetRoomHelper } from '../../../../src/helpers/room.helper.js';
 import { errorBroadcastRoomHasNoParticipants, errorRoomHasNoParticipants } from '../../../../src/models/error.model.js';
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageStoreService } from '../../../../src/services/chat-message-store.service.js';
 import { ChatSaveLimiter } from '../../../../src/services/chat-save-limiter.js';
-import { ChatSaverService } from '../../../../src/services/chat-saver.service.js';
-import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { LoggerService } from '../../../../src/services/logger.service.js';
 import { MeetingPresenceService } from '../../../../src/services/meeting-presence.service.js';
@@ -92,7 +85,6 @@ describe('Chat saver Tests', () => {
 	let livekitService: LiveKitService;
 	let chatMessageRepository: ChatMessageRepository;
 	const clients: ChatClient[] = [];
-	const replicas: { saver: ChatSaverService; roomIds: Set<string> }[] = [];
 	const saveReplicas: ChatSaveReplica[] = [];
 
 	const startSaveReplica = async (options?: ConstructorParameters<typeof ChatSaveReplica>[0]) => {
@@ -102,7 +94,6 @@ describe('Chat saver Tests', () => {
 	};
 
 	const stored = (roomId: string) => MeetChatMessageModel.find({ roomId }).sort({ sendDate: 1, _id: 1 }).lean();
-	const saverOf = (roomId: string) => livekitService.findParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
 
 	const connectClient = async (jwt: string, savingReplica?: WebSocketReplica) => {
 		const client = await ChatClient.connect(jwt, savingReplica);
@@ -110,19 +101,8 @@ describe('Chat saver Tests', () => {
 		return client;
 	};
 
-	const waitForSaver = (roomId: string, differentFrom?: string) =>
-		pollUntil(
-			async () => {
-				const saver = await saverOf(roomId);
-				return !!saver && saver.sid !== differentFrom;
-			},
-			{ errorMessage: `The chat saver did not join room '${roomId}'` }
-		);
-
 	const defaultConfig = {
 		MEETING_DEPARTURE_TIMEOUT: INTERNAL_CONFIG.MEETING_DEPARTURE_TIMEOUT,
-		CHAT_SAVER_ROOM_CLOSE_WAIT: INTERNAL_CONFIG.CHAT_SAVER_ROOM_CLOSE_WAIT,
-		CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL: INTERNAL_CONFIG.CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL,
 		CHAT_SAVE_RECHECK_INTERVAL: INTERNAL_CONFIG.CHAT_SAVE_RECHECK_INTERVAL,
 		WEBSOCKET_CREDENTIAL_TIMEOUT: INTERNAL_CONFIG.WEBSOCKET_CREDENTIAL_TIMEOUT
 	};
@@ -146,9 +126,6 @@ describe('Chat saver Tests', () => {
 			{ errorMessage: 'The saving connection was not closed' }
 		);
 
-	const waitForNoSaver = (roomId: string) =>
-		pollUntil(async () => !(await saverOf(roomId)), { errorMessage: 'The chat saver did not leave' });
-
 	beforeAll(async () => {
 		app = await startTestServer();
 		livekitService = container.get(LiveKitService);
@@ -158,9 +135,6 @@ describe('Chat saver Tests', () => {
 	afterEach(async () => {
 		await Promise.all(clients.splice(0).map((client) => client.disconnect().catch(() => {})));
 		await Promise.all(saveReplicas.splice(0).map((replica) => replica.stop()));
-		await Promise.all(
-			replicas.splice(0).flatMap(({ saver, roomIds }) => [...roomIds].map((roomId) => saver.leave(roomId)))
-		);
 		await disconnectFakeParticipants();
 		await deleteAllRooms();
 		await MeetChatMessageModel.deleteMany({ roomId: /^TEST_ROOM|^chat-/ });
@@ -175,17 +149,13 @@ describe('Chat saver Tests', () => {
 		await deleteAllRooms();
 	});
 
-	const TRANSPORTS = [MeetChatSaveTransport.PARTICIPANT, MeetChatSaveTransport.WEBSOCKET];
-
 	/**
-	 * A meeting of a Meet room, joined through a join token, whose webhooks reach the deployment of the stack.
-	 * With `participant` that deployment, not this process, is the replica that joins its saver; with `websocket`
-	 * this process plays the replica that holds the saving connections.
+	 * A meeting of a Meet room, joined through a join token, whose webhooks reach the deployment of the stack and
+	 * whose participants save their chat through the saving connections of a replica this process plays.
 	 */
-	const useMeetRoom = (transport: MeetChatSaveTransport) => {
+	const useMeetRoom = () => {
 		const receivedWebhooks: ReceivedWebhook[] = [];
 		let replica: ChatSaveReplica | undefined;
-		let transportVariable: ReturnType<typeof jest.replaceProperty>;
 
 		const webhooksOf = (roomId: string, event: MeetWebhookEventType) =>
 			receivedWebhooks.filter(
@@ -205,15 +175,9 @@ describe('Chat saver Tests', () => {
 				joinMeeting: true,
 				participantName
 			});
-			const saves =
-				saving &&
-				transport === MeetChatSaveTransport.WEBSOCKET &&
-				(await getRoomConfig(room.room.roomId)).body.chat.persist;
+			const saves = saving && (await getRoomConfig(room.room.roomId)).body.chat.persist;
 			return { token, client: await connectClient(withoutBearer(token), saves ? replica : undefined) };
 		};
-
-		const savingReady = (roomId: string) =>
-			transport === MeetChatSaveTransport.PARTICIPANT ? waitForSaver(roomId) : Promise.resolve();
 
 		const participantsOf = async (room: RoomData) =>
 			(
@@ -228,10 +192,7 @@ describe('Chat saver Tests', () => {
 			});
 			await deleteAllWebhooks();
 			await createWebhook({ url: webhookUrl });
-
-			if (transport === MeetChatSaveTransport.WEBSOCKET) {
-				replica = await new ChatSaveReplica().start();
-			}
+			replica = await new ChatSaveReplica().start();
 		});
 
 		afterAll(async () => {
@@ -242,11 +203,9 @@ describe('Chat saver Tests', () => {
 
 		beforeEach(() => {
 			receivedWebhooks.length = 0;
-			transportVariable = jest.replaceProperty(MEET_ENV, 'CHAT_SAVE_TRANSPORT', transport);
 		});
 
 		afterEach(() => {
-			transportVariable.restore();
 			setInternalConfig(defaultConfig);
 		});
 
@@ -255,20 +214,19 @@ describe('Chat saver Tests', () => {
 			webhooksOf,
 			savingRoom,
 			joinMeeting,
-			savingReady,
 			participantsOf,
 			savingReplica: () => replica!
 		};
 	};
 
-	describe.each(TRANSPORTS)('in a meeting of a Meet room that saves through %s', (transport) => {
-		const { receivedWebhooks, webhooksOf, savingRoom, joinMeeting, savingReady } = useMeetRoom(transport);
+	describe('in a meeting of a Meet room that saves its chat', () => {
+		const { receivedWebhooks, webhooksOf, savingRoom, joinMeeting, savingReplica, participantsOf } = useMeetRoom();
+		const chatWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
 
 		it('stores a message with its sender, confirms it and serves it in the history', async () => {
 			const room = await savingRoom();
 			const { roomId } = room.room;
 			const { token, client } = await joinMeeting(room, 'Sender');
-			await savingReady(roomId);
 
 			const messageId = await client.sendUntilConfirmed('hello');
 
@@ -287,13 +245,10 @@ describe('Chat saver Tests', () => {
 		});
 
 		describe('chatMessageReceived webhook', () => {
-			const chatWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
-
 			it('is sent once for a message a participant sent, carrying it as stored', async () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;
 				const { client } = await joinMeeting(room, 'Sender');
-				await savingReady(roomId);
 
 				const messageId = await client.sendUntilConfirmed('hello');
 
@@ -322,7 +277,6 @@ describe('Chat saver Tests', () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;
 				await joinMeeting(room, 'Reader');
-				await savingReady(roomId);
 
 				const response = await sendChatSystemMessage(roomId, { text: 'The session ends in 5 minutes' });
 
@@ -343,7 +297,6 @@ describe('Chat saver Tests', () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;
 				const { client } = await joinMeeting(room, 'Sender');
-				await savingReady(roomId);
 
 				const messageId = await client.sendUntilConfirmed('hello');
 				await client.send('hello', { messageId });
@@ -366,7 +319,6 @@ describe('Chat saver Tests', () => {
 				await waitForMeetingToStart(unsaved.room.roomId);
 				const saved = await savingRoom();
 				await joinMeeting(saved, 'Reader');
-				await savingReady(saved.room.roomId);
 
 				await client.send('hello');
 				const system = await sendChatSystemMessage(unsaved.room.roomId, { text: 'notice' });
@@ -379,30 +331,6 @@ describe('Chat saver Tests', () => {
 				expect(chatWebhooksOf(unsaved.room.roomId)).toEqual([]);
 			});
 		});
-
-		it('joins no saver to a room that does not save its chat', async () => {
-			const room = await savingRoom({ chat: { enabled: true, persist: false } });
-			const { roomId } = room.room;
-			const { client } = await joinMeeting(room, 'Sender');
-			await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.PARTICIPANT_JOINED, { roomId });
-			await waitForMeetingToStart(roomId);
-			const savingMeanwhile = await savingRoom();
-			const { client: savedSender } = await joinMeeting(savingMeanwhile, 'Saved sender');
-			await savingReady(savingMeanwhile.room.roomId);
-			await savedSender.sendUntilConfirmed('stored');
-
-			await client.send('hello');
-
-			expect(await saverOf(roomId)).toBeUndefined();
-			expect(await stored(roomId)).toEqual([]);
-		});
-	});
-
-	describe('in a meeting of a Meet room that saves through websocket', () => {
-		const { receivedWebhooks, webhooksOf, savingRoom, joinMeeting, savingReplica } = useMeetRoom(
-			MeetChatSaveTransport.WEBSOCKET
-		);
-		const chatWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
 
 		const addGuest = async (roomId: string, customPermissions = {}) => {
 			const response = await createRoomMember(roomId, {
@@ -420,61 +348,6 @@ describe('Chat saver Tests', () => {
 			expect(await stored(roomId)).toEqual([]);
 			expect(chatWebhooksOf(roomId)).toEqual([]);
 		};
-
-		it('stores what alice sends, delivers it to bob through the media server and joins nobody else', async () => {
-			const room = await savingRoom();
-			const { roomId } = room.room;
-			const { client: alice } = await joinMeeting(room, 'Alice');
-			const { client: bob } = await joinMeeting(room, 'Bob');
-
-			await alice.sendUntilConfirmed('hello', { to: [bob.identity] });
-
-			await pollUntil(async () => bob.received.length > 0, { errorMessage: 'Bob did not receive the message' });
-			expect(bob.received).toEqual([{ identity: alice.identity, text: 'hello' }]);
-			expect((await stored(roomId)).map(({ text, participant }) => [text, participant.identity])).toEqual([
-				['hello', alice.identity]
-			]);
-			expect((await livekitService.listRoomParticipants(roomId)).map(({ identity }) => identity).sort()).toEqual(
-				[alice.identity, bob.identity].sort()
-			);
-		});
-
-		it('stores what a participant sends with the media server unreachable over WebRTC', async () => {
-			const room = await savingRoom();
-			const { roomId } = room.room;
-			const { token, client } = await joinMeeting(room, 'Sender');
-			const unreachable = jest.replaceProperty(MEET_ENV, 'LIVEKIT_URL_PRIVATE', 'ws://127.0.0.1:1');
-
-			try {
-				await client.sendUntilConfirmed('hello');
-			} finally {
-				unreachable.restore();
-			}
-
-			expect((await listChatMessages(roomId, token)).body.items).toMatchObject([{ text: 'hello' }]);
-		});
-
-		it('stores what a participant sends when the replica it reaches has another value of the variable, and joins nobody', async () => {
-			const room = await savingRoom();
-			const { roomId } = room.room;
-			const { client } = await joinMeeting(room, 'Sender', { saving: false });
-			const otherReplicaValue = jest.replaceProperty(
-				MEET_ENV,
-				'CHAT_SAVE_TRANSPORT',
-				MeetChatSaveTransport.PARTICIPANT
-			);
-
-			try {
-				await client.openSaving(savingReplica());
-				await client.sendUntilConfirmed('hello');
-			} finally {
-				otherReplicaValue.restore();
-			}
-
-			await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.PARTICIPANT_JOINED, { roomId });
-			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello']);
-			expect(await saverOf(roomId)).toBeUndefined();
-		});
 
 		describe('Who may open a saving connection', () => {
 			it('closes as forbidden a participant without chatWrite, and stores nothing', async () => {
@@ -746,81 +619,26 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
-		describe('A stored copy is not compared with the delivered message', () => {
-			it('stores under its sender a message nobody received, with one webhook', async () => {
+		describe('Saving is invisible in the meeting', () => {
+			it('Nothing joins the meeting to save it: LiveKit lists the participant who sent a message, and only them', async () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;
-				const { client: mallory } = await joinMeeting(room, 'Mallory');
-				const { client: alice } = await joinMeeting(room, 'Alice');
+				const { client } = await joinMeeting(room, 'Alice');
 
-				await mallory.sendUntilConfirmed('only stored', { to: [] });
-
-				const webhook = await waitForWebhookEvent(
-					receivedWebhooks,
-					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
-					{ roomId }
-				);
-				expect((await stored(roomId)).map(({ text, participant }) => [text, participant.identity])).toEqual([
-					['only stored', mallory.identity]
-				]);
-				expect(webhook.body.data).toMatchObject({ text: 'only stored', participant: { name: 'Mallory' } });
-				expect(chatWebhooksOf(roomId)).toHaveLength(1);
-				expect(alice.received).toEqual([]);
-			});
-		});
-	});
-
-	describe('in a meeting of a Meet room that saves through participant', () => {
-		const { receivedWebhooks, webhooksOf, savingRoom, joinMeeting, participantsOf } = useMeetRoom(
-			MeetChatSaveTransport.PARTICIPANT
-		);
-
-		it('Variable changed while a meeting goes on: stores through the saver it started with, and the next meeting saves through websocket', async () => {
-			const room = await savingRoom();
-			const { roomId } = room.room;
-			const { client } = await joinMeeting(room, 'Ana');
-			await waitForSaver(roomId);
-			const restarted = jest.replaceProperty(MEET_ENV, 'CHAT_SAVE_TRANSPORT', MeetChatSaveTransport.WEBSOCKET);
-
-			try {
 				await client.sendUntilConfirmed('hello');
+
 				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello']);
+				expect((await livekitService.listRoomParticipants(roomId)).map(({ identity }) => identity)).toEqual([
+					client.identity
+				]);
+			});
 
-				await endMeeting(roomId, room.moderatorToken);
-				const token = await generateRoomMemberToken(roomId, {
-					secret: room.speakerSecret,
-					joinMeeting: true,
-					participantName: 'Next'
-				});
-				const next = await connectClient(withoutBearer(token), await startSaveReplica());
-				await next.sendUntilConfirmed('again');
-			} finally {
-				restarted.restore();
-			}
-
-			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello', 'again']);
-		});
-
-		it('Marked as an internal service', async () => {
-			const room = await savingRoom();
-			const { roomId } = room.room;
-			await joinMeeting(room, 'Sender');
-			await waitForSaver(roomId);
-
-			const saver = await saverOf(roomId);
-			expect(saver?.kind).toBe(ParticipantInfo_Kind.AGENT);
-			expect(saver?.permission?.hidden).toBe(true);
-			expect(saver?.attributes).toEqual({ 'openvidu.internal': 'meet' });
-		});
-
-		describe('Saving is invisible in the meeting', () => {
-			it('is not listed, counted, announced or kept going once everyone left', async () => {
+			it('is not listed, counted or announced, holds no place and leaves the meeting to end as it would', async () => {
 				const room = await savingRoom({ maxParticipants: 2 });
 				const { roomId } = room.room;
 				const { client: ana } = await joinMeeting(room, 'Ana');
-				await waitForSaver(roomId);
+				await ana.sendUntilConfirmed('hello');
 
-				// The saver holds no place: a second participant is admitted to a room limited to two
 				const { client: bob } = await joinMeeting(room, 'Bob');
 				await waitForWebhookCount(
 					receivedWebhooks,
@@ -834,20 +652,6 @@ describe('Chat saver Tests', () => {
 					[ana.identity, bob.identity].sort()
 				);
 
-				// Its own departure and return reach no webhook, and the LiveKit room keeps what Meet gave it
-				const firstSaver = (await saverOf(roomId))!;
-				await livekitService.deleteParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
-				await waitForSaver(roomId, firstSaver.sid);
-				const livekitRoom = await livekitService.getRoom(roomId);
-				expect(MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(livekitRoom.metadata)).toBe(true);
-				expect(MeetRoomHelper.extractRoomOptionsFromMetadata(livekitRoom.metadata)?.config?.chat?.persist).toBe(
-					true
-				);
-				expect(livekitRoom.maxParticipants).toBe(2);
-				expect(livekitRoom.emptyTimeout).toBe(ms(INTERNAL_CONFIG.MEETING_EMPTY_TIMEOUT) / 1000);
-				expect(livekitRoom.departureTimeout).toBe(ms(INTERNAL_CONFIG.MEETING_DEPARTURE_TIMEOUT) / 1000);
-
-				// The meeting ends when the last participant leaves, as in a room that does not save
 				await Promise.all([ana.disconnect(), bob.disconnect()]);
 				await waitForMeetingToEnd(roomId);
 				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.MEETING_ENDED, { roomId });
@@ -883,131 +687,39 @@ describe('Chat saver Tests', () => {
 				});
 				const { roomId } = room.room;
 				const { client } = await joinMeeting(room, 'Ana');
-				await waitForSaver(roomId);
+				await client.sendUntilConfirmed('hello');
 				await client.disconnect();
 				await pollUntil(async () => !(await livekitService.roomHasParticipants(roomId)), {
 					errorMessage: 'The participant did not leave'
 				});
 
-				expect(await saverOf(roomId)).toBeDefined();
 				expectMeetError(await startRecording(roomId), errorRoomHasNoParticipants(roomId));
 				expectMeetError(await startBroadcasts(roomId), errorBroadcastRoomHasNoParticipants(roomId));
-			});
-		});
-
-		describe('the LiveKit room a chat saver created', () => {
-			const savedRoomMetadata = MeetRoomHelper.CHAT_SAVER_ROOM_METADATA;
-
-			const livekitRoomOfSaver = async (roomId: string, emptyTimeout: number) => {
-				const admin = new RoomServiceClient(
-					MEET_ENV.LIVEKIT_URL_PRIVATE.replace(/^ws/, 'http'),
-					MEET_ENV.LIVEKIT_API_KEY,
-					MEET_ENV.LIVEKIT_API_SECRET
-				);
-				await admin.createRoom({ name: roomId, metadata: savedRoomMetadata, emptyTimeout });
-			};
-
-			it('is no meeting: no meetingStarted or meetingEnded, and a join token request gets a room with the metadata of Meet', async () => {
-				setInternalConfig({ CHAT_SAVER_ROOM_CLOSE_WAIT: '1s', CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL: '100ms' });
-				const room = await savingRoom();
-				const { roomId } = room.room;
-				// LiveKit keeps this room, as it keeps the one a saver's join creates for a second
-				await livekitRoomOfSaver(roomId, 60);
-				expect(MeetRoomHelper.isChatSaverRoomMetadata((await livekitService.getRoom(roomId)).metadata)).toBe(
-					true
-				);
-
-				const { client } = await joinMeeting(room, 'Ana');
-
-				const livekitRoom = await livekitService.getRoom(roomId);
-				expect(MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(livekitRoom.metadata)).toBe(true);
-				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.MEETING_STARTED, { roomId });
-				await waitForSaver(roomId);
-				await client.disconnect();
-				await waitForMeetingToEnd(roomId);
-				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.MEETING_ENDED, { roomId });
-
-				expect(webhooksOf(roomId, MeetWebhookEventType.MEETING_STARTED)).toHaveLength(1);
-				expect(webhooksOf(roomId, MeetWebhookEventType.MEETING_ENDED)).toHaveLength(1);
-			});
-
-			it('is waited for while LiveKit closes it by itself', async () => {
-				const room = await savingRoom();
-				const { roomId } = room.room;
-				await livekitRoomOfSaver(roomId, 1);
-
-				await joinMeeting(room, 'Ana');
-
-				expect(
-					MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet((await livekitService.getRoom(roomId)).metadata)
-				).toBe(true);
-				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.MEETING_STARTED, { roomId });
-				expect(webhooksOf(roomId, MeetWebhookEventType.MEETING_ENDED)).toHaveLength(0);
 			});
 		});
 	});
 
 	/**
 	 * Meetings made straight in LiveKit, under names of no Meet room: the deployment of the stack ignores their
-	 * webhooks, so the replicas below, which this process plays, are the only ones that act on them. With
-	 * `websocket` the replicas hold saving connections and check a token by its signature only, since no room of
-	 * Meet stands behind it.
+	 * webhooks, so the replicas below, which this process plays, are the only ones that act on them. They hold
+	 * saving connections and check a token by its signature only, since no room of Meet stands behind it.
 	 */
-	const newSaverReplica = (save?: ChatMessageRepository['save'], limiter = new ChatSaveLimiter()) => {
-		const repository = save ? { save } : chatMessageRepository;
-		const saver = new ChatSaverService(
-			container.get(LoggerService),
-			livekitService,
-			container.get(FrontendEventService),
-			new ChatMessageStoreService(
-				container.get(LoggerService),
-				repository as ChatMessageRepository,
-				container.get(WebhookDispatcherService)
-			),
-			limiter
-		);
-		const replica = { saver, roomIds: new Set<string>() };
-		replicas.push(replica);
-		return {
-			ensureSaver: async (roomId: string) => {
-				replica.roomIds.add(roomId);
-				await saver.ensureSaver(roomId);
-			},
-			saver
-		};
-	};
-
-	const holds = (replica: ChatSaverService, roomId: string) =>
-		(replica as unknown as { connections: Map<string, unknown> }).connections.has(roomId);
-
-	const useRawMeeting = (transport: MeetChatSaveTransport) => {
-		const websocket = transport === MeetChatSaveTransport.WEBSOCKET;
+	const useRawMeeting = () => {
 		let holding: ChatSaveReplica | undefined;
-		let saverReplica: ReturnType<typeof newSaverReplica> | undefined;
 
 		beforeEach(() => {
 			holding = undefined;
-			saverReplica = undefined;
 		});
 
-		/** With `participant` the replica joins its saver once somebody is in the meeting: see `joinAs`. */
 		const startSaving = async (roomId: string, save?: ChatMessageRepository['save'], limiter?: ChatSaveLimiter) => {
-			if (websocket) {
-				holding = await startSaveReplica({ save, tokenService: signatureOnlyTokens(), limiter });
-			} else {
-				saverReplica = newSaverReplica(save, limiter);
-			}
+			holding = await startSaveReplica({ save, tokenService: signatureOnlyTokens(), limiter });
 		};
 
-		const startMeeting = async (
-			chat = { enabled: true, persist: true },
-			{ e2ee = false, saveTransport = transport } = {}
-		) => {
+		const startMeeting = async (chat = { enabled: true, persist: true }, { e2ee = false } = {}) => {
 			const roomId = `${LIVEKIT_ROOM_PREFIX}${randomUUID().slice(0, 8)}`;
 			const metadata = JSON.stringify({
 				createdBy: MEET_ENV.NAME_ID,
 				startDate: MEETING_START,
-				...(saveTransport === MeetChatSaveTransport.WEBSOCKET && { chatSaveTransport: saveTransport }),
 				roomOptions: { config: { chat, e2ee: { enabled: e2ee } } }
 			});
 			await livekitService.createRoom({ name: roomId, metadata, emptyTimeout: 300, departureTimeout: 300 });
@@ -1033,9 +745,7 @@ describe('Chat saver Tests', () => {
 				canPublishData: true,
 				canSubscribe: true
 			});
-			const client = await connectClient(await token.toJwt(), holding);
-			await saverReplica?.ensureSaver(roomId);
-			return client;
+			return connectClient(await token.toJwt(), holding);
 		};
 
 		const sendAndWait = (client: ChatClient, text: string, options = {}) =>
@@ -1044,8 +754,8 @@ describe('Chat saver Tests', () => {
 		return { startSaving, startMeeting, joinAs, sendAndWait };
 	};
 
-	describe.each(TRANSPORTS)('in a meeting the test runs the replicas of, saving through %s', (transport) => {
-		const { startSaving, startMeeting, joinAs, sendAndWait } = useRawMeeting(transport);
+	describe('in a meeting the test runs the replicas of', () => {
+		const { startSaving, startMeeting, joinAs, sendAndWait } = useRawMeeting();
 
 		it('stores a text and a sender name starting with $ as sent, and a resend once, with the send date it first had', async () => {
 			const roomId = await startMeeting();
@@ -1156,10 +866,6 @@ describe('Chat saver Tests', () => {
 			const BURST = INTERNAL_CONFIG.CHAT_SAVE_BURST;
 			const texts = (prefix: string, count: number) =>
 				Array.from({ length: count }, (_, index) => `${prefix} ${index}`);
-			const reaching = (...identities: string[]) =>
-				transport === MeetChatSaveTransport.PARTICIPANT
-					? [MEET_CHAT_SAVER_IDENTITY, ...identities]
-					: identities;
 			let chatWebhook: jest.SpiedFunction<WebhookDispatcherService['sendChatMessageReceivedWebhooks']>;
 
 			beforeEach(() => {
@@ -1192,11 +898,10 @@ describe('Chat saver Tests', () => {
 				client: ChatClient,
 				limiter: TestChatSaveLimiter,
 				text: string,
-				to: string[],
 				messageId = randomUUID()
 			) => {
 				const refusedBefore = limiter.refused;
-				await client.send(text, { messageId, to });
+				await client.send(text, { messageId });
 				await pollUntil(async () => client.confirmed.includes(messageId) || limiter.refused > refusedBefore, {
 					errorMessage: `'${text}' was neither stored nor refused`
 				});
@@ -1206,7 +911,7 @@ describe('Chat saver Tests', () => {
 			it('stores at most 20 of 100 messages asked at once, with a webhook for those only, and stores what another sender sends', async () => {
 				const { limiter, roomId, mallory, alice } = await startFlooded();
 
-				for (const text of texts('flood', 100)) await mallory.send(text, { to: reaching('alice') });
+				for (const text of texts('flood', 100)) await mallory.send(text);
 				await askedToSave(limiter, 100);
 				await sendAndWait(alice, 'hello');
 				await pollUntil(async () => mallory.confirmed.length > 0, { errorMessage: 'Nothing was stored' });
@@ -1223,15 +928,12 @@ describe('Chat saver Tests', () => {
 				expect(webhooksOfRoom(roomId)).toHaveLength(messages.length);
 			});
 
-			it('keeps the sender in the meeting with chatWrite, and shows every message to the others', async () => {
-				const { limiter, roomId, mallory, alice } = await startFlooded();
+			it('keeps the sender in the meeting with chatWrite', async () => {
+				const { limiter, roomId, mallory } = await startFlooded();
 
-				for (const text of texts('flood', 100)) await mallory.send(text, { to: reaching('alice') });
+				for (const text of texts('flood', 100)) await mallory.send(text);
 				await askedToSave(limiter, 100);
 
-				await pollUntil(async () => alice.received.length >= 100, {
-					errorMessage: 'The others did not see every message'
-				});
 				const participant = await livekitService.findParticipant(roomId, 'mallory');
 				expect(JSON.parse(participant!.metadata).permissions.chatWrite).toBe(true);
 				expect(limiter.refused).toBe(100 - BURST);
@@ -1241,14 +943,14 @@ describe('Chat saver Tests', () => {
 				const { limiter, roomId, mallory } = await startFlooded();
 
 				for (const text of texts('first', BURST)) {
-					expect(await sendUntilDecided(mallory, limiter, text, reaching())).toBe(true);
+					expect(await sendUntilDecided(mallory, limiter, text)).toBe(true);
 				}
 
 				limiter.time += 2000;
 				const decisions = [];
 
 				for (const text of texts('second', BURST)) {
-					decisions.push(await sendUntilDecided(mallory, limiter, text, reaching()));
+					decisions.push(await sendUntilDecided(mallory, limiter, text));
 				}
 
 				expect(decisions.filter(Boolean)).toHaveLength(10);
@@ -1262,11 +964,11 @@ describe('Chat saver Tests', () => {
 				const anotherId = randomUUID();
 
 				for (let sent = 0; sent < 100; sent++) {
-					await mallory.send('same', { messageId, to: reaching() });
+					await mallory.send('same', { messageId });
 				}
 
 				await askedToSave(limiter, 100);
-				await mallory.send('another', { messageId: anotherId, to: reaching() });
+				await mallory.send('another', { messageId: anotherId });
 				await askedToSave(limiter, 101);
 				await mallory.waitUntilConfirmed(messageId);
 
@@ -1280,20 +982,19 @@ describe('Chat saver Tests', () => {
 			});
 
 			it('stores 30 messages sent one after another, each once and in order, the ones over the limit once they are sent again', async () => {
-				const { limiter, roomId, mallory, alice } = await startFlooded();
+				const { limiter, roomId, mallory } = await startFlooded();
 				const sent = texts('message', 30);
 
 				for (const text of sent) {
 					const messageId = randomUUID();
 
-					while (!(await sendUntilDecided(mallory, limiter, text, reaching('alice'), messageId))) {
+					while (!(await sendUntilDecided(mallory, limiter, text, messageId))) {
 						limiter.time += 1000;
 					}
 				}
 
 				expect((await stored(roomId)).map(({ text }) => text)).toEqual(sent);
 				expect(webhooksOfRoom(roomId)).toHaveLength(30);
-				expect(new Set(alice.received.map(({ text }) => text))).toEqual(new Set(sent));
 			});
 		});
 
@@ -1365,19 +1066,12 @@ describe('Chat saver Tests', () => {
 				}
 			});
 		});
-	});
 
-	describe('in a meeting the test runs the replicas of, saving through websocket', () => {
-		const { startMeeting, startSaving, joinAs } = useRawMeeting(MeetChatSaveTransport.WEBSOCKET);
 		const newReplica = () => startSaveReplica({ tokenService: signatureOnlyTokens() });
 
 		it.each([
 			['does not save its chat', [{ enabled: true, persist: false }, {}]],
-			['is encrypted', [{ enabled: true, persist: true }, { e2ee: true }]],
-			[
-				'saves through participant',
-				[{ enabled: true, persist: true }, { saveTransport: MeetChatSaveTransport.PARTICIPANT }]
-			]
+			['is encrypted', [{ enabled: true, persist: true }, { e2ee: true }]]
 		] as const)(
 			'closes as forbidden a participant of a meeting that %s, and stores nothing',
 			async (_name, [chat, options]) => {
@@ -1515,199 +1209,6 @@ describe('Chat saver Tests', () => {
 				}
 
 				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['one', 'two']);
-			});
-		});
-	});
-
-	describe('in a meeting the test runs the replicas of, saving through participant', () => {
-		const { startMeeting, startSaving, joinAs, sendAndWait } = useRawMeeting(MeetChatSaveTransport.PARTICIPANT);
-
-		it('ends a stream over 2,000 bytes with an error: it is neither stored nor confirmed', async () => {
-			const roomId = await startMeeting();
-			await startSaving(roomId);
-			const sender = await joinAs(roomId, 'ana');
-
-			await sendAndWait(sender, 'first');
-
-			const oversized = await sender.send('x'.repeat(2_500));
-			await sendAndWait(sender, 'last');
-
-			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['first', 'last']);
-			expect(sender.confirmed).not.toContain(oversized);
-		});
-
-		it('does not join a meeting whose metadata says it does not save its chat', async () => {
-			const roomId = await startMeeting({ enabled: true, persist: false });
-			const replica = newSaverReplica();
-			await joinAs(roomId, 'ana');
-
-			await replica.ensureSaver(roomId);
-
-			expect(await saverOf(roomId)).toBeUndefined();
-			expect(holds(replica.saver, roomId)).toBe(false);
-		});
-
-		it('leaves, storing nothing and deleting nothing, a room that is not a meeting of Meet', async () => {
-			const roomId = `${LIVEKIT_ROOM_PREFIX}${randomUUID().slice(0, 8)}`;
-			await livekitService.createRoom({
-				name: roomId,
-				metadata: MeetRoomHelper.CHAT_SAVER_ROOM_METADATA,
-				emptyTimeout: 300
-			});
-			const replica = newSaverReplica();
-
-			await (replica.saver as unknown as { join: (roomId: string) => Promise<void> }).join(roomId);
-
-			expect(holds(replica.saver, roomId)).toBe(false);
-			await waitForNoSaver(roomId);
-			expect((await livekitService.getRoom(roomId)).metadata).toBe(MeetRoomHelper.CHAT_SAVER_ROOM_METADATA);
-		});
-
-		it('releases the connection of a meeting LiveKit closed, which the binding would keep listening', async () => {
-			const roomId = await startMeeting();
-			const replica = newSaverReplica();
-			await joinAs(roomId, 'ana');
-			await replica.ensureSaver(roomId);
-			const { room } = (
-				replica.saver as unknown as { connections: Map<string, { room: { onFfiEvent: () => void } }> }
-			).connections.get(roomId)!;
-			const isListening = () =>
-				(
-					globalThis as unknown as { _ffiClientInstance: { listeners(event: string): unknown[] } }
-				)._ffiClientInstance
-					.listeners('ffi_event')
-					.includes(room.onFfiEvent);
-			expect(isListening()).toBe(true);
-
-			await livekitService.deleteRoom(roomId);
-
-			await pollUntil(async () => !holds(replica.saver, roomId), {
-				errorMessage: 'The chat saver kept the connection of a closed room'
-			});
-			expect(isListening()).toBe(false);
-		});
-
-		it('answers whether a participant is connected with an update its client does not see', async () => {
-			const roomId = await startMeeting();
-			const ana = await joinAs(roomId, 'ana');
-
-			expect(await livekitService.isParticipantConnected(roomId, 'ana')).toBe(true);
-			expect(await livekitService.isParticipantConnected(roomId, 'nobody')).toBe(false);
-			expect(await livekitService.roomHasConnectedParticipant(roomId)).toBe(true);
-			await livekitService.updateParticipant(roomId, 'ana', { attributes: { marker: '1' } });
-			await pollUntil(async () => ana.participantChanges.length > 0, {
-				errorMessage: 'The client was not told of the marker'
-			});
-
-			expect(ana.participantChanges).toEqual(['participantAttributesChanged']);
-		});
-
-		it('joins no saver into a room of Meet nobody is in', async () => {
-			const roomId = await startMeeting();
-			const replica = newSaverReplica();
-
-			await replica.ensureSaver(roomId);
-
-			expect(await saverOf(roomId)).toBeUndefined();
-			expect(holds(replica.saver, roomId)).toBe(false);
-			expect(await livekitService.roomHasConnectedParticipant(roomId)).toBe(false);
-		});
-
-		describe('Saving with several replicas', () => {
-			it('stores a message once when the events of the meeting reach both replicas', async () => {
-				const roomId = await startMeeting();
-				const a = newSaverReplica();
-				const b = newSaverReplica();
-				const sender = await joinAs(roomId, 'ana');
-				await a.ensureSaver(roomId);
-				await b.ensureSaver(roomId);
-
-				await sendAndWait(sender, 'hello');
-
-				expect(holds(a.saver, roomId)).toBe(true);
-				expect(holds(b.saver, roomId)).toBe(false);
-				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello']);
-			});
-
-			it('is taken over by another replica when the one saving stops, which stores what its sender sends again', async () => {
-				const roomId = await startMeeting();
-				const a = newSaverReplica();
-				const b = newSaverReplica();
-				const sender = await joinAs(roomId, 'ana');
-				await a.ensureSaver(roomId);
-
-				// A stops handling the meeting; LiveKit then tells of the departure of its saver, which it does
-				// after 21 seconds for a process that died
-				(a.saver as unknown as { connections: Map<string, unknown> }).connections.clear();
-				await livekitService.deleteParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
-				const messageId = await sender.send('are you there');
-				await b.ensureSaver(roomId);
-				await sendAndWait(sender, 'are you there', { messageId });
-
-				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['are you there']);
-			});
-
-			it('orders messages by the time of the database, whichever clock the replica that stored them has', async () => {
-				const roomId = await startMeeting();
-				const a = newSaverReplica();
-				const b = newSaverReplica();
-				const sender = await joinAs(roomId, 'ana');
-				await a.ensureSaver(roomId);
-				await sendAndWait(sender, 'one');
-
-				await a.saver.leave(roomId);
-				await waitForNoSaver(roomId);
-				const now = Date.now();
-				const clock = jest.spyOn(Date, 'now').mockImplementation(() => now - 60_000);
-				try {
-					await b.ensureSaver(roomId);
-					await sendAndWait(sender, 'two');
-				} finally {
-					clock.mockRestore();
-				}
-
-				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['one', 'two']);
-			});
-
-			it('keeps one saver when both replicas get the events of a meeting whose saver was removed, and stores a message once', async () => {
-				const roomId = await startMeeting();
-				const a = newSaverReplica();
-				const b = newSaverReplica();
-				const sender = await joinAs(roomId, 'ana');
-				await a.ensureSaver(roomId);
-				await livekitService.deleteParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
-
-				await Promise.all([a.ensureSaver(roomId), b.ensureSaver(roomId)]);
-				await pollUntil(async () => holds(a.saver, roomId) !== holds(b.saver, roomId), {
-					errorMessage: 'Not exactly one replica kept its saver'
-				});
-				await sendAndWait(sender, 'back');
-
-				const listed = await livekitService.listRoomParticipants(roomId);
-				expect(listed.filter((participant) => participant.identity === MEET_CHAT_SAVER_IDENTITY)).toHaveLength(
-					1
-				);
-				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['back']);
-			});
-
-			it('rejoins after a restart that left the saver of the dead process listed, and stores what its sender sends again', async () => {
-				const roomId = await startMeeting();
-				const before = newSaverReplica();
-				const sender = await joinAs(roomId, 'ana');
-				await before.ensureSaver(roomId);
-				// The process dies: its connection is gone without leaving, the media server still lists the saver
-				(before.saver as unknown as { connections: Map<string, unknown> }).connections.clear();
-				const restarted = newSaverReplica();
-
-				await restarted.ensureSaver(roomId);
-				expect(holds(restarted.saver, roomId)).toBe(false);
-
-				const messageId = await sender.send('back');
-				await livekitService.deleteParticipant(roomId, MEET_CHAT_SAVER_IDENTITY);
-				await restarted.ensureSaver(roomId);
-				await sendAndWait(sender, 'back', { messageId });
-
-				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['back']);
 			});
 		});
 	});

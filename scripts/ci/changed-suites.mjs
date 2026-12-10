@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 
-// Prints `<suite>=true|false` for each CI suite, `storage=true|false` for the storage services (their
-// recordings tests then run on every storage provider) and `chat-websocket-e2e=true|false` for the saved chat
-// (its e2e spec then also runs on a server that saves through the WebSocket transport), from the changed files
-// read on stdin (one per line).
+// Prints `<suite>=true|false` for each CI suite and `storage=true|false` for the storage services (their
+// recordings tests then run on every storage provider), from the changed files read on stdin (one per line).
 //   --all             every suite, without reading stdin
 //   --only a,b        no suite outside this list
 //   --without-backend the e2e suites ignore changes that only touch the backend
@@ -110,28 +108,6 @@ const CI_FILES = ['.github/workflows/ci.yaml', 'scripts/ci/changed-suites.mjs'];
 
 const STORAGE = ['meet-ce/backend/src/services/storage/**'];
 
-// What saving the chat through the WebSocket transport rests on: the chat and the WebSocket channel, the stamp of
-// the transport in the room metadata, the room member token of the connection and what ends it.
-const CHAT_WEBSOCKET = [
-	'meet-ce/backend/src/**/*chat*',
-	'meet-ce/backend/src/**/*websocket*',
-	'meet-ce/backend/src/environment.ts',
-	'meet-ce/backend/src/helpers/room.helper.ts',
-	'meet-ce/backend/src/services/frontend-event.service.ts',
-	'meet-ce/backend/src/services/livekit-webhook.service.ts',
-	'meet-ce/backend/src/services/participant-token-revocation.service.ts',
-	'meet-ce/backend/src/services/token.service.ts',
-	`${DOMAINS}/meeting/**/*chat*`,
-	`${DOMAINS}/meeting/**/*websocket*`,
-	`${DOMAINS}/meeting/utils/room-metadata.utils.ts`,
-	`${DOMAINS}/room-members/services/room-member-context.service.ts`,
-	'!meet-ce/frontend/projects/**/*.spec.ts',
-	'meet-ce/typings/src/chat.ts',
-	'meet-ce/typings/src/websocket.ts',
-	'meet-ce/frontend/e2e/chat.test.ts',
-	'meet-ce/frontend/e2e/helpers/chat.helper.ts'
-];
-
 const toRegExp = (glob) =>
 	new RegExp(
 		'^' +
@@ -196,6 +172,3 @@ const selected = Object.fromEntries(
 for (const [suite, affected] of Object.entries(selected)) console.log(`${suite}=${affected}`);
 
 console.log(`storage=${all || files.some((file) => matches(file, STORAGE))}`);
-console.log(
-	`chat-websocket-e2e=${selected['frontend-e2e'] && (all || files.some((file) => matches(file, [...CHAT_WEBSOCKET, ...CI_FILES])))}`
-);

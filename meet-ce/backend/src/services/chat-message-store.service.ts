@@ -21,8 +21,8 @@ interface QueuedMessage {
 }
 
 /**
- * Stores the chat messages the participants of the meetings that save their chat send, whichever transport
- * brought them (see `MeetChatSaveTransport`): each transport reads the message and confirms it to its sender.
+ * Stores the chat messages the participants of the meetings that save their chat send through their saving
+ * connection, and confirms each one to its sender.
  */
 @injectable()
 export class ChatMessageStoreService {

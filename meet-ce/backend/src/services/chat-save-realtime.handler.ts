@@ -2,7 +2,6 @@ import type { MeetChatMessageParticipant } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetChatSaveMessageType,
-	MeetChatSaveTransport,
 	MeetWebSocketCloseCode,
 	participantTypeOf
 } from '@openvidu-meet/typings';
@@ -37,7 +36,7 @@ const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
 
 /**
  * The saving connection of a participant, opened with their room member token and addressed by their
- * identity, in a meeting that saves its chat through the `websocket` transport. It stores the messages its
+ * identity, in a meeting that saves its chat. It stores the messages its
  * participant sends as the participant the server authenticated, and confirms each on the connection.
  *
  * It stores one message at a time: a message that arrives while the previous one is being stored is ignored and
@@ -148,7 +147,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	/**
 	 * Whether the token's participant may save the chat of the meeting they are in: the token is valid and
 	 * holds `chatRead` and `chatWrite`, and LiveKit lists the participant in a meeting of Meet that saves its
-	 * chat through the websocket transport.
+	 * chat.
 	 */
 	protected async check(token: string): Promise<ChatSaveContext | null> {
 		const verified = await this.verifyToken(token);
@@ -162,7 +161,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 
 		const room = await this.livekitService.findRoom(roomId);
 
-		if (!room || !this.savesThroughWebsocket(room.metadata)) return null;
+		if (!room || !this.savesItsChat(room.metadata)) return null;
 
 		const participant = await this.livekitService.findParticipant(roomId, identity);
 		const participantMetadata = participant && MeetParticipantHelper.parseMeetingMetadata(participant);
@@ -201,11 +200,10 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		}
 	}
 
-	protected savesThroughWebsocket(roomMetadata: string): boolean {
+	protected savesItsChat(roomMetadata: string): boolean {
 		return (
 			MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(roomMetadata) &&
-			MeetRoomHelper.metadataSavesChat(roomMetadata) &&
-			MeetRoomHelper.metadataChatSaveTransport(roomMetadata) === MeetChatSaveTransport.WEBSOCKET
+			MeetRoomHelper.metadataSavesChat(roomMetadata)
 		);
 	}
 }

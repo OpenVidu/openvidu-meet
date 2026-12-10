@@ -226,15 +226,11 @@ export class RoomService {
 	 * participant counts down to.
 	 **/
 	async createLivekitRoom(roomId: string): Promise<Room> {
-		const existingRoom = await this.findLivekitRoomOutlivingChatSaver(roomId);
-
-		if (existingRoom && !MeetRoomHelper.isChatSaverRoomMetadata(existingRoom.metadata)) {
-			this.logger.verbose(`Room '${roomId}' already exists in LiveKit`);
-			return existingRoom;
-		}
+		const existingRoom = await this.livekitService.findRoom(roomId);
 
 		if (existingRoom) {
-			await this.livekitService.deleteRoom(roomId);
+			this.logger.verbose(`Room '${roomId}' already exists in LiveKit`);
+			return existingRoom;
 		}
 
 		const meetRoom: MeetRoom = await this.getMeetRoom(roomId);
@@ -250,30 +246,6 @@ export class RoomService {
 
 		const room = await this.livekitService.createRoom(livekitRoomOptions);
 		this.logger.verbose(`Room '${roomId}' created in LiveKit with options: ${JSON.stringify(livekitRoomOptions)}`);
-		return room;
-	}
-
-	/**
-	 * Reads the LiveKit room of a Meet room. One a chat saver's join created is no meeting: LiveKit closes
-	 * it by itself within about a second, so it is read again until it is gone. Nothing is deleted while
-	 * waiting, since requests that deleted it by name could delete the meeting's room another one just created.
-	 *
-	 * @returns The room, which still carries the chat saver's metadata when it outlived the wait
-	 */
-	protected async findLivekitRoomOutlivingChatSaver(roomId: string): Promise<Room | undefined> {
-		const { CHAT_SAVER_ROOM_CLOSE_WAIT, CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL } = INTERNAL_CONFIG;
-		const pollInterval = ms(CHAT_SAVER_ROOM_CLOSE_POLL_INTERVAL);
-		let room = await this.livekitService.findRoom(roomId);
-
-		for (
-			let waited = 0;
-			MeetRoomHelper.isChatSaverRoomMetadata(room?.metadata) && waited < ms(CHAT_SAVER_ROOM_CLOSE_WAIT);
-			waited += pollInterval
-		) {
-			await new Promise((resolve) => setTimeout(resolve, pollInterval));
-			room = await this.livekitService.findRoom(roomId);
-		}
-
 		return room;
 	}
 

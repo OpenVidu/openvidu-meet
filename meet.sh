@@ -129,7 +129,6 @@ show_help() {
   echo -e "    ${YELLOW}Usage:${NC} stack up <name> [--primary] [--testapp] [--pro] | stack run <name> -- <command> | stack env <name> | stack list | stack down <name>"
   echo "    --testapp also starts the webcomponent testapp and its webhook bridge on ports of their own, wired to the stack"
   echo "    --pro runs the PRO backend (meet-pro/backend) instead of the CE one; build it first with 'build --pro'"
-  echo "    MEET_CHAT_SAVE_TRANSPORT=websocket before 'stack up' and 'stack run' starts the backend and runs the tests with that chat save transport"
   echo
   echo -e "  ${BLUE}build${NC}"
   echo "    Build all project components (typings, frontend, backend, webcomponent)"

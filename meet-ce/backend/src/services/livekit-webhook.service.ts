@@ -21,7 +21,6 @@ import { RoomMemberRepository } from '../repositories/room-member.repository.js'
 import { RoomRepository } from '../repositories/room.repository.js';
 import { AiAssistantService } from './ai-assistant.service.js';
 import { BroadcastService } from './broadcast.service.js';
-import { ChatSaverService } from './chat-saver.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { WaitingParticipantService } from './waiting-participants/waiting-participant.service.js';
@@ -58,7 +57,6 @@ export class LivekitWebhookService {
 		@inject(MeetingDurationLimitService) protected meetingDurationLimitService: MeetingDurationLimitService,
 		@inject(WaitingParticipantService) protected waitingParticipantService: WaitingParticipantService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(ChatSaverService) protected chatSaverService: ChatSaverService,
 		@inject(WebSocketService) protected webSocketService: WebSocketService
 	) {
 		this.webhookReceiver = new WebhookReceiver(MEET_ENV.LIVEKIT_API_KEY, MEET_ENV.LIVEKIT_API_SECRET);
@@ -127,8 +125,6 @@ export class LivekitWebhookService {
 	protected async liveRoomBelongsToOpenViduMeet(roomName: string): Promise<boolean> {
 		const metadata = await this.livekitService.getRoomMetadata(roomName);
 
-		if (MeetRoomHelper.isChatSaverRoomMetadata(metadata)) return false;
-
 		if (MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(metadata)) return true;
 
 		const roomExists = await this.roomService.meetRoomExists(roomName);
@@ -192,8 +188,6 @@ export class LivekitWebhookService {
 		const { removed, meetRoom } = await this.removeSessionWithRevokedToken(room, participant);
 
 		if (removed) return;
-
-		void this.chatSaverService.ensureSaver(room.name, room.metadata);
 
 		// The room's recording may be configured to start by itself.
 		void this.recordingService.startAutoRecordingIfNeeded(room, participant, meetRoom?.config);
@@ -302,11 +296,6 @@ export class LivekitWebhookService {
 	 * @param participant - Information about the participant who left.
 	 */
 	async handleParticipantLeft(room: Room, participant: ParticipantInfo) {
-		if (MeetParticipantHelper.isChatSaver(participant)) {
-			void this.chatSaverService.ensureSaver(room.name, room.metadata);
-			return;
-		}
-
 		switch (participant.kind) {
 			case ParticipantInfo_Kind.STANDARD:
 				this.webSocketService.recheck(room.name, participant.identity);
@@ -315,18 +304,6 @@ export class LivekitWebhookService {
 			case ParticipantInfo_Kind.EGRESS:
 				await this.handleEgressParticipantLeft(room.name, participant.identity);
 				break;
-		}
-	}
-
-	/**
-	 * Handles the 'participant_connection_aborted' event, which LiveKit sends instead of 'participant_left'
-	 * when a session ends before it finished connecting, as the session of a chat saver that reconnects can.
-	 * @param room - Information about the room of the session.
-	 * @param participant - Information about the participant whose session ended.
-	 */
-	handleParticipantConnectionAborted(room: Room, participant: ParticipantInfo): void {
-		if (MeetParticipantHelper.isChatSaver(participant)) {
-			void this.chatSaverService.ensureSaver(room.name, room.metadata);
 		}
 	}
 
@@ -484,7 +461,6 @@ export class LivekitWebhookService {
 			await this.recordingService.reactivateAutoRecording(roomId, meetingId);
 
 			this.meetingDurationLimitService.cancelMeetingEndAtDurationLimit(roomId);
-			await this.chatSaverService.leave(roomId, meetingId);
 
 			this.logger.info(`Processing room_finished event for room '${roomId}'`);
 			const endedRoom = await this.roomRepository.finishMeeting(roomId);

@@ -13,7 +13,6 @@ import { DataPacket_Kind, LiveKitAPI } from 'livekit-server-sdk';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import { EgressHelper } from '../helpers/egress.helper.js';
-import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import {
 	errorEgressNotAvailable,
 	errorEgressOptionsRefused,
@@ -133,8 +132,7 @@ export class LiveKitService {
 	}
 
 	/**
-	 * Checks if a LiveKit room has at least one participant other than the chat saver, which is not
-	 * part of the meeting.
+	 * Checks if a LiveKit room has at least one participant.
 	 *
 	 * @param roomName - The name of the room to check
 	 * @returns A promise that resolves to true if the room has at least one participant,
@@ -144,7 +142,7 @@ export class LiveKitService {
 	async roomHasParticipants(roomName: string): Promise<boolean> {
 		try {
 			const participants = await this.lk.room.listParticipants(roomName);
-			return participants.some((participant) => !MeetParticipantHelper.isChatSaver(participant));
+			return participants.length > 0;
 		} catch (error) {
 			if (this.isNotFoundError(error)) {
 				return false;
@@ -153,54 +151,6 @@ export class LiveKitService {
 			this.logger.error(`Error listing participants for room '${roomName}'`, error);
 			throw errorLivekitNotAvailable();
 		}
-	}
-
-	/**
-	 * Whether a media node holds the participant's session. An update that changes nothing is routed to that node,
-	 * so it answers for a connected participant, `not_found` for one the media server does not know and
-	 * `unavailable`, after a few seconds, for one it lists after a restart and no node holds.
-	 *
-	 * @throws An internal error for any other failure
-	 */
-	async isParticipantConnected(roomName: string, participantIdentity: string): Promise<boolean> {
-		try {
-			await this.lk.room.updateParticipant(roomName, participantIdentity, {});
-			return true;
-		} catch (error) {
-			const { status, code } = this.asTwirpError(error);
-
-			if (this.isNotFoundError(error) || status === 503 || code === 'unavailable') {
-				return false;
-			}
-
-			this.logger.error(`Error checking that participant '${participantIdentity}' is connected`, error);
-			throw internalError(`checking participant '${participantIdentity}' in room '${roomName}'`);
-		}
-	}
-
-	/**
-	 * Whether the person who joined the room last, among the participants the media server lists, is connected.
-	 * After a restart the people who came back are the ones who joined last. An egress or an agent is not a person.
-	 *
-	 * @throws An internal error if the media server cannot be asked
-	 */
-	async roomHasConnectedParticipant(roomName: string): Promise<boolean> {
-		let participants: ParticipantInfo[];
-
-		try {
-			participants = await this.lk.room.listParticipants(roomName);
-		} catch (error) {
-			if (this.isNotFoundError(error)) return false;
-
-			this.logger.error(`Error listing participants for room '${roomName}'`, error);
-			throw internalError(`listing participants for room '${roomName}'`);
-		}
-
-		const [newest] = participants
-			.filter((participant) => MeetParticipantHelper.isStandardParticipant(participant))
-			.sort((a, b) => MeetParticipantHelper.extractJoinDate(b) - MeetParticipantHelper.extractJoinDate(a));
-
-		return !!newest && this.isParticipantConnected(roomName, newest.identity);
 	}
 
 	async getRoom(roomName: string): Promise<Room> {

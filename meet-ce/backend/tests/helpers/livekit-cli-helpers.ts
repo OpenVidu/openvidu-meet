@@ -5,6 +5,7 @@ import {
 	DEFAULT_PARTICIPANT_TIMEOUT_MS,
 	pollUntil,
 	waitForParticipantToConnect,
+	waitForParticipantToDisconnect,
 	waitForParticipantToUpdateMetadata
 } from './wait-helpers.js';
 
@@ -18,9 +19,15 @@ const fakeParticipantRooms = new Set<string>();
  * @param roomId The ID of the room to join
  * @param participantIdentity The identity for the fake participant
  * @param metadata The metadata claim to join with, as a room member token carries it
+ * @param options `publishDemo: false` joins without publishing the CLI's demo tracks
  */
-export const joinFakeParticipant = async (roomId: string, participantIdentity: string, metadata?: string) => {
-	await spawnFakeParticipant(roomId, participantIdentity, metadata);
+export const joinFakeParticipant = async (
+	roomId: string,
+	participantIdentity: string,
+	metadata?: string,
+	{ publishDemo = true } = {}
+) => {
+	await spawnFakeParticipant(roomId, participantIdentity, metadata, publishDemo);
 	await waitForParticipantToConnect(roomId, participantIdentity);
 
 	if (metadata) {
@@ -57,16 +64,22 @@ export const joinFakeParticipantUntilRemoved = async (
 	});
 };
 
-const spawnFakeParticipant = async (roomId: string, participantIdentity: string, metadata?: string) => {
+const spawnFakeParticipant = async (
+	roomId: string,
+	participantIdentity: string,
+	metadata?: string,
+	publishDemo = true
+) => {
 	await ensureLivekitCliInstalled();
 	const metadataArgs = metadata ? ['--metadata', metadata] : [];
+	const publishArgs = publishDemo ? ['--publish-demo'] : [];
 	const process = spawnLivekitCliProcess([
 		'room',
 		'join',
 		'--identity',
 		participantIdentity,
 		...metadataArgs,
-		'--publish-demo',
+		...publishArgs,
 		roomId
 	]);
 
@@ -74,6 +87,20 @@ const spawnFakeParticipant = async (roomId: string, participantIdentity: string,
 	fakeParticipantsProcesses.set(`${roomId}-${participantIdentity}`, process);
 	fakeParticipantRooms.add(roomId);
 	return process;
+};
+
+/**
+ * Ends the CLI process of one fake participant and waits until the media server no longer lists it, so that the
+ * same identity can join again.
+ *
+ * @param roomId The ID of the room it joined
+ * @param participantIdentity The identity it joined with
+ */
+export const leaveFakeParticipant = async (roomId: string, participantIdentity: string) => {
+	const key = `${roomId}-${participantIdentity}`;
+	fakeParticipantsProcesses.get(key)?.kill('SIGINT');
+	fakeParticipantsProcesses.delete(key);
+	await waitForParticipantToDisconnect(roomId, participantIdentity);
 };
 
 /**

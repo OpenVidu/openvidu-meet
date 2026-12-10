@@ -1,5 +1,4 @@
 import chalk from 'chalk';
-import { MeetChatSaveTransport } from '@openvidu-meet/typings';
 import dotenv from 'dotenv';
 import type { StringValue } from 'ms';
 
@@ -16,20 +15,6 @@ if (process.env.MEET_CONFIG_DIR) {
 }
 
 dotenv.config({ quiet: true, ...(envPath ? { path: envPath } : {}) });
-
-export const parseChatSaveTransport = (value?: string): MeetChatSaveTransport => {
-	const transports = Object.values(MeetChatSaveTransport) as string[];
-
-	if (value && !transports.includes(value)) {
-		console.warn(
-			`MEET_CHAT_SAVE_TRANSPORT '${value}' is not one of ${transports.join(', ')}: saving the chat through '${MeetChatSaveTransport.PARTICIPANT}'`
-		);
-	}
-
-	return value === MeetChatSaveTransport.WEBSOCKET
-		? MeetChatSaveTransport.WEBSOCKET
-		: MeetChatSaveTransport.PARTICIPANT;
-};
 
 // Extract environment variables with defaults
 export const MEET_ENV = {
@@ -116,9 +101,6 @@ export const MEET_ENV = {
 	REDIS_SENTINEL_PASSWORD: process.env.MEET_REDIS_SENTINEL_PASSWORD ?? '',
 	REDIS_SENTINEL_MASTER_NAME: process.env.MEET_REDIS_SENTINEL_MASTER_NAME ?? 'openvidu',
 
-	// Chat saving: how the meetings this replica starts save their chat
-	CHAT_SAVE_TRANSPORT: parseChatSaveTransport(process.env.MEET_CHAT_SAVE_TRANSPORT),
-
 	// Live Captions configuration
 	CAPTIONS_ENABLED: process.env.MEET_CAPTIONS_ENABLED || 'false',
 
@@ -159,7 +141,6 @@ export const logEnvVars = () => {
 	console.log('TRUST PROXY:', text(MEET_ENV.SERVER_TRUST_PROXY));
 	console.log('LOG LEVEL: ', text(MEET_ENV.LOG_LEVEL));
 	console.log('BLOB STORAGE MODE:', text(MEET_ENV.BLOB_STORAGE_MODE));
-	console.log('CHAT SAVE TRANSPORT:', text(MEET_ENV.CHAT_SAVE_TRANSPORT));
 	console.log('INITIAL ADMIN USER: ', credential('****' + MEET_ENV.INITIAL_ADMIN_USER.slice(-3)));
 	console.log('INITIAL ADMIN PASSWORD: ', credential('****' + MEET_ENV.INITIAL_ADMIN_PASSWORD.slice(-3)));
 

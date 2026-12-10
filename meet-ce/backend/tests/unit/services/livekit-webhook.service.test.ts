@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@j
 import { ParticipantInfo_Kind } from '@livekit/protocol';
 import type { MeetRecordingInfo, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
-	MEET_CHAT_SAVER_IDENTITY,
 	MEET_PERMISSION_KEYS,
 	MeetingEndAction,
 	MeetMeetingEndedReason,
@@ -16,7 +15,6 @@ import crypto from 'crypto';
 import { container, registerDependencies } from '../../../src/config/dependency-injector.config.js';
 import { MEET_ENV } from '../../../src/environment.js';
 import { RecordingHelper } from '../../../src/helpers/recording.helper.js';
-import { MeetRoomHelper } from '../../../src/helpers/room.helper.js';
 import { EGRESS_LOST_ERROR } from '../../../src/models/egress.model.js';
 import { RoomRepository } from '../../../src/repositories/room.repository.js';
 import { LivekitWebhookService } from '../../../src/services/livekit-webhook.service.js';
@@ -24,35 +22,17 @@ import { MeetingDurationLimitService } from '../../../src/services/meeting-durat
 import { RedisService } from '../../../src/services/redis.service.js';
 import { TokenService } from '../../../src/services/token.service.js';
 
-/** An ensureSaver and a leave that do nothing, for the tests that are not about the chat saver. */
-const idleChatSaver = () => ({ ensureSaver: async () => {}, leave: async () => {} });
-
 /**
  * The service under test: `dependencies` are its first constructor arguments, the ones a test does not
- * give are empty objects, the chat saver is `chatSaver` and the realtime channel is `webSocket`.
+ * give are empty objects and the realtime channel is `webSocket`.
  */
-const buildWebhookService = (
-	dependencies: unknown[],
-	chatSaver: unknown = idleChatSaver(),
-	webSocket: unknown = { recheck: () => {} }
-) =>
+const buildWebhookService = (dependencies: unknown[], webSocket: unknown = { recheck: () => {} }) =>
 	new LivekitWebhookService(
 		...([
 			...Array.from({ length: 18 }, (_, index) => dependencies[index] ?? {}),
-			chatSaver,
 			webSocket
 		] as unknown as ConstructorParameters<typeof LivekitWebhookService>)
 	);
-
-const chatSaverParticipant = (overrides: Record<string, unknown> = {}) =>
-	({
-		identity: MEET_CHAT_SAVER_IDENTITY,
-		sid: 'PA_saver',
-		kind: ParticipantInfo_Kind.AGENT,
-		permission: { hidden: true },
-		attributes: { 'openvidu.internal': 'meet' },
-		...overrides
-	}) as unknown as ParticipantInfo;
 
 class FakeRedisService {
 	store = new Map<string, string>();
@@ -901,7 +881,6 @@ describe('LivekitWebhookService participant presence and meeting state', () => {
 				{},
 				{ joined: async () => {} },
 				{},
-				idleChatSaver(),
 				{ recheck: () => {} }
 			] as unknown as ConstructorParameters<typeof LivekitWebhookService>)
 		);
@@ -1052,18 +1031,6 @@ describe('LivekitWebhookService.webhookEventBelongsToOpenViduMeet', () => {
 
 	it('rejects an event that names no room at all', async () => {
 		expect(await build({ liveMetadata: meetMetadata, existing: [''] })({ egressInfo: {} })).toBe(false);
-	});
-
-	describe('the LiveKit room a chat saver created', () => {
-		const saverMetadata = MeetRoomHelper.CHAT_SAVER_ROOM_METADATA;
-
-		it('is rejected whether the event carries its metadata or LiveKit holds it, though the Meet room exists', async () => {
-			const belongs = build({ liveMetadata: saverMetadata, existing: ['room-1'] });
-
-			expect(await belongs({ room: { name: 'room-1', metadata: saverMetadata } })).toBe(false);
-			expect(await belongs({ room: { name: 'room-1', metadata: '' } })).toBe(false);
-			expect(await belongs({ egressInfo: { roomName: 'room-1' } })).toBe(false);
-		});
 	});
 });
 
@@ -1220,11 +1187,7 @@ describe('LivekitWebhookService.getEventFromWebhook', () => {
 	});
 });
 
-/**
- * The chat saver is a participant of the LiveKit room that is not part of the meeting: its own joins and
- * departures reach no webhook and no participant event, and they are what keeps the meeting saved.
- */
-describe('LivekitWebhookService chat saver', () => {
+describe('LivekitWebhookService saving connections', () => {
 	const room = { name: 'room-1', sid: 'RM_1', metadata: '{"createdBy":"openviduMeet"}' } as Room;
 	const person = {
 		identity: 'alice',
@@ -1235,16 +1198,6 @@ describe('LivekitWebhookService chat saver', () => {
 
 	const build = () => {
 		const webSocket = { recheck: jest.fn() };
-		const chatSaver = {
-			ensureSaver: jest.fn(async (..._args: unknown[]) => {}),
-			leave: jest.fn(async (..._args: unknown[]) => {})
-		};
-		const webhooks = {
-			sendParticipantJoinedWebhook: jest.fn(),
-			sendParticipantLeftWebhook: jest.fn(),
-			sendMeetingStartedWebhook: jest.fn()
-		};
-		const released = jest.fn(async () => {});
 		const service = buildWebhookService(
 			[
 				{ startAutoRecordingIfNeeded: async () => {}, reactivateAutoRecording: async () => {} },
@@ -1252,9 +1205,13 @@ describe('LivekitWebhookService chat saver', () => {
 				{},
 				{ getMeetRoomName: async () => 'Room 1', getMeetRoom: async () => ({ status: MeetRoomStatus.OPEN }) },
 				{ activateMeeting: async () => ({ roomId: 'room-1', config: {} }) },
-				webhooks,
+				{
+					sendParticipantJoinedWebhook: jest.fn(),
+					sendParticipantLeftWebhook: jest.fn(),
+					sendMeetingStartedWebhook: jest.fn()
+				},
 				{},
-				{ releaseParticipantName: released },
+				{ releaseParticipantName: jest.fn(async () => {}) },
 				{},
 				{},
 				{},
@@ -1265,92 +1222,10 @@ describe('LivekitWebhookService chat saver', () => {
 				new FakeMeetingDurationLimitService(),
 				{ joined: async () => {} }
 			],
-			chatSaver,
 			webSocket
 		);
-		return { service, chatSaver, webhooks, released, webSocket };
+		return { service, webSocket };
 	};
-
-	it('is told to check the meeting when a participant joins, and not when the room starts, since nobody is connected yet', async () => {
-		const { service, chatSaver } = build();
-
-		await service.handleRoomStarted(room);
-		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
-
-		await service.handleParticipantJoined(room, person);
-		expect(chatSaver.ensureSaver.mock.calls).toEqual([['room-1', room.metadata]]);
-	});
-
-	it('is not waited for, since the webhook lock lasts 5 seconds and the check of a saver can take 3', async () => {
-		const { service, chatSaver } = build();
-		chatSaver.ensureSaver.mockReturnValue(new Promise(() => {}));
-
-		await service.handleParticipantJoined(room, person);
-		await service.handleParticipantLeft(room, chatSaverParticipant());
-		await service.handleParticipantConnectionAborted(room, chatSaverParticipant());
-	});
-
-	it('is not announced as a participant when it joins', async () => {
-		const { service, chatSaver, webhooks } = build();
-
-		await service.handleParticipantJoined(room, chatSaverParticipant());
-
-		expect(webhooks.sendParticipantJoinedWebhook).not.toHaveBeenCalled();
-		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
-	});
-
-	it('is told to check the meeting when it leaves, sending no participantLeft webhook', async () => {
-		const { service, chatSaver, webhooks, released } = build();
-
-		await service.handleParticipantLeft(room, chatSaverParticipant());
-
-		expect(chatSaver.ensureSaver).toHaveBeenCalledWith('room-1', room.metadata);
-		expect(webhooks.sendParticipantLeftWebhook).not.toHaveBeenCalled();
-		expect(released).not.toHaveBeenCalled();
-	});
-
-	it('is told to check the meeting when its session is aborted, as one that reconnects can be', async () => {
-		const { service, chatSaver, webhooks } = build();
-
-		await service.handleParticipantConnectionAborted(room, chatSaverParticipant());
-
-		expect(chatSaver.ensureSaver).toHaveBeenCalledWith('room-1', room.metadata);
-		expect(webhooks.sendParticipantLeftWebhook).not.toHaveBeenCalled();
-	});
-
-	it('ignores the aborted session of a participant that is not the chat saver', async () => {
-		const { service, chatSaver } = build();
-
-		await service.handleParticipantConnectionAborted(room, chatSaverParticipant({ identity: 'alice' }));
-
-		expect(chatSaver.ensureSaver).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		['a different identity', { identity: 'alice' }],
-		['a different kind', { kind: ParticipantInfo_Kind.INGRESS }],
-		['no hidden grant', { permission: { hidden: false } }],
-		['another internal service', { attributes: { 'openvidu.internal': 'other' } }]
-	])('does not take a participant with %s for the chat saver', async (_, overrides) => {
-		const { service, chatSaver } = build();
-
-		await service.handleParticipantJoined(
-			room,
-			chatSaverParticipant({ ...overrides, kind: ParticipantInfo_Kind.STANDARD })
-		);
-		expect(chatSaver.ensureSaver).toHaveBeenCalledTimes(1);
-
-		await service.handleParticipantLeft(room, chatSaverParticipant(overrides));
-		expect(chatSaver.ensureSaver).toHaveBeenCalledTimes(1);
-	});
-
-	it('leaves the meeting that finished', async () => {
-		const { service, chatSaver } = build();
-
-		await service.handleRoomFinished(room);
-
-		expect(chatSaver.leave).toHaveBeenCalledWith('room-1', 'RM_1');
-	});
 
 	it('has the saving connections of a participant who left checked again, and of no one else', async () => {
 		const { service, webSocket } = build();

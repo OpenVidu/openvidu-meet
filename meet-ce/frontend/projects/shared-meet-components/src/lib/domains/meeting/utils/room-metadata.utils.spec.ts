@@ -1,8 +1,7 @@
-import { MeetChatHistory, MeetChatSaveTransport } from '@openvidu-meet/typings';
+import { MeetChatHistory } from '@openvidu-meet/typings';
 import {
 	hasReachedMeetingEnd,
 	parseMeetingChatHistory,
-	parseMeetingChatSaveTransport,
 	parseMeetingEndDate,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
@@ -140,36 +139,5 @@ describe('parseMeetingChatHistory', () => {
 		);
 		expect(parseMeetingChatHistory(undefined)).toBe(MeetChatHistory.CURRENT_MEETING);
 		expect(parseMeetingChatHistory('not json at all')).toBe(MeetChatHistory.CURRENT_MEETING);
-	});
-});
-
-describe('parseMeetingChatSaveTransport', () => {
-	it('reads websocket off the key the backend writes for that transport', () => {
-		const metadata = JSON.stringify({
-			createdBy: 'openvidu-meet',
-			chatSaveTransport: 'websocket',
-			roomOptions: {}
-		});
-
-		expect(parseMeetingChatSaveTransport(metadata)).toBe(MeetChatSaveTransport.WEBSOCKET);
-	});
-
-	it('reads participant when the key is absent, as in every meeting that started before the transport existed', () => {
-		expect(parseMeetingChatSaveTransport('{"createdBy":"openvidu-meet","roomOptions":{}}')).toBe(
-			MeetChatSaveTransport.PARTICIPANT
-		);
-	});
-
-	it('reads participant for any other value and for metadata that is missing or malformed', () => {
-		expect(parseMeetingChatSaveTransport('{"chatSaveTransport":"participant"}')).toBe(
-			MeetChatSaveTransport.PARTICIPANT
-		);
-		expect(parseMeetingChatSaveTransport('{"chatSaveTransport":"carrier-pigeon"}')).toBe(
-			MeetChatSaveTransport.PARTICIPANT
-		);
-		expect(parseMeetingChatSaveTransport(undefined)).toBe(MeetChatSaveTransport.PARTICIPANT);
-		expect(parseMeetingChatSaveTransport('')).toBe(MeetChatSaveTransport.PARTICIPANT);
-		expect(parseMeetingChatSaveTransport('not json at all')).toBe(MeetChatSaveTransport.PARTICIPANT);
-		expect(parseMeetingChatSaveTransport('null')).toBe(MeetChatSaveTransport.PARTICIPANT);
 	});
 });

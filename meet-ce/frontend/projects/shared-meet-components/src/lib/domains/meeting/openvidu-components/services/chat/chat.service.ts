@@ -2,14 +2,12 @@ import { computed, effect, inject, Service, signal, untracked } from '@angular/c
 import { Subject } from 'rxjs';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
-	MEET_CHAT_SAVER_IDENTITY,
 	MeetChatHistory,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
 	MeetChatSaveConfirmation,
 	MeetChatSaveMessageType,
 	MeetChatSaveRequest,
-	MeetChatSaveTransport,
 	MeetChatStreamAttribute,
 	MeetParticipantType
 } from '@openvidu-meet/typings';
@@ -18,7 +16,6 @@ import { DataTopic } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
 import {
 	parseMeetingChatHistory,
-	parseMeetingChatSaveTransport,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
 } from '../../../utils/room-metadata.utils';
@@ -135,20 +132,11 @@ export class ChatService {
 	readonly showsHistory = computed(
 		() => this.savesChat() && parseMeetingChatHistory(this.metadata()) !== MeetChatHistory.NONE
 	);
-	/** Whether the meeting's messages reach the server over the saving connection, fixed for the meeting like {@link savesChat}. */
-	private readonly savesOverWebSocket = computed(
-		() => parseMeetingChatSaveTransport(this.metadata()) === MeetChatSaveTransport.WEBSOCKET
-	);
 	/** Whether the participant sent a message since they joined or were given `chatWrite`. */
 	private readonly hasSent = signal(false);
 	/** Whether the participant's connection to have their messages saved should be open. */
 	private readonly savesOverConnection = computed(
-		() =>
-			this.savesChat() &&
-			this.savesOverWebSocket() &&
-			this.canSend() &&
-			this.hasSent() &&
-			this.meetingLiveKit.isConnected()
+		() => this.savesChat() && this.canSend() && this.hasSent() && this.meetingLiveKit.isConnected()
 	);
 	/** When the meeting started, in server time. */
 	readonly meetingStartDate = computed(() => parseMeetingStartDate(this.metadata()));
@@ -239,13 +227,13 @@ export class ChatService {
 
 			if (this.unconfirmed.length === 0) this.saveSocket.answered();
 
-			void this.sendOldest();
+			this.sendOldest();
 		});
 		this.saveSocket
 			.messages$<MeetChatSaveConfirmation>(MeetChatSaveMessageType.SAVED)
 			.subscribe(({ messageId }) => {
 				this.saveSocket.answered();
-				this.confirmSaved(messageId);
+				this.release(messageId);
 			});
 	}
 
@@ -333,11 +321,6 @@ export class ChatService {
 				throw error;
 			}
 		}
-	}
-
-	/** The server stored the message: its sender stops sending it again, and the next one goes. */
-	confirmSaved(messageId: string): void {
-		this.release(messageId);
 	}
 
 	/**
@@ -511,13 +494,9 @@ export class ChatService {
 			.filter((participant) => participant.canReadChat)
 			.map((participant) => participant.identity);
 
-		if (this.savesOverWebSocket()) {
-			await this.sendStream({ messageId, text }, readers);
+		await this.sendStream({ messageId, text }, readers);
 
-			if (sendToSaver) this.sendCopy({ messageId, text });
-		} else {
-			await this.sendStream({ messageId, text }, sendToSaver ? [...readers, MEET_CHAT_SAVER_IDENTITY] : readers);
-		}
+		if (sendToSaver) this.sendCopy({ messageId, text });
 	}
 
 	private async sendStream({ messageId, text }: UnconfirmedMessage, destinationIdentities: string[]) {
@@ -549,7 +528,7 @@ export class ChatService {
 		this.unconfirmed.splice(index, 1);
 		this.armResend();
 
-		if (index === 0) void this.sendOldest();
+		if (index === 0) this.sendOldest();
 	}
 
 	private armResend() {
@@ -560,29 +539,20 @@ export class ChatService {
 
 	/** An open saving connection that did not confirm in time is taken for lost and opens again, which sends the oldest. */
 	private resendOldest() {
-		if (this.savesOverWebSocket() && this.saveSocket.isConnected()) {
+		if (this.saveSocket.isConnected()) {
 			this.saveSocket.reopen();
 		} else {
-			void this.sendOldest();
+			this.sendOldest();
 		}
 	}
 
 	/** Sends the oldest unconfirmed message to the server only: the others already have it. */
-	private async sendOldest() {
+	private sendOldest() {
 		const oldest = this.unconfirmed[0];
 
 		if (!oldest) return;
 
-		try {
-			if (this.savesOverWebSocket()) {
-				this.sendCopy(oldest);
-			} else {
-				await this.sendStream(oldest, [MEET_CHAT_SAVER_IDENTITY]);
-			}
-		} catch (error) {
-			this.log.w('Could not send a chat message to be saved:', error);
-		}
-
+		this.sendCopy(oldest);
 		this.armResend();
 	}
 

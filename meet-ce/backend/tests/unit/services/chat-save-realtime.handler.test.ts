@@ -32,7 +32,6 @@ const livekitRoom = (overrides: Record<string, unknown> = {}) => ({
 	metadata: JSON.stringify({
 		createdBy: MEET_ENV.NAME_ID,
 		startDate: 5000,
-		chatSaveTransport: 'websocket',
 		roomOptions: { config: { chat: { enabled: true, persist: true }, e2ee: { enabled: false } } }
 	}),
 	...overrides
@@ -120,7 +119,6 @@ describe('ChatSaveRealtimeHandler', () => {
 				livekitRoom({
 					metadata: JSON.stringify({
 						createdBy: MEET_ENV.NAME_ID,
-						chatSaveTransport: 'websocket',
 						roomOptions: { config: { chat: { enabled: true, persist: true } } }
 					})
 				})
@@ -163,7 +161,6 @@ describe('ChatSaveRealtimeHandler', () => {
 						livekitRoom({
 							metadata: JSON.stringify({
 								createdBy: MEET_ENV.NAME_ID,
-								chatSaveTransport: 'websocket',
 								roomOptions: { config: { chat: { enabled: true, persist: false } } }
 							})
 						})
@@ -176,22 +173,9 @@ describe('ChatSaveRealtimeHandler', () => {
 						livekitRoom({
 							metadata: JSON.stringify({
 								createdBy: MEET_ENV.NAME_ID,
-								chatSaveTransport: 'websocket',
 								roomOptions: {
 									config: { chat: { enabled: true, persist: true }, e2ee: { enabled: true } }
 								}
-							})
-						})
-					)
-			],
-			[
-				'the meeting saves through the participant',
-				() =>
-					livekitService.findRoom.mockResolvedValue(
-						livekitRoom({
-							metadata: JSON.stringify({
-								createdBy: MEET_ENV.NAME_ID,
-								roomOptions: { config: { chat: { enabled: true, persist: true } } }
 							})
 						})
 					)

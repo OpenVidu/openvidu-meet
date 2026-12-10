@@ -30,10 +30,7 @@ paths:
   since the last green nightly, so a backend change that breaks an e2e suite shows up there. On a pull request or a push, recordings run on S3 only, unless the change
   touches `meet-ce/backend/src/services/storage/` or the pull request carries the `ci:storage` label
   (read when a run starts, so add it before pushing): GCS and ABS share one bucket each, which every
-  recordings job empties first. The nightly and dispatched runs use S3, GCS and ABS. The job
-  `Chat saved over WebSocket` runs `chat.test.ts` once more, on a server started with
-  `MEET_CHAT_SAVE_TRANSPORT=websocket`, when `frontend-e2e` is selected and the change touches the saved chat or
-  the WebSocket channel (the `chat-websocket-e2e` output of `changed-suites.mjs`). Dependabot groups all
+  recordings job empties first. The nightly and dispatched runs use S3, GCS and ABS. Dependabot groups all
   action bumps in one PR.
 - CI always runs the whole suites it selects. `./meet.sh affected` (`scripts/dev/affected-tests.mjs`)
   narrows the same selection to the tests worth running locally, from the map of areas in

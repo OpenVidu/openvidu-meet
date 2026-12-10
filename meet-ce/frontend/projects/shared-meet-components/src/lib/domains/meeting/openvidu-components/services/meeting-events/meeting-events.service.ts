@@ -2,7 +2,6 @@ import { inject, Service, signal } from '@angular/core';
 import {
 	MeetBroadcastUpdatedPayload,
 	MeetChatMessage,
-	MeetChatMessageSavedPayload,
 	MeetRecordingStatus,
 	MeetRecordingUpdatedPayload,
 	MeetSignalPayload,
@@ -373,8 +372,6 @@ export class MeetingEventsService {
 			this.handleRecordingUpdated(event as MeetRecordingUpdatedPayload);
 		} else if (topic === MeetSignalType.MEET_BROADCAST_UPDATED) {
 			this.broadcastState.setBroadcast((event as MeetBroadcastUpdatedPayload).broadcast);
-		} else if (topic === MeetSignalType.MEET_CHAT_MESSAGE_SAVED) {
-			this.chatService.confirmSaved((event as MeetChatMessageSavedPayload).messageId);
 		} else if (topic === MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE) {
 			this.chatService.addSystemMessage(event as MeetChatMessage);
 		}

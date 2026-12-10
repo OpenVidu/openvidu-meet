@@ -1,4 +1,4 @@
-import { MeetChatHistory, MeetChatSaveTransport, type MeetRoomConfig } from '@openvidu-meet/typings';
+import { MeetChatHistory, type MeetRoomConfig } from '@openvidu-meet/typings';
 import { safeJsonParse } from '../openvidu-components/utils/utils';
 
 const MEETING_END_TOLERANCE_MS = 2_000;
@@ -71,17 +71,3 @@ export const parseMeetingSavesChat = (metadata?: string): boolean => {
  */
 export const parseMeetingChatHistory = (metadata?: string): MeetChatHistory =>
 	parseRoomConfig(metadata)?.chat?.history ?? MeetChatHistory.CURRENT_MEETING;
-
-/**
- * Which transport the meeting saves its chat through, by the `chatSaveTransport` key the backend writes in
- * the LiveKit room metadata only for `websocket`.
- *
- * @param metadata - The raw LiveKit room metadata.
- * @returns `websocket` when the metadata says so, `participant` otherwise (a meeting that started before the
- * transport existed, and metadata that is missing or malformed).
- */
-export const parseMeetingChatSaveTransport = (metadata?: string): MeetChatSaveTransport =>
-	(metadata ? safeJsonParse<{ chatSaveTransport?: unknown }>(metadata)?.chatSaveTransport : undefined) ===
-	MeetChatSaveTransport.WEBSOCKET
-		? MeetChatSaveTransport.WEBSOCKET
-		: MeetChatSaveTransport.PARTICIPANT;
