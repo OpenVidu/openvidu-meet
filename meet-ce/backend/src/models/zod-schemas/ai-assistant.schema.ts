@@ -27,7 +27,7 @@ export const CreateAssistantReqSchema = z.object({
 			return unique;
 		})
 		.refine((caps) => caps.length > 0, {
-			message: 'At least one valid capability is required'
+			error: 'At least one valid capability is required'
 		})
 });
 

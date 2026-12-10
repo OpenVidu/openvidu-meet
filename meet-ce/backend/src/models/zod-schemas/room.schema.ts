@@ -306,7 +306,7 @@ export const RoomOptionsSchema: z.ZodType<MeetRoomOptions> = z.object({
 				return !policy || policy.withMeeting !== MeetRoomDeletionPolicyWithMeeting.FAIL;
 			},
 			{
-				message: 'FAIL policy is not allowed for withMeeting auto-deletion policy',
+				error: 'FAIL policy is not allowed for withMeeting auto-deletion policy',
 				path: ['withMeeting']
 			}
 		)
@@ -315,7 +315,7 @@ export const RoomOptionsSchema: z.ZodType<MeetRoomOptions> = z.object({
 				return !policy || policy.withRecordings !== MeetRoomDeletionPolicyWithRecordings.FAIL;
 			},
 			{
-				message: 'FAIL policy is not allowed for withRecordings auto-deletion policy',
+				error: 'FAIL policy is not allowed for withRecordings auto-deletion policy',
 				path: ['withRecordings']
 			}
 		),
@@ -549,9 +549,9 @@ export const BulkDeleteRoomsReqSchema = z.object({
 		},
 		z
 			.array(z.string())
-			.min(1, { message: 'At least one valid roomId is required after sanitization' })
+			.min(1, { error: 'At least one valid roomId is required after sanitization' })
 			.max(INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS, {
-				message: `roomIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
+				error: `roomIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
 			})
 	),
 	fields: fieldsSchema,
