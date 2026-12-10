@@ -75,7 +75,7 @@ export const StartBroadcastReqSchema: z.ZodType<MeetBroadcastStartOptions & { ro
 		destinations: z.array(BroadcastStartDestinationSchema).optional()
 	})
 	.refine(({ destinationIds, destinations }) => destinationIds?.length !== 0 || Boolean(destinations?.length), {
-		message: 'At least one destination is required: destinationIds is empty and no destinations are given',
+		error: 'At least one destination is required: destinationIds is empty and no destinations are given',
 		path: ['destinationIds']
 	});
 
@@ -94,9 +94,9 @@ export const BulkStopBroadcastsReqSchema = z.object({
 				: [],
 		z
 			.array(broadcastIdSchema)
-			.min(1, { message: 'At least one broadcastId is required' })
+			.min(1, { error: 'At least one broadcastId is required' })
 			.max(INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS, {
-				message: `broadcastIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
+				error: `broadcastIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
 			})
 	)
 });

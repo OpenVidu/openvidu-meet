@@ -38,7 +38,7 @@ const statusListSchema = z.string().transform((value, ctx) => {
 export const nonEmptySanitizedRecordingId = (fieldName: string) =>
 	z
 		.string()
-		.min(1, { message: `${fieldName} is required and cannot be empty` })
+		.min(1, { error: `${fieldName} is required and cannot be empty` })
 		.transform((val) => {
 			const sanitizedValue = val.trim();
 
@@ -61,7 +61,7 @@ export const nonEmptySanitizedRecordingId = (fieldName: string) =>
 			return `${data}--${parts[1]}--${parts[2]}`;
 		})
 		.refine((data) => data !== '', {
-			message: `${fieldName} cannot be empty after sanitization`
+			error: `${fieldName} cannot be empty after sanitization`
 		})
 		.refine(
 			(data) => {
@@ -78,7 +78,7 @@ export const nonEmptySanitizedRecordingId = (fieldName: string) =>
 				return true;
 			},
 			{
-				message: `${fieldName} does not follow the expected format`
+				error: `${fieldName} does not follow the expected format`
 			}
 		);
 
@@ -141,9 +141,9 @@ export const BulkDeleteRecordingsReqSchema = z.object({
 		},
 		z
 			.array(nonEmptySanitizedRecordingId('recordingId'))
-			.min(1, { message: 'At least one recordingId is required' })
+			.min(1, { error: 'At least one recordingId is required' })
 			.max(INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS, {
-				message: `recordingIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
+				error: `recordingIds cannot exceed ${INTERNAL_CONFIG.BULK_DELETE_MAX_ITEMS} items`
 			})
 	)
 });
@@ -183,7 +183,7 @@ export const GetRecordingMediaReqSchema = z.object({
 			range: z
 				.string()
 				.regex(/^bytes=\d+-\d*$/, {
-					message: 'Invalid range header format. Expected: bytes=start-end'
+					error: 'Invalid range header format. Expected: bytes=start-end'
 				})
 				.optional()
 		})

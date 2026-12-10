@@ -59,7 +59,7 @@ export const BulkDeleteUsersReqSchema = z.object({
 			return [];
 		},
 		z.array(z.string()).min(1, {
-			message: 'At least one userId is required'
+			error: 'At least one userId is required'
 		})
 	)
 });

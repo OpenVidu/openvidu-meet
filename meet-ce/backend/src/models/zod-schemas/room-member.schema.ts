@@ -152,7 +152,7 @@ export const RoomMemberOptionsSchema: z.ZodType<MeetRoomMemberOptions> = z
 			return (data.userId && !data.name) || (!data.userId && data.name);
 		},
 		{
-			message: 'Either userId or name must be provided, but not both',
+			error: 'Either userId or name must be provided, but not both',
 			path: ['userId']
 		}
 	);
@@ -264,7 +264,7 @@ export const BulkDeleteRoomMembersReqSchema = z.object({
 			return [];
 		},
 		z.array(z.string()).min(1, {
-			message: 'At least one memberId is required'
+			error: 'At least one memberId is required'
 		})
 	)
 });
@@ -295,7 +295,7 @@ export const RoomMemberTokenOptionsSchema: z.ZodType<MeetRoomMemberTokenOptions>
 		waitingTicket: WaitingTicketSchema.optional()
 	})
 	.refine((options) => !options.waitingTicket || options.joinMeeting, {
-		message: 'waitingTicket is only accepted with joinMeeting true',
+		error: 'waitingTicket is only accepted with joinMeeting true',
 		path: ['waitingTicket']
 	});
 
