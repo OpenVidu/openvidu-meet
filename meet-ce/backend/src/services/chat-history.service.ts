@@ -76,7 +76,7 @@ export class ChatHistoryService {
 			...new Set(
 				messages
 					.filter(({ participant }) => this.mayBeFormerMember(participant.type))
-					.map(({ participant }) => participant.identity!)
+					.map(({ participant }) => participant.participantIdentity!)
 			)
 		];
 
@@ -92,15 +92,15 @@ export class ChatHistoryService {
 		const memberIds = new Set(members.map(({ memberId }) => memberId));
 		const userRoles = new Map(users.map(({ userId, role }) => [userId, role]));
 
-		const hasAccess = ({ type, identity }: MeetChatMessage['participant']): boolean => {
-			if (memberIds.has(identity!)) return true;
+		const hasAccess = ({ type, participantIdentity }: MeetChatMessage['participant']): boolean => {
+			if (memberIds.has(participantIdentity!)) return true;
 
 			if (type !== MeetParticipantType.USER) return false;
 
-			const role = userRoles.get(identity!);
+			const role = userRoles.get(participantIdentity!);
 			return (
 				role !== undefined &&
-				(room.access.user.enabled || identity === room.owner || role === MeetUserRole.ADMIN)
+				(room.access.user.enabled || participantIdentity === room.owner || role === MeetUserRole.ADMIN)
 			);
 		};
 

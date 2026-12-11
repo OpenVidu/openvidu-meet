@@ -41,7 +41,7 @@ export class ChatReactionStoreService {
 	 */
 	async apply(
 		{ roomId }: ChatMeeting,
-		{ identity, name }: MeetChatMessageParticipant,
+		{ participantIdentity, participantName }: MeetChatMessageParticipant,
 		{ messageId, sender, reaction, remove }: ChatReactionRequest
 	): Promise<ChatReactionOutcome> {
 		if (typeof messageId !== 'string' || typeof sender !== 'string' || !REACTIONS.includes(reaction)) {
@@ -53,7 +53,11 @@ export class ChatReactionStoreService {
 		try {
 			const message = await this.chatMessageRepository.updateReaction(
 				key,
-				{ reaction: reaction as MeetReaction, identity: identity!, ...(name && { name }) },
+				{
+					reaction: reaction as MeetReaction,
+					participantIdentity: participantIdentity!,
+					...(participantName && { participantName })
+				},
 				remove === true
 			);
 
@@ -65,7 +69,7 @@ export class ChatReactionStoreService {
 			return (await this.chatMessageRepository.messageExists(key)) ? 'confirmed' : 'missing';
 		} catch (error) {
 			this.logger.error(
-				`Error storing a reaction of '${identity}' to chat message '${messageId}' of room '${roomId}':`,
+				`Error storing a reaction of '${participantIdentity}' to chat message '${messageId}' of room '${roomId}':`,
 				error
 			);
 			return 'failed';

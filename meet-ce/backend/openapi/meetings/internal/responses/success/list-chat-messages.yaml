@@ -28,17 +28,17 @@ content:
                   reactions:
                       - reaction: thumbs_up
                         participants:
-                            - identity: 'alice_smith'
-                              name: 'Alice Smith'
-                            - identity: 'diego_ruiz'
-                              name: 'Diego Ruiz'
+                            - participantIdentity: 'alice_smith'
+                              participantName: 'Alice Smith'
+                            - participantIdentity: 'diego_ruiz'
+                              participantName: 'Diego Ruiz'
                       - reaction: red_heart
                         participants:
-                            - identity: 'alice_smith'
-                              name: 'Alice Smith'
+                            - participantIdentity: 'alice_smith'
+                              participantName: 'Alice Smith'
                   participant:
-                      identity: 'ben_smith'
-                      name: 'Ben Smith'
+                      participantIdentity: 'ben_smith'
+                      participantName: 'Ben Smith'
                       type: identified_guest
                 - messageId: 'e0c8d7a1-3b2f-4a6e-8c15-9d4f2b7a6e30'
                   roomId: 'room-123'
@@ -48,8 +48,8 @@ content:
                   meetingStartDate: 1619999000000
                   text: 'Hello everyone'
                   participant:
-                      identity: 'alice_smith'
-                      name: 'Alice Smith'
+                      participantIdentity: 'alice_smith'
+                      participantName: 'Alice Smith'
                       type: user
                 - messageId: '5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
                   roomId: 'room-123'
@@ -59,8 +59,8 @@ content:
                   meetingStartDate: 1619989000000
                   text: 'See you next week'
                   participant:
-                      identity: 'diego_ruiz'
-                      name: 'Diego Ruiz'
+                      participantIdentity: 'diego_ruiz'
+                      participantName: 'Diego Ruiz'
                       type: identified_guest
                       formerMember: true
             pagination:

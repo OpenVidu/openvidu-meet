@@ -74,7 +74,9 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	 */
 	async resolve(token: string): Promise<WebSocketResolution<ChatSaveContext> | null> {
 		const context = await this.check(token);
-		return context && { roomId: context.meeting.roomId, address: context.participant.identity!, context };
+		return (
+			context && { roomId: context.meeting.roomId, address: context.participant.participantIdentity!, context }
+		);
 	}
 
 	onOpen(connection: ChatSaveConnection): void {
@@ -86,11 +88,11 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	}
 
 	async onMessage(connection: ChatSaveConnection, type: string, data: unknown): Promise<void> {
-		if (!this.chatSaveLimiter.take(connection.roomId, connection.context.participant.identity!)) {
+		if (!this.chatSaveLimiter.take(connection.roomId, connection.context.participant.participantIdentity!)) {
 			if (!this.limited.has(connection)) {
 				this.limited.add(connection);
 				this.logger.warn(
-					`The saving connection of '${connection.context.participant.identity}' in room '${connection.roomId}' exceeds the chat saving limit. Its messages over it are not saved`
+					`The saving connection of '${connection.context.participant.participantIdentity}' in room '${connection.roomId}' exceeds the chat saving limit. Its messages over it are not saved`
 				);
 			}
 
@@ -217,8 +219,8 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 					Number(room.creationTime) * 1000
 			},
 			participant: {
-				identity,
-				...(participant.name && { name: participant.name }),
+				participantIdentity: identity,
+				...(participant.name && { participantName: participant.name }),
 				type: participantTypeOf(participantMetadata)
 			},
 			nextCheckAt: this.nextCheckAt()

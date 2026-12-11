@@ -112,7 +112,11 @@ describe('ChatSaveRealtimeHandler', () => {
 				context: {
 					token: 'token',
 					meeting: { roomId: ROOM_ID, meetingId: 'RM_1', meetingStartDate: 5000 },
-					participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER },
+					participant: {
+						participantIdentity: 'alice',
+						participantName: 'Alice',
+						type: MeetParticipantType.USER
+					},
 					nextCheckAt: expect.any(Number)
 				}
 			});
@@ -244,7 +248,7 @@ describe('ChatSaveRealtimeHandler', () => {
 
 			expect(chatMessageStore.store).toHaveBeenCalledWith(
 				{ roomId: ROOM_ID, meetingId: 'RM_1', meetingStartDate: 5000 },
-				{ identity: 'alice', name: 'Alice', type: MeetParticipantType.USER },
+				{ participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER },
 				{ messageId: MESSAGE_ID, text: 'hello' }
 			);
 			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { messageId: MESSAGE_ID } }]);

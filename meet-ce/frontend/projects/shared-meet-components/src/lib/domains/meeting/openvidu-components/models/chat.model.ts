@@ -74,7 +74,10 @@ export function withReaction(
 	remove: boolean
 ): readonly MeetChatMessageReaction[] {
 	const current = reactions.find((entry) => entry.reaction === reaction);
-	const has = current?.participants.some(({ identity }) => identity === participant.identity) ?? false;
+	const has =
+		current?.participants.some(
+			({ participantIdentity }) => participantIdentity === participant.participantIdentity
+		) ?? false;
 
 	if (has === !remove) return reactions;
 
@@ -86,7 +89,9 @@ export function withReaction(
 			: [...reactions, { reaction, participants: [participant] }];
 	}
 
-	const participants = current!.participants.filter(({ identity }) => identity !== participant.identity);
+	const participants = current!.participants.filter(
+		({ participantIdentity }) => participantIdentity !== participant.participantIdentity
+	);
 
 	return participants.length > 0
 		? reactions.map((entry) => (entry === current ? { ...entry, participants } : entry))

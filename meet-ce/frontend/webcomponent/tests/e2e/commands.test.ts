@@ -682,7 +682,9 @@ for (const integration of INTEGRATIONS) {
 				await expect(line.locator('.chat-message')).toHaveText('hello');
 				const received = chatMessageReceivedLocator(page, 'hello');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await received.textContent()) ?? '{}').participant.identity).toBe(hostIdentity);
+				expect(JSON.parse((await received.textContent()) ?? '{}').participant.participantIdentity).toBe(
+					hostIdentity
+				);
 
 				await reader.context.close();
 			});

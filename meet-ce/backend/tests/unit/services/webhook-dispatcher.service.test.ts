@@ -77,7 +77,9 @@ describe('WebhookDispatcherService.sendChatMessageReceivedWebhooks', () => {
 });
 
 describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () => {
-	const reactions = [{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }];
+	const reactions = [
+		{ reaction: MeetReaction.RED_HEART, participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
+	];
 
 	it('sends the whole state of the reactions of the message, with the meeting it was sent in', () => {
 		const service = buildService();

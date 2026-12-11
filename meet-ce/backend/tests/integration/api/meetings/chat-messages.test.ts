@@ -55,7 +55,7 @@ import { waitForMeetingToEnd, waitForMeetingToStart, waitForRoomToDelete } from 
 import { RoomData } from '../../../interfaces/scenarios.js';
 
 const savingChat = { chat: { enabled: true, persist: true } };
-const alice = { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER };
+const alice = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
 
 describe('Meetings API Tests', () => {
 	let chatMessageRepository: ChatMessageRepository;
@@ -211,7 +211,7 @@ describe('Meetings API Tests', () => {
 				const react = (target: ChatMessageToSave, reaction: MeetReaction, identity: string, remove = false) =>
 					chatMessageRepository.updateReaction(
 						{ roomId, sender: 'alice', messageId: target.messageId },
-						{ reaction, identity, name: identity.toUpperCase() },
+						{ reaction, participantIdentity: identity, participantName: identity.toUpperCase() },
 						remove
 					);
 				await react(reacted, MeetReaction.THUMBS_UP, 'bob');
@@ -229,11 +229,14 @@ describe('Meetings API Tests', () => {
 					{
 						reaction: 'thumbs_up',
 						participants: [
-							{ identity: 'bob', name: 'BOB' },
-							{ identity: 'dave', name: 'DAVE' }
+							{ participantIdentity: 'bob', participantName: 'BOB' },
+							{ participantIdentity: 'dave', participantName: 'DAVE' }
 						]
 					},
-					{ reaction: 'red_heart', participants: [{ identity: 'carol', name: 'CAROL' }] }
+					{
+						reaction: 'red_heart',
+						participants: [{ participantIdentity: 'carol', participantName: 'CAROL' }]
+					}
 				]);
 				expect(byText.reacted).not.toHaveProperty('reactionEntries');
 				expect(byText.removed).not.toHaveProperty('reactions');
@@ -364,8 +367,8 @@ describe('Meetings API Tests', () => {
 						});
 						expect(guest.status).toBe(201);
 						const diego = {
-							identity: guest.body.memberId,
-							name: 'diego',
+							participantIdentity: guest.body.memberId,
+							participantName: 'diego',
 							type: MeetParticipantType.IDENTIFIED_GUEST
 						};
 						const reader = await joinMeeting(roomData, 'Reader');
@@ -401,8 +404,8 @@ describe('Meetings API Tests', () => {
 					const reader = await joinMeeting(roomData, 'Reader');
 					await chatMessageRepository.save(
 						message(roomId, 'RM_earlier_meeting', 'see you', {
-							identity: evaId,
-							name: 'Eva',
+							participantIdentity: evaId,
+							participantName: 'Eva',
 							type: MeetParticipantType.USER
 						})
 					);
@@ -420,8 +423,8 @@ describe('Meetings API Tests', () => {
 					const reader = await joinMeeting(roomData, 'Reader');
 					await chatMessageRepository.save(
 						message(roomId, 'RM_earlier_meeting', 'welcome', {
-							identity: owner.userId,
-							name: owner.name,
+							participantIdentity: owner.userId,
+							participantName: owner.name,
 							type: MeetParticipantType.USER
 						})
 					);
@@ -443,8 +446,8 @@ describe('Meetings API Tests', () => {
 					const reader = await joinMeeting(roomData, 'Reader');
 					await chatMessageRepository.save(
 						message(roomId, 'RM_earlier_meeting', 'hello', {
-							identity: inesId,
-							name: 'Ines',
+							participantIdentity: inesId,
+							participantName: 'Ines',
 							type: MeetParticipantType.USER
 						})
 					);
@@ -463,8 +466,8 @@ describe('Meetings API Tests', () => {
 					const reader = await joinMeeting(roomData, 'Reader');
 					await chatMessageRepository.save(
 						message(roomData.room.roomId, 'RM_earlier_meeting', 'hi', {
-							identity: 'dave-1',
-							name: 'dave',
+							participantIdentity: 'dave-1',
+							participantName: 'dave',
 							type: MeetParticipantType.ANONYMOUS
 						})
 					);
@@ -768,8 +771,8 @@ describe('Meetings API Tests', () => {
 
 		it('should store a message once, as sent, however many times it is saved', async () => {
 			const original = message(roomData.room.roomId, 'RM_1', '$5 off $$ROOT', {
-				identity: 'alice',
-				name: '$name',
+				participantIdentity: 'alice',
+				participantName: '$name',
 				type: MeetParticipantType.USER
 			});
 
@@ -783,7 +786,7 @@ describe('Meetings API Tests', () => {
 				...original,
 				schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION,
 				text: '$5 off $$ROOT',
-				participant: { name: '$name' }
+				participant: { participantName: '$name' }
 			});
 			expect(Math.abs(stored.sendDate - Date.now())).toBeLessThan(60_000);
 			expect(documents[0].sendDate).toBe(stored.sendDate);
@@ -793,7 +796,10 @@ describe('Meetings API Tests', () => {
 			const original = message(roomData.room.roomId, 'RM_1', 'hello');
 
 			await chatMessageRepository.save(original);
-			await chatMessageRepository.save({ ...original, participant: { ...alice, identity: 'bob', name: 'Bob' } });
+			await chatMessageRepository.save({
+				...original,
+				participant: { ...alice, participantIdentity: 'bob', participantName: 'Bob' }
+			});
 
 			expect(await storedMessages(roomData.room.roomId)).toBe(2);
 		});
@@ -894,8 +900,8 @@ describe('Meetings API Tests', () => {
 				});
 				expect(ana.status).toBe(201);
 				const stored = message(roomData.room.roomId, 'RM_1', 'hello', {
-					identity: anaId,
-					name: 'Ana',
+					participantIdentity: anaId,
+					participantName: 'Ana',
 					type: MeetParticipantType.USER
 				});
 				await chatMessageRepository.save(stored);

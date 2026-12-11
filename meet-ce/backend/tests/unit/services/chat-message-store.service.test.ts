@@ -7,9 +7,9 @@ import type { LoggerService } from '../../../src/services/logger.service.js';
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 const MESSAGE_ID = '3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6a11';
 const meeting = { roomId: 'room-1', meetingId: 'RM_meeting-1', meetingStartDate: 5000 };
-const alice = { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER };
-const bob = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
-const carol = { identity: 'carol', name: 'Carol', type: MeetParticipantType.USER };
+const alice = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
+const bob = { participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.USER };
+const carol = { participantIdentity: 'carol', participantName: 'Carol', type: MeetParticipantType.USER };
 const ids = ['a1', 'b1', 'c1', 'a2'].map((suffix) => `3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6${suffix.padEnd(3, '0')}`);
 type SaveManyResult = { inserted: MeetChatMessage[]; failedIndexes: Set<number> };
 
@@ -98,7 +98,7 @@ describe('ChatMessageStoreService', () => {
 		let firstWrite: PromiseWithResolvers<MeetChatMessage | undefined>;
 
 		const store = (sender: typeof alice, messageId: string) =>
-			service.store(meeting, sender, { messageId, text: `from ${sender.identity}` });
+			service.store(meeting, sender, { messageId, text: `from ${sender.participantIdentity}` });
 
 		const startFirstWrite = () => {
 			firstWrite = Promise.withResolvers();

@@ -350,8 +350,8 @@ chatMessageReceived:
                             meetingStartDate: 1619999000000
                             text: 'Hello everyone'
                             participant:
-                                identity: 'alice_smith'
-                                name: 'Alice Smith'
+                                participantIdentity: 'alice_smith'
+                                participantName: 'Alice Smith'
                                 type: user
         responses:
             '200':
@@ -398,8 +398,8 @@ chatMessageReactionsChanged:
                             reactions:
                                 - reaction: thumbs_up
                                   participants:
-                                      - identity: 'bob_jones'
-                                        name: 'Bob Jones'
+                                      - participantIdentity: 'bob_jones'
+                                        participantName: 'Bob Jones'
         responses:
             '200':
                 $ref: ./responses/success/webhook-success.yaml

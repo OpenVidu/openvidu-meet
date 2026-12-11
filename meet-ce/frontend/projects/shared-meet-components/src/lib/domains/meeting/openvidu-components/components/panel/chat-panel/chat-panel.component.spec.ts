@@ -99,7 +99,7 @@ describe('ChatPanelComponent', () => {
 							(reactions()[messageId!] ?? []).some(
 								(entry) =>
 									entry.reaction === reaction &&
-									entry.participants.some(({ identity }) => identity === 'me')
+									entry.participants.some(({ participantIdentity }) => participantIdentity === 'me')
 							),
 						canReactTo: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity !== undefined,
@@ -617,7 +617,10 @@ describe('ChatPanelComponent', () => {
 	describe('reactions', () => {
 		const react = (reaction: MeetReaction, ...identities: string[]): MeetChatMessageReaction => ({
 			reaction,
-			participants: identities.map((identity) => ({ identity, name: identity.toUpperCase() }))
+			participants: identities.map((identity) => ({
+				participantIdentity: identity,
+				participantName: identity.toUpperCase()
+			}))
 		});
 		const setReactions = (messageId: string, ...entries: MeetChatMessageReaction[]) =>
 			reactions.update((all) => ({ ...all, [messageId]: entries }));
@@ -763,8 +766,8 @@ describe('ChatPanelComponent', () => {
 
 			it('lets Tab into the reactions of that message only', async () => {
 				reactions.set({
-					m1: [{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'bob' }] }],
-					m2: [{ reaction: MeetReaction.THUMBS_DOWN, participants: [{ identity: 'bob' }] }]
+					m1: [{ reaction: MeetReaction.THUMBS_UP, participants: [{ participantIdentity: 'bob' }] }],
+					m2: [{ reaction: MeetReaction.THUMBS_DOWN, participants: [{ participantIdentity: 'bob' }] }]
 				});
 				create();
 				await render();
