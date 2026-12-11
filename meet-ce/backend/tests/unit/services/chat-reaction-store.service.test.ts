@@ -6,14 +6,14 @@ import type { LoggerService } from '../../../src/services/logger.service.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 const meeting = { roomId: 'room-1', meetingId: 'RM_meeting-1', meetingStartDate: 5000 };
-const bob = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
+const bob = { participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.USER };
 const change = { messageId: 'id-1', sender: 'alice', reaction: MeetReaction.THUMBS_UP, remove: false };
 const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-1' };
 const message = {
 	roomId: 'room-1',
 	meetingId: 'RM_earlier',
 	messageId: 'id-1',
-	reactions: [{ reaction: 'thumbs_up', participants: [{ identity: 'bob', name: 'Bob' }] }]
+	reactions: [{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }]
 } as MeetChatMessage;
 
 describe('ChatReactionStoreService', () => {
@@ -43,7 +43,7 @@ describe('ChatReactionStoreService', () => {
 
 		expect(chatMessageRepository.updateReaction).toHaveBeenCalledWith(
 			key,
-			{ reaction: 'thumbs_up', identity: 'bob', name: 'Bob' },
+			{ reaction: 'thumbs_up', participantIdentity: 'bob', participantName: 'Bob' },
 			false
 		);
 		expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).toHaveBeenCalledTimes(1);
@@ -51,11 +51,11 @@ describe('ChatReactionStoreService', () => {
 	});
 
 	it('removes the reaction when the change says so, and keeps no name for a participant who has none', async () => {
-		await service.apply(meeting, { ...bob, name: undefined }, { ...change, remove: true });
+		await service.apply(meeting, { ...bob, participantName: undefined }, { ...change, remove: true });
 
 		expect(chatMessageRepository.updateReaction).toHaveBeenCalledWith(
 			key,
-			{ reaction: 'thumbs_up', identity: 'bob' },
+			{ reaction: 'thumbs_up', participantIdentity: 'bob' },
 			true
 		);
 		expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).toHaveBeenCalledTimes(1);

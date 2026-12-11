@@ -56,11 +56,11 @@ properties:
         required:
             - type
         properties:
-            identity:
+            participantIdentity:
                 type: string
                 example: 'alice_smith'
                 description: Identity the sender had in the meeting. Absent for a message no participant sent.
-            name:
+            participantName:
                 type: string
                 example: 'Alice Smith'
                 description: Display name the sender had when the message was sent. Absent for a message no participant sent.
@@ -85,5 +85,5 @@ properties:
         example:
             - reaction: thumbs_up
               participants:
-                  - identity: 'bob_jones'
-                    name: 'Bob Jones'
+                  - participantIdentity: 'bob_jones'
+                    participantName: 'Bob Jones'

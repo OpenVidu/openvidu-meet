@@ -212,13 +212,13 @@ const chatMessagePaths = {
 	sendDate: 'Number required',
 	meetingStartDate: 'Number required',
 	text: 'String required',
-	'participant.identity': 'String',
-	'participant.name': 'String',
+	'participant.participantIdentity': 'String',
+	'participant.participantName': 'String',
 	'participant.type': 'String required',
 	reactionEntries: 'Array',
 	'reactionEntries.reaction': 'String required',
-	'reactionEntries.identity': 'String required',
-	'reactionEntries.name': 'String'
+	'reactionEntries.participantIdentity': 'String required',
+	'reactionEntries.participantName': 'String'
 };
 
 const schemas: [string, { schema: Schema; modelName: string }, Record<string, string>, unknown[]][] = [
@@ -289,7 +289,7 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 		MeetChatMessageModel,
 		chatMessagePaths,
 		[
-			[{ roomId: 1, 'participant.identity': 1, messageId: 1 }, { unique: true }],
+			[{ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true }],
 			[{ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 }, {}],
 			[{ roomId: 1, sendDate: 1, _id: 1 }, {}],
 			[{ schemaVersion: 1 }, {}]

@@ -27,7 +27,7 @@ const savingMetadata = metadataWith({ enabled: true, persist: true });
 const message = {
 	messageId: 'm-1',
 	text: 'hello',
-	participant: { type: 'anonymous', identity: 'anon' }
+	participant: { type: 'anonymous', participantIdentity: 'anon' }
 } as MeetChatMessage;
 
 type Collaborators = {
@@ -225,7 +225,7 @@ describe('ChatHistoryService.listMessages', () => {
 			({
 				messageId: `m-${type}-${identity}`,
 				text: 'hi',
-				participant: { type, identity, name: 'Sender' }
+				participant: { type, participantIdentity: identity, participantName: 'Sender' }
 			}) as MeetChatMessage;
 		const formerMemberOf = async (stored: MeetChatMessage, extra: Partial<Collaborators> = {}) => {
 			const { service } = inMeeting('all_meetings', { stored: [stored], ...extra });

@@ -617,7 +617,11 @@ describe('MeetingEventHandlerService', () => {
 					sendDate: 5_000,
 					meetingStartDate: MEETING_START,
 					text: 'hello',
-					participant: { identity: 'bob', name: 'Bob', type: MeetParticipantType.IDENTIFIED_GUEST }
+					participant: {
+						participantIdentity: 'bob',
+						participantName: 'Bob',
+						type: MeetParticipantType.IDENTIFIED_GUEST
+					}
 				}
 			]);
 		});
@@ -628,7 +632,11 @@ describe('MeetingEventHandlerService', () => {
 			expect(chatEvents()).toEqual([
 				jasmine.objectContaining({
 					text: 'mine',
-					participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
+					participant: {
+						participantIdentity: 'alice',
+						participantName: 'Alice',
+						type: MeetParticipantType.USER
+					}
 				})
 			]);
 		});
@@ -678,7 +686,9 @@ describe('MeetingEventHandlerService', () => {
 	});
 
 	describe('chat message reactions', () => {
-		const reactions = [{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'bob', name: 'Bob' }] }];
+		const reactions = [
+			{ reaction: MeetReaction.THUMBS_UP, participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
+		];
 
 		const reactionEvents = () =>
 			eventBus

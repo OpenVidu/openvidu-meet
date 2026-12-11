@@ -284,8 +284,8 @@ export class ChatPanelComponent implements AfterViewInit {
 	reactionNames({ participants }: MeetChatMessageReaction): string {
 		const me = this.participantService.getMyIdentity();
 		const others = participants
-			.filter(({ identity }) => identity !== me)
-			.map(({ name, identity }) => name ?? identity);
+			.filter(({ participantIdentity }) => participantIdentity !== me)
+			.map(({ participantName, participantIdentity }) => participantName ?? participantIdentity);
 		const names =
 			participants.length > others.length
 				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]

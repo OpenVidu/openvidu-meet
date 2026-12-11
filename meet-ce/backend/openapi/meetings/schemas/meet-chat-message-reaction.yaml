@@ -25,13 +25,13 @@ properties:
         items:
             type: object
             required:
-                - identity
+                - participantIdentity
             properties:
-                identity:
+                participantIdentity:
                     type: string
                     example: 'bob_jones'
                     description: Identity the participant had in the meeting when they reacted.
-                name:
+                participantName:
                     type: string
                     example: 'Bob Jones'
                     description: Display name the participant had when they reacted. Absent when they had none.
