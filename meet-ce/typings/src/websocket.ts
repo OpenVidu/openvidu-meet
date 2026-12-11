@@ -2,7 +2,7 @@
  * Close codes with which the server ends a WebSocket connection.
  */
 export enum MeetWebSocketCloseCode {
-	/** A newer connection of the same address took this one's place; the client does not reconnect */
+	/** The connection of the same address whose handshake reached the replica later took this one's place; the client does not reconnect */
 	REPLACED = 1008,
 	/** The credential could not be checked in time; the client reconnects */
 	TRY_AGAIN_LATER = 1013,

@@ -60,7 +60,6 @@ export const INTERNAL_CONFIG = {
 	WEBSOCKET_PING_INTERVAL: (process.env.WEBSOCKET_PING_INTERVAL || '20s') as StringValue, // Each connection is pinged and sent a heartbeat this often, and terminated when the previous ping went unanswered; below the 60 s idle timeout of common load balancers
 	WEBSOCKET_CREDENTIAL_TIMEOUT: '5s' as StringValue, // How long a feature may take to resolve a connection's credential before the connection closes with 1013 (try again later)
 	WEBSOCKET_MAX_PENDING_HANDSHAKES: 100, // Handshakes one replica resolves at once; beyond it a handshake answers 429
-	WEBSOCKET_MAX_CONNECTIONS_PER_ADDRESS: 5, // Connections one replica keeps per room and address; a newer one closes the oldest with 1008
 	WEBSOCKET_MAX_PAYLOAD_BYTES: 4096, // Largest frame a client may send; a chat message of CHAT_MESSAGE_MAX_LENGTH characters fits, escaped
 
 	// Waiting participants of a locked room

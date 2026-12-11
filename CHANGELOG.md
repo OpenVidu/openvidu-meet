@@ -32,6 +32,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 - **Live captions:** Captions roll up in a band sized for three lines instead of a fixed 250 px, left-aligned so text already shown keeps its place as words arrive; the sentences a participant says in a row share one caption under their name, and the band clears after 5 seconds without speech.
 - **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
+- **Locked rooms:** A waiting screen duplicated into another tab takes over the wait when both reach the same server, and the original tab says the participant lost their place.
 
 #### UI
 

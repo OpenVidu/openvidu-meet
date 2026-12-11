@@ -47,10 +47,14 @@ class FakeSocket extends EventEmitter {
 }
 
 class TestableWebSocketService extends WebSocketService {
-	connect(feature: WebSocketFeature, roomId: string, address: string): FakeSocket {
+	connect(feature: WebSocketFeature, roomId: string, address: string, handshake = this.arrive()): FakeSocket {
 		const socket = new FakeSocket();
-		this.open(socket as unknown as WebSocket, feature, { roomId, address });
+		this.open(socket as unknown as WebSocket, feature, { roomId, address }, handshake);
 		return socket;
+	}
+
+	arrive(): number {
+		return ++this.handshakes;
 	}
 
 	resolve(feature: WebSocketFeature, credential: string) {
@@ -93,16 +97,14 @@ describe('WebSocketService', () => {
 	});
 
 	describe('delivery', () => {
-		it('reaches every connection of the address, and nobody else', async () => {
-			const first = webSocket.connect(feature, 'room', 'alice');
-			const second = webSocket.connect(feature, 'room', 'alice');
+		it('reaches the connection of the address, and nobody else', async () => {
+			const alice = webSocket.connect(feature, 'room', 'alice');
 			const otherAddress = webSocket.connect(feature, 'room', 'bob');
 			const otherRoom = webSocket.connect(feature, 'other-room', 'alice');
 
 			await webSocket.send('room', 'alice', 'test.state', { step: 1 });
 
-			expect(first.sent).toEqual([{ type: 'test.state', data: { step: 1 } }]);
-			expect(second.sent).toEqual([{ type: 'test.state', data: { step: 1 } }]);
+			expect(alice.sent).toEqual([{ type: 'test.state', data: { step: 1 } }]);
 			expect(otherAddress.sent).toEqual([]);
 			expect(otherRoom.sent).toEqual([]);
 		});
@@ -128,13 +130,55 @@ describe('WebSocketService', () => {
 	});
 
 	describe('connections of one address', () => {
-		it('closes the oldest with 1008 when a sixth one opens', () => {
-			const sockets = Array.from({ length: INTERNAL_CONFIG.WEBSOCKET_MAX_CONNECTIONS_PER_ADDRESS + 1 }, () =>
-				webSocket.connect(feature, 'room', 'alice')
-			);
+		it('closes the first with 1008 when a second one opens, and sends only to the second', async () => {
+			const first = webSocket.connect(feature, 'room', 'alice');
+			const second = webSocket.connect(feature, 'room', 'alice');
 
-			expect(sockets[0].close).toHaveBeenCalledWith(MeetWebSocketCloseCode.REPLACED);
-			expect(sockets.slice(1).every((socket) => socket.close.mock.calls.length === 0)).toBe(true);
+			await webSocket.send('room', 'alice', 'test.state');
+			await flush();
+
+			expect(first.close).toHaveBeenCalledWith(MeetWebSocketCloseCode.REPLACED);
+			expect(first.sent).toEqual([]);
+			expect(second.close).not.toHaveBeenCalled();
+			expect(second.sent).toEqual([{ type: 'test.state' }]);
+			expect(feature.onClose).toHaveBeenCalledTimes(1);
+		});
+
+		it('closes an older handshake that resolves after a newer one, and keeps the newer', async () => {
+			const older = webSocket.arrive();
+			const newer = webSocket.connect(feature, 'room', 'alice');
+
+			const late = webSocket.connect(feature, 'room', 'alice', older);
+			await webSocket.send('room', 'alice', 'test.state');
+			await flush();
+
+			expect(late.close).toHaveBeenCalledWith(MeetWebSocketCloseCode.REPLACED);
+			expect(late.sent).toEqual([]);
+			expect(newer.close).not.toHaveBeenCalled();
+			expect(newer.sent).toEqual([{ type: 'test.state' }]);
+			expect(feature.onOpen).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps the successor when the replaced connection finishes closing', async () => {
+			const first = webSocket.connect(feature, 'room', 'alice');
+			first.close.mockImplementation(() => {});
+			const second = webSocket.connect(feature, 'room', 'alice');
+
+			first.emit('close', MeetWebSocketCloseCode.REPLACED);
+			await flush();
+			await webSocket.send('room', 'alice', 'test.state');
+
+			expect(second.sent).toEqual([{ type: 'test.state' }]);
+		});
+
+		it('leaves the connections of another address or room alone', () => {
+			const sockets = [
+				webSocket.connect(feature, 'room', 'alice'),
+				webSocket.connect(feature, 'room', 'bob'),
+				webSocket.connect(feature, 'other-room', 'alice')
+			];
+
+			expect(sockets.every((socket) => socket.close.mock.calls.length === 0)).toBe(true);
 		});
 	});
 
