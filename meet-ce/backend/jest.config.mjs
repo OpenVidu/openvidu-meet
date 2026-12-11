@@ -25,12 +25,11 @@ const swcConfig = {
 };
 
 /** @type {import('jest').Config} */
-const jestConfig = {
-	displayName: 'backend',
-	testTimeout: 60000,
+const baseConfig = {
 	testMatch: ['**/?(*.)+(spec|test).[tj]s?(x)'],
 	moduleFileExtensions: ['js', 'ts', 'json', 'node'],
 	testEnvironment: 'node',
+	rootDir: import.meta.dirname,
 	setupFiles: ['zod/compile'],
 	extensionsToTreatAsEsm: ['.ts'],
 	moduleNameMapper: {
@@ -40,6 +39,26 @@ const jestConfig = {
 	transform: {
 		'^.+\\.tsx?$': ['@swc/jest', swcConfig]
 	}
+};
+
+/**
+ * Unit tests keep the production values of the environment. Integration tests load `.env.test` before
+ * anything else, so the bounds `INTERNAL_CONFIG` reads from it are the ones the backend they run against uses,
+ * whichever module a test file imports first.
+ *
+ * @type {import('jest').Config}
+ */
+const jestConfig = {
+	testTimeout: 60000,
+	projects: [
+		{ ...baseConfig, displayName: 'unit', testMatch: ['<rootDir>/tests/unit/**/?(*.)+(spec|test).[tj]s?(x)'] },
+		{
+			...baseConfig,
+			displayName: 'integration',
+			testMatch: ['<rootDir>/tests/integration/**/?(*.)+(spec|test).[tj]s?(x)'],
+			setupFiles: ['<rootDir>/tests/helpers/load-test-env.ts', ...baseConfig.setupFiles]
+		}
+	]
 };
 
 export default jestConfig;
