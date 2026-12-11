@@ -9,7 +9,7 @@ import { MicStatusAlertComponent } from './mic-status-alert.component';
 @Component({
 	imports: [MicStatusAlertComponent],
 	template: `
-		<div class="anchor" style="position: absolute; top: 300px; left: 200px">
+		<div class="anchor" style="position: fixed; top: 300px; left: 200px">
 			<button id="mic-btn" style="width: 40px; height: 40px">mic</button>
 			<ov-mic-status-alert originSelector="#mic-btn" />
 		</div>
