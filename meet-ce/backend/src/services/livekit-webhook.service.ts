@@ -387,44 +387,47 @@ export class LivekitWebhookService {
 	}
 
 	/**
-	 * Handles a room started event from LiveKit.
+	 * Handles a room started event from LiveKit: the start of the meeting `room.sid`.
 	 *
 	 * A closed room is left closed and its LiveKit room deleted instead of reactivated: a still-valid
 	 * room-member token can make LiveKit auto-create it again on a raw reconnect, bypassing Meet's own
-	 * closed-room check. Otherwise, the room transitions to ACTIVE_MEETING only if it is still OPEN
-	 * (a late or reordered event otherwise leaves it untouched), and only then arms the timer that
-	 * ends the meeting at its room's duration limit and sends the meeting-started webhook.
+	 * closed-room check. Otherwise the room is activated for that meeting (see
+	 * {@link RoomRepository#activateMeeting}), which arms the timer that ends the meeting at its room's
+	 * duration limit and sends the meeting-started webhook, and LiveKit is asked whether the meeting
+	 * still runs, since its end may have been processed before this start.
+	 *
+	 * A room that cannot be activated ignores a start repeated for its last meeting or stale; otherwise
+	 * the start is handled once more, after ending the meeting the room still records as active.
 	 *
 	 * @param {Room} room - The room object that has started.
 	 */
 	async handleRoomStarted(room: Room) {
-		const { name: roomId, sid: meetingId } = room;
+		const { name: roomId } = room;
 
 		try {
 			this.logger.info(`Processing room_started event for room '${roomId}'`);
+			await this.startMeeting(room, true);
+		} catch (error) {
+			this.logger.error(`Error handling room started event for room '${roomId}'`, error);
+		}
+	}
 
-			const { status } = await this.roomService.getMeetRoom(roomId, ['status']);
+	private async startMeeting(room: Room, mayRepeat: boolean): Promise<void> {
+		const { name: roomId, sid: meetingId } = room;
+		const { status } = await this.roomService.getMeetRoom(roomId, ['status']);
 
-			if (status === MeetRoomStatus.CLOSED) {
-				this.logger.warn(
-					`Room '${roomId}' is closed in OpenVidu Meet but LiveKit started a new meeting '${meetingId}' in it, ` +
-						`most likely a stale room-member token reconnecting straight to LiveKit. Deleting the resurrected LiveKit room instead of reopening the meeting.`
-				);
-				await this.livekitService.deleteRoom(roomId);
-				return;
-			}
+		if (status === MeetRoomStatus.CLOSED) {
+			this.logger.warn(
+				`Room '${roomId}' is closed in OpenVidu Meet but LiveKit started a new meeting '${meetingId}' in it, ` +
+					`most likely a stale room-member token reconnecting straight to LiveKit. Deleting the resurrected LiveKit room instead of reopening the meeting.`
+			);
+			await this.livekitService.deleteRoom(roomId);
+			return;
+		}
 
-			// Transition to ACTIVE_MEETING only if the room is still OPEN: a late or reordered
-			// room_started event must not resurrect a room that has already moved on.
-			const updatedRoom = await this.roomRepository.activateMeeting(roomId);
+		const updatedRoom = await this.roomRepository.activateMeeting(roomId, meetingId);
 
-			if (!updatedRoom) {
-				this.logger.warn(
-					`Room '${roomId}' received room_started for meeting '${meetingId}' while not open; ignoring the stale event.`
-				);
-				return;
-			}
-
+		if (updatedRoom) {
 			if (updatedRoom.config.maxDurationMinutes) {
 				this.meetingDurationLimitService.scheduleMeetingEndAtDurationLimit(
 					room,
@@ -432,43 +435,118 @@ export class LivekitWebhookService {
 				);
 			}
 
-			// Send webhook notification
 			this.webhookDispatcherService.sendMeetingStartedWebhook(updatedRoom);
-		} catch (error) {
-			this.logger.error(`Error handling room started event for room '${roomId}'`, error);
+			await this.endMeetingIfGone(room);
+			return;
+		}
+
+		const state = await this.roomRepository.findMeetingState(roomId);
+
+		if (!state) {
+			this.logger.warn(`Room '${roomId}' no longer exists; ignoring the start of meeting '${meetingId}'.`);
+			return;
+		}
+
+		const recordedMeetingId = state.meetingId;
+		const isRepeatedStart =
+			recordedMeetingId === meetingId || (state.status === MeetRoomStatus.ACTIVE_MEETING && !recordedMeetingId);
+
+		if (isRepeatedStart || !mayRepeat) {
+			this.logger.warn(
+				`Room '${roomId}' received room_started for meeting '${meetingId}' that it cannot start; ignoring the stale event.`
+			);
+			return;
+		}
+
+		if (state.status !== MeetRoomStatus.ACTIVE_MEETING) {
+			await this.startMeeting(room, false);
+			return;
+		}
+
+		const liveRoom = await this.findLiveRoom(roomId);
+
+		if (liveRoom === null) return;
+
+		if (liveRoom?.sid !== meetingId) {
+			this.logger.warn(
+				`Room '${roomId}' is active for meeting '${recordedMeetingId}' and meeting '${meetingId}' no longer runs; ignoring its start.`
+			);
+			return;
+		}
+
+		await this.handleRoomFinished({ name: roomId, sid: recordedMeetingId }, { newerMeetingRuns: true });
+
+		if (await this.roomRepository.findMeetingState(roomId)) {
+			await this.startMeeting(room, false);
 		}
 	}
 
 	/**
-	 * Handles a room finished event from LiveKit.
+	 * Ends the meeting `room` just started when LiveKit no longer runs it, so a room whose end was
+	 * processed first returns to `open` at once. A failed read changes nothing.
+	 */
+	private async endMeetingIfGone({ name: roomId, sid: meetingId }: Room): Promise<void> {
+		const liveRoom = await this.findLiveRoom(roomId);
+
+		if (liveRoom === null || liveRoom?.sid === meetingId) return;
+
+		await this.handleRoomFinished({ name: roomId, sid: meetingId }, { newerMeetingRuns: liveRoom !== undefined });
+	}
+
+	/**
+	 * The room LiveKit runs under `roomId`, `undefined` when it runs none and `null` when LiveKit cannot be
+	 * asked, which the callers take as no news.
+	 */
+	private async findLiveRoom(roomId: string): Promise<Room | undefined | null> {
+		try {
+			return await this.livekitService.findRoom(roomId);
+		} catch (error) {
+			this.logger.warn(`Could not ask LiveKit whether room '${roomId}' runs a meeting`, error);
+			return null;
+		}
+	}
+
+	/**
+	 * Handles a room finished event from LiveKit: the end of the meeting `sid`.
 	 *
 	 * The end is claimed through {@link RoomRepository#finishMeeting}, which applies the room's
 	 * meeting end action (delete it with its members and recordings, close it, or reopen it) only
-	 * while the room is still `active_meeting`. Only the caller that claims it sends the
-	 * meeting-ended webhook and cleans up the meeting's state: the same end can reach several
-	 * replicas and the reconcile GC, and every other caller leaves the room alone. The duration-limit
-	 * timer is cancelled either way.
+	 * while the room is still `active_meeting` for that meeting. Only the caller that claims it
+	 * cancels the duration-limit timer, sends the meeting-ended webhook and cleans up the meeting's
+	 * state: the same end can reach several replicas and the reconcile GC, and every other caller
+	 * leaves the room alone, cleaning up only when LiveKit runs no meeting in it.
 	 *
 	 * @param finishedRoom - The finished room, as much of it as the caller knows: the LiveKit
 	 * webhook carries the meeting's `sid`, while the room status sweep of `RoomScheduledTasksService`
-	 * knows only the room id, LiveKit having already forgotten the meeting it is reporting.
+	 * knows the meeting its room recorded, if any, LiveKit having already forgotten it.
+	 * @param options.newerMeetingRuns - The caller knows that another meeting already runs in the room:
+	 * when the end reopens the room, the names, presence, broadcast and assistant state are left to
+	 * that meeting.
 	 */
-	async handleRoomFinished({ name: roomId, sid: meetingId }: { name: string; sid?: string }): Promise<void> {
+	async handleRoomFinished(
+		{ name: roomId, sid: meetingId }: { name: string; sid?: string },
+		{ newerMeetingRuns = false } = {}
+	): Promise<void> {
 		try {
 			this.webSocketService.recheck(roomId);
 
 			// Reactivate the recording auto-start before anything else
 			await this.recordingService.reactivateAutoRecording(roomId, meetingId);
 
-			this.meetingDurationLimitService.cancelMeetingEndAtDurationLimit(roomId);
-
 			this.logger.info(`Processing room_finished event for room '${roomId}'`);
-			const endedRoom = await this.roomRepository.finishMeeting(roomId);
+			const endedRoom = await this.roomRepository.finishMeeting(roomId, meetingId);
 
 			if (!endedRoom) {
-				this.logger.info(`Room '${roomId}' has no meeting left to end: its end was already processed`);
+				this.logger.info(`Room '${roomId}' records no active meeting with sid '${meetingId}' to end`);
+
+				if ((await this.findLiveRoom(roomId)) === undefined) {
+					await this.cleanupMeetingState(roomId);
+				}
+
 				return;
 			}
+
+			this.meetingDurationLimitService.cancelMeetingEndAtDurationLimit(roomId);
 
 			const tasks = [];
 
@@ -478,7 +556,8 @@ export class LivekitWebhookService {
 					this.recordingService.deleteAllRoomRecordings(roomId),
 					this.roomMemberRepository.deleteAllByRoomId(roomId),
 					this.chatMessageRepository.deleteAllByRoomId(roomId),
-					this.waitingParticipantService.closeRoom(roomId)
+					this.waitingParticipantService.closeRoom(roomId),
+					this.deleteOtherMeetingOfRoom(roomId, meetingId)
 				);
 			} else if (endedRoom.status === MeetRoomStatus.CLOSED) {
 				this.logger.info(`Closed room '${roomId}' after its meeting finished`);
@@ -488,16 +567,42 @@ export class LivekitWebhookService {
 			const reason = await this.meetingDurationLimitService.getMeetingEndedReason(roomId, meetingId);
 			this.webhookDispatcherService.sendMeetingEndedWebhook(endedRoom, reason);
 
-			tasks.push(
-				this.meetingPresenceService.removeRoomFromAllUsers(roomId),
-				this.roomMemberService.cleanupParticipantNames(roomId),
-				this.recordingService.releaseRecordingLockIfNoEgress(roomId),
-				this.broadcastService.cleanupRoom(roomId),
-				this.aiAssistantService.cleanupState(roomId)
-			);
+			if (newerMeetingRuns && endedRoom.status === MeetRoomStatus.OPEN) {
+				tasks.push(this.recordingService.releaseRecordingLockIfNoEgress(roomId));
+			} else {
+				tasks.push(this.cleanupMeetingState(roomId));
+			}
+
 			await Promise.all(tasks);
 		} catch (error) {
 			this.logger.error(`Error handling room finished event for room '${roomId}'`, error);
+		}
+	}
+
+	/**
+	 * Releases what a meeting of the room left behind: the participant names, the presence, the
+	 * recording lock, and the broadcast and assistant state.
+	 */
+	private async cleanupMeetingState(roomId: string): Promise<void> {
+		await Promise.all([
+			this.meetingPresenceService.removeRoomFromAllUsers(roomId),
+			this.roomMemberService.cleanupParticipantNames(roomId),
+			this.recordingService.releaseRecordingLockIfNoEgress(roomId),
+			this.broadcastService.cleanupRoom(roomId),
+			this.aiAssistantService.cleanupState(roomId)
+		]);
+	}
+
+	/**
+	 * Deletes the LiveKit room of a Meet room that was just deleted when it runs a meeting other than
+	 * `endedMeetingId`: Meet drops the events of a room it does not have, so that meeting's start
+	 * could not be handled any more.
+	 */
+	private async deleteOtherMeetingOfRoom(roomId: string, endedMeetingId?: string): Promise<void> {
+		const liveRoom = await this.findLiveRoom(roomId);
+
+		if (liveRoom && liveRoom.sid !== endedMeetingId) {
+			await this.livekitService.deleteRoom(roomId);
 		}
 	}
 

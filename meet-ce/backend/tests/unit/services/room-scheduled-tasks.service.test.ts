@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { MeetRoomStatus } from '@openvidu-meet/typings';
 import type { Room } from 'livekit-server-sdk';
 import type { IScheduledTask } from '../../../src/models/task-scheduler.model.js';
 import { RoomScheduledTasksService } from '../../../src/services/room-scheduled-tasks.service.js';
@@ -18,12 +19,17 @@ class FakeLiveKitService {
 	existingRoomNames = new Set<string>();
 	rooms = new Map<string, { sid: string; creationTime: number }>();
 	roomsExistError: Error | null = null;
+	onRoomsExist: (() => void) | null = null;
 
 	async listRooms(): Promise<Room[]> {
-		return this.liveRoomNames.map((name) => ({ name, ...this.rooms.get(name) }) as unknown as Room);
+		return this.liveRoomNames.map(
+			(name) => ({ name, sid: `sid-${name}`, ...this.rooms.get(name) }) as unknown as Room
+		);
 	}
 
 	async roomsExist(roomNames: string[]): Promise<Map<string, boolean>> {
+		this.onRoomsExist?.();
+
 		if (this.roomsExistError) {
 			throw this.roomsExistError;
 		}
@@ -33,15 +39,25 @@ class FakeLiveKitService {
 }
 
 class FakeRoomRepository {
-	openRoomIds = new Set<string>();
-	activeRoomIds: string[] = [];
+	states = new Map<string, { status: MeetRoomStatus; meetingId?: string }>();
 
-	async findOpenRoomIds(roomIds: string[]): Promise<string[]> {
-		return roomIds.filter((roomId) => this.openRoomIds.has(roomId));
+	open(...roomIds: string[]): this {
+		roomIds.forEach((roomId) => this.states.set(roomId, { status: MeetRoomStatus.OPEN }));
+		return this;
+	}
+
+	active(roomId: string, meetingId?: string): this {
+		this.states.set(roomId, { status: MeetRoomStatus.ACTIVE_MEETING, meetingId });
+		return this;
+	}
+
+	async findMeetingStates(roomIds: string[]) {
+		return new Map([...this.states].filter(([roomId]) => roomIds.includes(roomId)));
 	}
 
 	async findActiveRooms(): Promise<{ rooms: { roomId: string }[]; isTruncated: boolean; nextPageToken?: string }> {
-		return { rooms: this.activeRoomIds.map((roomId) => ({ roomId })), isTruncated: false };
+		const activeRoomIds = [...this.states].filter(([, { status }]) => status === MeetRoomStatus.ACTIVE_MEETING);
+		return { rooms: activeRoomIds.map(([roomId]) => ({ roomId })), isTruncated: false };
 	}
 }
 
@@ -135,8 +151,7 @@ describe('RoomScheduledTasksService.reconcileOpenRoomsGC (C2: lost room_started 
 	it('reconciles only the rooms that are live in LiveKit but still open in DB', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.liveRoomNames = ['room-active', 'room-open', 'room-gone-from-db'];
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.openRoomIds = new Set(['room-open', 'room-gone-from-db']);
+		const roomRepository = new FakeRoomRepository().open('room-open', 'room-gone-from-db').active('room-active');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runReconcileOpenRoomsGC();
@@ -144,12 +159,30 @@ describe('RoomScheduledTasksService.reconcileOpenRoomsGC (C2: lost room_started 
 		expect(livekitWebhookService.reconciledRoomIds.sort()).toEqual(['room-gone-from-db', 'room-open']);
 	});
 
+	it('also reconciles a room active for another meeting than the one LiveKit runs', async () => {
+		const livekitService = new FakeLiveKitService();
+		livekitService.liveRoomNames = ['room-other', 'room-same', 'room-unrecorded', 'room-ended'];
+		livekitService.rooms.set('room-other', { sid: 'sid-B', creationTime: 1 });
+		livekitService.rooms.set('room-same', { sid: 'sid-B', creationTime: 1 });
+		livekitService.rooms.set('room-unrecorded', { sid: 'sid-B', creationTime: 1 });
+		livekitService.rooms.set('room-ended', { sid: 'sid-B', creationTime: 1 });
+		const roomRepository = new FakeRoomRepository()
+			.active('room-other', 'sid-A')
+			.active('room-same', 'sid-B')
+			.active('room-unrecorded');
+		roomRepository.states.set('room-ended', { status: MeetRoomStatus.OPEN, meetingId: 'sid-B' });
+		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
+
+		await service.runReconcileOpenRoomsGC();
+
+		expect(livekitWebhookService.reconciledRoomIds).toEqual(['room-other']);
+	});
+
 	it('hands over the live LiveKit room, whose creation time is what the duration timer needs', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.liveRoomNames = ['room-open'];
 		livekitService.rooms.set('room-open', { sid: 'sid-open', creationTime: 1_700_000_000 });
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.openRoomIds = new Set(['room-open']);
+		const roomRepository = new FakeRoomRepository().open('room-open');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runReconcileOpenRoomsGC();
@@ -162,8 +195,7 @@ describe('RoomScheduledTasksService.reconcileOpenRoomsGC (C2: lost room_started 
 	it('keeps reconciling the other rooms when one fails', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.liveRoomNames = ['room-fails', 'room-succeeds'];
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.openRoomIds = new Set(['room-fails', 'room-succeeds']);
+		const roomRepository = new FakeRoomRepository().open('room-fails', 'room-succeeds');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 		livekitWebhookService.failFor.add('room-fails');
 
@@ -184,8 +216,7 @@ describe('RoomScheduledTasksService.reconcileActiveMeetingsGoneFromLiveKit (only
 	it('cleans up the rooms LiveKit no longer has and leaves the live ones alone', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.existingRoomNames = new Set(['room-live']);
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.activeRoomIds = ['room-live', 'room-gone'];
+		const roomRepository = new FakeRoomRepository().active('room-live').active('room-gone');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runReconcileActiveMeetingsGoneFromLiveKit();
@@ -193,11 +224,21 @@ describe('RoomScheduledTasksService.reconcileActiveMeetingsGoneFromLiveKit (only
 		expect(livekitWebhookService.cleanedUpRoomIds).toEqual(['room-gone']);
 	});
 
+	it('ends the meeting the room recorded when it looked, so a meeting that started since is not ended', async () => {
+		const roomRepository = new FakeRoomRepository().active('room-gone', 'sid-A');
+		const livekitService = new FakeLiveKitService();
+		livekitService.onRoomsExist = () => roomRepository.active('room-gone', 'sid-B');
+		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
+
+		await service.runReconcileActiveMeetingsGoneFromLiveKit();
+
+		expect(livekitWebhookService.cleanedUpRooms).toEqual([{ name: 'room-gone', sid: 'sid-A' }]);
+	});
+
 	it('touches nothing while every active room is still live in LiveKit', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.existingRoomNames = new Set(['room-a', 'room-b']);
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.activeRoomIds = ['room-a', 'room-b'];
+		const roomRepository = new FakeRoomRepository().active('room-a').active('room-b');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runReconcileActiveMeetingsGoneFromLiveKit();
@@ -210,8 +251,7 @@ describe('RoomScheduledTasksService.reconcileActiveMeetingsGoneFromLiveKit (G1: 
 	it('aborts the batch and touches no room when roomsExist fails, instead of treating the failure as "all gone"', async () => {
 		const livekitService = new FakeLiveKitService();
 		livekitService.roomsExistError = new Error('LiveKit down');
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.activeRoomIds = ['room-a', 'room-b'];
+		const roomRepository = new FakeRoomRepository().active('room-a').active('room-b');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await expect(service.runReconcileActiveMeetingsGoneFromLiveKit()).resolves.toBeUndefined();
@@ -227,9 +267,7 @@ describe('RoomScheduledTasksService.validateRoomsStatusGC (orchestrates both rec
 		// directions are separate calls instead of one intertwined function body.
 		const livekitService = new FakeLiveKitService();
 		livekitService.liveRoomNames = ['room-open'];
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.activeRoomIds = [];
-		roomRepository.openRoomIds = new Set(['room-open']);
+		const roomRepository = new FakeRoomRepository().open('room-open');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runValidateRoomsStatusGC();
@@ -241,14 +279,26 @@ describe('RoomScheduledTasksService.validateRoomsStatusGC (orchestrates both rec
 		const livekitService = new FakeLiveKitService();
 		livekitService.liveRoomNames = ['room-open'];
 		livekitService.existingRoomNames = new Set(); // 'room-gone' no longer exists in LiveKit
-		const roomRepository = new FakeRoomRepository();
-		roomRepository.activeRoomIds = ['room-gone'];
-		roomRepository.openRoomIds = new Set(['room-open']);
+		const roomRepository = new FakeRoomRepository().active('room-gone').open('room-open');
 		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
 
 		await service.runValidateRoomsStatusGC();
 
 		expect(livekitWebhookService.cleanedUpRoomIds).toEqual(['room-gone']);
 		expect(livekitWebhookService.reconciledRoomIds).toEqual(['room-open']);
+	});
+
+	it('leaves a room recorded with another meeting than the one running to the start, which ends the recorded one', async () => {
+		const livekitService = new FakeLiveKitService();
+		livekitService.liveRoomNames = ['room-active'];
+		livekitService.existingRoomNames = new Set(['room-active']);
+		livekitService.rooms.set('room-active', { sid: 'sid-B', creationTime: 1 });
+		const roomRepository = new FakeRoomRepository().active('room-active', 'sid-A');
+		const { service, livekitWebhookService } = buildService(livekitService, roomRepository);
+
+		await service.runValidateRoomsStatusGC();
+
+		expect(livekitWebhookService.cleanedUpRoomIds).toEqual([]);
+		expect(livekitWebhookService.reconciledRoomIds).toEqual(['room-active']);
 	});
 });

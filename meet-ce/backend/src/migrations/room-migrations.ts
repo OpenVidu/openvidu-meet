@@ -23,6 +23,7 @@ const roomMigrationV8ToV9Name = generateSchemaMigrationName(meetRoomCollectionNa
 const roomMigrationV9ToV10Name = generateSchemaMigrationName(meetRoomCollectionName, 9, 10);
 const roomMigrationV10ToV11Name = generateSchemaMigrationName(meetRoomCollectionName, 10, 11);
 const roomMigrationV11ToV12Name = generateSchemaMigrationName(meetRoomCollectionName, 11, 12);
+const roomMigrationV12ToV13Name = generateSchemaMigrationName(meetRoomCollectionName, 12, 13);
 
 const roomMigrationV1ToV2Transform: SchemaTransform<MeetRoomDocument> = (room) => {
 	room.config.captions = { enabled: true };
@@ -206,6 +207,10 @@ const roomMigrationV11ToV12Transform: SchemaTransform<MeetRoomDocument> = (room)
 	return room;
 };
 
+// v13 adds the media server meeting the room last ran (`meetingId`), written when its next meeting
+// starts: a room that is active during the upgrade records none and ends by its status.
+const roomMigrationV12ToV13Transform: SchemaTransform<MeetRoomDocument> = (room) => room;
+
 /**
  * Schema migrations for MeetRoom.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -221,5 +226,6 @@ export const roomMigrations: SchemaMigrationMap<MeetRoomDocument> = new Map([
 	[roomMigrationV8ToV9Name, roomMigrationV8ToV9Transform],
 	[roomMigrationV9ToV10Name, roomMigrationV9ToV10Transform],
 	[roomMigrationV10ToV11Name, roomMigrationV10ToV11Transform],
-	[roomMigrationV11ToV12Name, roomMigrationV11ToV12Transform]
+	[roomMigrationV11ToV12Name, roomMigrationV11ToV12Transform],
+	[roomMigrationV12ToV13Name, roomMigrationV12ToV13Transform]
 ]);

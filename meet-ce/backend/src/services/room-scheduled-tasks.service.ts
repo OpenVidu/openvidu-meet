@@ -1,3 +1,4 @@
+import { MeetRoomStatus } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { IScheduledTask } from '../models/task-scheduler.model.js';
@@ -95,9 +96,9 @@ export class RoomScheduledTasksService {
 
 	/**
 	 * Reconciles Mongo's room status against LiveKit's, in both directions: rooms marked active in
-	 * the database that no longer exist in LiveKit, and rooms marked open that already have a live
-	 * meeting there. Each direction is independent and self-contained, so one failing doesn't skip
-	 * the other.
+	 * the database that no longer exist in LiveKit, and rooms marked open, or active for another
+	 * meeting, that already have a live meeting there. Each direction is independent and
+	 * self-contained, so one failing doesn't skip the other.
 	 */
 	protected async validateRoomsStatusGC(): Promise<void> {
 		await this.reconcileActiveMeetingsGoneFromLiveKit();
@@ -108,7 +109,8 @@ export class RoomScheduledTasksService {
 	 * Checks for inconsistent rooms.
 	 *
 	 * This method checks for rooms that are marked as active in the database but do not exist in LiveKit.
-	 * If such a room is found, it triggers the room finished logic to clean up the room.
+	 * If such a room is found, it triggers the room finished logic for the meeting the room recorded when
+	 * it was read, so a meeting that started since is left alone.
 	 */
 	protected async reconcileActiveMeetingsGoneFromLiveKit(): Promise<void> {
 		this.logger.verbose(`Checking inconsistent rooms at ${new Date(Date.now()).toISOString()}`);
@@ -130,12 +132,14 @@ export class RoomScheduledTasksService {
 				hasAnyActiveRoom = true;
 
 				const roomIds: string[] = activeRoomsPage.rooms.map((room) => room.roomId);
+				const meetingStates = await this.roomRepository.findMeetingStates(roomIds);
 				const roomExistenceMap = await this.livekitService.roomsExist(roomIds);
 
-				const roomsToCleanup = activeRoomsPage.rooms.filter((room) => {
-					const exists = roomExistenceMap.get(room.roomId);
-					return !exists;
-				});
+				const roomsToCleanup = roomIds.filter(
+					(roomId) =>
+						meetingStates.get(roomId)?.status === MeetRoomStatus.ACTIVE_MEETING &&
+						!roomExistenceMap.get(roomId)
+				);
 
 				totalInconsistentRooms += roomsToCleanup.length;
 
@@ -146,11 +150,14 @@ export class RoomScheduledTasksService {
 
 					await runConcurrently(
 						roomsToCleanup,
-						async (room) => {
+						async (roomId) => {
 							try {
-								await this.livekitWebhookService.handleRoomFinished({ name: room.roomId });
+								await this.livekitWebhookService.handleRoomFinished({
+									name: roomId,
+									sid: meetingStates.get(roomId)?.meetingId
+								});
 							} catch (error) {
-								this.logger.error(`Error cleaning up room '${room.roomId}':`, error);
+								this.logger.error(`Error cleaning up room '${roomId}':`, error);
 								// Continue with other rooms even if one fails
 							}
 						},
@@ -181,7 +188,9 @@ export class RoomScheduledTasksService {
 	}
 
 	/**
-	 * Checks for rooms that are marked as open in the database but already have a live meeting in LiveKit.
+	 * Checks for rooms that already have a live meeting in LiveKit that the database does not record: rooms
+	 * marked as open, and rooms active for another meeting. An active room without a recorded meeting is
+	 * left alone.
 	 */
 	protected async reconcileOpenRoomsGC(): Promise<void> {
 		this.logger.verbose(`Checking open rooms with a live meeting at ${new Date(Date.now()).toISOString()}`);
@@ -194,8 +203,16 @@ export class RoomScheduledTasksService {
 				return;
 			}
 
-			const openRoomIds = new Set(await this.roomRepository.findOpenRoomIds(liveRooms.map((room) => room.name)));
-			const roomsToReconcile = liveRooms.filter((room) => openRoomIds.has(room.name));
+			const meetingStates = await this.roomRepository.findMeetingStates(liveRooms.map((room) => room.name));
+			const roomsToReconcile = liveRooms.filter((room) => {
+				const state = meetingStates.get(room.name);
+
+				return (
+					state?.meetingId !== room.sid &&
+					(state?.status === MeetRoomStatus.OPEN ||
+						(state?.status === MeetRoomStatus.ACTIVE_MEETING && !!state.meetingId))
+				);
+			});
 
 			if (roomsToReconcile.length === 0) {
 				this.logger.verbose('All LiveKit-active rooms are already reflected as active in DB.');
@@ -203,7 +220,7 @@ export class RoomScheduledTasksService {
 			}
 
 			this.logger.warn(
-				`Found ${roomsToReconcile.length} rooms active in LiveKit but still 'open' in DB. Reconciling...`
+				`Found ${roomsToReconcile.length} rooms active in LiveKit that DB records as open or active for another meeting. Reconciling...`
 			);
 
 			await runConcurrently(
