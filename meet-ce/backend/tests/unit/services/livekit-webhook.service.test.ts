@@ -52,22 +52,18 @@ class FakeRedisService {
 }
 
 class FakeLogger {
+	warnings: unknown[][] = [];
+	errors: unknown[][] = [];
+
 	info() {}
-	warn() {}
-	error() {}
+	warn(...args: unknown[]) {
+		this.warnings.push(args);
+	}
+	error(...args: unknown[]) {
+		this.errors.push(args);
+	}
 	debug() {}
 	verbose() {}
-}
-
-class FakeRoomService {
-	constructor(
-		private status: MeetRoomStatus,
-		readonly maxDurationMinutes?: number
-	) {}
-
-	async getMeetRoom() {
-		return { status: this.status, config: { maxDurationMinutes: this.maxDurationMinutes } };
-	}
 }
 
 class FakeMeetingDurationLimitService {
@@ -87,43 +83,114 @@ class FakeMeetingDurationLimitService {
 	}
 }
 
+type FakeMeetState = { status: MeetRoomStatus; meetingId?: string };
+
+/**
+ * A room of the database that follows the real repository's contract: a start activates only an `open`
+ * room that did not last run that meeting, an end claims only an `active_meeting` room that records that
+ * meeting or none and applies the room's `meetingEndAction`, and the id outlives the end. `events` is the
+ * order in which the writes landed, shared with the other fakes.
+ */
 class FakeRoomRepository {
-	activateMeetingCalls: string[] = [];
-	/** Mirrors `activateMeeting`'s real contract: `null` simulates the room no longer being OPEN. */
-	activateMeetingResult: { config: { maxDurationMinutes?: number } } | null = { config: {} };
-	/**
-	 * Mirrors `finishMeeting`'s real contract: the first call ends the room's meeting and gets the
-	 * room as the end left it, every later one finds no meeting to end. `null` simulates a room that
-	 * was not `active_meeting` in the first place.
-	 */
-	endedRoom: { roomId: string; status: MeetRoomStatus; meetingEndAction: MeetingEndAction } | null = {
-		roomId: 'room-1',
-		status: MeetRoomStatus.OPEN,
-		meetingEndAction: MeetingEndAction.NONE
-	};
+	activateMeetingCalls: [string, string][] = [];
+	finishMeetingCalls: [string, string | undefined][] = [];
+	/** Activations that lose to a concurrent write before one can win. */
+	activationsToLose = 0;
+	meetingEndAction = MeetingEndAction.NONE;
+	maxDurationMinutes?: number;
 
-	async activateMeeting(roomId: string) {
-		this.activateMeetingCalls.push(roomId);
+	constructor(
+		public state: FakeMeetState | null,
+		private events: string[]
+	) {}
 
-		if (!this.activateMeetingResult) {
+	async activateMeeting(roomId: string, meetingId: string) {
+		this.activateMeetingCalls.push([roomId, meetingId]);
+
+		if (this.activationsToLose > 0) {
+			this.activationsToLose--;
 			return null;
 		}
 
-		return { roomId, status: MeetRoomStatus.ACTIVE_MEETING, ...this.activateMeetingResult };
+		if (this.state?.status !== MeetRoomStatus.OPEN || this.state.meetingId === meetingId) {
+			return null;
+		}
+
+		this.state = { status: MeetRoomStatus.ACTIVE_MEETING, meetingId };
+		this.events.push(`activated ${meetingId}`);
+		return {
+			roomId,
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			config: { maxDurationMinutes: this.maxDurationMinutes }
+		};
 	}
 
-	async finishMeeting() {
-		const endedRoom = this.endedRoom;
-		this.endedRoom = null;
-		return endedRoom;
+	async findMeetingState() {
+		return this.state && { ...this.state };
+	}
+
+	async finishMeeting(roomId: string, meetingId?: string) {
+		this.finishMeetingCalls.push([roomId, meetingId]);
+		const state = this.state;
+
+		if (
+			state?.status !== MeetRoomStatus.ACTIVE_MEETING ||
+			(meetingId && state.meetingId && state.meetingId !== meetingId)
+		) {
+			return null;
+		}
+
+		this.events.push(`finished ${state.meetingId ?? meetingId}`);
+		const { meetingEndAction } = this;
+		const room = { roomId, meetingEndAction, status: MeetRoomStatus.ACTIVE_MEETING };
+
+		switch (meetingEndAction) {
+			case MeetingEndAction.DELETE:
+				this.state = null;
+				return room;
+			case MeetingEndAction.CLOSE:
+				this.state = { ...state, status: MeetRoomStatus.CLOSED };
+				return { ...room, status: MeetRoomStatus.CLOSED };
+			default:
+				this.state = { ...state, status: MeetRoomStatus.OPEN };
+				return { ...room, status: MeetRoomStatus.OPEN };
+		}
+	}
+}
+
+class FakeRoomService {
+	constructor(private roomRepository: FakeRoomRepository) {}
+
+	async getMeetRoom() {
+		if (!this.roomRepository.state) {
+			throw new Error('Room not found');
+		}
+
+		return { status: this.roomRepository.state.status };
 	}
 }
 
 class FakeLiveKitService {
 	deleteRoomCalls: string[] = [];
+	unreachable = false;
+
+	constructor(
+		public liveRoom: { sid: string } | undefined,
+		private events: string[]
+	) {}
+
+	async findRoom(roomId: string) {
+		if (this.unreachable) {
+			throw new Error('LiveKit unreachable');
+		}
+
+		return this.liveRoom && { name: roomId, ...this.liveRoom };
+	}
 
 	async deleteRoom(roomId: string) {
 		this.deleteRoomCalls.push(roomId);
+		this.events.push('deleted LiveKit room');
+		this.liveRoom = undefined;
 		return true;
 	}
 }
@@ -133,65 +200,120 @@ class FakeWebhookDispatcherService {
 	sendMeetingEndedWebhookRooms: unknown[] = [];
 	sendMeetingEndedWebhookReasons: (MeetMeetingEndedReason | undefined)[] = [];
 
+	constructor(private events: string[]) {}
+
 	sendMeetingStartedWebhook(room: unknown) {
 		this.sendMeetingStartedWebhookCalls.push(room);
+		this.events.push('meetingStarted');
 	}
 
 	sendMeetingEndedWebhook(room: unknown, reason?: MeetMeetingEndedReason) {
 		this.sendMeetingEndedWebhookRooms.push(room);
 		this.sendMeetingEndedWebhookReasons.push(reason);
+		this.events.push('meetingEnded');
 	}
 }
 
-const buildRoomStartedService = (roomService: FakeRoomService) => {
-	const roomRepository = new FakeRoomRepository();
-	roomRepository.activateMeetingResult = { config: { maxDurationMinutes: roomService.maxDurationMinutes } };
-	const livekitService = new FakeLiveKitService();
-	const webhookDispatcherService = new FakeWebhookDispatcherService();
-	const meetingDurationLimit = new FakeMeetingDurationLimitService();
+/**
+ * The service under test with a room in `state` (none: the room does not exist), the meeting LiveKit runs
+ * in it (`liveSid`, none by default for no meeting) and what every cleanup it runs recorded.
+ */
+const buildMeetingService = ({
+	status = MeetRoomStatus.OPEN as MeetRoomStatus | null,
+	meetingId = undefined as string | undefined,
+	liveSid = 'sid-1' as string | null,
+	maxDurationMinutes = undefined as number | undefined,
+	redis = new FakeRedisService(),
+	reasonsFromRedis = false
+} = {}) => {
+	const events: string[] = [];
+	const roomRepository = new FakeRoomRepository(status && { status, meetingId }, events);
+	roomRepository.maxDurationMinutes = maxDurationMinutes;
+	const livekitService = new FakeLiveKitService(liveSid ? { sid: liveSid } : undefined, events);
+	const webhookDispatcherService = new FakeWebhookDispatcherService(events);
+	const logger = new FakeLogger();
+	const cleanups: string[] = [];
+	const record = (name: string) => async (roomId: string) => {
+		cleanups.push(`${name}(${roomId})`);
+	};
+	const meetingDurationLimit = reasonsFromRedis
+		? new MeetingDurationLimitService(
+				...([
+					logger,
+					{},
+					{ registerTask: () => {}, cancelTask: () => {} },
+					{},
+					redis,
+					{}
+				] as unknown as ConstructorParameters<typeof MeetingDurationLimitService>)
+			)
+		: new FakeMeetingDurationLimitService();
 	const service = buildWebhookService([
-		{},
+		{
+			reactivateAutoRecording: async () => {},
+			releaseRecordingLockIfNoEgress: record('releaseRecordingLockIfNoEgress'),
+			deleteAllRoomRecordings: record('deleteAllRoomRecordings')
+		},
 		{},
 		livekitService,
-		roomService,
+		new FakeRoomService(roomRepository),
 		roomRepository,
 		webhookDispatcherService,
 		{},
+		{ cleanupParticipantNames: record('cleanupParticipantNames') },
+		{ removeRoomFromAllUsers: record('removeRoomFromAllUsers') },
+		{ deleteAllByRoomId: record('deleteAllByRoomId') },
+		{ cleanupState: record('cleanupState') },
 		{},
-		{},
-		{},
-		{},
-		{},
-		{},
-		new FakeLogger(),
-		{},
-		meetingDurationLimit
+		redis,
+		logger,
+		{ cleanupRoom: record('cleanupRoom') },
+		meetingDurationLimit,
+		{ closeRoom: record('endWaits') },
+		{ deleteAllByRoomId: record('deleteChatMessages') }
 	]);
 
-	return { service, roomRepository, livekitService, webhookDispatcherService, meetingDurationLimit };
+	return {
+		service,
+		roomRepository,
+		livekitService,
+		webhookDispatcherService,
+		meetingDurationLimit: meetingDurationLimit as FakeMeetingDurationLimitService,
+		logger,
+		cleanups,
+		events
+	};
 };
+
+const ROOM_STATE_CLEANUPS = [
+	'cleanupParticipantNames(room-1)',
+	'cleanupRoom(room-1)',
+	'cleanupState(room-1)',
+	'releaseRecordingLockIfNoEgress(room-1)',
+	'removeRoomFromAllUsers(room-1)'
+];
+
+const startOf = (sid: string) => ({ name: 'room-1', sid }) as unknown as Room;
 
 describe('LivekitWebhookService.handleRoomStarted (closed rooms are not reactivated)', () => {
 	it('leaves a closed room closed and deletes the LiveKit room instead of reactivating it', async () => {
-		const { service, roomRepository, livekitService, webhookDispatcherService } = buildRoomStartedService(
-			new FakeRoomService(MeetRoomStatus.CLOSED)
-		);
+		const { service, roomRepository, livekitService, webhookDispatcherService } = buildMeetingService({
+			status: MeetRoomStatus.CLOSED
+		});
 
-		await service.handleRoomStarted({ name: 'room-1', sid: 'sid-1' } as unknown as Room);
+		await service.handleRoomStarted(startOf('sid-1'));
 
 		expect(roomRepository.activateMeetingCalls).toEqual([]);
 		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
 		expect(livekitService.deleteRoomCalls).toEqual(['room-1']);
 	});
 
-	it('activates an open room and sends the meeting-started webhook', async () => {
-		const { service, roomRepository, livekitService, webhookDispatcherService } = buildRoomStartedService(
-			new FakeRoomService(MeetRoomStatus.OPEN)
-		);
+	it('activates an open room for the meeting and sends the meeting-started webhook', async () => {
+		const { service, roomRepository, livekitService, webhookDispatcherService } = buildMeetingService();
 
-		await service.handleRoomStarted({ name: 'room-1', sid: 'sid-1' } as unknown as Room);
+		await service.handleRoomStarted(startOf('sid-1'));
 
-		expect(roomRepository.activateMeetingCalls).toEqual(['room-1']);
+		expect(roomRepository.activateMeetingCalls).toEqual([['room-1', 'sid-1']]);
 		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toHaveLength(1);
 		expect(livekitService.deleteRoomCalls).toEqual([]);
 	});
@@ -199,15 +321,198 @@ describe('LivekitWebhookService.handleRoomStarted (closed rooms are not reactiva
 	// G2: a late or reordered room_started (a LiveKit retry, or the reconciler racing room_finished)
 	// must not resurrect a room that moved on between the CLOSED check and the atomic write.
 	it('ignores a stale room_started when the room is no longer open by the time of the atomic write', async () => {
-		const { service, roomRepository, webhookDispatcherService } = buildRoomStartedService(
-			new FakeRoomService(MeetRoomStatus.OPEN)
-		);
-		roomRepository.activateMeetingResult = null;
+		const { service, roomRepository, webhookDispatcherService } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-0',
+			liveSid: 'sid-0'
+		});
+		roomRepository.activationsToLose = 1;
 
-		await service.handleRoomStarted({ name: 'room-1', sid: 'sid-1' } as unknown as Room);
+		await service.handleRoomStarted(startOf('sid-1'));
 
-		expect(roomRepository.activateMeetingCalls).toEqual(['room-1']);
+		expect(roomRepository.activateMeetingCalls).toEqual([['room-1', 'sid-1']]);
 		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
+	});
+});
+
+describe('LivekitWebhookService.handleRoomStarted (each meeting is started on its own)', () => {
+	it('ignores a start reported again for the meeting the room last ran, once it ended', async () => {
+		const { service, webhookDispatcherService, roomRepository, livekitService } = buildMeetingService({
+			meetingId: 'sid-1'
+		});
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
+		expect(roomRepository.state).toEqual({ status: MeetRoomStatus.OPEN, meetingId: 'sid-1' });
+		expect(livekitService.deleteRoomCalls).toEqual([]);
+	});
+
+	it('ignores a start reported again for the meeting that still runs', async () => {
+		const { service, webhookDispatcherService, events } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-1'
+		});
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
+		expect(events).toEqual([]);
+	});
+
+	it('ignores a start of a room that is active without a recorded meeting', async () => {
+		const { service, events } = buildMeetingService({ status: MeetRoomStatus.ACTIVE_MEETING });
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(events).toEqual([]);
+	});
+
+	it('handles the start once more when the room is no longer active', async () => {
+		const { service, roomRepository, events } = buildMeetingService({ meetingId: 'sid-0' });
+		roomRepository.activationsToLose = 1;
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(roomRepository.activateMeetingCalls).toHaveLength(2);
+		expect(events).toEqual(['activated sid-1', 'meetingStarted']);
+	});
+
+	it('handles the start only once more', async () => {
+		const { service, roomRepository, webhookDispatcherService } = buildMeetingService({ meetingId: 'sid-0' });
+		roomRepository.activationsToLose = 5;
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(roomRepository.activateMeetingCalls).toHaveLength(2);
+		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
+	});
+
+	it('ends the meeting the room records and starts the new one when LiveKit runs the new one', async () => {
+		const { service, events, cleanups, roomRepository } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-A',
+			liveSid: 'sid-B'
+		});
+
+		await service.handleRoomStarted(startOf('sid-B'));
+
+		expect(events).toEqual(['finished sid-A', 'meetingEnded', 'activated sid-B', 'meetingStarted']);
+		expect(roomRepository.state).toEqual({ status: MeetRoomStatus.ACTIVE_MEETING, meetingId: 'sid-B' });
+		expect(cleanups).toEqual(['releaseRecordingLockIfNoEgress(room-1)']);
+	});
+
+	it('ignores the start of a meeting LiveKit no longer runs while another one is recorded', async () => {
+		const { service, events, roomRepository } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-B',
+			liveSid: 'sid-B'
+		});
+
+		await service.handleRoomStarted(startOf('sid-A'));
+
+		expect(events).toEqual([]);
+		expect(roomRepository.state).toEqual({ status: MeetRoomStatus.ACTIVE_MEETING, meetingId: 'sid-B' });
+	});
+
+	it('ignores the start of a meeting when LiveKit runs no meeting in the room', async () => {
+		const { service, events } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-B',
+			liveSid: null
+		});
+
+		await service.handleRoomStarted(startOf('sid-A'));
+
+		expect(events).toEqual([]);
+	});
+
+	it('changes nothing when LiveKit cannot be asked about the recorded meeting', async () => {
+		const { service, events, livekitService, logger } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-A',
+			liveSid: 'sid-B'
+		});
+		livekitService.unreachable = true;
+
+		await service.handleRoomStarted(startOf('sid-B'));
+
+		expect(events).toEqual([]);
+		expect(logger.warnings).toHaveLength(1);
+	});
+
+	it('ends the new meeting at once when the recorded meeting ends with a close', async () => {
+		const { service, events, roomRepository, livekitService, webhookDispatcherService } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-A',
+			liveSid: 'sid-B'
+		});
+		roomRepository.meetingEndAction = MeetingEndAction.CLOSE;
+
+		await service.handleRoomStarted(startOf('sid-B'));
+
+		expect(events).toEqual(['finished sid-A', 'meetingEnded', 'deleted LiveKit room']);
+		expect(roomRepository.state?.status).toBe(MeetRoomStatus.CLOSED);
+		expect(livekitService.deleteRoomCalls).toEqual(['room-1']);
+		expect(webhookDispatcherService.sendMeetingStartedWebhookCalls).toEqual([]);
+	});
+
+	it('ends the new meeting at once when the recorded meeting ends with a deletion', async () => {
+		const { service, events, roomRepository, livekitService, logger, cleanups } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-A',
+			liveSid: 'sid-B'
+		});
+		roomRepository.meetingEndAction = MeetingEndAction.DELETE;
+
+		await service.handleRoomStarted(startOf('sid-B'));
+
+		expect(cleanups).toEqual(
+			expect.arrayContaining(['deleteAllRoomRecordings(room-1)', 'deleteAllByRoomId(room-1)'])
+		);
+		expect(events.sort()).toEqual(['deleted LiveKit room', 'finished sid-A', 'meetingEnded']);
+		expect(roomRepository.state).toBeNull();
+		expect(livekitService.liveRoom).toBeUndefined();
+		expect(logger.errors).toEqual([]);
+	});
+});
+
+describe('LivekitWebhookService.handleRoomStarted (a meeting that no longer runs)', () => {
+	it('ends the meeting at once when LiveKit has no room, and the room is open again', async () => {
+		const { service, events, roomRepository, cleanups } = buildMeetingService({ liveSid: null });
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(events).toEqual(['activated sid-1', 'meetingStarted', 'finished sid-1', 'meetingEnded']);
+		expect(roomRepository.state).toEqual({ status: MeetRoomStatus.OPEN, meetingId: 'sid-1' });
+		expect(cleanups.sort()).toEqual(ROOM_STATE_CLEANUPS);
+	});
+
+	it('ends the meeting at once when LiveKit runs another one, leaving the room state to it', async () => {
+		const { service, events, cleanups } = buildMeetingService({ liveSid: 'sid-2' });
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(events).toEqual(['activated sid-1', 'meetingStarted', 'finished sid-1', 'meetingEnded']);
+		expect(cleanups).toEqual(['releaseRecordingLockIfNoEgress(room-1)']);
+	});
+
+	it('ends nothing when LiveKit runs the meeting', async () => {
+		const { service, events } = buildMeetingService({ liveSid: 'sid-1' });
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(events).toEqual(['activated sid-1', 'meetingStarted']);
+	});
+
+	it('ends nothing and warns when LiveKit cannot be asked', async () => {
+		const { service, events, livekitService, logger } = buildMeetingService();
+		livekitService.unreachable = true;
+
+		await service.handleRoomStarted(startOf('sid-1'));
+
+		expect(events).toEqual(['activated sid-1', 'meetingStarted']);
+		expect(logger.warnings).toHaveLength(1);
 	});
 });
 
@@ -222,7 +527,7 @@ describe('LivekitWebhookService duration-limit timer wiring', () => {
 	// The started room itself is handed over, not just its id: the timer's deadline is that room's
 	// own creation time plus the limit.
 	it('arms the timer with the room limit when a limited meeting starts', async () => {
-		const { service, meetingDurationLimit } = buildRoomStartedService(new FakeRoomService(MeetRoomStatus.OPEN, 30));
+		const { service, meetingDurationLimit } = buildMeetingService({ maxDurationMinutes: 30 });
 
 		await service.handleRoomStarted(startedRoom);
 
@@ -230,7 +535,7 @@ describe('LivekitWebhookService duration-limit timer wiring', () => {
 	});
 
 	it('arms nothing for a room without a duration limit', async () => {
-		const { service, meetingDurationLimit } = buildRoomStartedService(new FakeRoomService(MeetRoomStatus.OPEN));
+		const { service, meetingDurationLimit } = buildMeetingService();
 
 		await service.handleRoomStarted(startedRoom);
 
@@ -238,9 +543,10 @@ describe('LivekitWebhookService duration-limit timer wiring', () => {
 	});
 
 	it('arms nothing for a closed room, whose resurrected LiveKit room is deleted instead', async () => {
-		const { service, meetingDurationLimit } = buildRoomStartedService(
-			new FakeRoomService(MeetRoomStatus.CLOSED, 30)
-		);
+		const { service, meetingDurationLimit } = buildMeetingService({
+			status: MeetRoomStatus.CLOSED,
+			maxDurationMinutes: 30
+		});
 
 		await service.handleRoomStarted(startedRoom);
 
@@ -248,120 +554,70 @@ describe('LivekitWebhookService duration-limit timer wiring', () => {
 	});
 
 	it('arms nothing for a stale event that does not transition the room', async () => {
-		const { service, roomRepository, meetingDurationLimit } = buildRoomStartedService(
-			new FakeRoomService(MeetRoomStatus.OPEN, 30)
-		);
-		roomRepository.activateMeetingResult = null;
+		const { service, meetingDurationLimit } = buildMeetingService({
+			meetingId: 'sid-1',
+			maxDurationMinutes: 30
+		});
 
 		await service.handleRoomStarted(startedRoom);
 
 		expect(meetingDurationLimit.scheduled).toEqual([]);
 	});
 
-	it('disarms the timer when the meeting finishes by any other means', async () => {
-		const meetingDurationLimit = new FakeMeetingDurationLimitService();
-		const service = buildWebhookService([
-			{ reactivateAutoRecording: async () => {}, releaseRecordingLockIfNoEgress: async () => {} },
-			{},
-			new FakeLiveKitService(),
-			{},
-			new FakeRoomRepository(),
-			{ sendMeetingEndedWebhook: () => {} },
-			{},
-			{ cleanupParticipantNames: async () => {} },
-			{ removeRoomFromAllUsers: async () => {} },
-			{},
-			{ cleanupState: async () => {} },
-			{},
-			new FakeRedisService(),
-			new FakeLogger(),
-			{},
-			meetingDurationLimit
-		]);
+	it('disarms the timer when the meeting it ends finishes by any other means', async () => {
+		const { service, meetingDurationLimit } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-1'
+		});
 
-		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' } as unknown as Room);
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
 
 		expect(meetingDurationLimit.cancelled).toEqual(['room-1']);
+	});
+
+	it('leaves the timer of the meeting that runs when the end of an earlier one arrives late', async () => {
+		const { service, meetingDurationLimit } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-B',
+			liveSid: 'sid-B'
+		});
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-A' });
+
+		expect(meetingDurationLimit.cancelled).toEqual([]);
 	});
 });
 
 /**
  * C7: the reconcile GC reports an end it discovered by noticing the room is gone from LiveKit, so it
- * hands over the room id and nothing else. Reaching the handler through its own front door is what
- * covers the seam the previous tests straddled: one side asserted the flag reader in isolation, the
- * other used a double that ignored the sid, and the synthetic `Room` between them type-checked.
+ * hands over the room id and, at most, the meeting its room recorded. Reaching the handler through its own
+ * front door is what covers the seam the previous tests straddled: one side asserted the flag reader in
+ * isolation, the other used a double that ignored the sid, and the synthetic `Room` between them type-checked.
  */
 describe('LivekitWebhookService.handleRoomFinished', () => {
-	const buildFinishedService = (redis: FakeRedisService) => {
-		const webhookDispatcherService = new FakeWebhookDispatcherService();
-		const roomRepository = new FakeRoomRepository();
-		const cleanups: string[] = [];
-		const record = (name: string) => async (roomId: string) => {
-			cleanups.push(`${name}(${roomId})`);
-		};
-		const meetingDurationLimitService = new MeetingDurationLimitService(
-			...([
-				new FakeLogger(),
-				{},
-				{ registerTask: () => {}, cancelTask: () => {} },
-				{},
-				redis,
-				{}
-			] as unknown as ConstructorParameters<typeof MeetingDurationLimitService>)
-		);
-		const service = buildWebhookService([
-			{
-				reactivateAutoRecording: async () => {},
-				releaseRecordingLockIfNoEgress: record('releaseRecordingLockIfNoEgress'),
-				deleteAllRoomRecordings: record('deleteAllRoomRecordings')
-			},
-			{},
-			new FakeLiveKitService(),
-			{},
-			roomRepository,
-			webhookDispatcherService,
-			{},
-			{ cleanupParticipantNames: record('cleanupParticipantNames') },
-			{ removeRoomFromAllUsers: record('removeRoomFromAllUsers') },
-			{ deleteAllByRoomId: record('deleteAllByRoomId') },
-			{ cleanupState: record('cleanupState') },
-			{},
+	const buildFinishedService = (redis = new FakeRedisService(), meetingId = 'sid-1') =>
+		buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId,
+			liveSid: null,
 			redis,
-			new FakeLogger(),
-			{ cleanupRoom: record('cleanupRoom') },
-			meetingDurationLimitService,
-			{ closeRoom: record('endWaits') },
-			{ deleteAllByRoomId: record('deleteChatMessages') }
-		]);
-
-		return { service, webhookDispatcherService, roomRepository, cleanups };
-	};
+			reasonsFromRedis: true
+		});
 
 	it('sends meetingEnded with the room as the end left it and runs every cleanup', async () => {
-		const { service, roomRepository, webhookDispatcherService, cleanups } = buildFinishedService(
-			new FakeRedisService()
-		);
-		const endedRoom = roomRepository.endedRoom;
+		const { service, webhookDispatcherService, cleanups } = buildFinishedService();
 
 		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
 
-		expect(webhookDispatcherService.sendMeetingEndedWebhookRooms).toEqual([endedRoom]);
-		expect(cleanups.sort()).toEqual([
-			'cleanupParticipantNames(room-1)',
-			'cleanupRoom(room-1)',
-			'cleanupState(room-1)',
-			'releaseRecordingLockIfNoEgress(room-1)',
-			'removeRoomFromAllUsers(room-1)'
+		expect(webhookDispatcherService.sendMeetingEndedWebhookRooms).toEqual([
+			{ roomId: 'room-1', status: MeetRoomStatus.OPEN, meetingEndAction: MeetingEndAction.NONE }
 		]);
+		expect(cleanups.sort()).toEqual(ROOM_STATE_CLEANUPS);
 	});
 
 	it('also deletes the members, chat messages and recordings of a room the end deleted', async () => {
-		const { service, roomRepository, cleanups } = buildFinishedService(new FakeRedisService());
-		roomRepository.endedRoom = {
-			roomId: 'room-1',
-			status: MeetRoomStatus.ACTIVE_MEETING,
-			meetingEndAction: MeetingEndAction.DELETE
-		};
+		const { service, roomRepository, cleanups } = buildFinishedService();
+		roomRepository.meetingEndAction = MeetingEndAction.DELETE;
 
 		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
 
@@ -372,20 +628,45 @@ describe('LivekitWebhookService.handleRoomFinished', () => {
 	});
 
 	it('ends the waits of a room the end closed', async () => {
-		const { service, roomRepository, cleanups } = buildFinishedService(new FakeRedisService());
-		roomRepository.endedRoom = {
-			roomId: 'room-1',
-			status: MeetRoomStatus.CLOSED,
-			meetingEndAction: MeetingEndAction.NONE
-		};
+		const { service, roomRepository, cleanups } = buildFinishedService();
+		roomRepository.meetingEndAction = MeetingEndAction.CLOSE;
 
 		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
 
 		expect(cleanups).toContain('endWaits(room-1)');
 	});
 
+	it('deletes the meeting LiveKit runs in a room the end deleted when it is another one', async () => {
+		const { service, roomRepository, livekitService, events } = buildFinishedService();
+		roomRepository.meetingEndAction = MeetingEndAction.DELETE;
+		livekitService.liveRoom = { sid: 'sid-2' };
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
+
+		expect(events).toContain('deleted LiveKit room');
+		expect(livekitService.deleteRoomCalls).toEqual(['room-1']);
+	});
+
+	it('leaves the LiveKit room of a room the end deleted when it is the meeting that ended', async () => {
+		const { service, roomRepository, livekitService } = buildFinishedService();
+		roomRepository.meetingEndAction = MeetingEndAction.DELETE;
+		livekitService.liveRoom = { sid: 'sid-1' };
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
+
+		expect(livekitService.deleteRoomCalls).toEqual([]);
+	});
+
+	it('leaves the room state to the newer meeting a reopened room runs, and still releases the recording lock', async () => {
+		const { service, cleanups } = buildFinishedService();
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' }, { newerMeetingRuns: true });
+
+		expect(cleanups).toEqual(['releaseRecordingLockIfNoEgress(room-1)']);
+	});
+
 	it('sends one meetingEnded when the same end is reported twice at once', async () => {
-		const { service, webhookDispatcherService, cleanups } = buildFinishedService(new FakeRedisService());
+		const { service, webhookDispatcherService } = buildFinishedService();
 
 		await Promise.all([
 			service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' }),
@@ -393,18 +674,37 @@ describe('LivekitWebhookService.handleRoomFinished', () => {
 		]);
 
 		expect(webhookDispatcherService.sendMeetingEndedWebhookRooms).toHaveLength(1);
-		expect(cleanups.filter((cleanup) => cleanup.startsWith('cleanupParticipantNames'))).toHaveLength(1);
 	});
 
-	it('sends nothing and cleans nothing up for a room with no meeting to end', async () => {
-		const { service, roomRepository, webhookDispatcherService, cleanups } = buildFinishedService(
-			new FakeRedisService()
-		);
-		roomRepository.endedRoom = null;
+	it('ends only the meeting it reports: the end of an earlier one leaves the running meeting alone', async () => {
+		const { service, webhookDispatcherService, cleanups, roomRepository } = buildMeetingService({
+			status: MeetRoomStatus.ACTIVE_MEETING,
+			meetingId: 'sid-B',
+			liveSid: 'sid-B'
+		});
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-A' });
+
+		expect(webhookDispatcherService.sendMeetingEndedWebhookRooms).toEqual([]);
+		expect(roomRepository.state).toEqual({ status: MeetRoomStatus.ACTIVE_MEETING, meetingId: 'sid-B' });
+		expect(cleanups).toEqual([]);
+	});
+
+	it('releases the names of a meeting whose start was never processed when LiveKit runs no meeting', async () => {
+		const { service, webhookDispatcherService, cleanups } = buildMeetingService({ liveSid: null });
 
 		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
 
 		expect(webhookDispatcherService.sendMeetingEndedWebhookRooms).toEqual([]);
+		expect(cleanups.sort()).toEqual(ROOM_STATE_CLEANUPS);
+	});
+
+	it('cleans nothing up when it cannot ask LiveKit whether a meeting runs', async () => {
+		const { service, livekitService, cleanups } = buildMeetingService({ liveSid: null });
+		livekitService.unreachable = true;
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
+
 		expect(cleanups).toEqual([]);
 	});
 
@@ -421,7 +721,7 @@ describe('LivekitWebhookService.handleRoomFinished', () => {
 	});
 
 	it('reports a normal end when no force-end flag stands', async () => {
-		const { service, webhookDispatcherService } = buildFinishedService(new FakeRedisService());
+		const { service, webhookDispatcherService } = buildFinishedService();
 
 		await service.handleRoomFinished({ name: 'room-1' });
 
@@ -431,7 +731,7 @@ describe('LivekitWebhookService.handleRoomFinished', () => {
 	it('still scopes the attribution to the meeting when the caller names it', async () => {
 		const redis = new FakeRedisService();
 		await redis.set('ov_meet:meeting_ended_reason:room-1', 'sid-OLD');
-		const { service, webhookDispatcherService } = buildFinishedService(redis);
+		const { service, webhookDispatcherService } = buildFinishedService(redis, 'sid-NEW');
 
 		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-NEW' });
 

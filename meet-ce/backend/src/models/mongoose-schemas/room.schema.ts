@@ -19,11 +19,13 @@ import { MeetRoomMemberPermissionsSchema } from './room-member.schema.js';
 
 /**
  * Mongoose Document interface for rooms.
- * Extends the MeetRoom interface with schemaVersion for migration tracking and the real URL of each
- * broadcast destination, which the domain model only carries redacted.
+ * Extends the MeetRoom interface with schemaVersion for migration tracking, the real URL of each
+ * broadcast destination, which the domain model only carries redacted, and the media server meeting the
+ * room last ran, which no response carries.
  */
 export interface MeetRoomDocument extends MeetRoom, SchemaMigratableDocument {
 	broadcastDestinationUrls: BroadcastDestinationUrls;
+	meetingId?: string;
 }
 
 /**
@@ -37,7 +39,8 @@ export type MeetRoomDocumentOnlyField = DocumentOnlyField<MeetRoomDocument, Meet
  */
 export const MEET_ROOM_DOCUMENT_ONLY_FIELDS = [
 	'schemaVersion',
-	'broadcastDestinationUrls'
+	'broadcastDestinationUrls',
+	'meetingId'
 ] as const satisfies readonly MeetRoomDocumentOnlyField[];
 
 /**
@@ -441,6 +444,9 @@ const MeetRoomSchema = new Schema<MeetRoomDocument>(
 			type: Schema.Types.Mixed,
 			required: true,
 			default: () => ({})
+		},
+		meetingId: {
+			type: String
 		},
 		roomId: {
 			type: String,

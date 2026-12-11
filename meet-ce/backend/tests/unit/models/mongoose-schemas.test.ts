@@ -103,7 +103,8 @@ const roomPaths = {
 	'access.lock.message': 'String',
 	status: 'String required',
 	rolesUpdatedAt: 'Number required',
-	meetingEndAction: 'String required'
+	meetingEndAction: 'String required',
+	meetingId: 'String'
 };
 
 const roomMemberPaths = {

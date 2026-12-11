@@ -1,0 +1,23 @@
+# Tasks
+
+No typings group: the field is internal to the room document and `@openvidu-meet/typings` does not change.
+
+## 1. Meeting identity on the room
+
+- [x] 1.1 Add the optional `meetingId` to `MeetRoomDocument`, the Mongoose schema and `MEET_ROOM_DOCUMENT_ONLY_FIELDS` (`meet-ce/backend/src/models/mongoose-schemas/room.schema.ts`) and drop it in `RoomRepository.toDomain()`. Verified by a test that `roomGet` and the `meetingStarted` payload of a room with a running meeting do not carry it.
+- [x] 1.2 Bump `ROOM_SCHEMA_VERSION` to 13 with a refreshed `MIGRATION_REV` (`src/config/internal-config.ts`) and register the step `schema_room_v12_to_v13`, which returns the document unchanged (`src/migrations/room-migrations.ts`). Verified by a unit test of the transform under `tests/unit/migrations/` and by the legacy cases of `tests/integration/api/rooms/room-migrations.test.ts` ending at version 13.
+- [x] 1.3 In `src/repositories/room.repository.ts`: `activateMeeting(roomId, meetingId)` stores the id and refuses the meeting the room last ran; `finishMeeting(roomId, meetingId?)` reads and claims only a room that records that meeting or none, returns `null` for another one without retrying, and keeps the id; a read of the status and recorded id of one room and of a list of rooms, which replaces `findOpenRoomIds` and gives the reconciliation the id of its active rooms. Verified in a new `tests/integration/api/meetings/meeting-identity.test.ts`: an end for another meeting claims nothing and returns, an end for the recorded one claims once under two concurrent calls, a start of the meeting the room last ended activates nothing, a room activated without an id still ends by status.
+
+## 2. Start, end and reconciliation per meeting
+
+- [x] 2.1 `handleRoomStarted` in `src/services/livekit-webhook.service.ts`: a repeated start is ignored; a start that finds the room no longer active is handled once more; a start with another meeting recorded as active asks LiveKit, ignores a stale start, otherwise ends the recorded meeting and handles the start once more, deleting the LiveKit room when the Meet room ended closed. Verified in `tests/unit/services/livekit-webhook.service.test.ts`, one case per branch.
+- [x] 2.2 Same method: after a start that wins, read the room from LiveKit and end the meeting when it is gone or has another `sid`; a failed read changes nothing. Verified in the same unit file: `meetingStarted` then `meetingEnded`, and no end when LiveKit lists the meeting or cannot be reached.
+- [x] 2.3 `handleRoomFinished`: claim with the `sid`; only the claimer cancels the duration timer; leave names, presence, broadcast and assistant state alone when the start path says a newer meeting keeps the room; delete the other meeting's LiveKit room when the claimed end deletes the Meet room; when nothing is claimed, clean up only if LiveKit has no room with that name. Verified in the same unit file: a late end leaves the running meeting, its names and its duration timer alone, an end with `meetingEndAction` `delete` while LiveKit runs another meeting deletes it, and a room never activated releases its names.
+- [x] 2.4 `src/services/room-scheduled-tasks.service.ts`: finish with the recorded id, and call `handleRoomStarted` for the LiveKit rooms whose Meet room is `open` or records another `sid`. Verified in `tests/unit/services/room-scheduled-tasks.service.test.ts`: a meeting that started between the check and the claim is not ended, and a room recorded with another meeting gets one end and one start.
+- [x] 2.5 Integration, on an isolated stack (`./meet.sh stack up <name>`, never the backend on `:6080`), in a new `tests/integration/api/meetings/meeting-order.test.ts`: replay `room_started(B)`, with the `sid` of a real LiveKit room B the test creates, before `room_finished(A)` (A's `sid` may be invented) and assert the four webhooks and the status; create and delete a real LiveKit room, replay its `room_finished` before its `room_started` and assert the room is `open` with both webhooks sent; with `meetingEndAction` `close` and a live LiveKit room B, assert the room is `closed` and B is gone from LiveKit. Report as not run when the local deployment is not usable.
+- [x] 2.6 Keep `tests/integration/api/rooms/active-status-rooms-gc.test.ts` passing: its rooms are activated without an id and still end by status.
+
+## 3. Release surfaces
+
+- [x] 3.1 `CHANGELOG.md`, 3.11.0, `Fixed`, `Integration`: one line saying that `meetingStarted` and `meetingEnded` are sent once per meeting when the meetings of a room follow each other closely, and that a room no longer stays `active_meeting` after its meeting ended.
+- [x] 3.2 openvidu.io: none. The meetings pages describe the behavior the fix restores.

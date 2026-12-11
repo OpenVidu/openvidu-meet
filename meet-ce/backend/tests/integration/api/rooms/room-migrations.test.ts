@@ -387,6 +387,17 @@ const buildLegacyRoomV11 = (roomId: string) => {
 	};
 };
 
+// v12 is what the builds before the meeting identity store: v11 with the chat history setting.
+const buildLegacyRoomV12 = (roomId: string) => {
+	const roomV11 = buildLegacyRoomV11(roomId);
+
+	return {
+		...roomV11,
+		schemaVersion: 12,
+		config: { ...roomV11.config, chat: { enabled: true, persist: false, history: 'current_meeting' } }
+	};
+};
+
 describe('Room Schema Migrations', () => {
 	/**
 	 * Unit tests validate each transform independently.
@@ -646,7 +657,8 @@ describe('Room Schema Migrations', () => {
 			{ fromVersion: 7, buildDocument: buildLegacyRoomV7 },
 			{ fromVersion: 9, buildDocument: buildLegacyRoomV9 },
 			{ fromVersion: 10, buildDocument: buildLegacyRoomV10 },
-			{ fromVersion: 11, buildDocument: buildLegacyRoomV11 }
+			{ fromVersion: 11, buildDocument: buildLegacyRoomV11 },
+			{ fromVersion: 12, buildDocument: buildLegacyRoomV12 }
 		])(
 			'should migrate a legacy room document from v$fromVersion to the current version',
 			async ({ buildDocument }) => {

@@ -26,6 +26,12 @@ import { addBaseUrlToPath, extractPathFromUrl } from '../utils/url.utils.js';
 import { BaseRepository } from './base.repository.js';
 import { RoomMemberRepository } from './room-member.repository.js';
 
+/** The status of a room and the media server meeting it last ran, if any. */
+export interface RoomMeetingState {
+	status: MeetRoomStatus;
+	meetingId?: string;
+}
+
 /**
  * Repository for managing MeetRoom entities in MongoDB.
  * Provides CRUD operations and specialized queries for room data.
@@ -47,9 +53,10 @@ export class RoomRepository extends BaseRepository<MeetRoom, MeetRoomDocument> {
 	 * @returns Room with complete URLs
 	 */
 	protected toDomain(dbObject: MeetRoomDocument): MeetRoom {
-		const { schemaVersion, broadcastDestinationUrls, ...room } = dbObject;
+		const { schemaVersion, broadcastDestinationUrls, meetingId, ...room } = dbObject;
 		void schemaVersion;
 		void broadcastDestinationUrls;
+		void meetingId;
 		return this.enrichRoomWithBaseUrls(room);
 	}
 
@@ -163,21 +170,49 @@ export class RoomRepository extends BaseRepository<MeetRoom, MeetRoomDocument> {
 	}
 
 	/**
-	 * Transitions a room from `open` to `active_meeting`, atomically. A `room_started` webhook can
-	 * arrive late or out of order (a LiveKit retry, or a reconciliation pass racing a `room_finished`
-	 * for the same room), so the write is conditioned on the room still being `open` rather than
-	 * writing `active_meeting` unconditionally: a stale event then changes nothing instead of
-	 * resurrecting a room that already moved on.
+	 * Transitions a room from `open` to `active_meeting` for a media server meeting, atomically, and
+	 * records that meeting. A `room_started` webhook can arrive late or out of order (a LiveKit retry,
+	 * or a reconciliation pass racing a `room_finished` for the same room), so the write is
+	 * conditioned on the room being `open` and not having last run that meeting: a stale event then
+	 * changes nothing instead of resurrecting a meeting that already ended.
 	 *
 	 * @param roomId - The unique room identifier
-	 * @returns The updated room with enriched URLs, or `null` if the room was not `open`
+	 * @param meetingId - The media server meeting (LiveKit room `sid`) that starts
+	 * @returns The updated room with enriched URLs, or `null` if the room was not `open` or last ran
+	 * that meeting
 	 */
-	activateMeeting(roomId: string): Promise<MeetRoom | null> {
+	activateMeeting(roomId: string, meetingId: string): Promise<MeetRoom | null> {
 		return this.updatePartialOne(
-			{ roomId, status: MeetRoomStatus.OPEN },
-			{ status: MeetRoomStatus.ACTIVE_MEETING },
+			{ roomId, status: MeetRoomStatus.OPEN, meetingId: { $ne: meetingId } },
+			{ status: MeetRoomStatus.ACTIVE_MEETING, meetingId },
 			{ throwIfNotFound: false }
 		);
+	}
+
+	/**
+	 * Reads the status and the meeting a room last ran, which the domain room does not carry.
+	 *
+	 * @returns The state, or `null` if the room does not exist
+	 */
+	async findMeetingState(roomId: string): Promise<RoomMeetingState | null> {
+		return (await this.findMeetingStates([roomId])).get(roomId) ?? null;
+	}
+
+	/**
+	 * Reads the status and the meeting each of the given rooms last ran, in one read.
+	 *
+	 * @returns The state of each room that exists, by room id
+	 */
+	async findMeetingStates(roomIds: string[]): Promise<Map<string, RoomMeetingState>> {
+		if (roomIds.length === 0) {
+			return new Map();
+		}
+
+		const documents = (await this.model
+			.find({ roomId: { $in: roomIds } }, 'roomId status meetingId')
+			.lean()
+			.exec()) as Pick<MeetRoomDocument, 'roomId' | 'status' | 'meetingId'>[];
+		return new Map(documents.map(({ roomId, status, meetingId }) => [roomId, { status, meetingId }]));
 	}
 
 	/**
@@ -225,23 +260,31 @@ export class RoomRepository extends BaseRepository<MeetRoom, MeetRoomDocument> {
 	 * `meetingEndAction` (delete the room, close it or reopen it), atomically. The same end can be
 	 * reported by the `room_finished` webhook on any replica and by the reconciliation GC: only one
 	 * caller gets the room back. Each write is conditioned on the action it applies, so an action
-	 * changed meanwhile is read again instead of being overwritten.
+	 * changed meanwhile is read again instead of being overwritten. The room keeps the id of the
+	 * meeting after its end.
 	 *
 	 * @param roomId - The unique room identifier
+	 * @param meetingId - The meeting that ends: a room recording another meeting is left alone, and
+	 * one recording none (active when the room schema reached v13) ends as any meeting does. Without
+	 * it the end is claimed by status alone.
 	 * @returns The room as the end left it (as it was before, when deleted), or `null` if the room
-	 * was not `active_meeting`
+	 * was not `active_meeting` for that meeting
 	 */
-	async finishMeeting(roomId: string): Promise<MeetRoom | null> {
-		const room = await this.findOne({ roomId, status: MeetRoomStatus.ACTIVE_MEETING });
+	async finishMeeting(roomId: string, meetingId?: string): Promise<MeetRoom | null> {
+		const meetingFilter: QueryFilter<MeetRoomDocument> = meetingId ? { meetingId: { $in: [meetingId, null] } } : {};
+		const room = await this.findOne({ roomId, status: MeetRoomStatus.ACTIVE_MEETING, ...meetingFilter });
 
 		if (!room) return null;
 
-		return (await this.applyMeetingEndAction(room)) ?? this.finishMeeting(roomId);
+		return (await this.applyMeetingEndAction(room, meetingFilter)) ?? this.finishMeeting(roomId, meetingId);
 	}
 
-	private async applyMeetingEndAction(room: MeetRoom): Promise<MeetRoom | null> {
+	private async applyMeetingEndAction(
+		room: MeetRoom,
+		meetingFilter: QueryFilter<MeetRoomDocument>
+	): Promise<MeetRoom | null> {
 		const { roomId, meetingEndAction } = room;
-		const filter = { roomId, status: MeetRoomStatus.ACTIVE_MEETING, meetingEndAction };
+		const filter = { roomId, status: MeetRoomStatus.ACTIVE_MEETING, meetingEndAction, ...meetingFilter };
 
 		switch (meetingEndAction) {
 			case MeetingEndAction.DELETE: {
@@ -482,24 +525,6 @@ export class RoomRepository extends BaseRepository<MeetRoom, MeetRoomDocument> {
 			isTruncated,
 			nextPageToken
 		};
-	}
-
-	/**
-	 * Finds which of the given room IDs are currently `open` in Mongo.
-	 *
-	 * The candidate set is expected to be small (LiveKit's currently active rooms, not the full room
-	 * history), so this is intentionally unbounded rather than paginated.
-	 *
-	 * @param roomIds - Candidate room identifiers to check
-	 * @returns The subset of roomIds whose Mongo status is `open`
-	 */
-	async findOpenRoomIds(roomIds: string[]): Promise<string[]> {
-		if (roomIds.length === 0) {
-			return [];
-		}
-
-		const rooms = await this.findAll({ roomId: { $in: roomIds }, status: MeetRoomStatus.OPEN }, ['roomId']);
-		return rooms.map((room) => room.roomId);
 	}
 
 	/**
