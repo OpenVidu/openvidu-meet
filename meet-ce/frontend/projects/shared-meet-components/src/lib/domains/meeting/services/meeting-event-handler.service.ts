@@ -61,7 +61,7 @@ import {
 	raisedHandQueue,
 	settleBroadcast
 } from '../openvidu-components';
-import { ChatService } from '../openvidu-components/services/chat/chat.service';
+import { ChatReactionsChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -160,6 +160,10 @@ export class MeetingEventHandlerService {
 		this.chatService.newMessage$
 			.pipe(takeUntilDestroyed())
 			.subscribe((message) => void this.emitChatMessageReceived(message));
+
+		this.chatService.reactionsChanged$
+			.pipe(takeUntilDestroyed())
+			.subscribe((change) => void this.emitChatMessageReactionsChanged(change));
 
 		this.localMedia.notSent$.pipe(takeUntilDestroyed()).subscribe((kinds) => {
 			if (kinds.includes(Track.Kind.Audio)) {
@@ -750,6 +754,30 @@ export class MeetingEventHandlerService {
 				meetingStartDate,
 				text: message,
 				participant
+			}
+		});
+	}
+
+	/** Tells the host the reactions of a chat message changed (embedded modes only). */
+	private async emitChatMessageReactionsChanged({
+		messageId,
+		meetingId,
+		reactions
+	}: ChatReactionsChanged): Promise<void> {
+		const room = this.meetingState.lkRoom();
+
+		if (!this.runtimeConfigService.isEmbeddedMode() || !room) return;
+
+		this.eventBus.emit({
+			event: EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED,
+			payload: {
+				roomId: this.meetingContext.roomId() ?? '',
+				meetingId: meetingId ?? (await room.getSid()),
+				messageId,
+				reactions: reactions.map(({ reaction, participants }) => ({
+					reaction,
+					participants: participants.map((participant) => ({ ...participant }))
+				}))
 			}
 		});
 	}

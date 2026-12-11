@@ -21,9 +21,23 @@ import {
 	expectNoUnreadChatMessages,
 	expectOwnChatMessageAt,
 	CHAT_SAVING_CONNECTION,
+	CLIPBOARD_PERMISSIONS,
+	chatActionBar,
+	chatMenuItems,
+	chatRow,
+	expectActionsOffered,
+	expectNoReactions,
+	expectReactionCount,
+	openMessageMenu,
+	reactToMessage,
+	reactionChip,
+	readClipboard,
+	sendFromModifiedClient,
+	trackLiveKitConnection,
 	ignoreChatSavedConfirmations,
 	trackChatSavedConfirmation,
 	openChatFromNotification,
+	receivedDataChannelMessageCount,
 	receivedDataChannelText,
 	recordChatAlerts,
 	recordDataChannelMessages,
@@ -440,7 +454,7 @@ test.describe('Chat E2E Tests', () => {
 			await toggleChatPanel(bob.page);
 
 			await expectSystemChatMessage(bob.page, notice);
-			await expect(bob.page.locator('.messages-container > *')).toHaveClass([
+			await expect(bob.page.locator('.messages-container > ov-chat-message-actions > :first-child')).toHaveClass([
 				/^message /,
 				/^system-message$/,
 				/^message /
@@ -1275,6 +1289,32 @@ test.describe('Chat E2E Tests', () => {
 				expect([aliceConnections(), bobConnections()]).toEqual([1, 0]);
 			});
 
+			test('should open the saving connection at the first reaction of a participant who has sent nothing', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				let bobConnections!: () => number;
+				const bob = await join(browser, accessUrl, 'bob', {
+					before: async (page) => void (bobConnections = await routeSavingConnections(page))
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+
+				await sendChatMessage(alice.page, 'ready?');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await expectChatMessageTexts(bob.page, ['ready?']);
+				expect(bobConnections()).toBe(0);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expect
+					.poll(async () =>
+						(await getChatHistory(roomId, await alice.roomMemberToken())).map(({ reactions }) => reactions)
+					)
+					.toEqual([[{ reaction: 'thumbs_up', participants: [expect.objectContaining({ name: 'bob' })] }]]);
+				expect(bobConnections()).toBe(1);
+			});
+
 			test('should open another connection and store the message once when the first one opens and never answers', async ({
 				browser
 			}) => {
@@ -1380,6 +1420,551 @@ test.describe('Chat E2E Tests', () => {
 			await expectNoUnreadChatMessages(alice.page);
 			await toggleChatPanel(alice.page);
 			await expectChatMessageTexts(alice.page, []);
+		});
+	});
+	test.describe('Actions and reactions', () => {
+		const pages: Page[] = [];
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		type Joined = {
+			page: Page;
+			roomMemberToken: () => Promise<string>;
+			liveKit: ReturnType<typeof trackLiveKitConnection>;
+		};
+
+		/** Opens the meeting in a browser of its own, with the chat panel open, and follows what the page connects with. */
+		const join = async (
+			browser: Browser,
+			url: string,
+			name: string,
+			options: {
+				e2eeKey?: string;
+				alerts?: boolean;
+				chat?: boolean;
+				context?: Parameters<Browser['newPage']>[0];
+				before?: (page: Page) => Promise<unknown>;
+			} = {}
+		): Promise<Joined> => {
+			const page = await browser.newPage(options.context);
+			pages.push(page);
+			const roomMemberToken = trackRoomMemberToken(page);
+			const liveKit = trackLiveKitConnection(page);
+
+			if (options.alerts) await recordChatAlerts(page);
+
+			await options.before?.(page);
+			await openMeeting(page, url, { name, e2eeKey: options.e2eeKey });
+
+			if (options.chat !== false) await toggleChatPanel(page);
+
+			return { page, roomMemberToken, liveKit };
+		};
+
+		/** Alice and Bob in the meeting, Alice having sent `ready?`, which both show. */
+		const joinPairWithMessage = async (
+			browser: Browser,
+			url = accessUrl,
+			options: Parameters<typeof join>[3] = {}
+		) => {
+			const alice = await join(browser, url, 'alice', options);
+			const bob = await join(browser, url, 'bob', options);
+			await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+			await sendChatMessage(alice.page, 'ready?');
+			await expectChatMessageTexts(bob.page, ['ready?']);
+
+			return { alice, bob };
+		};
+
+		/** Waits until the server holds exactly these reactions on the message, as a participant reads the history. */
+		const waitForStoredReactions = async (
+			participant: Joined,
+			text: string,
+			expected: { reaction: string; identities: number }[]
+		) => {
+			const token = await participant.roomMemberToken();
+
+			await expect
+				.poll(
+					async () => {
+						const message = (await getChatHistory(roomId, token)).find((stored) => stored.text === text);
+
+						return (message?.reactions ?? []).map(({ reaction, participants }) => ({
+							reaction,
+							identities: participants.length
+						}));
+					},
+					{ timeout: 45_000 }
+				)
+				.toEqual(expected);
+		};
+
+		const hoverNames = async (page: Page, text: string, reaction: string) => {
+			await reactionChip(page, text, reaction).hover();
+			return page.locator('.mat-mdc-tooltip');
+		};
+
+		test.describe('Actions on a message', () => {
+			test('should show the bar of another participant message under the pointer, with the reactions and a menu that offers Copy', async ({
+				browser
+			}) => {
+				const { bob } = await joinPairWithMessage(browser);
+
+				await expect(chatActionBar(bob.page, 'ready?')).toBeHidden();
+
+				await chatRow(bob.page, 'ready?').hover();
+				await expectActionsOffered(bob.page, 'ready?', true);
+
+				await chatActionBar(bob.page, 'ready?').locator('.more-button').click();
+				await expect(chatMenuItems(bob.page)).toHaveCount(1);
+				await expect(chatMenuItems(bob.page).first()).toContainText('Copy');
+			});
+
+			test('should copy the text of a message to the clipboard from its menu', async ({ browser }) => {
+				const alice = await join(browser, accessUrl, 'alice', { context: CLIPBOARD_PERMISSIONS });
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(bob.page, 'see you at 5');
+				await expectChatMessageTexts(alice.page, ['see you at 5']);
+
+				await openMessageMenu(alice.page, 'see you at 5');
+				await chatMenuItems(alice.page).first().click();
+
+				await expect.poll(() => readClipboard(alice.page)).toBe('see you at 5');
+			});
+
+			test('should offer only Copy to a participant who cannot write in the chat', async ({ browser }) => {
+				const reader = await createRoomMember(roomId, {
+					name: 'reader',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatWrite: false }
+				});
+				const alice = await join(browser, accessUrl, 'alice');
+				const readerJoined = await join(browser, reader.accessUrl, 'reader');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(readerJoined.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(readerJoined.page, ['ready?']);
+
+				await chatRow(readerJoined.page, 'ready?').hover();
+				await expectActionsOffered(readerJoined.page, 'ready?', false);
+				await chatActionBar(readerJoined.page, 'ready?').locator('.more-button').click();
+
+				await expect(chatMenuItems(readerJoined.page)).toHaveCount(1);
+				await expect(chatMenuItems(readerJoined.page).first()).toContainText('Copy');
+			});
+
+			test('should offer only Copy on a system message', async ({ browser }) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+				await expectSystemChatMessage(alice.page, 'The session ends in 5 minutes');
+
+				await chatRow(alice.page, 'The session ends in 5 minutes').hover();
+				await expectActionsOffered(alice.page, 'The session ends in 5 minutes', false);
+				await chatActionBar(alice.page, 'The session ends in 5 minutes').locator('.more-button').click();
+
+				await expect(chatMenuItems(alice.page)).toHaveCount(1);
+				await expect(chatMenuItems(alice.page).first()).toContainText('Copy');
+			});
+
+			test('should offer no actions on the notice of a different key, to the pointer or to a long press', async ({
+				browser
+			}) => {
+				const e2eeKey = 'actions-key';
+				const encrypted = await createRoomAndGetAnonymousAccessUrl({ config: { e2ee: { enabled: true } } });
+				createdRoomIds.push(encrypted.room.roomId);
+				const alice = await join(browser, encrypted.accessUrl, 'alice', { e2eeKey });
+				await join(browser, encrypted.accessUrl, 'carol', { e2eeKey: 'another-key' });
+				const notice = alice.page.locator('#chat-container .chat-notice');
+				await expect(notice).toHaveCount(1);
+
+				await notice.hover();
+				await notice.dispatchEvent('pointerdown', { pointerType: 'touch' });
+				await alice.page.waitForTimeout(800);
+
+				await expect(alice.page.locator('#chat-container .actions:visible')).toHaveCount(0);
+				await expect(notice.locator('xpath=ancestor::ov-chat-message-actions')).toHaveCount(0);
+			});
+
+			test('should show the bar of a message a participant long-presses on a touch screen', async ({
+				browser
+			}) => {
+				const { bob } = await joinPairWithMessage(browser, accessUrl, { context: { hasTouch: true } });
+				const row = chatRow(bob.page, 'ready?');
+				const box = (await row.boundingBox())!;
+				const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+				const touch = await bob.page.context().newCDPSession(bob.page);
+
+				await expect(chatActionBar(bob.page, 'ready?')).toBeHidden();
+
+				await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+				await expectActionsOffered(bob.page, 'ready?', true);
+				await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+				await expectActionsOffered(bob.page, 'ready?', true);
+			});
+
+			test('should close the reactions of a message with Escape and keep the chat open', async ({ browser }) => {
+				const { bob } = await joinPairWithMessage(browser);
+
+				await chatRow(bob.page, 'ready?').hover();
+				await chatActionBar(bob.page, 'ready?').locator('.react-button').click();
+				await expect(chatRow(bob.page, 'ready?').locator('.picker')).toBeVisible();
+
+				await bob.page.keyboard.press('Escape');
+
+				await expect(chatRow(bob.page, 'ready?').locator('.picker')).toHaveCount(0);
+				await expect(bob.page.locator('#chat-container')).toBeVisible();
+			});
+
+			test('should make the list one Tab stop, move between its messages with the arrow keys and show the bar only to the keyboard', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(bob.page, 'first');
+				await sendChatMessage(bob.page, 'second');
+				await expectChatMessageTexts(alice.page, ['first', 'second']);
+
+				await alice.page.locator('#chat-input').focus();
+				await alice.page.keyboard.press('Shift+Tab');
+				await expect(chatRow(alice.page, 'second')).toBeFocused();
+				await expect(chatActionBar(alice.page, 'second')).toBeVisible();
+				await expect(chatRow(alice.page, 'first')).toHaveAttribute('tabindex', '-1');
+
+				await alice.page.keyboard.press('ArrowUp');
+				await expect(chatRow(alice.page, 'first')).toBeFocused();
+				await expect(chatRow(alice.page, 'first')).toHaveAttribute('tabindex', '0');
+				await expect(chatRow(alice.page, 'second')).toHaveAttribute('tabindex', '-1');
+
+				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'first').locator('.react-button')).toBeFocused();
+				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'first').locator('.more-button')).toBeFocused();
+				await alice.page.keyboard.press('Tab');
+				await expect(alice.page.locator('#chat-input')).toBeFocused();
+
+				await chatRow(alice.page, 'second').click({ position: { x: 4, y: 4 } });
+				await alice.page.mouse.move(0, 0);
+				await expect(chatRow(alice.page, 'second')).toBeFocused();
+				await expect(chatActionBar(alice.page, 'second')).toBeHidden();
+			});
+
+			test('should open the menu of a message from the keyboard and choose Copy with it', async ({ browser }) => {
+				const alice = await join(browser, accessUrl, 'alice', { context: CLIPBOARD_PERMISSIONS });
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(bob.page, 'see you at 5');
+				await expectChatMessageTexts(alice.page, ['see you at 5']);
+
+				await alice.page.locator('#chat-input').focus();
+				await alice.page.keyboard.press('Shift+Tab');
+				await expect(chatRow(alice.page, 'see you at 5')).toBeFocused();
+				await expect(chatActionBar(alice.page, 'see you at 5')).toBeVisible();
+
+				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'see you at 5').locator('.react-button')).toBeFocused();
+				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'see you at 5').locator('.more-button')).toBeFocused();
+				await alice.page.keyboard.press('Enter');
+				await expect(chatMenuItems(alice.page).first()).toBeFocused();
+				await alice.page.keyboard.press('Enter');
+
+				await expect.poll(() => readClipboard(alice.page)).toBe('see you at 5');
+			});
+		});
+
+		test.describe('Reacting to a message', () => {
+			test('should show a reaction with its count under the message to everyone', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+				await expectReactionCount(bob.page, 'ready?', 'thumbs_up', 1);
+			});
+
+			test('should add the reaction of a participant who uses one already under the message', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				const carol = await join(browser, accessUrl, 'carol');
+				await waitForRemoteStream(carol.page, 2);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(carol.page, 'ready?', 'thumbs_up', 1);
+
+				await reactionChip(carol.page, 'ready?', 'thumbs_up').click();
+
+				for (const { page } of [alice, bob, carol]) {
+					await expectReactionCount(page, 'ready?', 'thumbs_up', 2);
+				}
+			});
+
+			test('should remove the own reaction of a participant who uses it again under the message', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await reactToMessage(alice.page, 'ready?', 'thumbs_up');
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 2);
+				await expect(reactionChip(bob.page, 'ready?', 'thumbs_up')).toHaveClass(/mine/);
+
+				await reactionChip(bob.page, 'ready?', 'thumbs_up').click();
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+				await expectReactionCount(bob.page, 'ready?', 'thumbs_up', 1);
+				await expect(reactionChip(bob.page, 'ready?', 'thumbs_up')).not.toHaveClass(/mine/);
+			});
+
+			test('should keep one reaction of each kind per participant', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await reactToMessage(bob.page, 'ready?', 'red_heart');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+				await expectReactionCount(alice.page, 'ready?', 'red_heart', 1);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 0);
+				await expectReactionCount(alice.page, 'ready?', 'red_heart', 1);
+			});
+
+			test('should show the reaction in a room that does not save its chat', async ({ browser }) => {
+				const unsaved = await createUnsavedRoom();
+				const { alice, bob } = await joinPairWithMessage(browser, unsaved.accessUrl);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+			});
+
+			test('should show the reaction of a participant without participantSendReaction in a room without meeting reactions', async ({
+				browser
+			}) => {
+				const room = await createRoom({ config: { reactions: { enabled: false } } });
+				createdRoomIds.push(room.roomId);
+				const [aliceMember, bobMember] = await Promise.all([
+					createRoomMember(room.roomId, { name: 'alice', baseRole: MeetRoomMemberRole.SPEAKER }),
+					createRoomMember(room.roomId, {
+						name: 'bob',
+						baseRole: MeetRoomMemberRole.SPEAKER,
+						customPermissions: { participantSendReaction: false }
+					})
+				]);
+				const alice = await join(browser, aliceMember.accessUrl, 'alice');
+				const bob = await join(browser, bobMember.accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(bob.page, ['ready?']);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+			});
+
+			test('should deliver the reaction in an encrypted meeting only to the participants with the same key', async ({
+				browser
+			}) => {
+				const e2eeKey = 'reactions-key';
+				const encrypted = await createRoomAndGetAnonymousAccessUrl({ config: { e2ee: { enabled: true } } });
+				createdRoomIds.push(encrypted.room.roomId);
+				const carolPage = await browser.newPage();
+				pages.push(carolPage);
+				await recordDataChannelMessages(carolPage);
+				const { alice, bob } = await joinPairWithMessage(browser, encrypted.accessUrl, { e2eeKey });
+				await openMeeting(carolPage, encrypted.accessUrl, { name: 'carol', e2eeKey: 'another-key' });
+				await toggleChatPanel(carolPage);
+
+				const receivedBefore = await receivedDataChannelMessageCount(carolPage);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+				await expect.poll(() => receivedDataChannelMessageCount(carolPage)).toBeGreaterThan(receivedBefore);
+				await expect(carolPage.locator('#chat-container .reaction-chip')).toHaveCount(0);
+			});
+
+			test('should deliver the reaction of a participant without chatWrite to nobody', async ({ browser }) => {
+				const [writerMember, readerMember] = await Promise.all([
+					createRoomMember(roomId, { name: 'writer', baseRole: MeetRoomMemberRole.SPEAKER }),
+					createRoomMember(roomId, {
+						name: 'reader',
+						baseRole: MeetRoomMemberRole.SPEAKER,
+						customPermissions: { chatWrite: false }
+					})
+				]);
+				const alicePage = await browser.newPage();
+				pages.push(alicePage);
+				await recordDataChannelMessages(alicePage);
+				await openMeeting(alicePage, accessUrl, { name: 'alice' });
+				const writer = await join(browser, writerMember.accessUrl, 'writer');
+				const reader = await join(browser, readerMember.accessUrl, 'reader');
+				await waitForRemoteStream(alicePage, 2);
+				const reaction = (messageId: string) =>
+					JSON.stringify({ messageId, sender: 'x', reaction: 'thumbs_up', remove: false });
+
+				const reactionStreams = async () =>
+					((await receivedDataChannelText(alicePage)).match(/chat-reaction/g) ?? []).length;
+
+				await sendFromModifiedClient(browser, await writer.liveKit(), 'chat-reaction', reaction('from-writer'));
+				await expect.poll(reactionStreams).toBe(1);
+
+				await sendFromModifiedClient(browser, await reader.liveKit(), 'chat-reaction', reaction('from-reader'));
+				await alicePage.waitForTimeout(1_000);
+
+				expect(await reactionStreams()).toBe(1);
+			});
+
+			test('should raise no notice, sound, unread count or movement of the list for a reaction', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice', { alerts: true, chat: false });
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await toggleChatPanel(alice.page);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(bob.page, ['ready?']);
+
+				for (let i = 0; i < 25; i++) await sendChatSystemMessage(roomId, `filler-${i}`);
+
+				await expect(bob.page.locator('.system-message')).toHaveCount(25);
+				await toggleChatPanel(alice.page, 'close');
+				const alerts = await chatAlerts(alice.page);
+
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(bob.page, 'ready?', 'thumbs_up', 1);
+				await alice.page.waitForTimeout(1_000);
+
+				expect(await chatAlerts(alice.page)).toEqual(alerts);
+				await expectNoChatMessageNotification(alice.page);
+				await expectNoUnreadChatMessages(alice.page);
+
+				await toggleChatPanel(alice.page);
+				await scrollChatToTop(alice.page);
+				await reactToMessage(bob.page, 'ready?', 'red_heart');
+				await expectReactionCount(alice.page, 'ready?', 'red_heart', 1);
+
+				expect(await alice.page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+				await expect(newChatMessagesButton(alice.page)).toHaveCount(0);
+			});
+		});
+
+		test.describe('Who reacted to a message', () => {
+			test('should show the names of the participants who reacted when the pointer is over the reaction', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				const carol = await join(browser, accessUrl, 'carol');
+				await waitForRemoteStream(carol.page, 2);
+				await reactToMessage(alice.page, 'ready?', 'clapping_hands');
+				await reactToMessage(bob.page, 'ready?', 'clapping_hands');
+				await expectReactionCount(carol.page, 'ready?', 'clapping_hands', 2);
+
+				const tooltip = await hoverNames(carol.page, 'ready?', 'clapping_hands');
+
+				await expect(tooltip).toContainText('alice');
+				await expect(tooltip).toContainText('bob');
+			});
+
+			test('should show the name of a participant who reacted and left to who joins later', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await reactToMessage(bob.page, 'ready?', 'red_heart');
+				await waitForStoredReactions(alice, 'ready?', [{ reaction: 'red_heart', identities: 1 }]);
+				await leaveMeeting(bob.page);
+
+				const carol = await join(browser, accessUrl, 'carol');
+				await expectReactionCount(carol.page, 'ready?', 'red_heart', 1);
+				const tooltip = await hoverNames(carol.page, 'ready?', 'red_heart');
+
+				await expect(tooltip).toContainText('bob');
+			});
+		});
+
+		test.describe('Saving reactions', () => {
+			test('should show a participant who joins later the reaction that was stored, and none that was removed', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await reactToMessage(bob.page, 'ready?', 'red_heart');
+				await waitForStoredReactions(alice, 'ready?', [
+					{ reaction: 'thumbs_up', identities: 1 },
+					{ reaction: 'red_heart', identities: 1 }
+				]);
+				await reactionChip(bob.page, 'ready?', 'red_heart').click();
+				await waitForStoredReactions(alice, 'ready?', [{ reaction: 'thumbs_up', identities: 1 }]);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectReactionCount(carol.page, 'ready?', 'thumbs_up', 1);
+				await expectReactionCount(carol.page, 'ready?', 'red_heart', 0);
+			});
+
+			test('should show a participant who joins while a reaction cannot be saved the reaction of the participant who stays', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob', {
+					before: (page) =>
+						page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+							const server = connection.connectToServer();
+
+							connection.onMessage((message) => {
+								if (typeof message === 'string' && message.includes('chat.react')) return;
+
+								server.send(message);
+							});
+						})
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectReactionCount(carol.page, 'ready?', 'thumbs_up', 1);
+				const tooltip = await hoverNames(carol.page, 'ready?', 'thumbs_up');
+				await expect(tooltip).toContainText('bob');
+			});
+
+			test('should show a participant whose connection was lost the reaction made meanwhile, with no notice', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const carol = await join(browser, accessUrl, 'carol', { alerts: true });
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([
+					waitForRemoteStream(carol.page, 2),
+					waitForRemoteStream(alice.page, 2),
+					waitForRemoteStream(bob.page, 2)
+				]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(carol.page, ['ready?']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await expectNoReactions(carol.page, 'ready?');
+
+				const outage = await cutNetwork(carol.page);
+				await outage.clientResuming;
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await waitForStoredReactions(alice, 'ready?', [{ reaction: 'thumbs_up', identities: 1 }]);
+
+				const reloaded = waitForChatHistoryResponse(carol.page);
+				expect(await outage.restore()).toBe('reconnect');
+				await reloaded;
+
+				await expectReactionCount(carol.page, 'ready?', 'thumbs_up', 1);
+				expect(await chatAlerts(carol.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
 		});
 	});
 });

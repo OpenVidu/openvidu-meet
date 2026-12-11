@@ -1,4 +1,6 @@
 import {
+	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
@@ -34,6 +36,7 @@ export interface OpenViduMeetElement extends HTMLElement {
 	participantLowerAllHands(): void;
 	participantSendReaction(reaction: MeetReaction): void;
 	chatSendMessage(message: { text: string }): void;
+	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void;
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void;
 	waitingParticipantAdmitAll(): void;
 	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): void;

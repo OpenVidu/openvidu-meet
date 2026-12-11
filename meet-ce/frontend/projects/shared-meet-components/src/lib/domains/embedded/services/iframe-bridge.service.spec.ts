@@ -57,6 +57,7 @@ describe('IframeBridgeService', () => {
 			'participantLowerAllHands',
 			'participantSendReaction',
 			'chatSendMessage',
+			'chatReactToMessage',
 			'broadcastStart',
 			'broadcastStop',
 			'broadcastStopAll',
@@ -81,6 +82,7 @@ describe('IframeBridgeService', () => {
 		commandService.participantLowerAllHands.and.resolveTo();
 		commandService.participantSendReaction.and.resolveTo();
 		commandService.chatSendMessage.and.resolveTo();
+		commandService.chatReactToMessage.and.resolveTo();
 		commandService.broadcastStart.and.resolveTo();
 		commandService.broadcastStop.and.resolveTo();
 		commandService.broadcastStopAll.and.resolveTo();
@@ -636,6 +638,33 @@ describe('IframeBridgeService', () => {
 			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE });
 
 			expect(commandService.chatSendMessage).not.toHaveBeenCalled();
+		});
+
+		it('forwards CHAT_REACT_TO_MESSAGE with its message id, reaction and remove flag', () => {
+			startBridge();
+
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
+				payload: { messageId: 'm1', reaction: MeetReaction.THUMBS_UP, remove: true }
+			});
+
+			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
+				messageId: 'm1',
+				reaction: MeetReaction.THUMBS_UP,
+				remove: true
+			});
+		});
+
+		it('ignores CHAT_REACT_TO_MESSAGE without a message id or a reaction', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE });
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
+				payload: { reaction: MeetReaction.THUMBS_UP }
+			});
+
+			expect(commandService.chatReactToMessage).not.toHaveBeenCalled();
 		});
 	});
 

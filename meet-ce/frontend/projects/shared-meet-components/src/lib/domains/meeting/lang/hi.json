@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "सूचना",
 			"DIFFERENT_KEY": "कोई अलग एन्क्रिप्शन कुंजी के साथ जुड़ा है। आपको उसके संदेश नहीं मिलेंगे और वह आपके संदेश नहीं देख पाएगा।",
 			"MEETING_OF": "{date} की मीटिंग",
-			"BACK": "मीटिंग पर वापस जाएँ"
+			"BACK": "मीटिंग पर वापस जाएँ",
+			"MESSAGE_ACTIONS": "संदेश क्रियाएँ",
+			"REACT": "प्रतिक्रिया दें",
+			"MORE_ACTIONS": "और क्रियाएँ",
+			"COPY": "कॉपी करें",
+			"REACTED_YOU": "आप",
+			"REACTION_COUNT": "{reaction}: {count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "गतिविधियाँ"

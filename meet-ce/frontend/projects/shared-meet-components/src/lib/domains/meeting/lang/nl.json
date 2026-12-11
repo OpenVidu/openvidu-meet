@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "Melding",
 			"DIFFERENT_KEY": "Iemand is deelgenomen met een andere versleutelingssleutel. U ontvangt zijn berichten niet en hij ziet de uwe niet.",
 			"MEETING_OF": "Meeting van {date}",
-			"BACK": "Terug naar de meeting"
+			"BACK": "Terug naar de meeting",
+			"MESSAGE_ACTIONS": "Berichtacties",
+			"REACT": "Reageren",
+			"MORE_ACTIONS": "Meer acties",
+			"COPY": "Kopiëren",
+			"REACTED_YOU": "jij",
+			"REACTION_COUNT": "{reaction}: {count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"

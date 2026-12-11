@@ -1,5 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
+	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
@@ -49,6 +51,12 @@ export class MeetCommandsService {
 	readonly mediaActive = signal<TriState>('');
 	/** Text `chatSendMessage()` sends. */
 	readonly chatText = signal('');
+	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
+	readonly chatReactMessageId = signal('');
+	/** Reaction `chatReactToMessage()` adds or removes, typed freely so a value that is not one can be sent. */
+	readonly chatReaction = signal<string>(MeetReaction.THUMBS_UP);
+	/** Whether `chatReactToMessage()` removes the reaction instead of adding it. */
+	readonly chatReactRemove = signal(false);
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -303,6 +311,20 @@ export class MeetCommandsService {
 			(element) => element.chatSendMessage(message)
 		);
 		this.log.command('chatSendMessage', `(${JSON.stringify(message)})`);
+	}
+
+	chatReactToMessage(): void {
+		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE> = {
+			messageId: this.chatReactMessageId(),
+			reaction: this.chatReaction() as MeetReaction,
+			remove: this.chatReactRemove()
+		};
+
+		this.dispatch(
+			() => this.iframeHost.chatReactToMessage(options),
+			(element) => element.chatReactToMessage(options)
+		);
+		this.log.command('chatReactToMessage', `(${JSON.stringify(options)})`);
 	}
 
 	// ── Live broadcast ──────────────────────────────────────────────────────

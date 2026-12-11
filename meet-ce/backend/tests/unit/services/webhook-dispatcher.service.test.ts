@@ -2,7 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jes
 import crypto from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { MeetBroadcastStatus, MeetMeetingEndedReason, MeetWebhookEventType } from '@openvidu-meet/typings';
+import {
+	MeetBroadcastStatus,
+	MeetMeetingEndedReason,
+	MeetReaction,
+	MeetWebhookEventType
+} from '@openvidu-meet/typings';
 import type {
 	MeetBroadcastInfo,
 	MeetChatMessage,
@@ -68,6 +73,46 @@ describe('WebhookDispatcherService.sendChatMessageReceivedWebhooks', () => {
 		expect(service.calls).toEqual(
 			messages.map((payload) => ({ event: MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, payload }))
 		);
+	});
+});
+
+describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () => {
+	const reactions = [{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }];
+
+	it('sends the whole state of the reactions of the message, with the meeting it was sent in', () => {
+		const service = buildService();
+
+		service.sendChatMessageReactionsChangedWebhook({
+			roomId: 'room-1',
+			meetingId: 'RM_earlier',
+			messageId: 'm-1',
+			text: 'hello',
+			reactions
+		} as MeetChatMessage);
+
+		expect(service.calls).toEqual([
+			{
+				event: MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+				payload: { roomId: 'room-1', meetingId: 'RM_earlier', messageId: 'm-1', reactions }
+			}
+		]);
+	});
+
+	it('sends an empty list when the last reaction was removed', () => {
+		const service = buildService();
+
+		service.sendChatMessageReactionsChangedWebhook({
+			roomId: 'room-1',
+			meetingId: 'RM_1',
+			messageId: 'm-1'
+		} as MeetChatMessage);
+
+		expect(service.calls[0].payload).toEqual({
+			roomId: 'room-1',
+			meetingId: 'RM_1',
+			messageId: 'm-1',
+			reactions: []
+		});
 	});
 });
 
@@ -328,14 +373,18 @@ describe('WebhookDispatcherService delivery', () => {
 		).toHaveLength(3);
 	});
 
-	it('logs the delivery of a chat message at debug and of any other event at info', async () => {
+	it('logs the delivery of a chat message or of its reactions at debug and of any other event at info', async () => {
 		const { send, sendChatMessages, logged } = build([webhook('/all')]);
 
 		await sendChatMessages(['m-1']);
+		await send(MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, { roomId: 'room-1' });
 		await send(MeetWebhookEventType.MEETING_STARTED, fakeRoom);
 
 		expect(logged).toEqual({
-			debug: ['Sending webhook event chatMessageReceived to 1 endpoint(s)'],
+			debug: [
+				'Sending webhook event chatMessageReceived to 1 endpoint(s)',
+				'Sending webhook event chatMessageReactionsChanged to 1 endpoint(s)'
+			],
 			info: ['Sending webhook event meetingStarted to 1 endpoint(s)']
 		});
 	});

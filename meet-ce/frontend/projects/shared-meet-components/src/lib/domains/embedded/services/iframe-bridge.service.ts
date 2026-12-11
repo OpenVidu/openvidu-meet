@@ -11,6 +11,7 @@ import {
 	deprecatedEmbeddedEventAliasOf,
 	EmbeddedCommand,
 	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedEvent,
 	MeetParticipantModerationAction,
 	resolveEmbeddedCommandName
@@ -304,6 +305,19 @@ export class IframeBridgeService {
 				}
 
 				await commandService.chatSendMessage(payload.message);
+				break;
+			}
+
+			case EmbeddedCommandName.CHAT_REACT_TO_MESSAGE: {
+				const { messageId, reaction, remove } = (('payload' in message ? message.payload : undefined) ??
+					{}) as Partial<EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>>;
+
+				if (!messageId || !reaction) {
+					this.log.e('chatReactToMessage command received without a messageId and a reaction');
+					return;
+				}
+
+				await commandService.chatReactToMessage({ messageId, reaction, remove });
 				break;
 			}
 

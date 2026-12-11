@@ -1,7 +1,15 @@
+import type { MeetChatMessageReaction, MeetChatMessageReactionParticipant, MeetReaction } from '@openvidu-meet/typings';
+
 /**
  * @internal
  */
 export const MAX_CHAT_MESSAGE_LENGTH = 500;
+
+/**
+ * Longest text stream, in characters, a reaction change may have: its two identifiers, the reaction and a flag.
+ * @internal
+ */
+export const MAX_CHAT_REACTION_LENGTH = 1_000;
 
 /**
  * @internal
@@ -50,4 +58,37 @@ export interface ChatSender {
 	identity: string;
 	name?: string;
 	isAnonymous: boolean;
+}
+
+/**
+ * The reactions of a message after one participant adds or removes one of theirs, or `reactions` itself when
+ * that changes nothing: adding what they already have and removing what they do not have are no-ops.
+ * Reactions keep the order each was first added in, and so do the participants of one.
+ *
+ * @internal
+ */
+export function withReaction(
+	reactions: readonly MeetChatMessageReaction[],
+	reaction: MeetReaction,
+	participant: MeetChatMessageReactionParticipant,
+	remove: boolean
+): readonly MeetChatMessageReaction[] {
+	const current = reactions.find((entry) => entry.reaction === reaction);
+	const has = current?.participants.some(({ identity }) => identity === participant.identity) ?? false;
+
+	if (has === !remove) return reactions;
+
+	if (!remove) {
+		return current
+			? reactions.map((entry) =>
+					entry === current ? { ...entry, participants: [...entry.participants, participant] } : entry
+				)
+			: [...reactions, { reaction, participants: [participant] }];
+	}
+
+	const participants = current!.participants.filter(({ identity }) => identity !== participant.identity);
+
+	return participants.length > 0
+		? reactions.map((entry) => (entry === current ? { ...entry, participants } : entry))
+		: reactions.filter((entry) => entry !== current);
 }

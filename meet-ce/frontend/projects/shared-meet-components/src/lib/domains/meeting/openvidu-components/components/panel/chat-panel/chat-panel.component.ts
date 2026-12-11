@@ -16,9 +16,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MeetChatMessageReaction, MeetReaction } from '@openvidu-meet/typings';
 import { ChatMessage, MAX_CHAT_MESSAGE_LENGTH } from '../../../models/chat.model';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
+import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../models/reaction.model';
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
@@ -28,6 +30,7 @@ import { E2eeService } from '../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../services/panel/panel.service';
 import { ParticipantService } from '../../../services/participant/participant.service';
 import { ParticipantAvatarComponent } from '../../participant-avatar/participant-avatar.component';
+import { ChatMessageActionsComponent } from './chat-message-actions/chat-message-actions.component';
 
 /** Avatar color of a sender who is no longer in the meeting. */
 const FORMER_PARTICIPANT_AVATAR_COLOR = '#d5dae0';
@@ -57,7 +60,8 @@ const AT_END_TOLERANCE_PX = 4;
 		TranslatePipe,
 		LinkifyPipe,
 		DatePipe,
-		ParticipantAvatarComponent
+		ParticipantAvatarComponent,
+		ChatMessageActionsComponent
 	],
 	templateUrl: './chat-panel.component.html',
 	styleUrls: ['../panel.component.scss', './chat-panel.component.scss']
@@ -134,7 +138,25 @@ export class ChatPanelComponent implements AfterViewInit {
 	/**
 	 * @ignore
 	 */
+	readonly reactionEmoji = REACTION_EMOJI;
+	/**
+	 * @ignore
+	 */
 	readonly newMessagesBelow = signal(0);
+	/**
+	 * @ignore
+	 */
+	readonly focusedMessage = signal<ChatMessage | undefined>(undefined);
+	/**
+	 * The message Tab reaches: the last one the focus was on, or else the newest.
+	 * @ignore
+	 */
+	readonly tabStop = computed(() => {
+		const messages = this.messageList().filter(({ notice }) => !notice);
+		const focused = this.focusedMessage();
+
+		return focused && messages.includes(focused) ? focused : messages.at(-1);
+	});
 	/**
 	 * Whether the panel covers the meeting, where a back arrow takes the place of the close button.
 	 * @ignore
@@ -202,6 +224,18 @@ export class ChatPanelComponent implements AfterViewInit {
 	});
 
 	/**
+	 * A reaction under the message the participant is reading at the end of the list grows the list down: the
+	 * end stays in view, and nothing is counted as new.
+	 */
+	private readonly reactionsEffect = effect(() => {
+		this.chatService.reactions();
+
+		untracked(() => {
+			if (this.isAtEnd()) this.scrollToBottom();
+		});
+	});
+
+	/**
 	 * @ignore
 	 */
 	ngAfterViewInit() {
@@ -220,6 +254,54 @@ export class ChatPanelComponent implements AfterViewInit {
 			.find((participant) => participant.identity === identity);
 
 		return sender?.colorProfile ?? FORMER_PARTICIPANT_AVATAR_COLOR;
+	}
+
+	/**
+	 * @ignore
+	 */
+	reactionsOf(message: ChatMessage): readonly MeetChatMessageReaction[] {
+		return this.chatService.reactionsOf(message);
+	}
+
+	/**
+	 * @ignore
+	 */
+	hasReacted(message: ChatMessage, reaction: MeetReaction): boolean {
+		return this.chatService.hasReacted(message, reaction);
+	}
+
+	/**
+	 * @ignore
+	 */
+	toggleReaction(message: ChatMessage, reaction: MeetReaction): void {
+		void this.chatService.toggleReaction(message, reaction);
+	}
+
+	/**
+	 * The names of who reacted, the local participant last as "you".
+	 * @ignore
+	 */
+	reactionNames({ participants }: MeetChatMessageReaction): string {
+		const me = this.participantService.getMyIdentity();
+		const others = participants
+			.filter(({ identity }) => identity !== me)
+			.map(({ name, identity }) => name ?? identity);
+		const names =
+			participants.length > others.length
+				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]
+				: others;
+
+		return new Intl.ListFormat(this.translate.locale, { type: 'conjunction' }).format(names);
+	}
+
+	/**
+	 * @ignore
+	 */
+	reactionLabel({ reaction, participants }: MeetChatMessageReaction): string {
+		return this.translate.translate('PANEL.CHAT.REACTION_COUNT', {
+			reaction: this.translate.translate(REACTION_NAME_KEYS[reaction]),
+			count: participants.length
+		});
 	}
 
 	/**

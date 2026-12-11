@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import {
 	MeetChatHistory,
 	MeetParticipantType,
+	MeetReaction,
 	MeetRoomDeletionPolicyWithMeeting,
 	MeetRoomMemberRole,
 	MeetUserRole,
@@ -23,8 +24,10 @@ import {
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import type { ChatMessageToSave } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
+import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
 import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
+import { MigrationService } from '../../../../src/services/migration.service.js';
 import { expectErrorResponse, expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { SavingConnection } from '../../../helpers/chat-client.js';
 import { ChatSaveReplica } from '../../../helpers/chat-save-replica.js';
@@ -193,6 +196,64 @@ describe('Meetings API Tests', () => {
 				expectErrorResponse(response, 422, 'Unprocessable Entity', 'Invalid request', [
 					{ field: 'maxItems', message: 'maxItems must be a positive number' }
 				]);
+			});
+
+			it('should serve the reactions of a message grouped by reaction, and none for a message without or whose last one was removed', async () => {
+				const reader = await joinMeeting(roomData, 'Reader');
+				const { roomId } = roomData.room;
+				const sid = await meetingSid(roomId);
+				const [reacted, removed, plain] = ['reacted', 'removed', 'plain'].map((text) =>
+					message(roomId, sid, text)
+				);
+
+				for (const stored of [reacted, removed, plain]) await chatMessageRepository.save(stored);
+
+				const react = (target: ChatMessageToSave, reaction: MeetReaction, identity: string, remove = false) =>
+					chatMessageRepository.updateReaction(
+						{ roomId, sender: 'alice', messageId: target.messageId },
+						{ reaction, identity, name: identity.toUpperCase() },
+						remove
+					);
+				await react(reacted, MeetReaction.THUMBS_UP, 'bob');
+				await react(reacted, MeetReaction.RED_HEART, 'carol');
+				await react(reacted, MeetReaction.THUMBS_UP, 'dave');
+				await react(removed, MeetReaction.THUMBS_UP, 'bob');
+				await react(removed, MeetReaction.THUMBS_UP, 'bob', true);
+
+				const response = await listChatMessages(roomId, reader.token);
+
+				const byText = Object.fromEntries(
+					response.body.items.map((item: { text: string }) => [item.text, item])
+				);
+				expect(byText.reacted.reactions).toEqual([
+					{
+						reaction: 'thumbs_up',
+						participants: [
+							{ identity: 'bob', name: 'BOB' },
+							{ identity: 'dave', name: 'DAVE' }
+						]
+					},
+					{ reaction: 'red_heart', participants: [{ identity: 'carol', name: 'CAROL' }] }
+				]);
+				expect(byText.reacted).not.toHaveProperty('reactionEntries');
+				expect(byText.removed).not.toHaveProperty('reactions');
+				expect(byText.plain).not.toHaveProperty('reactions');
+			});
+
+			it('should serve a message stored before reactions existed, once its document is migrated to the current version', async () => {
+				const reader = await joinMeeting(roomData, 'Reader');
+				const { roomId } = roomData.room;
+				const legacy = { ...message(roomId, await meetingSid(roomId), 'legacy'), sendDate: Date.now() };
+				await MeetChatMessageModel.collection.insertOne({ ...legacy, schemaVersion: 1 });
+
+				await container.get(MigrationService).runMigrations();
+
+				const migrated = await MeetChatMessageModel.collection.findOne({ messageId: legacy.messageId });
+				expect(migrated).toMatchObject({ schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION });
+				expect(migrated).not.toHaveProperty('reactionEntries');
+				const response = await listChatMessages(roomId, reader.token);
+				expect(response.body.items).toMatchObject([{ text: 'legacy' }]);
+				expect(response.body.items[0]).not.toHaveProperty('reactions');
 			});
 
 			it('should answer 400 for a page token the server did not issue', async () => {
@@ -720,7 +781,7 @@ describe('Meetings API Tests', () => {
 			expect(documents).toHaveLength(1);
 			expect(documents[0]).toMatchObject({
 				...original,
-				schemaVersion: 1,
+				schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION,
 				text: '$5 off $$ROOT',
 				participant: { name: '$name' }
 			});

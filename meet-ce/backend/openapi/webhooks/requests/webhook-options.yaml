@@ -37,6 +37,7 @@ content:
                             - broadcastUpdated
                             - broadcastEnded
                             - chatMessageReceived
+                            - chatMessageReactionsChanged
                     example: ['participantJoined', 'participantLeft']
                 roomId:
                     type: string

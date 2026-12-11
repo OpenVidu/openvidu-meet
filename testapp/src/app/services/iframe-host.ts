@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import {
 	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedCommand,
 	EmbeddedEvent,
 	MeetBroadcastStartOptions,
@@ -144,6 +145,10 @@ export class IframeHostService {
 
 	chatSendMessage(message: { text: string }): void {
 		this.post({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
+	}
+
+	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void {
+		this.post({ command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, payload: options });
 	}
 
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void {

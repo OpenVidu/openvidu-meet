@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MeetChatMessageReaction, MeetReaction } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
@@ -35,9 +36,16 @@ describe('ChatPanelComponent', () => {
 	let remoteParticipants: { identity: string; colorProfile: string }[];
 	let loadEarlier: jasmine.Spy;
 	let currentMeetingStart: number | undefined;
+	let reactions: WritableSignal<Record<string, MeetChatMessageReaction[]>>;
+	let toggleReaction: jasmine.Spy;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const container = () => element('.messages-container');
+	/** What each row of the list is, a message looking through the actions that wrap it. */
+	const rowClasses = () =>
+		[...container().children].map((row) =>
+			row.tagName === 'OV-CHAT-MESSAGE-ACTIONS' ? row.firstElementChild!.className : row.className
+		);
 
 	const render = async () => {
 		fixture.detectChanges();
@@ -61,6 +69,8 @@ describe('ChatPanelComponent', () => {
 		remoteParticipants = [];
 		loadEarlier = jasmine.createSpy('loadEarlier').and.resolveTo();
 		currentMeetingStart = at(16, 30);
+		reactions = signal({});
+		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -82,7 +92,18 @@ describe('ChatPanelComponent', () => {
 						showsHistory,
 						loadingHistory,
 						loadEarlier,
-						meetingStartDate: () => currentMeetingStart
+						meetingStartDate: () => currentMeetingStart,
+						reactions,
+						reactionsOf: ({ messageId }: ChatMessage) => reactions()[messageId!] ?? [],
+						hasReacted: ({ messageId }: ChatMessage, reaction: MeetReaction) =>
+							(reactions()[messageId!] ?? []).some(
+								(entry) =>
+									entry.reaction === reaction &&
+									entry.participants.some(({ identity }) => identity === 'me')
+							),
+						canReactTo: ({ messageId, identity }: ChatMessage) =>
+							canWrite() && messageId !== undefined && identity !== undefined,
+						toggleReaction
 					}
 				},
 				{
@@ -100,7 +121,8 @@ describe('ChatPanelComponent', () => {
 				{
 					provide: ParticipantService,
 					useValue: {
-						remoteParticipants: () => remoteParticipants
+						remoteParticipants: () => remoteParticipants,
+						getMyIdentity: () => 'me'
 					}
 				},
 				{ provide: MeetingUiConfigService, useValue: { chatInputEnabledSignal: canWrite } }
@@ -214,9 +236,7 @@ describe('ChatPanelComponent', () => {
 			create();
 			await render();
 
-			const rows = [...container().children].map((row) => row.className);
-
-			expect(rows).toEqual(['message left', 'chat-notice', 'message left']);
+			expect(rowClasses()).toEqual(['message left', 'chat-notice', 'message left']);
 			expect(element('.chat-notice').textContent!.replace(/\s+/g, ' ')).toContain(
 				'PANEL.CHAT.NOTICE \u00b7 17:41'
 			);
@@ -237,11 +257,7 @@ describe('ChatPanelComponent', () => {
 			create();
 			await render();
 
-			expect([...container().children].map((row) => row.className)).toEqual([
-				'message left',
-				'system-message',
-				'message left'
-			]);
+			expect(rowClasses()).toEqual(['message left', 'system-message', 'message left']);
 
 			const line = element('.system-message');
 
@@ -403,7 +419,8 @@ describe('ChatPanelComponent', () => {
 
 			expect(dividers()).toEqual(['PANEL.CHAT.MEETING_OF Nov 11', 'PANEL.CHAT.TODAY']);
 			expect(
-				fixture.nativeElement.querySelector('.meeting-divider + .message .chat-message').textContent
+				fixture.nativeElement.querySelector('.meeting-divider + ov-chat-message-actions .chat-message')
+					.textContent
 			).toContain('hello');
 		});
 
@@ -595,6 +612,221 @@ describe('ChatPanelComponent', () => {
 			container().dispatchEvent(new Event('scroll'));
 
 			expect(loadEarlier).not.toHaveBeenCalled();
+		});
+	});
+	describe('reactions', () => {
+		const react = (reaction: MeetReaction, ...identities: string[]): MeetChatMessageReaction => ({
+			reaction,
+			participants: identities.map((identity) => ({ identity, name: identity.toUpperCase() }))
+		});
+		const setReactions = (messageId: string, ...entries: MeetChatMessageReaction[]) =>
+			reactions.update((all) => ({ ...all, [messageId]: entries }));
+		const chips = () => [...fixture.nativeElement.querySelectorAll('.reaction-chip')] as HTMLElement[];
+		const chipText = (chip: HTMLElement) => chip.textContent!.replace(/\s+/g, ' ').trim();
+
+		beforeEach(() => {
+			messages.set([
+				message('ready?', { messageId: 'm1', identity: 'alice' }),
+				message('mine', { isLocal: true, messageId: 'm2', identity: 'me' })
+			]);
+		});
+
+		it('shows no row under a message without reactions', async () => {
+			create();
+			await render();
+
+			expect(element('.reactions')).toBeNull();
+		});
+
+		it('shows under the message a chip per reaction with its emoji and count, in the order of the message', async () => {
+			setReactions(
+				'm1',
+				react(MeetReaction.RED_HEART, 'bob'),
+				react(MeetReaction.THUMBS_UP, 'bob', 'carol', 'me')
+			);
+			create();
+			await render();
+
+			expect(chips().map(chipText)).toEqual(['\u2764\ufe0f1', '\ud83d\udc4d3']);
+			expect(chips().every((chip) => chip.closest('.msg-detail')!.contains(element('.chat-message')))).toBeTrue();
+		});
+
+		it('puts the reactions of an own message under it, aligned right', async () => {
+			setReactions('m2', react(MeetReaction.CLAPPING_HANDS, 'bob'));
+			create();
+			await render();
+
+			const row = element('.message.right .reactions');
+
+			expect(row).not.toBeNull();
+			expect(getComputedStyle(row.parentElement!).alignItems).toMatch(/end/);
+		});
+
+		it('highlights the reactions the participant used and marks them pressed', async () => {
+			setReactions('m1', react(MeetReaction.RED_HEART, 'bob'), react(MeetReaction.THUMBS_UP, 'bob', 'me'));
+			create();
+			await render();
+
+			expect(chips().map((chip) => chip.classList.contains('mine'))).toEqual([false, true]);
+			expect(chips().map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+		});
+
+		it('uses the reaction through the chat when its chip is pressed', async () => {
+			setReactions('m1', react(MeetReaction.THUMBS_UP, 'bob'));
+			create();
+			await render();
+
+			chips()[0].click();
+
+			expect(toggleReaction).toHaveBeenCalledOnceWith(messages()[0], MeetReaction.THUMBS_UP);
+		});
+
+		it('marks the chips read-only for a participant who cannot write', async () => {
+			canWrite.set(false);
+			setReactions('m1', react(MeetReaction.THUMBS_UP, 'bob'));
+			create();
+			await render();
+
+			expect(chips()[0].classList).toContain('read-only');
+		});
+
+		it('names who reacted, the participant last as "you"', async () => {
+			create();
+			await render();
+			const names = (...identities: string[]) =>
+				fixture.componentInstance.reactionNames(react(MeetReaction.THUMBS_UP, ...identities));
+
+			expect(names('alice')).toBe('ALICE');
+			expect(names('me', 'alice')).toBe('ALICE and PANEL.CHAT.REACTED_YOU');
+			expect(names('alice', 'bob', 'me')).toBe('ALICE, BOB, and PANEL.CHAT.REACTED_YOU');
+		});
+
+		it('labels a chip with the reaction and its count for screen readers', async () => {
+			setReactions('m1', react(MeetReaction.THUMBS_UP, 'bob', 'carol'));
+			create();
+			await render();
+
+			expect(chips()[0].getAttribute('aria-label')).toBe('PANEL.CHAT.REACTION_COUNT REACTIONS.NAMES.THUMBS_UP 2');
+		});
+
+		it('follows the reactions as they change', async () => {
+			create();
+			await render();
+
+			setReactions('m1', react(MeetReaction.THUMBS_UP, 'bob'));
+			await render();
+			expect(chips().length).toBe(1);
+
+			setReactions('m1');
+			await render();
+			expect(chips().length).toBe(0);
+		});
+
+		describe('the actions of a message', () => {
+			const actions = () =>
+				[...fixture.nativeElement.querySelectorAll('ov-chat-message-actions')] as HTMLElement[];
+
+			it('wrap the messages and the system messages, and not the notice of a different key', async () => {
+				messages.set([
+					message('hello', { messageId: 'm1', identity: 'alice' }),
+					message('', { participantName: '', notice: 'different-key' }),
+					message('See you', { participantName: '', messageId: 's1', system: true })
+				]);
+				create();
+				await render();
+
+				expect(actions().length).toBe(2);
+				expect(element('.chat-notice').closest('ov-chat-message-actions')).toBeNull();
+				expect(actions()[1].querySelector('.system-message')).not.toBeNull();
+			});
+		});
+
+		describe('the tab stop of the list', () => {
+			const actions = () =>
+				[...fixture.nativeElement.querySelectorAll('ov-chat-message-actions')] as HTMLElement[];
+			const tabStops = () => actions().filter((row) => row.getAttribute('tabindex') === '0');
+
+			beforeEach(() => {
+				messages.set([
+					message('first', { messageId: 'm1', identity: 'alice' }),
+					message('second', { messageId: 'm2', identity: 'alice' }),
+					message('', { participantName: '', notice: 'different-key' })
+				]);
+			});
+
+			it('is the newest message, never a notice, so the list is one Tab stop', async () => {
+				create();
+				await render();
+
+				expect(tabStops()).toEqual([actions()[1]]);
+			});
+
+			it('lets Tab into the reactions of that message only', async () => {
+				reactions.set({
+					m1: [{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'bob' }] }],
+					m2: [{ reaction: MeetReaction.THUMBS_DOWN, participants: [{ identity: 'bob' }] }]
+				});
+				create();
+				await render();
+				const chipOf = (message: HTMLElement) => message.querySelector('.reaction-chip')!;
+
+				expect(chipOf(actions()[0]).getAttribute('tabindex')).toBe('-1');
+				expect(chipOf(actions()[1]).getAttribute('tabindex')).toBeNull();
+			});
+
+			it('follows the focus, and goes back to the newest message when its message is gone', async () => {
+				create();
+				await render();
+
+				actions()[0].focus();
+				await render();
+				expect(tabStops()).toEqual([actions()[0]]);
+
+				messages.update((shown) => shown.slice(1));
+				await render();
+				expect(tabStops()).toEqual([actions()[0]]);
+				expect(actions()[0].getAttribute('aria-label')).toBe('Alice: second');
+			});
+		});
+
+		describe('in a list that scrolls', () => {
+			let listStyle: HTMLStyleElement;
+			const atBottom = () => container().scrollTop + container().clientHeight >= container().scrollHeight - 1;
+
+			beforeEach(async () => {
+				jasmine.clock().install();
+				listStyle = document.createElement('style');
+				listStyle.textContent =
+					'.messages-container { height: 200px !important; flex: none !important; display: block !important; overflow-anchor: none !important; }';
+				document.head.appendChild(listStyle);
+				messages.set(numbered(1, 20).map((entry, i) => ({ ...entry, messageId: `n${i}`, identity: 'alice' })));
+				create();
+				await render();
+			});
+
+			afterEach(() => listStyle.remove());
+
+			it('leaves the list where it was, with no new-messages button, for a reaction to a message above', async () => {
+				container().scrollTop = 0;
+
+				setReactions('n3', react(MeetReaction.THUMBS_UP, 'bob'));
+				await render();
+
+				expect(container().scrollTop).toBe(0);
+				expect(element('.new-messages-button')).toBeNull();
+			});
+
+			it('keeps the end in view when a reaction grows the last message while the participant reads it', async () => {
+				expect(atBottom()).toBeTrue();
+
+				setReactions('n19', react(MeetReaction.THUMBS_UP, 'bob'));
+				await render();
+				jasmine.clock().tick(100);
+				await render();
+
+				expect(atBottom()).toBeTrue();
+				expect(element('.new-messages-button')).toBeNull();
+			});
 		});
 	});
 });

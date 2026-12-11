@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "Avviso",
 			"DIFFERENT_KEY": "Qualcuno è entrato con un'altra chiave di crittografia. Non riceverai i suoi messaggi e non vedrà i tuoi.",
 			"MEETING_OF": "Riunione del {date}",
-			"BACK": "Torna alla riunione"
+			"BACK": "Torna alla riunione",
+			"MESSAGE_ACTIONS": "Azioni del messaggio",
+			"REACT": "Reagisci",
+			"MORE_ACTIONS": "Altre azioni",
+			"COPY": "Copia",
+			"REACTED_YOU": "tu",
+			"REACTION_COUNT": "{reaction}: {count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Attività"

@@ -5,6 +5,7 @@ import {
 	MEET_PERMISSION_KEYS,
 	MeetChatSaveMessageType,
 	MeetParticipantType,
+	MeetReaction,
 	MeetRoomMemberUIBadge,
 	MeetWebSocketCloseCode
 } from '@openvidu-meet/typings';
@@ -63,6 +64,7 @@ describe('ChatSaveRealtimeHandler', () => {
 		findParticipant: jest.Mock<() => Promise<unknown>>;
 	};
 	let chatMessageStore: { store: jest.Mock<(...args: unknown[]) => Promise<boolean>> };
+	let chatReactionStore: { apply: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>> };
 	let handler: ChatSaveRealtimeHandler;
 
 	const verified = (permissions = allPermissions) => ({
@@ -78,12 +80,14 @@ describe('ChatSaveRealtimeHandler', () => {
 			findParticipant: jest.fn(async () => livekitParticipant())
 		};
 		chatMessageStore = { store: jest.fn(async () => true) };
+		chatReactionStore = { apply: jest.fn(async () => 'confirmed' as const) };
 		const webSocketService = { register: jest.fn() };
 		handler = new ChatSaveRealtimeHandler(
 			webSocketService as never,
 			tokenService as never,
 			livekitService as never,
 			chatMessageStore as never,
+			chatReactionStore as never,
 			logger as unknown as LoggerService,
 			new ChatSaveLimiter()
 		);
@@ -416,6 +420,23 @@ describe('ChatSaveRealtimeHandler', () => {
 			await save(connection);
 
 			expect(chatMessageStore.store).not.toHaveBeenCalled();
+		});
+
+		it('spends the same tokens on a reaction change as on a message, and neither stores nor confirms one over the limit', async () => {
+			withBurst(1);
+			const { connection, sent } = await connectionOf();
+
+			await save(connection);
+			await handler.onMessage(connection, MeetChatSaveMessageType.REACT, {
+				changeId: 'change-1',
+				messageId: MESSAGE_ID,
+				sender: 'bob',
+				reaction: MeetReaction.THUMBS_UP,
+				remove: false
+			});
+
+			expect(chatReactionStore.apply).not.toHaveBeenCalled();
+			expect(sent.map(({ data }) => data)).toEqual([{ messageId: MESSAGE_ID }]);
 		});
 
 		it('stores the messages of another participant', async () => {

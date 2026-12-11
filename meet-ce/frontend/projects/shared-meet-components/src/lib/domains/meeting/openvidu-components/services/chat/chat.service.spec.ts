@@ -5,8 +5,11 @@ import {
 	MeetChatHistory,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatReactionChange,
+	MeetChatReactionMissing,
 	MeetChatSaveConfirmation,
-	MeetParticipantType
+	MeetParticipantType,
+	MeetReaction
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
@@ -26,7 +29,7 @@ import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
 import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
-import { ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
+import { ChatReactionsChanged, ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
 const roomMetadata = (persist: boolean, history?: MeetChatHistory, { e2ee = false }: { e2ee?: boolean } = {}) =>
@@ -63,9 +66,10 @@ class FakeSaveSocket {
 	isOpen = false;
 	private readonly ready = new Subject<void>();
 	private readonly saved = new Subject<MeetChatSaveConfirmation>();
+	private readonly missing = new Subject<MeetChatReactionMissing>();
 
 	messages$(type: string) {
-		return type === 'chat.ready' ? this.ready : this.saved;
+		return type === 'chat.ready' ? this.ready : type === 'chat.missing' ? this.missing : this.saved;
 	}
 
 	isConnected(): boolean {
@@ -91,6 +95,14 @@ class FakeSaveSocket {
 
 	serverConfirms(messageId: string): void {
 		this.saved.next({ messageId });
+	}
+
+	serverConfirmsChange(changeId: string): void {
+		this.saved.next({ changeId });
+	}
+
+	serverHasNotStored(changeId: string): void {
+		this.missing.next({ changeId });
 	}
 
 	serverClosesAsForbidden(): void {
@@ -119,6 +131,7 @@ describe('ChatService', () => {
 	let meetingSid: string;
 	let storage: Map<string, unknown>;
 	let myIdentity: string;
+	let myName: string | undefined;
 	let panelOpened: boolean;
 	const chatPanelButton = signal(true);
 	const chatInput = signal(true);
@@ -184,6 +197,7 @@ describe('ChatService', () => {
 		stored = [];
 		meetingSid = 'RM_1';
 		myIdentity = 'me';
+		myName = 'Me';
 		panelOpened = false;
 		storage = new Map();
 
@@ -214,7 +228,7 @@ describe('ChatService', () => {
 						remoteParticipants: () => remoteParticipants,
 						differentKeyParticipants: differentKey,
 						sendText,
-						getMyName: () => 'Me',
+						getMyName: () => myName,
 						getMyIdentity: () => myIdentity
 					}
 				},
@@ -1865,6 +1879,696 @@ describe('ChatService', () => {
 			await service.sendMessage('hello');
 
 			expect(received[0].messageId).toMatch(/^[0-9a-f]{8}-/);
+		});
+	});
+	describe('reactions', () => {
+		const bob: ChatSender = { identity: 'bob', name: 'Bob', isAnonymous: false };
+		const change = (reaction: MeetReaction, remove = false, messageId = 'm1'): MeetChatReactionChange => ({
+			messageId,
+			sender: 'alice',
+			reaction,
+			remove
+		});
+		const shown = (messageId = 'm1') => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const reactionsOfReady = (messageId = 'm1') => service.reactionsOf(shown(messageId));
+		const namesOf = (reaction: MeetReaction, messageId = 'm1') =>
+			reactionsOfReady(messageId)
+				.find((entry) => entry.reaction === reaction)
+				?.participants.map(({ name }) => name);
+		const reactionStreams = () =>
+			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-reaction');
+		const sentChanges = () =>
+			saveSocket.sent
+				.filter(({ type }) => type === 'chat.react')
+				.map(({ data }) => data as MeetChatReactionChange);
+		let changed: ChatReactionsChanged[];
+
+		const subscribe = () => {
+			changed = [];
+			service.reactionsChanged$.subscribe((reactions) => changed.push(reactions));
+		};
+
+		describe('in a meeting that does not save its chat', () => {
+			beforeEach(() => {
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(DOES_NOT_SAVE);
+				subscribe();
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+			});
+
+			it('applies the own reaction at once, tells the readers on the reaction topic and emits the change', async () => {
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+
+				expect(reactionsOfReady()).toEqual([
+					{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'me', name: 'Me' }] }
+				]);
+				expect(sendText).toHaveBeenCalledOnceWith(JSON.stringify(change(MeetReaction.THUMBS_UP)), {
+					topic: 'chat-reaction',
+					destinationIdentities: ['reader']
+				});
+				expect(changed).toEqual([{ messageId: 'm1', reactions: reactionsOfReady() }]);
+			});
+
+			it('keeps the own reaction nameless when the participant has no name', async () => {
+				myName = undefined;
+
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+
+				expect(reactionsOfReady()[0].participants).toEqual([{ identity: 'me' }]);
+				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['identity']);
+			});
+
+			it('sends nothing to the server and opens no connection', async () => {
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+				TestBed.tick();
+
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+				expect(saveSocket.sent).toEqual([]);
+			});
+
+			it('does nothing for a reaction the participant already has, or for removing one they do not have', async () => {
+				await service.react(shown(), MeetReaction.THUMBS_UP, true);
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+				sendText.calls.reset();
+				changed.length = 0;
+
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+
+				expect(sendText).not.toHaveBeenCalled();
+				expect(changed).toEqual([]);
+				expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Me']);
+			});
+
+			it('removes the own reaction, and the reaction with it when it was the last one', async () => {
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+				await service.react(shown(), MeetReaction.THUMBS_UP, true);
+
+				expect(reactionsOfReady()).toEqual([]);
+				expect(changed.at(-1)).toEqual({ messageId: 'm1', reactions: [] });
+				expect(JSON.parse(reactionStreams().at(-1)![0])).toEqual(change(MeetReaction.THUMBS_UP, true));
+			});
+
+			it('toggles a reaction, removing it when the participant has it', async () => {
+				await service.toggleReaction(shown(), MeetReaction.RED_HEART);
+				expect(service.hasReacted(shown(), MeetReaction.RED_HEART)).toBeTrue();
+
+				await service.toggleReaction(shown(), MeetReaction.RED_HEART);
+				expect(service.hasReacted(shown(), MeetReaction.RED_HEART)).toBeFalse();
+			});
+
+			it('keeps one entry per reaction, in the order each was first used, with who reacted in order', async () => {
+				service.addRemoteReaction(change(MeetReaction.RED_HEART), bob);
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+				service.addRemoteReaction(change(MeetReaction.RED_HEART), dave);
+
+				expect(reactionsOfReady()).toEqual([
+					{
+						reaction: MeetReaction.RED_HEART,
+						participants: [
+							{ identity: 'bob', name: 'Bob' },
+							{ identity: 'dave-1', name: 'Dave' }
+						]
+					},
+					{
+						reaction: MeetReaction.THUMBS_UP,
+						participants: [
+							{ identity: 'me', name: 'Me' },
+							{ identity: 'bob', name: 'Bob' }
+						]
+					}
+				]);
+			});
+
+			it('refuses a participant without chatWrite, a system message and a notice', async () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+				chatInput.set(false);
+				TestBed.tick();
+
+				await service.react(shown(), MeetReaction.THUMBS_UP, false);
+				chatInput.set(true);
+				TestBed.tick();
+				await service.react(shown('s1'), MeetReaction.THUMBS_UP, false);
+				await service.react(
+					{ isLocal: false, participantName: '', message: '', sentAt: 0, notice: 'different-key' },
+					MeetReaction.THUMBS_UP,
+					false
+				);
+
+				expect(sendText).not.toHaveBeenCalled();
+				expect(changed).toEqual([]);
+			});
+
+			it('applies the reaction of another participant under the name the browser shows for them, and emits it', () => {
+				service.addRemoteReaction(change(MeetReaction.CLAPPING_HANDS), bob);
+
+				expect(namesOf(MeetReaction.CLAPPING_HANDS)).toEqual(['Bob']);
+				expect(changed).toEqual([{ messageId: 'm1', reactions: reactionsOfReady() }]);
+			});
+
+			it('keeps a participant without a name nameless', () => {
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), { identity: 'guest-7', isAnonymous: true });
+
+				expect(reactionsOfReady()[0].participants).toEqual([{ identity: 'guest-7' }]);
+				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['identity']);
+			});
+
+			it('changes nothing, and emits nothing, for a reaction already there or one removed that is not', () => {
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+				changed.length = 0;
+
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+				service.addRemoteReaction(change(MeetReaction.THUMBS_DOWN, true), bob);
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, true), dave);
+
+				expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+				expect(changed).toEqual([]);
+			});
+
+			it('removes the reaction of another participant', () => {
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, true), bob);
+
+				expect(reactionsOfReady()).toEqual([]);
+				expect(changed.at(-1)).toEqual({ messageId: 'm1', reactions: [] });
+			});
+
+			it('drops a change for a message the chat does not show, for a system message and for a value that is not a reaction', () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'unknown'), bob);
+				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP, false, 's1'), sender: 'system' }, bob);
+				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP), reaction: '👍' }, bob);
+				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP), remove: 'no' }, bob);
+				service.addRemoteReaction(null, bob);
+				service.addRemoteReaction('thumbs_up', bob);
+				service.addRemoteMessage('unknown', alice, { 'meet.messageId': 'unknown' });
+
+				expect(reactionsOfReady()).toEqual([]);
+				expect(service.reactionsOf(shown('s1'))).toEqual([]);
+				expect(service.reactionsOf(shown('unknown'))).toEqual([]);
+				expect(changed).toEqual([]);
+			});
+
+			it('applies a forwarded change without emitting it', () => {
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob, true);
+
+				expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+				expect(changed).toEqual([]);
+			});
+
+			it('raises no notice, sound or unread count', () => {
+				const unread = service.newMessageCount();
+				notificationService.showNotification.calls.reset();
+
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(service.newMessageCount()).toBe(unread);
+			});
+
+			it('drops a change received before the chat is shown, as no history is coming', () => {
+				chatPanelButton.set(false);
+				TestBed.tick();
+
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+				chatPanelButton.set(true);
+				TestBed.tick();
+
+				expect(reactionsOfReady()).toEqual([]);
+			});
+
+			it('drops a change for a message that arrives afterwards', () => {
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'm2'), bob);
+				service.addRemoteMessage('later', alice, { 'meet.messageId': 'm2' });
+
+				expect(reactionsOfReady('m2')).toEqual([]);
+			});
+		});
+
+		describe('in a meeting that saves its chat', () => {
+			beforeEach(async () => {
+				jasmine.clock().install();
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(SAVES);
+				await settle();
+				subscribe();
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+			});
+
+			describe('holding the history back', () => {
+				it('keeps a change received before the first page until it is in place, and then applies it without emitting it', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('ready?', alice, 'm1'));
+					start(SAVES);
+					subscribe();
+
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+					expect(service.chatMessages()).toEqual([]);
+
+					await settle();
+
+					expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+					expect(changed).toEqual([]);
+				});
+
+				it('drops a change received before the first page for a message that is not in it', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('ready?', alice, 'm1'));
+					start(SAVES);
+
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'm0'), bob);
+					await settle();
+					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': 'm0' });
+
+					expect(reactionsOfReady('m0')).toEqual([]);
+				});
+
+				it('applies a change at once to a message shown once the history is in place, and drops one for a message it does not show', () => {
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'unknown'), bob);
+					service.addRemoteMessage('unknown', alice, { 'meet.messageId': 'unknown' });
+
+					expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+					expect(reactionsOfReady('unknown')).toEqual([]);
+					expect(changed.length).toBe(1);
+				});
+
+				it('keeps a change received while the chat is not shown until the history reloads, then applies it quietly', async () => {
+					chatPanelButton.set(false);
+					TestBed.tick();
+					store(saved('ready?', alice, 'm1'));
+					notificationService.showNotification.calls.reset();
+
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+					expect(reactionsOfReady()).toEqual([]);
+
+					chatPanelButton.set(true);
+					TestBed.tick();
+					await settle();
+
+					expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+					expect(changed).toEqual([]);
+					expect(notificationService.showNotification).not.toHaveBeenCalled();
+				});
+
+				it('keeps a change received during a connection gap until the reload, then applies it quietly', async () => {
+					store(saved('ready?', alice, 'm1'));
+					service.connectionLost();
+
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
+					expect(reactionsOfReady()).toEqual([]);
+
+					await service.connectionRestored();
+
+					expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
+					expect(changed).toEqual([]);
+				});
+			});
+
+			describe('the history', () => {
+				it('serves the reactions of the messages of the first page, and of the earlier ones', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(
+						saved('first', alice, 'm1', {
+							reactions: [
+								{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }
+							]
+						})
+					);
+
+					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+					start(SAVES);
+					await settle();
+					await service.loadEarlier();
+
+					expect(namesOf(MeetReaction.RED_HEART)).toEqual(['Bob']);
+				});
+
+				it('emits nothing for the reactions it loads', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(
+						saved('first', alice, 'm1', {
+							reactions: [
+								{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }
+							]
+						})
+					);
+					start(SAVES);
+					subscribe();
+					await settle();
+
+					expect(changed).toEqual([]);
+				});
+
+				it('names the meeting of an earlier message in the event of a change to it', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('hello', alice, 'h1', { meetingId: 'RM_0' }));
+					start(SAVES_ALL_MEETINGS);
+					subscribe();
+					await settle();
+
+					service.addRemoteReaction(change(MeetReaction.RED_HEART, false, 'h1'), bob);
+
+					expect(changed).toEqual([
+						{ messageId: 'h1', meetingId: 'RM_0', reactions: service.reactionsOf(shown('h1')) }
+					]);
+				});
+
+				it('gives every message of the pages a reload fetches the reactions the server serves, the shown ones included, and the own unconfirmed changes on top', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+					const reactionsOfBob = (...reaction: MeetReaction[]) =>
+						reaction.map((entry) => ({
+							reaction: entry,
+							participants: [{ identity: 'bob', name: 'Bob' }]
+						}));
+					store(
+						saved('first', alice, 'm1', { reactions: reactionsOfBob(MeetReaction.THUMBS_UP) }),
+						saved('second', alice, 'm2', { reactions: reactionsOfBob(MeetReaction.THUMBS_DOWN) })
+					);
+					start(SAVES);
+					await settle();
+					saveSocket.serverAccepts();
+					service.connectionLost();
+					stored[0] = saved('first', alice, 'm1');
+					stored[1] = saved('second', alice, 'm2', { reactions: reactionsOfBob(MeetReaction.RED_HEART) });
+					await service.react(shown('m2'), MeetReaction.CLAPPING_HANDS, false);
+
+					await service.connectionRestored();
+
+					expect(reactionsOfReady('m1')).toEqual([]);
+					expect(reactionsOfReady('m2').map(({ reaction }) => reaction)).toEqual([
+						MeetReaction.RED_HEART,
+						MeetReaction.CLAPPING_HANDS
+					]);
+				});
+			});
+
+			describe('saving the own changes', () => {
+				const openConnection = () => {
+					saveSocket.serverAccepts();
+					saveSocket.answered.calls.reset();
+				};
+
+				const ready = () => shown();
+
+				it('opens the saving connection at the first reaction, not before', async () => {
+					TestBed.tick();
+					expect(saveSocket.connect).not.toHaveBeenCalled();
+
+					await service.react(ready(), MeetReaction.THUMBS_UP, false);
+					TestBed.tick();
+
+					expect(saveSocket.connect).toHaveBeenCalledOnceWith(
+						{ name: 'roomMemberToken', value: 'token-1' },
+						{ openedBy: 'chat.ready' }
+					);
+				});
+
+				it('sends the change on the connection with an identifier, once the server accepts it', async () => {
+					await service.react(ready(), MeetReaction.THUMBS_UP, false);
+					expect(saveSocket.sent).toEqual([]);
+
+					openConnection();
+
+					expect(sentChanges()).toEqual([
+						{ ...change(MeetReaction.THUMBS_UP), changeId: jasmine.stringMatching(/^[0-9a-f-]{36}$/) }
+					]);
+					expect(JSON.parse(reactionStreams()[0][0])).toEqual(change(MeetReaction.THUMBS_UP));
+				});
+
+				it('stops sending the change once the server confirms it', async () => {
+					openConnection();
+					await service.react(ready(), MeetReaction.THUMBS_UP, false);
+
+					saveSocket.serverConfirmsChange(sentChanges()[0].changeId!);
+					jasmine.clock().tick(60_000);
+					await settle();
+
+					expect(saveSocket.sent.length).toBe(1);
+					expect(saveSocket.answered).toHaveBeenCalledTimes(1);
+				});
+
+				it('sends it again, with the same identifier, on a connection opened again when it is not confirmed in 5 seconds', async () => {
+					openConnection();
+					await service.react(ready(), MeetReaction.THUMBS_UP, false);
+
+					jasmine.clock().tick(5_000);
+					await settle();
+					expect(saveSocket.reopen).toHaveBeenCalledTimes(1);
+					openConnection();
+
+					const [first, second] = sentChanges();
+
+					expect(sentChanges().length).toBe(2);
+					expect(second.changeId).toBe(first.changeId!);
+				});
+
+				it('sends messages and changes one at a time, in the order they were made', async () => {
+					openConnection();
+					await service.sendMessage('one');
+					await service.react(ready(), MeetReaction.THUMBS_UP, false);
+					await service.sendMessage('two');
+					const [one, two] = sendText.calls
+						.allArgs()
+						.filter(([, options]) => options.topic === 'chat')
+						.map(([, options]) => options.attributes['meet.messageId']);
+					expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.save']);
+
+					saveSocket.serverConfirms(one);
+					expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.save', 'chat.react']);
+
+					saveSocket.serverConfirmsChange(sentChanges()[0].changeId!);
+					expect(saveSocket.sent.at(-1)).toEqual({
+						type: 'chat.save',
+						data: { messageId: two, text: 'two' }
+					});
+				});
+
+				describe('when the server has not stored the message yet', () => {
+					beforeEach(async () => {
+						openConnection();
+						await service.react(ready(), MeetReaction.THUMBS_UP, false);
+					});
+
+					const changeId = (index = 0) => sentChanges()[index].changeId!;
+
+					it('counts the answer, and sends the own messages that were waiting behind the change', async () => {
+						await service.sendMessage('mine');
+						expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.react']);
+
+						saveSocket.serverHasNotStored(changeId());
+
+						expect(saveSocket.answered).toHaveBeenCalledTimes(1);
+						expect(saveSocket.sent.at(-1)).toEqual({
+							type: 'chat.save',
+							data: { messageId: jasmine.any(String), text: 'mine' }
+						});
+					});
+
+					it('sends the change again every 5 seconds, alone, once nothing else is on the server', async () => {
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(4_999);
+						expect(sentChanges().length).toBe(1);
+
+						jasmine.clock().tick(1);
+						expect(sentChanges().length).toBe(2);
+						expect(sentChanges()[1]).toEqual(sentChanges()[0]);
+
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(5_000);
+
+						expect(sentChanges().length).toBe(3);
+					});
+
+					it('stops sending a parked change once the server confirms it', async () => {
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(5_000);
+
+						saveSocket.serverConfirmsChange(changeId());
+						jasmine.clock().tick(60_000);
+
+						expect(sentChanges().length).toBe(2);
+					});
+
+					it('does not send it while a message of the participant is on the server, but once that one is confirmed', async () => {
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(1_000);
+						await service.sendMessage('mine');
+						const messageId = sendText.calls.mostRecent().args[1].attributes['meet.messageId'];
+
+						jasmine.clock().tick(4_000);
+						expect(sentChanges().length).toBe(1);
+
+						saveSocket.serverConfirms(messageId);
+						jasmine.clock().tick(5_000);
+
+						expect(sentChanges().length).toBe(2);
+					});
+
+					it('holds a message sent while a parked change is on the server until the server answers it', async () => {
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(5_000);
+
+						await service.sendMessage('mine');
+						expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.react', 'chat.react']);
+
+						saveSocket.serverHasNotStored(changeId());
+
+						expect(saveSocket.sent.at(-1)).toEqual({
+							type: 'chat.save',
+							data: { messageId: jasmine.any(String), text: 'mine' }
+						});
+					});
+
+					it('does not hold messages back behind a retry the server never answers: the connection opens again', async () => {
+						saveSocket.serverHasNotStored(changeId());
+						jasmine.clock().tick(5_000);
+						await service.sendMessage('mine');
+
+						jasmine.clock().tick(5_000);
+						expect(saveSocket.reopen).toHaveBeenCalledTimes(1);
+						openConnection();
+
+						expect(saveSocket.sent.at(-1)).toEqual({
+							type: 'chat.save',
+							data: { messageId: jasmine.any(String), text: 'mine' }
+						});
+					});
+
+					it('parks a later change of the same message behind it, unsent, so the server applies them in order', async () => {
+						saveSocket.serverHasNotStored(changeId());
+
+						await service.react(ready(), MeetReaction.THUMBS_UP, true);
+						expect(sentChanges().length).toBe(1);
+
+						jasmine.clock().tick(5_000);
+						expect(sentChanges().map(({ remove }) => remove)).toEqual([false, false]);
+
+						saveSocket.serverConfirmsChange(changeId());
+						jasmine.clock().tick(5_000);
+
+						expect(sentChanges().map(({ remove }) => remove)).toEqual([false, false, true]);
+					});
+
+					it('parks with it the later changes of the same message already waiting in the queue', async () => {
+						await service.react(ready(), MeetReaction.THUMBS_UP, true);
+						expect(sentChanges().length).toBe(1);
+
+						saveSocket.serverHasNotStored(changeId());
+						expect(sentChanges().length).toBe(1);
+
+						jasmine.clock().tick(5_000);
+						saveSocket.serverConfirmsChange(changeId());
+						jasmine.clock().tick(5_000);
+
+						expect(sentChanges().map(({ remove }) => remove)).toEqual([false, false, true]);
+					});
+
+					it('goes on to the changes of another message when one that is still not stored comes first', async () => {
+						service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+						await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+						saveSocket.serverHasNotStored(changeId(0));
+						saveSocket.serverHasNotStored(changeId(1));
+
+						jasmine.clock().tick(5_000);
+						expect(sentChanges().at(-1)!.messageId).toBe('m1');
+						saveSocket.serverHasNotStored(changeId(2));
+
+						jasmine.clock().tick(5_000);
+
+						expect(sentChanges().at(-1)!.messageId).toBe('m2');
+					});
+
+					it('forgets the parked changes when the participant leaves', async () => {
+						saveSocket.serverHasNotStored(changeId());
+
+						service.clear();
+						jasmine.clock().tick(60_000);
+
+						expect(sentChanges().length).toBe(1);
+					});
+
+					it('forgets the parked changes when the participant loses chatWrite', async () => {
+						saveSocket.serverHasNotStored(changeId());
+
+						chatInput.set(false);
+						TestBed.tick();
+						jasmine.clock().tick(60_000);
+
+						expect(sentChanges().length).toBe(1);
+					});
+
+					it('ignores an answer about a change it does not keep', () => {
+						saveSocket.serverHasNotStored('unknown');
+						saveSocket.serverConfirmsChange('unknown');
+						jasmine.clock().tick(4_000);
+
+						expect(sentChanges().length).toBe(1);
+					});
+				});
+
+				describe('reaching those who start reading', () => {
+					const forwardedReactionsTo = (identity: string) =>
+						reactionStreams().filter(([, options]) => options.destinationIdentities[0] === identity);
+
+					it('forwards the unconfirmed messages and then the unconfirmed and parked changes, marked as forwarded', async () => {
+						service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+						openConnection();
+						await service.sendMessage('pending');
+						await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+						sendText.calls.reset();
+
+						await service.forwardUnconfirmedTo('carol');
+
+						expect(sendText.calls.allArgs()).toEqual([
+							[
+								'pending',
+								{
+									topic: 'chat',
+									destinationIdentities: ['carol'],
+									attributes: { 'meet.messageId': jasmine.any(String), 'meet.forwarded': 'true' }
+								}
+							],
+							[
+								JSON.stringify({ ...change(MeetReaction.RED_HEART, false, 'm2') }),
+								{
+									topic: 'chat-reaction',
+									destinationIdentities: ['carol'],
+									attributes: { 'meet.forwarded': 'true' }
+								}
+							]
+						]);
+					});
+
+					it('forwards a parked change too, and none once they are confirmed', async () => {
+						openConnection();
+						await service.react(shown(), MeetReaction.THUMBS_UP, false);
+						saveSocket.serverHasNotStored(sentChanges()[0].changeId!);
+						sendText.calls.reset();
+
+						await service.forwardUnconfirmedTo('carol');
+						expect(forwardedReactionsTo('carol').length).toBe(1);
+
+						jasmine.clock().tick(5_000);
+						saveSocket.serverConfirmsChange(sentChanges()[0].changeId!);
+						sendText.calls.reset();
+						await service.forwardUnconfirmedTo('carol');
+
+						expect(sendText).not.toHaveBeenCalled();
+					});
+				});
+			});
 		});
 	});
 });

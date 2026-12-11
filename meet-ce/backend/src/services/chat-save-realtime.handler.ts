@@ -15,6 +15,7 @@ import type { WebSocketConnection, WebSocketFeature, WebSocketResolution } from 
 import { withTimeout } from '../utils/concurrency.utils.js';
 import { ChatMessageStoreService } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
+import { ChatReactionStoreService } from './chat-reaction-store.service.js';
 import { ChatSaveLimiter } from './chat-save-limiter.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -33,14 +34,15 @@ type ChatSaveConnection = WebSocketConnection<ChatSaveContext>;
 
 const CHECK_TIMED_OUT = Symbol('check timed out');
 const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
+const REACT_MESSAGE: string = MeetChatSaveMessageType.REACT;
 
 /**
  * The saving connection of a participant, opened with their room member token and addressed by their
- * identity, in a meeting that saves its chat. It stores the messages its participant sends as the
- * participant the server authenticated, and confirms each on the connection.
+ * identity, in a meeting that saves its chat. It stores the messages and the reaction changes its participant
+ * sends as the participant the server authenticated, and confirms each on the connection.
  *
- * It stores one message at a time: a message that arrives while the previous one is being stored is ignored and
- * its sender sends it again. So is one over the limit of messages saved per participant (`ChatSaveLimiter`).
+ * It stores one frame at a time: a message or a reaction that arrives while the previous one is being stored is
+ * ignored and its sender sends it again. So is one over the limit saved per participant (`ChatSaveLimiter`).
  *
  * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
  * whatever happens, at the ping cycle that follows each `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be
@@ -58,6 +60,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		@inject(TokenService) protected tokenService: TokenService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService,
+		@inject(ChatReactionStoreService) protected chatReactionStore: ChatReactionStoreService,
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatSaveLimiter) protected chatSaveLimiter: ChatSaveLimiter
 	) {
@@ -94,23 +97,51 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			return;
 		}
 
-		const { messageId, text } = (data ?? {}) as Partial<Record<'messageId' | 'text', unknown>>;
+		const process = this.processorOf(connection, type, data);
 
-		if (type !== SAVE_MESSAGE || typeof messageId !== 'string' || typeof text !== 'string') return;
-
-		if (this.storing.has(connection)) return;
+		if (!process || this.storing.has(connection)) return;
 
 		this.storing.add(connection);
 
 		try {
-			const { meeting, participant } = connection.context;
-			const confirmed = await this.chatMessageStore.store(meeting, participant, { messageId, text });
-
-			if (confirmed) {
-				connection.send(MeetChatSaveMessageType.SAVED, { messageId });
-			}
+			await process();
 		} finally {
 			this.storing.delete(connection);
+		}
+	}
+
+	/** What stores the frame, or undefined when it is none the connection takes. */
+	protected processorOf(
+		connection: ChatSaveConnection,
+		type: string,
+		data: unknown
+	): (() => Promise<void>) | undefined {
+		const { meeting, participant } = connection.context;
+		const { changeId, messageId, text, sender, reaction, remove } = (data ?? {}) as Record<string, unknown>;
+
+		if (type === SAVE_MESSAGE && typeof messageId === 'string' && typeof text === 'string') {
+			return async () => {
+				if (await this.chatMessageStore.store(meeting, participant, { messageId, text })) {
+					connection.send(MeetChatSaveMessageType.SAVED, { messageId });
+				}
+			};
+		}
+
+		if (type === REACT_MESSAGE && typeof changeId === 'string') {
+			return async () => {
+				const outcome = await this.chatReactionStore.apply(meeting, participant, {
+					messageId,
+					sender,
+					reaction,
+					remove
+				});
+
+				if (outcome === 'confirmed') {
+					connection.send(MeetChatSaveMessageType.SAVED, { changeId });
+				} else if (outcome === 'missing') {
+					connection.send(MeetChatSaveMessageType.MISSING, { changeId });
+				}
+			};
 		}
 	}
 

@@ -4,7 +4,7 @@
 
 Participants react with one of eight emoji that every participant sees for a few seconds, to give feedback without speaking or writing in the chat. Meeting participants and host applications rely on it.
 
-Surfaces: internal REST API (`participantSendReaction`, `POST /internal-api/v1/meetings/{roomId}/reactions`; `meet-ce/backend/openapi/meetings/internal/`), embedded command `participantSendReaction` and event `participantReactionSent` (`meet-ce/typings/src/embedded/`, values in `meet-ce/typings/src/reaction.ts`), room config `reactions.enabled`, permission `participantSendReaction`, the meeting UI (toolbar picker, camera tiles, participants panel, status rail). No webhook reports reactions. Documented in openvidu.io `docs/meet/features/meetings/reactions.md`.
+Surfaces: internal REST API (`participantSendReaction`, `POST /internal-api/v1/meetings/{roomId}/reactions`; `meet-ce/backend/openapi/meetings/internal/`), embedded command `participantSendReaction` and event `participantReactionSent` (`meet-ce/typings/src/embedded/`, values in `meet-ce/typings/src/reaction.ts`), room config `reactions.enabled`, permission `participantSendReaction`, the meeting UI (toolbar picker, camera tiles, participants panel, status rail). These reactions to the meeting are never stored and no webhook reports them; reactions to chat messages use the same eight values and are specified in `meeting-chat`. Documented in openvidu.io `docs/meet/features/meetings/reactions.md`.
 
 ## Requirements
 

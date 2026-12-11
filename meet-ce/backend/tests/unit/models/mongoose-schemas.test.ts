@@ -214,7 +214,11 @@ const chatMessagePaths = {
 	text: 'String required',
 	'participant.identity': 'String',
 	'participant.name': 'String',
-	'participant.type': 'String required'
+	'participant.type': 'String required',
+	reactionEntries: 'Array',
+	'reactionEntries.reaction': 'String required',
+	'reactionEntries.identity': 'String required',
+	'reactionEntries.name': 'String'
 };
 
 const schemas: [string, { schema: Schema; modelName: string }, Record<string, string>, unknown[]][] = [
