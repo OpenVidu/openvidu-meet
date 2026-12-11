@@ -382,7 +382,10 @@
 	<section class="ta-card">
 		<div class="ta-card__header">
 			<h2>Chat</h2>
-			<span class="ta-hint">chatSendMessage() with the text typed</span>
+			<span class="ta-hint"
+				>chatSendMessage() with the text typed, chatReactToMessage() with the message id, reaction and
+				remove</span
+			>
 		</div>
 		<div class="ta-field">
 			<label class="ta-arg-label" for="chat-text-input">Message text</label>
@@ -401,6 +404,44 @@
 			(click)="commands.chatSendMessage()"
 		>
 			chatSendMessage()
+		</button>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-react-message-id-input">Message id</label>
+			<input
+				id="chat-react-message-id-input"
+				type="text"
+				placeholder="messageId"
+				data-testid="input-chat-react-message-id"
+				[(ngModel)]="commands.chatReactMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-react-reaction-input">Reaction</label>
+			<input
+				id="chat-react-reaction-input"
+				type="text"
+				placeholder="reaction"
+				data-testid="input-chat-react-reaction"
+				[(ngModel)]="commands.chatReaction"
+			/>
+		</div>
+		<div class="ta-switch-field">
+			<label for="chat-react-remove">remove</label>
+			<input
+				id="chat-react-remove"
+				class="ta-switch"
+				type="checkbox"
+				data-testid="input-chat-react-remove"
+				[(ngModel)]="commands.chatReactRemove"
+			/>
+		</div>
+		<button
+			id="chat-react-to-message-btn"
+			class="ta-btn"
+			data-testid="btn-chat-react-to-message"
+			(click)="commands.chatReactToMessage()"
+		>
+			chatReactToMessage()
 		</button>
 	</section>
 

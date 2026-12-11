@@ -49,6 +49,7 @@ interface ComponentInstance {
 	participantLowerAllHands: jest.Mock;
 	participantSendReaction: jest.Mock;
 	chatSendMessage: jest.Mock;
+	chatReactToMessage: jest.Mock;
 	broadcastStart: jest.Mock;
 	broadcastStop: jest.Mock;
 	broadcastStopAll: jest.Mock;
@@ -79,6 +80,7 @@ interface TestableElement extends FakeNgElementBase {
 	participantLowerAllHands(): void;
 	participantSendReaction(reaction: string): void;
 	chatSendMessage(message: { text: string }): void;
+	chatReactToMessage(options: { messageId: string; reaction: string; remove?: boolean }): void;
 	broadcastStart(options?: MeetBroadcastStartOptions): void;
 	broadcastStop(options: MeetBroadcastStopOptions): void;
 	broadcastStopAll(): void;
@@ -110,6 +112,7 @@ const componentInstance = (): ComponentInstance => ({
 	participantLowerAllHands: jest.fn(),
 	participantSendReaction: jest.fn(),
 	chatSendMessage: jest.fn(),
+	chatReactToMessage: jest.fn(),
 	broadcastStart: jest.fn(),
 	broadcastStop: jest.fn(),
 	broadcastStopAll: jest.fn(),
@@ -320,6 +323,11 @@ describe('openvidu-meet custom element', () => {
 			['participantLowerAllHands', (el) => el.participantLowerAllHands(), []],
 			['participantSendReaction', (el) => el.participantSendReaction('thumbs_up'), ['thumbs_up']],
 			['chatSendMessage', (el) => el.chatSendMessage({ text: 'hello' }), [{ text: 'hello' }]],
+			[
+				'chatReactToMessage',
+				(el) => el.chatReactToMessage({ messageId: 'm1', reaction: 'thumbs_up', remove: true }),
+				[{ messageId: 'm1', reaction: 'thumbs_up', remove: true }]
+			],
 			['broadcastStart', (el) => el.broadcastStart(start), [start]],
 			['broadcastStop', (el) => el.broadcastStop(stop), [stop]],
 			['broadcastStopAll', (el) => el.broadcastStopAll(), []],

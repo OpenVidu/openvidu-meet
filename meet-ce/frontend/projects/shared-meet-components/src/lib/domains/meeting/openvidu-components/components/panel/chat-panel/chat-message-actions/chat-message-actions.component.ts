@@ -1,0 +1,174 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { Component, computed, effect, ElementRef, inject, input, output, Renderer2, signal } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
+import { MeetReaction } from '@openvidu-meet/typings';
+import { ChatMessage } from '../../../../models/chat.model';
+import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
+import { TranslatePipe } from '../../../../pipes/translate.pipe';
+import { ChatService } from '../../../../services/chat/chat.service';
+
+/** How long a finger rests on a message before its actions open. */
+const LONG_PRESS_MS = 500;
+/** The height the reactions need above a message to be seen whole. */
+const PICKER_HEIGHT_PX = 70;
+
+/**
+ * Wraps a message of the chat panel with its actions: a bar shown while the pointer is over the message or the
+ * keyboard focus is on it, or after a long press on a touch screen. The bar holds the reactions, offered only
+ * to who can react to the message, and a menu with Copy.
+ *
+ * The messages of the list are one tab stop, the one with `tabStop`: the arrow keys move the focus between them,
+ * and Tab goes on into the buttons and reactions of the focused one.
+ */
+@Component({
+	selector: 'ov-chat-message-actions',
+	imports: [MatIconModule, MatMenuModule, TranslatePipe],
+	templateUrl: './chat-message-actions.component.html',
+	styleUrl: './chat-message-actions.component.scss',
+	host: {
+		class: 'chat-message-actions',
+		role: 'group',
+		'[attr.tabindex]': 'tabStop() ? 0 : -1',
+		'[attr.aria-label]': 'label()',
+		'[class.own]': 'message().isLocal',
+		'[class.shown]': 'shown()',
+		'(pointerdown)': 'startLongPress($event)',
+		'(pointerup)': 'cancelLongPress()',
+		'(pointercancel)': 'cancelLongPress()',
+		'(contextmenu)': 'keepNativeMenuAway($event)',
+		'(keydown.escape)': 'dismissOnEscape($event)',
+		'(keydown.arrowdown)': 'moveFocus($event, 1)',
+		'(keydown.arrowup)': 'moveFocus($event, -1)',
+		'(focusin)': 'followFocus($event)',
+		'(focusout)': 'loseFocus($event)'
+	}
+})
+export class ChatMessageActionsComponent {
+	readonly message = input.required<ChatMessage>();
+	/** Whether the message is the one of the list that Tab reaches. */
+	readonly tabStop = input(false);
+	/** Emits when the focus gets to the message or to something in it. */
+	readonly focused = output();
+
+	readonly reactions = Object.values(MeetReaction);
+	readonly reactionEmoji = REACTION_EMOJI;
+	readonly reactionNameKeys = REACTION_NAME_KEYS;
+	readonly pickerOpen = signal(false);
+	readonly menuOpen = signal(false);
+	/** Whether the reactions open under the message, because the list has no room for them above it. */
+	readonly pickerBelow = signal(false);
+
+	private readonly chatService = inject(ChatService);
+	private readonly clipboard = inject(Clipboard);
+	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+	private readonly renderer = inject(Renderer2);
+	private readonly pressed = signal(false);
+	/** Whether the keyboard moved the focus to the message or to something in it. */
+	private readonly keyboardFocus = signal(false);
+	private pressTimer?: ReturnType<typeof setTimeout>;
+
+	/** Only while the bar is on view does a press elsewhere matter. */
+	private readonly dismissOnOutsidePress = effect((onCleanup) => {
+		if (!this.shown()) return;
+
+		onCleanup(this.renderer.listen('document', 'pointerdown', (event: Event) => this.dismissWhenOutside(event)));
+	});
+
+	readonly label = computed(() => {
+		const { system, participantName, message } = this.message();
+
+		return system ? message : `${participantName}: ${message}`;
+	});
+	readonly canReact = computed(() => this.chatService.canReactTo(this.message()));
+	/** Whether the bar stays on view whatever the pointer does. */
+	readonly shown = computed(() => this.pressed() || this.pickerOpen() || this.menuOpen() || this.keyboardFocus());
+
+	hasReacted(reaction: MeetReaction): boolean {
+		return this.chatService.hasReacted(this.message(), reaction);
+	}
+
+	togglePicker(): void {
+		if (!this.pickerOpen()) this.pickerBelow.set(this.hasNoRoomAbove());
+
+		this.pickerOpen.update((open) => !open);
+	}
+
+	react(reaction: MeetReaction): void {
+		void this.chatService.toggleReaction(this.message(), reaction);
+		this.dismiss();
+	}
+
+	copy(): void {
+		this.clipboard.copy(this.message().message);
+		this.dismiss();
+	}
+
+	startLongPress(event: PointerEvent): void {
+		const onAButton = (event.target as HTMLElement).closest('button');
+
+		if (event.pointerType !== 'touch' || onAButton) return;
+
+		this.cancelLongPress();
+		this.pressTimer = setTimeout(() => this.pressed.set(true), LONG_PRESS_MS);
+	}
+
+	cancelLongPress(): void {
+		clearTimeout(this.pressTimer);
+	}
+
+	private hasNoRoomAbove(): boolean {
+		const host = this.host.nativeElement;
+		const list = host.closest('.messages-container');
+
+		return !!list && host.getBoundingClientRect().top - list.getBoundingClientRect().top < PICKER_HEIGHT_PX;
+	}
+
+	followFocus(event: FocusEvent): void {
+		this.keyboardFocus.set((event.target as HTMLElement).matches(':focus-visible'));
+		this.focused.emit();
+	}
+
+	loseFocus({ relatedTarget }: FocusEvent): void {
+		if (!this.host.nativeElement.contains(relatedTarget as Node | null)) this.keyboardFocus.set(false);
+	}
+
+	/** The arrow keys of the message itself move the focus to the next or previous message of the list. */
+	moveFocus(event: Event, step: 1 | -1): void {
+		const host = this.host.nativeElement;
+
+		if (event.target !== host) return;
+
+		const messages = [
+			...(host.closest('.messages-container')?.querySelectorAll<HTMLElement>('.chat-message-actions') ?? [])
+		];
+		const neighbour = messages[messages.indexOf(host) + step];
+
+		if (!neighbour) return;
+
+		event.preventDefault();
+		neighbour.focus();
+	}
+
+	/** The long press that opened the bar would otherwise open the browser's own menu too. */
+	keepNativeMenuAway(event: Event): void {
+		if (this.pressed()) event.preventDefault();
+	}
+
+	/** Escape closes what the message opened and leaves the panel it is in alone. */
+	dismissOnEscape(event: Event): void {
+		if (!this.pickerOpen() && !this.pressed()) return;
+
+		event.stopPropagation();
+		this.dismiss();
+	}
+
+	dismiss(): void {
+		this.pickerOpen.set(false);
+		this.pressed.set(false);
+	}
+
+	dismissWhenOutside(event: Event): void {
+		if (!this.host.nativeElement.contains(event.target as Node)) this.dismiss();
+	}
+}

@@ -143,6 +143,14 @@ export enum EmbeddedCommandName {
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
 	/**
+	 * Adds, or with `remove` removes, the local participant's reaction to a message the chat shows, as if
+	 * they used it. Doing what is already done changes nothing. Rejected for a message the chat does not
+	 * show or a system message, a value that is not one of the meeting's reactions, when the room's chat is
+	 * disabled, or when the participant does not also hold `chatRead`.
+	 * @permission chatWrite
+	 */
+	CHAT_REACT_TO_MESSAGE = 'chatReactToMessage',
+	/**
 	 * Ends the current meeting for all participants.
 	 * @permission meetingEnd
 	 * @deprecated Renamed to `meetingEnd` ({@link EmbeddedCommandName.MEETING_END}). Removed in 3.12.0.
@@ -293,6 +301,16 @@ export interface EmbeddedCommandPayloads {
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
 		message: { text: string };
+	};
+	/**
+	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the
+	 * message (as the `chatMessageReceived` event gives it), the reaction, and `remove` `true` to remove it
+	 * (`false` by default).
+	 */
+	[EmbeddedCommandName.CHAT_REACT_TO_MESSAGE]: {
+		messageId: string;
+		reaction: MeetReaction;
+		remove?: boolean;
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.END_MEETING} command.
@@ -594,6 +612,16 @@ export interface EmbeddedChatSendMessageCommand {
 }
 
 /**
+ * Command message for {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE}: the command name plus its payload,
+ * derived from {@link EmbeddedCommandPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatReactToMessageCommand {
+	command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE;
+	payload: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>;
+}
+
+/**
  * Discriminated union of every command message the host can send to the embedded app; narrow on
  * `command`. In the iframe integration this is the object posted verbatim over `postMessage`.
  * Includes the deprecated aliases, which hosts written against 3.8.0 still send.
@@ -623,6 +651,7 @@ export type EmbeddedCommand =
 	| EmbeddedBroadcastStopCommand
 	| EmbeddedBroadcastStopAllCommand
 	| EmbeddedChatSendMessageCommand
+	| EmbeddedChatReactToMessageCommand
 	| EmbeddedEndMeetingCommand
 	| EmbeddedLeaveRoomCommand
 	| EmbeddedKickParticipantCommand;

@@ -1,15 +1,27 @@
 import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MeetParticipantType } from '@openvidu-meet/typings';
+import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import type { DocumentOnlyField } from '../database.model.js';
 import type { SchemaMigratableDocument } from '../migration.model.js';
 
 /**
- * Mongoose Document interface for saved chat messages.
- * Extends the MeetChatMessage interface with schemaVersion for migration tracking.
+ * One reaction of one participant to a message, as stored.
  */
-export interface MeetChatMessageDocument extends MeetChatMessage, SchemaMigratableDocument {}
+export interface MeetChatMessageReactionEntry {
+	reaction: MeetReaction;
+	identity: string;
+	name?: string;
+}
+
+/**
+ * Mongoose Document interface for saved chat messages.
+ * Extends the MeetChatMessage interface with schemaVersion for migration tracking and the flat list of reactions
+ * the atomic updates work on, which the repository groups into `MeetChatMessage.reactions`.
+ */
+export interface MeetChatMessageDocument extends MeetChatMessage, SchemaMigratableDocument {
+	reactionEntries?: MeetChatMessageReactionEntry[];
+}
 
 /**
  * Type for fields in MeetChatMessageDocument that are not present in MeetChatMessage domain model.
@@ -21,8 +33,28 @@ export type MeetChatMessageDocumentOnlyField = DocumentOnlyField<MeetChatMessage
  * IMPORTANT: Update this list if new document-only fields are added to the MeetChatMessageDocument interface
  */
 export const MEET_CHAT_MESSAGE_DOCUMENT_ONLY_FIELDS = [
-	'schemaVersion'
+	'schemaVersion',
+	'reactionEntries'
 ] as const satisfies readonly MeetChatMessageDocumentOnlyField[];
+
+const MeetChatMessageReactionEntrySchema = new Schema<MeetChatMessageReactionEntry>(
+	{
+		reaction: {
+			type: String,
+			enum: Object.values(MeetReaction),
+			required: true
+		},
+		identity: {
+			type: String,
+			required: true
+		},
+		name: {
+			type: String,
+			required: false
+		}
+	},
+	{ _id: false }
+);
 
 /**
  * Mongoose schema for MeetChatMessage entity.
@@ -78,6 +110,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 				enum: [...Object.values(MeetParticipantType), 'system'],
 				required: true
 			}
+		},
+		reactionEntries: {
+			type: [MeetChatMessageReactionEntrySchema],
+			default: undefined
 		}
 	},
 	{

@@ -31,8 +31,13 @@ import {
 import {
 	askToJoin,
 	broadcastStartCommand,
+	chatMessageId,
+	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
+	chatPanelRow,
+	chatReactToMessageCommand,
 	chatSendMessageCommand,
+	sendChatFromPanel,
 	broadcastStartToCommand,
 	broadcastStopAllCommand,
 	broadcastStopCommand,
@@ -726,6 +731,179 @@ for (const integration of INTEGRATIONS) {
 				await expect(eventLocator(reader.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(1);
 
 				await reader.context.close();
+			});
+		});
+
+		test.describe('CHAT_REACT_TO_MESSAGE Command', () => {
+			const joinParticipant = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const participantPage = await context.newPage();
+				await openMeeting(participantPage, room, options);
+				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: participantPage, context };
+			};
+
+			const chip = (page: Page, panelIntegration: typeof integration, text: string, reaction = 'thumbs_up') =>
+				chatPanelRow(page, panelIntegration, text).locator(`.reaction-chip[data-reaction="${reaction}"]`);
+
+			const collectWarnings = (page: Page): string[] => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				return warnings;
+			};
+
+			/** The host and a participant who wrote `ready?`, which the host's chat shows. */
+			const hostWithMessage = async (page: Page, browser: Browser, room = roomId) => {
+				await openMeeting(page, room, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const writer = await joinParticipant(browser, room, { role: 'speaker', name: 'Writer' });
+				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				return { writer, messageId };
+			};
+
+			test('should add the reaction of the local participant to the message and tell the host', async ({
+				page,
+				browser
+			}) => {
+				const { writer, messageId } = await hostWithMessage(page, browser);
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('1', { timeout: 15_000 });
+				await expect(chip(page, integration, 'ready?')).toHaveClass(/mine/);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await writer.context.close();
+			});
+
+			test('should remove the reaction of the local participant from the message with remove', async ({
+				page,
+				browser
+			}) => {
+				const { writer, messageId } = await hostWithMessage(page, browser);
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toHaveCount(1, { timeout: 15_000 });
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP, true);
+
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toHaveCount(0, { timeout: 15_000 });
+				await expect(chip(page, integration, 'ready?')).toHaveCount(0);
+
+				await writer.context.close();
+			});
+
+			test('should change nothing the second time the same command runs', async ({ page, browser }) => {
+				const { writer, messageId } = await hostWithMessage(page, browser);
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await chatReactToMessageCommand(page, messageId, MeetReaction.RED_HEART);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(2, { timeout: 15_000 });
+
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('1');
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(2);
+
+				await writer.context.close();
+			});
+
+			test('should reject a message the chat does not show and a value that is not a reaction, with a console warning', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { writer, messageId } = await hostWithMessage(page, browser);
+
+				await chatReactToMessageCommand(page, 'not-a-message', MeetReaction.THUMBS_UP);
+				await expect
+					.poll(() => warnings.filter((warning) => warning.includes('chatReactToMessage')).length)
+					.toBe(1);
+
+				await chatReactToMessageCommand(page, messageId, '\u{1F44D}');
+				await expect
+					.poll(() => warnings.filter((warning) => warning.includes('chatReactToMessage')).length)
+					.toBe(2);
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.RED_HEART);
+				await expect(chip(writer.page, 'webcomponent', 'ready?', 'red_heart')).toHaveCount(1, {
+					timeout: 15_000
+				});
+				await expect(chatPanelRow(writer.page, 'webcomponent', 'ready?').locator('.reaction-chip')).toHaveCount(
+					1
+				);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1);
+
+				await writer.context.close();
+			});
+
+			test('should reject the command of a participant without chatRead, with a console warning', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: noReadRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatRead: false, chatWrite: true } } }
+				});
+				createdRoomIds.push(noReadRoomId);
+				const warnings = collectWarnings(page);
+				await openMeeting(page, noReadRoomId, { integration, role: 'speaker', name: 'No reader' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, noReadRoomId, {
+					role: 'moderator',
+					name: 'Moderator'
+				});
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
+				await expect(chatPanelRow(moderator.page, 'webcomponent', 'ready?')).toBeVisible({ timeout: 15_000 });
+
+				await chatReactToMessageCommand(page, 'any-message', MeetReaction.THUMBS_UP);
+
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatReactToMessage'))).toBe(true);
+				await expect(
+					chatPanelRow(moderator.page, 'webcomponent', 'ready?').locator('.reaction-chip')
+				).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+
+			test('should reject the command of a participant without chatWrite, adding no reaction', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: readOnlyRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatWrite: false } } }
+				});
+				createdRoomIds.push(readOnlyRoomId);
+				await openMeeting(page, readOnlyRoomId, { integration, role: 'speaker', name: 'Read only' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, readOnlyRoomId, {
+					role: 'moderator',
+					name: 'Moderator'
+				});
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'control message');
+				await expect(chatMessageReceivedLocator(page, 'control message')).toHaveCount(1, { timeout: 15_000 });
+
+				await expect(
+					chatPanelRow(moderator.page, 'webcomponent', 'ready?').locator('.reaction-chip')
+				).toHaveCount(0);
+				await expect(chatPanelRow(page, integration, 'ready?').locator('.reaction-chip')).toHaveCount(0);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(0);
+
+				await moderator.context.close();
 			});
 		});
 

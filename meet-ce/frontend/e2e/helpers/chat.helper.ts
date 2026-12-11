@@ -1,6 +1,6 @@
 import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
-import { expect, type Page } from '@playwright/test';
-import { getChatHistory } from './meet-api.helper';
+import { expect, type Browser, type Page } from '@playwright/test';
+import { getChatHistory, MEET_BASE_URL } from './meet-api.helper';
 
 const CHAT_NOTIFICATION = '.ov-notification[data-kind="chat-message"]';
 
@@ -432,4 +432,119 @@ export const ignoreChatSavedConfirmations = async (page: Page): Promise<void> =>
 			connection.send(message);
 		});
 	});
+};
+
+/** The row of the chat that shows the message with this text, with its actions and its reactions. */
+export const chatRow = (page: Page, text: string) =>
+	page.locator('#chat-container ov-chat-message-actions', { hasText: text });
+
+/** The bar of actions of the message with this text, whether it is shown or not. */
+export const chatActionBar = (page: Page, text: string) => chatRow(page, text).locator('.actions');
+
+/** The items of the menu that is open. */
+export const chatMenuItems = (page: Page) => page.locator('.mat-mdc-menu-panel [role="menuitem"]');
+
+/** What a participant who is over the message sees offered: its bar, the reactions and its menu. */
+export const expectActionsOffered = async (page: Page, text: string, reactions: boolean): Promise<void> => {
+	const bar = chatActionBar(page, text);
+
+	await expect(bar).toBeVisible();
+	await expect(bar.locator('.more-button')).toBeVisible();
+	await expect(bar.locator('.react-button')).toHaveCount(reactions ? 1 : 0);
+};
+
+/** Opens the menu of the message from its bar, which is shown while the pointer is over the message. */
+export const openMessageMenu = async (page: Page, text: string): Promise<void> => {
+	await chatRow(page, text).hover();
+	await chatActionBar(page, text).locator('.more-button').click();
+	await expect(chatMenuItems(page).first()).toBeVisible();
+};
+
+/** Reacts to the message with this text from its bar, the way a participant does with the pointer. */
+export const reactToMessage = async (page: Page, text: string, reaction: string): Promise<void> => {
+	await chatRow(page, text).hover();
+	await chatActionBar(page, text).locator('.react-button').click();
+	await chatRow(page, text).locator(`.picker-option[data-reaction="${reaction}"]`).click();
+};
+
+/** The chip under the message that shows this reaction. */
+export const reactionChip = (page: Page, text: string, reaction: string) =>
+	chatRow(page, text).locator(`.reaction-chip[data-reaction="${reaction}"]`);
+
+/** Asserts the message shows the reaction with this count, or none when the count is 0. */
+export const expectReactionCount = async (page: Page, text: string, reaction: string, count: number): Promise<void> => {
+	const chip = reactionChip(page, text, reaction);
+
+	if (count === 0) {
+		await expect(chip).toHaveCount(0);
+	} else {
+		await expect(chip.locator('span').last()).toHaveText(String(count));
+	}
+};
+
+/** Asserts the message shows no reaction at all. */
+export const expectNoReactions = async (page: Page, text: string): Promise<void> => {
+	await expect(chatRow(page, text)).toHaveCount(1);
+	await expect(chatRow(page, text).locator('.reaction-chip')).toHaveCount(0);
+};
+
+/** The text the browser's clipboard holds. */
+export const readClipboard = (page: Page): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
+
+/** The context options of a participant whose page can read the clipboard. */
+export const CLIPBOARD_PERMISSIONS = { permissions: ['clipboard-read', 'clipboard-write'] };
+
+type LiveKitConnection = { url: string; token: string };
+
+/**
+ * Follows, from before the page joins, the connection to the media server the page makes, which is what a client of
+ * that participant that bypasses the meeting interface would use.
+ */
+export const trackLiveKitConnection = (page: Page): (() => Promise<LiveKitConnection>) => {
+	let connection: LiveKitConnection | undefined;
+
+	page.on('websocket', (socket) => {
+		const url = new URL(socket.url());
+		const token = url.searchParams.get('access_token');
+
+		if (token) connection = { url: `${url.protocol}//${url.host}`, token };
+	});
+
+	return async () => {
+		await expect.poll(() => connection, { timeout: 20_000 }).toBeDefined();
+		return connection!;
+	};
+};
+
+/**
+ * Connects to the meeting as the participant of `connection` with a client of its own and publishes `text` on
+ * `topic`, as a modified client does. It replaces the participant's own page in the meeting.
+ */
+export const sendFromModifiedClient = async (
+	browser: Browser,
+	connection: LiveKitConnection,
+	topic: string,
+	text: string
+): Promise<void> => {
+	const page = await browser.newPage();
+
+	try {
+		// livekit-client needs a secure context, and Chrome lets only a page served from the local network reach LiveKit.
+		await page.goto(`${MEET_BASE_URL}/health`);
+		await page.addScriptTag({ path: require.resolve('livekit-client') });
+		await page.evaluate(
+			async ({ url, token, topic, text }) => {
+				const client = window as unknown as { LivekitClient: typeof import('livekit-client') };
+				const room = new client.LivekitClient.Room();
+
+				await room.connect(url, token);
+				await room.localParticipant.sendText(text, { topic }).catch(() => undefined);
+				await new Promise((resolve) => setTimeout(resolve, 1_000));
+				await room.disconnect();
+			},
+			{ ...connection, topic, text }
+		);
+	} finally {
+		await page.close();
+	}
 };

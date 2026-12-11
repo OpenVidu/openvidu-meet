@@ -74,3 +74,16 @@ properties:
                 example: user
                 description: >
                     How the sender joined the meeting, or `system` for a message no participant sent.
+    reactions:
+        type: array
+        description: >
+            Reactions of the participants to the message, in the order each was first added. Absent when the message
+            has none. A message of a room that saves its chat carries them in the chat history; the
+            [`chatMessageReactionsChanged`](#/webhooks/chatMessageReactionsChangedWebhook) webhook reports each change.
+        items:
+            $ref: ./meet-chat-message-reaction.yaml
+        example:
+            - reaction: thumbs_up
+              participants:
+                  - identity: 'bob_jones'
+                    name: 'Bob Jones'

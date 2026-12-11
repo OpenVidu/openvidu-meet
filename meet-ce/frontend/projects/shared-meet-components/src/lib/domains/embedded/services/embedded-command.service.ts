@@ -1,6 +1,7 @@
 import { inject, Service } from '@angular/core';
 import {
 	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
 	MeetWaitingParticipantDecisionOptions,
@@ -233,6 +234,36 @@ export class EmbeddedCommandService {
 			}
 
 			await this.chatService.sendMessage(text);
+		});
+	}
+
+	async chatReactToMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+	): Promise<void> {
+		await this.run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, 'chatWrite', async () => {
+			const reaction = options?.reaction;
+
+			if (!Object.values(MeetReaction).includes(reaction)) {
+				this.log.w(`chatReactToMessage() called with '${reaction}', which is not a reaction`);
+				return;
+			}
+
+			if (!this.chatService.canSend()) {
+				this.log.w('chatReactToMessage() called but the chat is disabled or the participant cannot read it');
+				return;
+			}
+
+			const messageId = options.messageId;
+			const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+
+			if (typeof messageId !== 'string' || shown.length !== 1 || shown[0].system) {
+				this.log.w(
+					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat`
+				);
+				return;
+			}
+
+			await this.chatService.react(shown[0], reaction, options.remove === true);
 		});
 	}
 

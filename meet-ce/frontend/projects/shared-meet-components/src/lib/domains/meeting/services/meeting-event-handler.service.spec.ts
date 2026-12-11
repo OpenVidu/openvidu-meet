@@ -53,7 +53,7 @@ import {
 	RoomEvent,
 	Track
 } from '../openvidu-components';
-import { ChatService } from '../openvidu-components/services/chat/chat.service';
+import { ChatReactionsChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
 import { parseMeetingStartDate } from '../utils/room-metadata.utils';
 import {
 	MeetingEventsService,
@@ -102,6 +102,7 @@ describe('MeetingEventHandlerService', () => {
 	let isEmbeddedMode: boolean;
 	let meetSignals: Subject<MeetSignal>;
 	let chatMessages: Subject<ChatMessage>;
+	let chatReactions: Subject<ChatReactionsChanged>;
 	let meetingContextStub: {
 		endedBySelf: () => boolean;
 		markMeetingEndedBySelf: jasmine.Spy;
@@ -153,6 +154,7 @@ describe('MeetingEventHandlerService', () => {
 		isEmbeddedMode = true;
 		meetSignals = new Subject<MeetSignal>();
 		chatMessages = new Subject<ChatMessage>();
+		chatReactions = new Subject<ChatReactionsChanged>();
 		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
 			endedBySelf: () => endedBySelf(),
@@ -232,6 +234,7 @@ describe('MeetingEventHandlerService', () => {
 					provide: ChatService,
 					useValue: {
 						newMessage$: chatMessages.asObservable(),
+						reactionsChanged$: chatReactions.asObservable(),
 						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
 					}
 				},
@@ -671,6 +674,52 @@ describe('MeetingEventHandlerService', () => {
 			await arrive({ messageId: 'id-1', message: 'hello', identity: 'carol' });
 
 			expect(chatEvents()).toEqual([]);
+		});
+	});
+
+	describe('chat message reactions', () => {
+		const reactions = [{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'bob', name: 'Bob' }] }];
+
+		const reactionEvents = () =>
+			eventBus
+				.events()
+				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)
+				.map((event) => ('payload' in event ? event.payload : undefined));
+
+		const change = async (changed: ChatReactionsChanged): Promise<void> => {
+			chatReactions.next(changed);
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		beforeEach(() => {
+			lkRoom.set({ getSid: () => Promise.resolve('RM_1') } as unknown as Room);
+		});
+
+		it('tells the host the whole state of the reactions of a message, in the room and the current meeting', async () => {
+			await change({ messageId: 'id-1', reactions });
+
+			expect(reactionEvents()).toEqual([{ roomId: 'room1', meetingId: 'RM_1', messageId: 'id-1', reactions }]);
+		});
+
+		it('names the meeting a message of the history was sent in', async () => {
+			await change({ messageId: 'id-1', meetingId: 'RM_0', reactions });
+
+			expect(reactionEvents()).toEqual([jasmine.objectContaining({ meetingId: 'RM_0' })]);
+		});
+
+		it('tells the host that the last reaction was removed with an empty list', async () => {
+			await change({ messageId: 'id-1', reactions: [] });
+
+			expect(reactionEvents()).toEqual([jasmine.objectContaining({ messageId: 'id-1', reactions: [] })]);
+		});
+
+		it('tells no host outside the embedded modes', async () => {
+			isEmbeddedMode = false;
+
+			await change({ messageId: 'id-1', reactions });
+
+			expect(reactionEvents()).toEqual([]);
 		});
 	});
 

@@ -31,6 +31,12 @@ import { runConcurrently } from '../utils/concurrency.utils.js';
 import { ApiKeyService } from './api-key.service.js';
 import { LoggerService } from './logger.service.js';
 
+/** The events of the chat, as frequent as its messages: their deliveries are logged at debug level. */
+const CHAT_EVENTS: readonly MeetWebhookEventType[] = [
+	MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+	MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED
+];
+
 /** What every event raised together reads once: the webhooks that receive events and the key that signs them. */
 export interface WebhookDelivery {
 	enabledWebhooks: () => Promise<MeetWebhook[]>;
@@ -262,6 +268,19 @@ export class WebhookDispatcherService {
 	}
 
 	/**
+	 * Sends the webhook of a stored change of the reactions of a chat message, with their whole state.
+	 *
+	 * @param message - The message as stored after the change, of the meeting it was sent in
+	 */
+	sendChatMessageReactionsChangedWebhook({ roomId, meetingId, messageId, reactions = [] }: MeetChatMessage) {
+		this.sendWebhookEventInBackground(
+			MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+			{ roomId, meetingId, messageId, reactions },
+			`Room ID: ${roomId}, Message ID: ${messageId}`
+		);
+	}
+
+	/**
 	 * Tests a webhook URL by sending a test event to it.
 	 *
 	 * This method sends a test event to the specified webhook URL to verify if it is reachable and functioning correctly.
@@ -347,7 +366,7 @@ export class WebhookDispatcherService {
 		const body = JSON.stringify(data);
 		const signature = await this.generateWebhookSignature(creationDate, body, delivery.apiKey());
 
-		const level = event === MeetWebhookEventType.CHAT_MESSAGE_RECEIVED ? 'debug' : 'info';
+		const level = CHAT_EVENTS.includes(event) ? 'debug' : 'info';
 		this.logger[level](`Sending webhook event ${event} to ${webhooks.length} endpoint(s)`);
 
 		const requestInit: RequestInit = {

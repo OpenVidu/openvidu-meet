@@ -1,5 +1,5 @@
 import { MeetBroadcastInfo } from './database/broadcast.entity.js';
-import { MeetChatMessage } from './database/chat-message.entity.js';
+import { MeetChatMessage, MeetChatMessageReaction } from './database/chat-message.entity.js';
 import { MeetRecordingInfo } from './database/recording.entity.js';
 import { MeetRoom } from './database/room.entity.js';
 import { MeetEventOrigin } from './event-origin.js';
@@ -59,7 +59,12 @@ export enum MeetWebhookEventType {
 	 * Emitted when a chat message is saved, a participant's or a system one; sent at most once per message and only
 	 * in rooms that save their chat
 	 */
-	CHAT_MESSAGE_RECEIVED = 'chatMessageReceived'
+	CHAT_MESSAGE_RECEIVED = 'chatMessageReceived',
+	/**
+	 * Emitted when the reactions of a saved chat message change, with their whole state; sent at most once per change
+	 * and only in rooms that save their chat
+	 */
+	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged'
 }
 
 /**
@@ -226,12 +231,28 @@ export interface MeetWaitingParticipantStatusChangedPayload extends MeetWaitingP
 }
 
 /**
+ * Payload of `chatMessageReactionsChanged`, the webhook and the embedded event: a chat message's reactions after a
+ * change.
+ */
+export interface MeetChatMessageReactionsChangedPayload {
+	/** ID of the room the message was sent in */
+	roomId: string;
+	/** Identifier of the meeting the message was sent in, which may be an earlier meeting of the room */
+	meetingId: string;
+	/** Identifier of the message, as {@link MeetChatMessage.messageId} */
+	messageId: string;
+	/** Every reaction of the message after the change, empty when the last one was removed. See {@link MeetChatMessageReaction} */
+	reactions: MeetChatMessageReaction[];
+}
+
+/**
  * Payload for OpenVidu Meet webhook events.
  * Depending on the event type, the payload can be {@link MeetRecordingInfo}, {@link MeetBroadcastInfo},
  * {@link MeetRoom}, {@link MeetMeetingEndedPayload}, {@link MeetParticipantJoinedPayload},
  * {@link MeetParticipantLeftPayload}, {@link MeetParticipantRoleChangedPayload},
  * {@link MeetParticipantHandChangedPayload}, {@link MeetWaitingParticipantKnockedPayload},
- * {@link MeetWaitingParticipantStatusChangedPayload} or {@link MeetChatMessage}.
+ * {@link MeetWaitingParticipantStatusChangedPayload}, {@link MeetChatMessage} or
+ * {@link MeetChatMessageReactionsChangedPayload}.
  */
 export type MeetWebhookPayload =
 	| MeetRecordingInfo
@@ -244,4 +265,5 @@ export type MeetWebhookPayload =
 	| MeetParticipantHandChangedPayload
 	| MeetWaitingParticipantKnockedPayload
 	| MeetWaitingParticipantStatusChangedPayload
-	| MeetChatMessage;
+	| MeetChatMessage
+	| MeetChatMessageReactionsChangedPayload;

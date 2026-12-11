@@ -1,4 +1,10 @@
-import type { MeetChatSaveConfirmation, MeetWebSocketMessage } from '@openvidu-meet/typings';
+import type {
+	MeetChatReactionChange,
+	MeetChatReactionMissing,
+	MeetChatSaveConfirmation,
+	MeetReaction,
+	MeetWebSocketMessage
+} from '@openvidu-meet/typings';
 import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
@@ -21,9 +27,11 @@ export class SavingConnection {
 	readonly closed: Promise<number>;
 	/** Everything the server sent but heartbeats. */
 	readonly messages: MeetWebSocketMessage[] = [];
+	/** The reaction changes the server answered with `chat.missing`. */
+	readonly missing: string[] = [];
 	private readonly socket: WebSocket;
 
-	constructor(replica: WebSocketReplica, token: string, onSaved: (messageId: string) => void) {
+	constructor(replica: WebSocketReplica, token: string, onSaved: (id: string) => void) {
 		this.socket = new WebSocket(replica.url(`${MEET_CHAT_SAVE_CREDENTIAL}=${encodeURIComponent(token)}`));
 		this.socket.on('error', () => {});
 		this.closed = new Promise((resolve) => this.socket.on('close', resolve));
@@ -38,7 +46,12 @@ export class SavingConnection {
 				if (message.type === MeetChatSaveMessageType.READY) resolve();
 
 				if (message.type === MeetChatSaveMessageType.SAVED) {
-					onSaved((message.data as MeetChatSaveConfirmation).messageId);
+					const confirmation = message.data as MeetChatSaveConfirmation;
+					onSaved('messageId' in confirmation ? confirmation.messageId : confirmation.changeId);
+				}
+
+				if (message.type === MeetChatSaveMessageType.MISSING) {
+					this.missing.push((message.data as MeetChatReactionMissing).changeId);
 				}
 			});
 			void this.closed.then((code) =>
@@ -61,6 +74,13 @@ export class SavingConnection {
 		}
 	}
 
+	/** Sends the reaction change to be stored; a connection that is not open sends nothing. */
+	react(change: Partial<MeetChatReactionChange>): void {
+		if (this.isOpen) {
+			this.socket.send(JSON.stringify({ type: MeetChatSaveMessageType.REACT, data: change }));
+		}
+	}
+
 	/** Sends the message the moment the socket opens, before the server has had the chance to close it. */
 	saveOnOpen(messageId: string, text: string): void {
 		this.socket.once('open', () => this.save(messageId, text));
@@ -75,6 +95,11 @@ interface SendOptions {
 	messageId?: string;
 	/** Extra fields of the copy sent on the saving connection. */
 	attributes?: Record<string, string>;
+}
+
+interface ReactOptions {
+	changeId?: string;
+	remove?: boolean;
 }
 
 /**
@@ -128,9 +153,20 @@ export class ChatClient {
 		return messageId;
 	}
 
-	async waitUntilConfirmed(messageId: string): Promise<void> {
-		await pollUntil(async () => this.confirmed.includes(messageId), {
-			errorMessage: `Message '${messageId}' was not confirmed`
+	/** Sends a reaction change to the message of `sender` the way the chat does, on the saving connection. */
+	react(
+		sender: string,
+		messageId: string,
+		reaction: MeetReaction,
+		{ changeId = randomUUID(), remove = false }: ReactOptions = {}
+	): string {
+		this.saving?.react({ changeId, messageId, sender, reaction, remove });
+		return changeId;
+	}
+
+	async waitUntilConfirmed(id: string): Promise<void> {
+		await pollUntil(async () => this.confirmed.includes(id), {
+			errorMessage: `'${id}' was not confirmed`
 		});
 	}
 
@@ -139,16 +175,32 @@ export class ChatClient {
 		text: string,
 		{ messageId = randomUUID(), ...options }: SendOptions = {}
 	): Promise<string> {
+		await this.resendUntilConfirmed(messageId, () => this.send(text, { messageId, ...options }));
+		return messageId;
+	}
+
+	/** Sends the reaction change again, as the chat does while the server has not confirmed it. */
+	async reactUntilConfirmed(
+		sender: string,
+		messageId: string,
+		reaction: MeetReaction,
+		{ changeId = randomUUID(), ...options }: ReactOptions = {}
+	): Promise<string> {
+		await this.resendUntilConfirmed(changeId, async () =>
+			this.react(sender, messageId, reaction, { changeId, ...options })
+		);
+		return changeId;
+	}
+
+	private async resendUntilConfirmed(id: string, send: () => Promise<unknown>): Promise<void> {
 		const deadline = Date.now() + RESEND_DEADLINE_MS;
 
-		while (!this.confirmed.includes(messageId)) {
-			if (Date.now() > deadline) throw new Error(`Message '${messageId}' was not confirmed`);
+		while (!this.confirmed.includes(id)) {
+			if (Date.now() > deadline) throw new Error(`'${id}' was not confirmed`);
 
-			await this.send(text, { messageId, ...options });
+			await send();
 			await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
 		}
-
-		return messageId;
 	}
 
 	disconnect(): Promise<void> {

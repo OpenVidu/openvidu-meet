@@ -1,8 +1,9 @@
 /**
  * The reactions a participant can send in a meeting, in the order the meeting offers them. Each value
  * is the Unicode CLDR short name of the emoji the meeting shows for it, in snake_case.
- * A reaction shows on the sender's video and in the participants panel for a few seconds and is
- * never stored: a participant who joins later does not see it.
+ * A reaction sent to the meeting shows on the sender's video and in the participants panel for a few
+ * seconds and is never stored: a participant who joins later does not see it. Reactions to a chat
+ * message use the same values (see `MeetChatMessage.reactions`).
  */
 export enum MeetReaction {
 	/** 👍 (U+1F44D) */
