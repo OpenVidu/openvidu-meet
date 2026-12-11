@@ -53,7 +53,7 @@ export class ChatMessageStoreService {
 	): Promise<boolean> {
 		if (!UUID_PATTERN.test(messageId)) {
 			this.logger.debug(
-				`Dropped a chat message of '${participant.identity}' in room '${roomId}': not a valid id`
+				`Dropped a chat message of '${participant.participantIdentity}' in room '${roomId}': not a valid id`
 			);
 			return false;
 		}
@@ -93,7 +93,7 @@ export class ChatMessageStoreService {
 	protected async write(group: QueuedMessage[]): Promise<void> {
 		const callers = [
 			...Map.groupBy(group, ({ message: { roomId, participant, messageId } }) =>
-				JSON.stringify([roomId, participant.identity, messageId])
+				JSON.stringify([roomId, participant.participantIdentity, messageId])
 			).values()
 		];
 		let inserted: MeetChatMessage[] = [];

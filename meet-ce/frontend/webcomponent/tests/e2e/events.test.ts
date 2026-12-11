@@ -595,8 +595,8 @@ for (const integration of INTEGRATIONS) {
 							meetingStartDate: expect.any(Number),
 							text: 'hello',
 							participant: {
-								identity: senderIdentity,
-								name: 'Sender',
+								participantIdentity: senderIdentity,
+								participantName: 'Sender',
 								type: MeetParticipantType.ANONYMOUS
 							}
 						});
@@ -712,14 +712,16 @@ for (const integration of INTEGRATIONS) {
 
 			const reactionsOf = async (page: Page, messageId: string) =>
 				(
-					await eventPayloads<{ reactions: { reaction: string; participants: { name?: string }[] }[] }>(
-						page,
-						EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED
-					)
+					await eventPayloads<{
+						reactions: { reaction: string; participants: { participantName?: string }[] }[];
+					}>(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)
 				)
 					.filter((payload) => (payload as { messageId?: string }).messageId === messageId)
 					.map(({ reactions }) =>
-						reactions.map(({ reaction, participants }) => [reaction, participants.map(({ name }) => name)])
+						reactions.map(({ reaction, participants }) => [
+							reaction,
+							participants.map(({ participantName }) => participantName)
+						])
 					);
 
 			test('should tell both hosts the whole state of the reactions of a message, with who reacted', async ({
@@ -729,6 +731,7 @@ for (const integration of INTEGRATIONS) {
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
 				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+				const bobIdentity = await joinedParticipantIdentity(bob.page);
 				await sendChatFromPanel(page, integration, 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
 				await chatMessageId(bob.page, 'ready?');
@@ -747,7 +750,7 @@ for (const integration of INTEGRATIONS) {
 							reactions: [
 								{
 									reaction: MeetReaction.THUMBS_UP,
-									participants: [{ identity: expect.any(String), name: 'Bob' }]
+									participants: [{ participantIdentity: bobIdentity, participantName: 'Bob' }]
 								}
 							]
 						}

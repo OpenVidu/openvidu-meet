@@ -1311,7 +1311,9 @@ test.describe('Chat E2E Tests', () => {
 					.poll(async () =>
 						(await getChatHistory(roomId, await alice.roomMemberToken())).map(({ reactions }) => reactions)
 					)
-					.toEqual([[{ reaction: 'thumbs_up', participants: [expect.objectContaining({ name: 'bob' })] }]]);
+					.toEqual([
+						[{ reaction: 'thumbs_up', participants: [expect.objectContaining({ participantName: 'bob' })] }]
+					]);
 				expect(bobConnections()).toBe(1);
 			});
 

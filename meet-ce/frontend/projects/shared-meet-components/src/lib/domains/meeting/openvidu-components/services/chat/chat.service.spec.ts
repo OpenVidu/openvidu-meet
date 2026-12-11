@@ -156,8 +156,8 @@ describe('ChatService', () => {
 		meetingStartDate: 0,
 		text,
 		participant: {
-			identity: sender.identity,
-			name: sender.name,
+			participantIdentity: sender.identity,
+			participantName: sender.name,
 			type: sender.isAnonymous ? MeetParticipantType.ANONYMOUS : MeetParticipantType.USER
 		},
 		...meeting
@@ -1653,8 +1653,8 @@ describe('ChatService', () => {
 			store(
 				saved('see you', diego, 'see you', {
 					participant: {
-						identity: 'diego',
-						name: 'Diego',
+						participantIdentity: 'diego',
+						participantName: 'Diego',
 						type: MeetParticipantType.IDENTIFIED_GUEST,
 						formerMember: true
 					}
@@ -1894,7 +1894,7 @@ describe('ChatService', () => {
 		const namesOf = (reaction: MeetReaction, messageId = 'm1') =>
 			reactionsOfReady(messageId)
 				.find((entry) => entry.reaction === reaction)
-				?.participants.map(({ name }) => name);
+				?.participants.map(({ participantName }) => participantName);
 		const reactionStreams = () =>
 			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-reaction');
 		const sentChanges = () =>
@@ -1921,7 +1921,10 @@ describe('ChatService', () => {
 				await service.react(shown(), MeetReaction.THUMBS_UP, false);
 
 				expect(reactionsOfReady()).toEqual([
-					{ reaction: MeetReaction.THUMBS_UP, participants: [{ identity: 'me', name: 'Me' }] }
+					{
+						reaction: MeetReaction.THUMBS_UP,
+						participants: [{ participantIdentity: 'me', participantName: 'Me' }]
+					}
 				]);
 				expect(sendText).toHaveBeenCalledOnceWith(JSON.stringify(change(MeetReaction.THUMBS_UP)), {
 					topic: 'chat-reaction',
@@ -1935,8 +1938,8 @@ describe('ChatService', () => {
 
 				await service.react(shown(), MeetReaction.THUMBS_UP, false);
 
-				expect(reactionsOfReady()[0].participants).toEqual([{ identity: 'me' }]);
-				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['identity']);
+				expect(reactionsOfReady()[0].participants).toEqual([{ participantIdentity: 'me' }]);
+				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['participantIdentity']);
 			});
 
 			it('sends nothing to the server and opens no connection', async () => {
@@ -1987,15 +1990,15 @@ describe('ChatService', () => {
 					{
 						reaction: MeetReaction.RED_HEART,
 						participants: [
-							{ identity: 'bob', name: 'Bob' },
-							{ identity: 'dave-1', name: 'Dave' }
+							{ participantIdentity: 'bob', participantName: 'Bob' },
+							{ participantIdentity: 'dave-1', participantName: 'Dave' }
 						]
 					},
 					{
 						reaction: MeetReaction.THUMBS_UP,
 						participants: [
-							{ identity: 'me', name: 'Me' },
-							{ identity: 'bob', name: 'Bob' }
+							{ participantIdentity: 'me', participantName: 'Me' },
+							{ participantIdentity: 'bob', participantName: 'Bob' }
 						]
 					}
 				]);
@@ -2030,8 +2033,8 @@ describe('ChatService', () => {
 			it('keeps a participant without a name nameless', () => {
 				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), { identity: 'guest-7', isAnonymous: true });
 
-				expect(reactionsOfReady()[0].participants).toEqual([{ identity: 'guest-7' }]);
-				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['identity']);
+				expect(reactionsOfReady()[0].participants).toEqual([{ participantIdentity: 'guest-7' }]);
+				expect(Object.keys(changed[0].reactions[0].participants[0])).toEqual(['participantIdentity']);
 			});
 
 			it('changes nothing, and emits nothing, for a reaction already there or one removed that is not', () => {
@@ -2197,7 +2200,10 @@ describe('ChatService', () => {
 					store(
 						saved('first', alice, 'm1', {
 							reactions: [
-								{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }
+								{
+									reaction: MeetReaction.RED_HEART,
+									participants: [{ participantIdentity: 'bob', participantName: 'Bob' }]
+								}
 							]
 						})
 					);
@@ -2217,7 +2223,10 @@ describe('ChatService', () => {
 					store(
 						saved('first', alice, 'm1', {
 							reactions: [
-								{ reaction: MeetReaction.RED_HEART, participants: [{ identity: 'bob', name: 'Bob' }] }
+								{
+									reaction: MeetReaction.RED_HEART,
+									participants: [{ participantIdentity: 'bob', participantName: 'Bob' }]
+								}
 							]
 						})
 					);
@@ -2250,7 +2259,7 @@ describe('ChatService', () => {
 					const reactionsOfBob = (...reaction: MeetReaction[]) =>
 						reaction.map((entry) => ({
 							reaction: entry,
-							participants: [{ identity: 'bob', name: 'Bob' }]
+							participants: [{ participantIdentity: 'bob', participantName: 'Bob' }]
 						}));
 					store(
 						saved('first', alice, 'm1', { reactions: reactionsOfBob(MeetReaction.THUMBS_UP) }),

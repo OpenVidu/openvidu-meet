@@ -34,10 +34,10 @@ properties:
         required:
             - type
         properties:
-            identity:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/identity'
-            name:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/name'
+            participantIdentity:
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/participantIdentity'
+            participantName:
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/participantName'
             type:
                 $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/type'
             formerMember:

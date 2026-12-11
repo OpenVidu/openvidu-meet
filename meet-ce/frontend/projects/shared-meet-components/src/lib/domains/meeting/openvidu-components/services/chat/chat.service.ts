@@ -111,8 +111,11 @@ const messageKey = (identity: string | undefined, messageId: string): string => 
 const keyOf = (message: ChatMessage): string | undefined =>
 	message.messageId === undefined ? undefined : messageKey(message.identity, message.messageId);
 
-const reactionParticipant = (identity: string, name?: string): MeetChatMessageReactionParticipant =>
-	name ? { identity, name } : { identity };
+const reactionParticipant = (
+	participantIdentity: string,
+	participantName?: string
+): MeetChatMessageReactionParticipant =>
+	participantName ? { participantIdentity, participantName } : { participantIdentity };
 
 const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
 
@@ -419,7 +422,9 @@ export class ChatService {
 		const me = this.participantService.getMyIdentity();
 
 		return this.reactionsOf(message).some(
-			(entry) => entry.reaction === reaction && entry.participants.some(({ identity }) => identity === me)
+			(entry) =>
+				entry.reaction === reaction &&
+				entry.participants.some(({ participantIdentity }) => participantIdentity === me)
 		);
 	}
 
@@ -1058,17 +1063,19 @@ export class ChatService {
 				items
 					.filter(({ reactions }) => reactions?.length)
 					.map(({ participant, messageId, reactions }) => [
-						messageKey(participant.identity, messageId),
+						messageKey(participant.participantIdentity, messageId),
 						reactions!
 					])
 			),
 			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate }) => ({
-				isLocal: participant.identity === myIdentity || sent.has(messageKey(participant.identity, messageId)),
-				participantName: participant.name ?? '',
+				isLocal:
+					participant.participantIdentity === myIdentity ||
+					sent.has(messageKey(participant.participantIdentity, messageId)),
+				participantName: participant.participantName ?? '',
 				message: text,
 				sentAt: sendDate,
 				messageId,
-				identity: participant.identity,
+				identity: participant.participantIdentity,
 				anonymous: participant.type === MeetParticipantType.ANONYMOUS,
 				...(participant.type === 'system' && { system: true as const }),
 				...(participant.formerMember && { formerMember: true }),

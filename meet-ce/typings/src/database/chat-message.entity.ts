@@ -8,11 +8,11 @@ export interface MeetChatMessageParticipant {
 	/**
 	 * Identity the sender had in the meeting. Absent for a message no participant sent.
 	 */
-	identity?: string;
+	participantIdentity?: string;
 	/**
 	 * Display name the sender had when the message was sent. Absent for a message no participant sent.
 	 */
-	name?: string;
+	participantName?: string;
 	/**
 	 * How the sender joined the meeting, or `system` for a message no participant sent.
 	 * See {@link MeetParticipantType}.
@@ -91,11 +91,11 @@ export interface MeetChatMessageReactionParticipant {
 	/**
 	 * Identity the participant had in the meeting when they reacted.
 	 */
-	identity: string;
+	participantIdentity: string;
 	/**
 	 * Display name the participant had when they reacted. Absent when they had none.
 	 */
-	name?: string;
+	participantName?: string;
 }
 
 /**

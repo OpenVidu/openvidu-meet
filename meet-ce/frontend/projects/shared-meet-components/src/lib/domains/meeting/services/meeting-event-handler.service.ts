@@ -727,8 +727,8 @@ export class MeetingEventHandlerService {
 		);
 		const participant = sender
 			? {
-					identity: sender.identity,
-					name: sender.name,
+					participantIdentity: sender.identity,
+					participantName: sender.name,
 					type: participantTypeOf(parseParticipantMetadata(sender.metadata) ?? {})
 				}
 			: system && { type: 'system' as const };

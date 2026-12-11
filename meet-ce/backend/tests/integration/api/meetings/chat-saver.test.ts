@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { MeetRoomMember, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetRoomMember, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
 	MEET_PERMISSION_KEYS,
 	MeetChatHistory,
@@ -239,7 +239,11 @@ describe('Chat saver Tests', () => {
 				messageId,
 				channel: 'all',
 				text: 'hello',
-				participant: { identity: client.identity, name: 'Sender', type: MeetParticipantType.ANONYMOUS }
+				participant: {
+					participantIdentity: client.identity,
+					participantName: 'Sender',
+					type: MeetParticipantType.ANONYMOUS
+				}
 			});
 			expect(message.sendDate).toBeGreaterThan(Date.now() - 60_000);
 			const history = await listChatMessages(roomId, token);
@@ -270,7 +274,11 @@ describe('Chat saver Tests', () => {
 					channel: 'all',
 					sendDate: message.sendDate,
 					text: 'hello',
-					participant: { identity: client.identity, name: 'Sender', type: MeetParticipantType.ANONYMOUS }
+					participant: {
+						participantIdentity: client.identity,
+						participantName: 'Sender',
+						type: MeetParticipantType.ANONYMOUS
+					}
 				});
 				expect(chatWebhooksOf(roomId)).toHaveLength(1);
 			});
@@ -291,7 +299,7 @@ describe('Chat saver Tests', () => {
 					}
 				);
 				expect(webhook.body.data).toEqual(response.body);
-				expect(webhook.body.data).toMatchObject({ participant: { type: 'system' } });
+				expect((webhook.body.data as MeetChatMessage).participant).toEqual({ type: 'system' });
 				expect(chatWebhooksOf(roomId)).toHaveLength(1);
 			});
 
@@ -359,7 +367,7 @@ describe('Chat saver Tests', () => {
 				const carol = await joinMeeting(room, 'Carol');
 
 				const [message] = await historyOf(roomId, carol.token);
-				const bobAsStored = { identity: bob.client.identity, name: 'Bob' };
+				const bobAsStored = { participantIdentity: bob.client.identity, participantName: 'Bob' };
 				expect(message.reactions).toEqual([
 					{ reaction: 'thumbs_up', participants: [bobAsStored] },
 					{ reaction: 'red_heart', participants: [bobAsStored] }
@@ -393,7 +401,11 @@ describe('Chat saver Tests', () => {
 					messageId: earlier,
 					channel: 'all',
 					text: 'hello',
-					participant: { identity: 'dave', name: 'Dave', type: MeetParticipantType.USER }
+					participant: {
+						participantIdentity: 'dave',
+						participantName: 'Dave',
+						type: MeetParticipantType.USER
+					}
 				});
 
 				await bob.client.reactUntilConfirmed('dave', earlier, MeetReaction.RED_HEART);
@@ -402,7 +414,10 @@ describe('Chat saver Tests', () => {
 				expect(message).toMatchObject({
 					meetingId: 'RM_earlier',
 					reactions: [
-						{ reaction: 'red_heart', participants: [{ identity: bob.client.identity, name: 'Bob' }] }
+						{
+							reaction: 'red_heart',
+							participants: [{ participantIdentity: bob.client.identity, participantName: 'Bob' }]
+						}
 					]
 				});
 				const webhook = await waitForWebhookEvent(
@@ -422,8 +437,9 @@ describe('Chat saver Tests', () => {
 					sender: alice.client.identity,
 					reaction: MeetReaction.THUMBS_UP,
 					remove: false,
-					participant: { identity: alice.client.identity },
-					identity: alice.client.identity
+					participant: { identity: alice.client.identity, participantIdentity: alice.client.identity },
+					identity: alice.client.identity,
+					participantIdentity: alice.client.identity
 				} as never);
 				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, {
 					roomId
@@ -431,7 +447,7 @@ describe('Chat saver Tests', () => {
 
 				const [message] = await stored(roomId);
 				expect(message.reactionEntries).toEqual([
-					{ reaction: 'thumbs_up', identity: bob.client.identity, name: 'Bob' }
+					{ reaction: 'thumbs_up', participantIdentity: bob.client.identity, participantName: 'Bob' }
 				]);
 			});
 
@@ -456,7 +472,7 @@ describe('Chat saver Tests', () => {
 			it('sends one webhook with the whole state of the reactions for each change stored, and none for a change sent again', async () => {
 				const { roomId, alice, bob, messageId } = await startConversation();
 				const sender = alice.client.identity;
-				const reactor = { identity: bob.client.identity, name: 'Bob' };
+				const reactor = { participantIdentity: bob.client.identity, participantName: 'Bob' };
 				const meetingId = (await livekitService.getRoom(roomId)).sid;
 				const changeId = await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART);
 				await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART, { changeId });
@@ -471,7 +487,7 @@ describe('Chat saver Tests', () => {
 					3
 				);
 
-				const alicesReaction = { identity: sender, name: 'Alice' };
+				const alicesReaction = { participantIdentity: sender, participantName: 'Alice' };
 				expect(reactionWebhooksOf(roomId).map(({ body }) => body.data)).toEqual([
 					{
 						roomId,
@@ -974,7 +990,7 @@ describe('Chat saver Tests', () => {
 			expect(messages).toHaveLength(1);
 			expect(messages[0]).toMatchObject({
 				text: '$5 off',
-				participant: { identity: 'ana', name: '$$ROOT' },
+				participant: { participantIdentity: 'ana', participantName: '$$ROOT' },
 				meetingId: (await livekitService.getRoom(roomId)).sid,
 				meetingStartDate: MEETING_START
 			});
@@ -992,8 +1008,8 @@ describe('Chat saver Tests', () => {
 			await sendAndWait(bob, 'from bob', { messageId });
 
 			expect((await stored(roomId)).map(({ participant }) => participant)).toEqual([
-				{ identity: 'ana', name: 'Ana', type: MeetParticipantType.USER },
-				{ identity: 'bob', name: 'Bob', type: MeetParticipantType.IDENTIFIED_GUEST }
+				{ participantIdentity: 'ana', participantName: 'Ana', type: MeetParticipantType.USER },
+				{ participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.IDENTIFIED_GUEST }
 			]);
 		});
 
@@ -1007,7 +1023,9 @@ describe('Chat saver Tests', () => {
 				attributes: { sender: 'alice', identity: 'alice', 'lk.sender_identity': 'alice' }
 			});
 
-			expect((await stored(roomId)).map(({ participant }) => participant.identity)).toEqual(['mallory']);
+			expect((await stored(roomId)).map(({ participant }) => participant.participantIdentity)).toEqual([
+				'mallory'
+			]);
 		});
 
 		it('confirms a message over 500 characters and a blank one without storing them, and stores the next', async () => {
@@ -1124,10 +1142,12 @@ describe('Chat saver Tests', () => {
 				});
 
 				const messages = await stored(roomId);
-				const ofMallory = messages.filter(({ participant }) => participant.identity === 'mallory');
+				const ofMallory = messages.filter(({ participant }) => participant.participantIdentity === 'mallory');
 				expect(ofMallory.length).toBeGreaterThan(0);
 				expect(ofMallory.length).toBeLessThanOrEqual(BURST);
-				expect(messages.filter(({ participant }) => participant.identity === 'alice')).toHaveLength(1);
+				expect(messages.filter(({ participant }) => participant.participantIdentity === 'alice')).toHaveLength(
+					1
+				);
 				expect(mallory.confirmed.length).toBeLessThanOrEqual(BURST);
 				expect(webhooksOfRoom(roomId)).toHaveLength(messages.length);
 			});
@@ -1258,7 +1278,7 @@ describe('Chat saver Tests', () => {
 					for (let index = 0; index < 10; index++) {
 						expect(
 							messages
-								.filter(({ participant }) => participant.identity === `sender-${index}`)
+								.filter(({ participant }) => participant.participantIdentity === `sender-${index}`)
 								.map(({ text }) => text)
 						).toEqual([0, 1, 2, 3, 4].map((sent) => `message ${sent}`));
 					}
@@ -1355,9 +1375,10 @@ describe('Chat saver Tests', () => {
 
 				const entries = (await entriesOf(roomId, messageId))!;
 				expect(entries).toHaveLength(2 * kinds.length);
-				expect(new Set(entries.map(({ reaction, identity }) => `${reaction}/${identity}`)).size).toBe(
-					2 * kinds.length
-				);
+				expect(
+					new Set(entries.map(({ reaction, participantIdentity }) => `${reaction}/${participantIdentity}`))
+						.size
+				).toBe(2 * kinds.length);
 			});
 
 			it('keeps the change unconfirmed while storage is down, and stores it once its client sends it again', async () => {
@@ -1384,7 +1405,7 @@ describe('Chat saver Tests', () => {
 				await bob.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
 
 				expect(await entriesOf(roomId, messageId)).toEqual([
-					{ reaction: 'thumbs_up', identity: 'bob', name: 'Bob' }
+					{ reaction: 'thumbs_up', participantIdentity: 'bob', participantName: 'Bob' }
 				]);
 				expect(alice.confirmed).toContain(messageId);
 			});
@@ -1406,7 +1427,7 @@ describe('Chat saver Tests', () => {
 					await bob.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
 
 					expect(await entriesOf(roomId, messageId)).toEqual([
-						{ reaction: 'thumbs_up', identity: 'bob', name: 'Bob' }
+						{ reaction: 'thumbs_up', participantIdentity: 'bob', participantName: 'Bob' }
 					]);
 				});
 
@@ -1464,7 +1485,7 @@ describe('Chat saver Tests', () => {
 				await mallory.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
 
 				expect(await entriesOf(roomId, messageId)).toEqual([
-					{ reaction: 'thumbs_up', identity: 'mallory', name: 'Mallory' }
+					{ reaction: 'thumbs_up', participantIdentity: 'mallory', participantName: 'Mallory' }
 				]);
 			});
 		});
@@ -1481,7 +1502,9 @@ describe('Chat saver Tests', () => {
 				await alice.sendUntilConfirmed('one');
 				await bob.sendUntilConfirmed('two');
 
-				expect((await stored(roomId)).map(({ text, participant }) => [text, participant.identity])).toEqual([
+				expect(
+					(await stored(roomId)).map(({ text, participant }) => [text, participant.participantIdentity])
+				).toEqual([
 					['one', 'alice'],
 					['two', 'bob']
 				]);

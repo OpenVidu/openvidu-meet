@@ -10,8 +10,8 @@ import type { SchemaMigratableDocument } from '../migration.model.js';
  */
 export interface MeetChatMessageReactionEntry {
 	reaction: MeetReaction;
-	identity: string;
-	name?: string;
+	participantIdentity: string;
+	participantName?: string;
 }
 
 /**
@@ -44,11 +44,11 @@ const MeetChatMessageReactionEntrySchema = new Schema<MeetChatMessageReactionEnt
 			enum: Object.values(MeetReaction),
 			required: true
 		},
-		identity: {
+		participantIdentity: {
 			type: String,
 			required: true
 		},
-		name: {
+		participantName: {
 			type: String,
 			required: false
 		}
@@ -97,11 +97,11 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			required: true
 		},
 		participant: {
-			identity: {
+			participantIdentity: {
 				type: String,
 				required: false
 			},
-			name: {
+			participantName: {
 				type: String,
 				required: false
 			},
@@ -122,7 +122,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 );
 
 // A message is stored once per sender and message id, however many times its sender sends it
-MeetChatMessageSchema.index({ roomId: 1, 'participant.identity': 1, messageId: 1 }, { unique: true });
+MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true });
 // The history of a meeting, paged by when the messages were stored
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 });
 // The history of a room across its meetings
