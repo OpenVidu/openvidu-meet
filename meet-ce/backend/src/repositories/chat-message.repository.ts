@@ -1,5 +1,6 @@
 import type {
 	MeetChatMessage,
+	MeetChatMessageMention,
 	MeetChatMessageParticipant,
 	MeetChatMessageReaction,
 	MeetReaction,
@@ -214,16 +215,19 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Replaces the text of a stored message and records MongoDB's time as its `editDate`, in one atomic update whose
-	 * filter an edit that would change nothing does not match.
+	 * Replaces the text and the mentions of a stored message (the whole list, `mentions` unset when it is empty) and
+	 * records MongoDB's time as its `editDate`, in one atomic update whose filter an edit that would change nothing
+	 * does not match.
 	 *
-	 * @returns The message after the edit, undefined when it does not exist or already has that text
+	 * @returns The message after the edit, undefined when it does not exist or already has that text and mentions
 	 * @throws Any failure to write
 	 */
-	async updateText(
+	async updateContent(
 		{ roomId, sender, messageId }: ChatMessageKey,
-		text: string
+		text: string,
+		mentions: MeetChatMessageMention[]
 	): Promise<MeetChatMessage | undefined> {
+		const hasMentions = mentions.length > 0;
 		const stored = await this.model
 			.findOneAndUpdate(
 				{
@@ -231,9 +235,12 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					'participant.participantIdentity': sender,
 					messageId,
 					deleteDate: { $exists: false },
-					text: { $ne: text }
+					$or: [{ text: { $ne: text } }, { mentions: hasMentions ? { $ne: mentions } : { $exists: true } }]
 				},
-				[{ $set: { text: { $literal: text }, editDate: { $toLong: '$$NOW' } } }],
+				[
+					{ $set: { text: { $literal: text }, editDate: { $toLong: '$$NOW' } } },
+					hasMentions ? { $set: { mentions: { $literal: mentions } } } : { $unset: 'mentions' }
+				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();
@@ -242,7 +249,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Empties a stored message, drops its reactions, edit mark and reply and records MongoDB's time as its `deleteDate` and
+	 * Empties a stored message, drops its reactions, edit mark, reply and mentions and records MongoDB's time as its `deleteDate` and
 	 * who deleted it, in one atomic update whose filter an already deleted message does not match.
 	 *
 	 * @returns The message after the deletion, undefined when it does not exist or was already deleted
@@ -263,7 +270,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 							deletedBy: { $literal: deletedBy }
 						}
 					},
-					{ $unset: ['reactionEntries', 'editDate', 'replyTo'] }
+					{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
 				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)

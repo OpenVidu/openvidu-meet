@@ -1,4 +1,9 @@
-import type { MeetChatMessage, MeetChatMessageReplyTo, MeetChatSaveRequest } from '@openvidu-meet/typings';
+import type {
+	MeetChatMessage,
+	MeetChatMessageMention,
+	MeetChatMessageReplyTo,
+	MeetChatSaveRequest
+} from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { ChatMessageToSave } from '../repositories/chat-message.repository.js';
@@ -15,13 +20,45 @@ export interface ChatMeeting {
 	meetingStartDate: number;
 }
 
+const isBoundedString = (value: unknown): value is string =>
+	typeof value === 'string' && value.length > 0 && value.length <= INTERNAL_CONFIG.CHAT_FIELD_MAX_LENGTH;
+
 /** The reply a client sent, as it is kept: both ids non-empty strings of a sane length; anything else is no reply. */
 function validReplyTo(replyTo: unknown): MeetChatMessageReplyTo | undefined {
 	const { messageId, participantIdentity } = (replyTo ?? {}) as Record<string, unknown>;
-	const isValidId = (id: unknown): id is string =>
-		typeof id === 'string' && id.length > 0 && id.length <= INTERNAL_CONFIG.CHAT_REPLY_ID_MAX_LENGTH;
 
-	return isValidId(messageId) && isValidId(participantIdentity) ? { messageId, participantIdentity } : undefined;
+	return isBoundedString(messageId) && isBoundedString(participantIdentity)
+		? { messageId, participantIdentity }
+		: undefined;
+}
+
+function validMention(mention: unknown): MeetChatMessageMention | undefined {
+	const { type, participantIdentity, participantName } = (mention ?? {}) as Record<string, unknown>;
+
+	if (type === 'meeting') return { type };
+
+	return type === 'participant' && isBoundedString(participantIdentity) && isBoundedString(participantName)
+		? { type, participantIdentity, participantName }
+		: undefined;
+}
+
+/**
+ * The mentions a client sent, as they are kept: the well-formed entries, duplicates collapsed, each with its fields
+ * in the order of the typings so that two equal mentions are equal in MongoDB too. A list over the limits, or anything
+ * that is not a list, is no mentions.
+ */
+export function validMentions(mentions: unknown): MeetChatMessageMention[] {
+	if (!Array.isArray(mentions) || mentions.length > INTERNAL_CONFIG.CHAT_MENTIONS_MAX_COUNT) return [];
+
+	const valid = new Map<string, MeetChatMessageMention>();
+
+	for (const mention of mentions.map(validMention)) {
+		if (mention) valid.set(JSON.stringify(mention), mention);
+	}
+
+	const kept = [...valid.values()];
+
+	return Buffer.byteLength(JSON.stringify(kept)) > INTERNAL_CONFIG.CHAT_MENTIONS_MAX_BYTES ? [] : kept;
 }
 
 interface QueuedMessage {
@@ -49,7 +86,8 @@ export class ChatMessageStoreService {
 	 * Messages that arrive while a write is in flight are written together.
 	 * A message without a valid message id, or whose write fails, is left unconfirmed, for its sender to send
 	 * again. One whose text is refused is confirmed without being stored, so it does not hold the sender's next
-	 * ones back. A malformed `replyTo` is dropped and the message stored without it.
+	 * ones back. A malformed `replyTo` is dropped and the message stored without it; so are the malformed
+	 * entries of `mentions`, the whole list when it is over the limit.
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The sender, as the server authenticated them
@@ -58,7 +96,7 @@ export class ChatMessageStoreService {
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
 		participant: MeetChatMessage['participant'],
-		{ messageId, text, replyTo }: MeetChatSaveRequest
+		{ messageId, text, replyTo, mentions }: MeetChatSaveRequest
 	): Promise<boolean> {
 		if (!UUID_PATTERN.test(messageId)) {
 			this.logger.debug(
@@ -70,6 +108,7 @@ export class ChatMessageStoreService {
 		if (!text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) return true;
 
 		const reply = validReplyTo(replyTo);
+		const mentioned = validMentions(mentions);
 
 		return new Promise<boolean>((resolve) => {
 			this.queue.push({
@@ -81,7 +120,8 @@ export class ChatMessageStoreService {
 					channel: 'all',
 					text,
 					participant,
-					...(reply && { replyTo: reply })
+					...(reply && { replyTo: reply }),
+					...(mentioned.length > 0 && { mentions: mentioned })
 				},
 				confirm: resolve
 			});

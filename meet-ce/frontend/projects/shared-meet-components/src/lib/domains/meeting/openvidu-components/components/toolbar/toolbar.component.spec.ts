@@ -148,6 +148,14 @@ describe('ToolbarComponent when the connection is lost', () => {
 		expect(toolbar.unreadMessages()).toBe(2);
 	});
 
+	it('never counts as unread a message of the participant, such as one sent from a mention notice with the chat closed', () => {
+		newChatMessages.next({ ...chatMessage('mine'), isLocal: true });
+		newChatMessages.next(chatMessage('theirs'));
+		TestBed.tick();
+
+		expect(toolbar.unreadMessages()).toBe(1);
+	});
+
 	it('takes a message off the unread count when it is deleted', () => {
 		const [first, second] = [chatMessage('one'), chatMessage('two')];
 

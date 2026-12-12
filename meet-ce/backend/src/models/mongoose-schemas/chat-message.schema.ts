@@ -1,4 +1,4 @@
-import type { MeetChatMessage } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
 import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
@@ -47,6 +47,25 @@ const MeetChatMessageReactionEntrySchema = new Schema<MeetChatMessageReactionEnt
 		participantIdentity: {
 			type: String,
 			required: true
+		},
+		participantName: {
+			type: String,
+			required: false
+		}
+	},
+	{ _id: false }
+);
+
+const MeetChatMessageMentionSchema = new Schema<MeetChatMessageMention>(
+	{
+		type: {
+			type: String,
+			enum: ['meeting', 'participant'],
+			required: true
+		},
+		participantIdentity: {
+			type: String,
+			required: false
 		},
 		participantName: {
 			type: String,
@@ -120,6 +139,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 				type: String,
 				required: false
 			}
+		},
+		mentions: {
+			type: [MeetChatMessageMentionSchema],
+			default: undefined
 		},
 		meetingStartDate: {
 			type: Number,

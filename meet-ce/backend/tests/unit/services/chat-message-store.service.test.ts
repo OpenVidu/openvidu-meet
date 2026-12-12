@@ -94,6 +94,88 @@ describe('ChatMessageStoreService', () => {
 		});
 	});
 
+	describe('mentions', () => {
+		const sara = { type: 'participant', participantIdentity: 'sara', participantName: 'Sara Díaz' };
+		const storeMentions = (mentions: unknown) =>
+			service.store(meeting, alice, {
+				messageId: MESSAGE_ID,
+				text: '@meeting @Sara Díaz',
+				mentions: mentions as MeetChatMessage['mentions']
+			});
+		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { mentions?: unknown };
+
+		it('stores the participant and the meeting it mentions, and sends them in the webhook', async () => {
+			const mentions = [{ type: 'meeting' }, sara];
+
+			await expect(storeMentions(mentions)).resolves.toBe(true);
+
+			expect(savedMessage().mentions).toEqual(mentions);
+			expect(webhooksSent()).toEqual([expect.objectContaining({ mentions })]);
+		});
+
+		it('keeps only the fields of a mention, in the order of the typings, and collapses duplicates', async () => {
+			await storeMentions([
+				{ participantName: 'Sara Díaz', participantIdentity: 'sara', type: 'participant', extra: 1 },
+				sara,
+				{ type: 'meeting', participantIdentity: 'sara' },
+				{ type: 'meeting' }
+			]);
+
+			expect(JSON.stringify(savedMessage().mentions)).toBe(JSON.stringify([sara, { type: 'meeting' }]));
+		});
+
+		it('stores the well-formed entries of a list and drops the malformed ones', async () => {
+			await storeMentions([
+				{ type: 'participant' },
+				{ ...sara, participantName: '' },
+				{ ...sara, participantIdentity: 7 },
+				{ ...sara, participantName: 'n'.repeat(257) },
+				{ type: 'everyone' },
+				null,
+				'meeting',
+				sara
+			]);
+
+			expect(savedMessage().mentions).toEqual([sara]);
+		});
+
+		it('stores 50 mentions within 8 KB, one with a name of exactly 256 characters', async () => {
+			const mentions = Array.from({ length: 50 }, (_, index) => ({
+				...sara,
+				participantIdentity: `p${index}`,
+				participantName: index === 0 ? 'n'.repeat(256) : 'n'.repeat(40)
+			}));
+
+			await storeMentions(mentions);
+
+			expect(savedMessage().mentions).toEqual(mentions);
+		});
+
+		it.each([
+			[
+				'a list over 50 entries',
+				Array.from({ length: 51 }, (_, index) => ({ ...sara, participantIdentity: `p${index}` }))
+			],
+			[
+				'a list over 8 KB as JSON',
+				Array.from({ length: 30 }, (_, index) => ({
+					...sara,
+					participantIdentity: `p${index}`,
+					participantName: 'n'.repeat(256)
+				}))
+			],
+			['a list of malformed entries', [{ type: 'participant' }]],
+			['an empty list', []],
+			['mentions that are not a list', { type: 'meeting' }],
+			['no mentions', undefined]
+		])('stores the message without mentions for %s, and confirms it', async (_, mentions) => {
+			await expect(storeMentions(mentions)).resolves.toBe(true);
+
+			expect(savedMessage()).not.toHaveProperty('mentions');
+			expect(webhooksSent()).toHaveLength(1);
+		});
+	});
+
 	it('asks to confirm a message already stored, without a second webhook', async () => {
 		chatMessageRepository.save.mockResolvedValueOnce(undefined);
 

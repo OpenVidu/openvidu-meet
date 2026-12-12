@@ -741,7 +741,8 @@ export class MeetingEventHandlerService {
 		sentAt,
 		identity,
 		system,
-		replyTo
+		replyTo,
+		mentions
 	}: ChatMessage): Promise<void> {
 		const room = this.meetingState.lkRoom();
 		const meetingStartDate = this.chatService.meetingStartDate();
@@ -777,7 +778,8 @@ export class MeetingEventHandlerService {
 				meetingStartDate,
 				text: message,
 				participant,
-				...(replyTo && { replyTo })
+				...(replyTo && { replyTo }),
+				...(mentions && { mentions })
 			}
 		});
 	}
@@ -806,7 +808,13 @@ export class MeetingEventHandlerService {
 	/**
 	 * Tells the host a chat message was edited (embedded modes only).
 	 */
-	private async emitChatMessageUpdated({ message, text, editedAt, reactions }: ChatMessageEdited): Promise<void> {
+	private async emitChatMessageUpdated({
+		message,
+		text,
+		mentions,
+		editedAt,
+		reactions
+	}: ChatMessageEdited): Promise<void> {
 		const stored = await this.storedChatMessageOf(message, text);
 
 		if (!stored) return;
@@ -816,6 +824,7 @@ export class MeetingEventHandlerService {
 			payload: {
 				...stored,
 				...(message.replyTo && { replyTo: message.replyTo }),
+				...(mentions && { mentions }),
 				editDate: editedAt,
 				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
 			}

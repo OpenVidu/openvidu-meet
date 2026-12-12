@@ -21,6 +21,7 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 
 .panel-back-button,
 .panel-close-button,
+#mention-btn,
 #send-btn {
 	--mat-icon-button-state-layer-size: 44px;
 }
@@ -415,7 +416,94 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 }
 
 .composer {
+	position: relative;
 	padding: 6px 12px 12px;
+}
+
+// The list of whom to mention floats over the messages, above the input.
+.mention-list {
+	position: absolute;
+	right: 12px;
+	bottom: 100%;
+	left: 12px;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	padding: 6px 0;
+	border: 1px solid $divider-color;
+	border-radius: var(--ov-surface-radius);
+	background-color: var(--ov-surface-color);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.mention-option {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 48px;
+	padding: 0 12px;
+	cursor: pointer;
+
+	&.active {
+		background-color: color-mix(in srgb, var(--ov-accent-action-color) 16%, var(--ov-surface-color));
+	}
+}
+
+.mention-meeting-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background-color: color-mix(in srgb, var(--ov-accent-action-color) 16%, var(--ov-surface-color));
+	color: $accent-text;
+
+	mat-icon {
+		width: 18px;
+		height: 18px;
+		font-size: 18px;
+	}
+}
+
+.mention-option-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.mention-option-name {
+	overflow: hidden;
+	font-size: 14px;
+	line-height: 20px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mention-option-detail {
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.mention-hint {
+	margin: 4px 12px 0;
+	padding-top: 6px;
+	border-top: 1px solid $divider-color;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+// A message that mentions the participant, and the `@name` of every mention it carries.
+.chat-message.mentioned {
+	background-color: color-mix(in srgb, var(--ov-warn-color) 22%, var(--ov-surface-color));
+}
+
+.chat-message ::ng-deep .mention {
+	color: $accent-text;
+	font-weight: 500;
 }
 
 .input-container {
@@ -495,6 +583,11 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	&::placeholder {
 		color: var(--ov-text-secondary-color);
 	}
+}
+
+#mention-btn {
+	flex-shrink: 0;
+	color: var(--ov-text-secondary-color);
 }
 
 #send-btn {

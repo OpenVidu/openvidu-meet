@@ -5,6 +5,7 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { validMentions } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -14,7 +15,7 @@ import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 export type ChatReactionRequest = { [Field in 'messageId' | 'sender' | 'reaction' | 'remove']?: unknown };
 
 /** What a client sent as an edit, before it is checked. */
-export type ChatEditRequest = { [Field in 'messageId' | 'text']?: unknown };
+export type ChatEditRequest = { [Field in 'messageId' | 'text' | 'mentions']?: unknown };
 
 /** What a client sent as a deletion, before it is checked. */
 export type ChatDeleteRequest = { [Field in 'messageId' | 'sender']?: unknown };
@@ -78,10 +79,12 @@ export class ChatChangeStoreService {
 	}
 
 	/**
-	 * Replaces the text of a stored message of the participant. An edit that would change nothing (a resend, the
-	 * text it already has) is confirmed without a webhook, and one whose text is blank or too long is confirmed
-	 * without being stored. A message that is not stored, or is not the participant's, is `missing`: only a
-	 * message of the authenticated participant matches.
+	 * Replaces the text and the mentions of a stored message of the participant, `mentions` being the whole list
+	 * after the edit (none when absent or empty; the malformed entries are dropped, and the whole list when it is
+	 * over the limit). An edit that would change nothing (a resend, the text and mentions it already has) is
+	 * confirmed without a webhook, and one whose text is blank or too long is confirmed without being stored. A
+	 * message that is not stored, or is not the participant's, is `missing`: only a message of the authenticated
+	 * participant matches.
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The editing participant, as the server authenticated them
@@ -90,7 +93,7 @@ export class ChatChangeStoreService {
 	async edit(
 		{ roomId }: ChatMeeting,
 		{ participantIdentity }: MeetChatMessageParticipant,
-		{ messageId, text }: ChatEditRequest
+		{ messageId, text, mentions }: ChatEditRequest
 	): Promise<ChatChangeOutcome> {
 		if (
 			typeof messageId !== 'string' ||
@@ -102,11 +105,12 @@ export class ChatChangeStoreService {
 		}
 
 		const key = { roomId, sender: participantIdentity!, messageId };
+		const mentioned = validMentions(mentions);
 
 		return this.change(
 			`an edit of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`,
 			key,
-			() => this.chatMessageRepository.updateText(key, text),
+			() => this.chatMessageRepository.updateContent(key, text, mentioned),
 			(message) => this.webhookDispatcher.sendChatMessageUpdatedWebhook(message)
 		);
 	}

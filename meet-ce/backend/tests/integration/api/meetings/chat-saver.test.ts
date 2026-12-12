@@ -733,6 +733,160 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
+		describe('mentions', () => {
+			const meeting = { type: 'meeting' } as const;
+			const mentionOf = (client: ChatClient, participantName: string) =>
+				({ type: 'participant', participantIdentity: client.identity, participantName }) as const;
+
+			const sendMentioning = (
+				{ client }: Awaited<ReturnType<typeof joinMeeting>>,
+				text: string,
+				mentions: unknown
+			) => client.sendUntilConfirmed(text, { attributes: { mentions } });
+
+			const mentionsOfWebhook = (roomId: string, event: MeetWebhookEventType) =>
+				webhooksOf(roomId, event).map(({ body }) => (body.data as MeetChatMessage).mentions);
+
+			it('sends the mentions of a message in its webhook and serves them in the history of whoever joins later', async () => {
+				const { room, roomId, alice, bob } = await startConversation();
+				const mentions = [mentionOf(bob.client, 'Bob'), meeting];
+
+				const messageId = await sendMentioning(alice, '@Bob @meeting hurry', mentions);
+				const carol = await joinMeeting(room, 'Carol');
+
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) => (body.data as MeetChatMessage).messageId === messageId,
+					1
+				);
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED).at(-1)!.body.data).toMatchObject({
+					text: '@Bob @meeting hurry',
+					mentions
+				});
+				const history = await historyOf(roomId, carol.token);
+				expect(history.find((message) => message.messageId === messageId)?.mentions).toEqual(mentions);
+				expect(history.find((message) => message.text === 'ready?')).not.toHaveProperty('mentions');
+			});
+
+			it('stores the well-formed mentions only, and none for a list over 50 entries', async () => {
+				const { roomId, alice, bob } = await startConversation();
+				const valid = mentionOf(bob.client, 'Bob');
+
+				const first = await sendMentioning(alice, 'one', [{ type: 'participant' }, valid, valid, 'meeting']);
+				const second = await sendMentioning(
+					alice,
+					'two',
+					Array.from({ length: 51 }, () => meeting)
+				);
+
+				const documents = await stored(roomId);
+				expect(documents.find(({ messageId }) => messageId === first)?.mentions).toEqual([valid]);
+				expect(documents.find(({ messageId }) => messageId === second)).not.toHaveProperty('mentions');
+			});
+
+			it('stores a message of 500 characters with 8 KB of mentions, and none for a larger list', async () => {
+				const { roomId, alice } = await startConversation();
+				const mention = (index: number) => ({
+					type: 'participant' as const,
+					participantIdentity: `${index}`.padEnd(256, 'i'),
+					participantName: `${index}`.padEnd(64, 'ñ')
+				});
+				const mentions = [];
+
+				while (Buffer.byteLength(JSON.stringify([...mentions, mention(mentions.length)])) <= 8192) {
+					mentions.push(mention(mentions.length));
+				}
+
+				const fits = await sendMentioning(alice, 'é'.repeat(500), mentions);
+				const tooLarge = await sendMentioning(alice, 'é'.repeat(500), [...mentions, mention(mentions.length)]);
+
+				const documents = await stored(roomId);
+				expect(documents.find(({ messageId }) => messageId === fits)?.mentions).toEqual(mentions);
+				expect(documents.find(({ messageId }) => messageId === tooLarge)).not.toHaveProperty('mentions');
+			});
+
+			describe('edits', () => {
+				const startMentioning = async () => {
+					const conversation = await startConversation();
+					const { alice, bob } = conversation;
+					const luis = mentionOf(bob.client, 'Bob');
+					const messageId = await sendMentioning(alice, '@Bob look', [luis]);
+					return { ...conversation, luis, messageId };
+				};
+
+				it('replaces the mentions, in the webhook and in the history of whoever joins later', async () => {
+					const { room, roomId, alice, messageId } = await startMentioning();
+					const carol = await joinMeeting(room, 'Carol');
+					const carolMention = mentionOf(carol.client, 'Carol');
+
+					await alice.client.editUntilConfirmed(messageId, '@Carol look', { mentions: [carolMention] });
+
+					await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, { roomId });
+					expect(mentionsOfWebhook(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED)).toEqual([
+						[carolMention]
+					]);
+					const dave = await joinMeeting(room, 'Dave');
+					const message = (await historyOf(roomId, dave.token)).find((item) => item.messageId === messageId);
+					expect(message?.mentions).toEqual([carolMention]);
+				});
+
+				it('stores an edit that only changes the mentions, marks the message edited, and sends no second webhook for it sent again', async () => {
+					const { roomId, alice, luis, messageId } = await startMentioning();
+					const everyone = [luis, meeting];
+
+					const changeId = await alice.client.editUntilConfirmed(messageId, '@Bob look', {
+						mentions: everyone
+					});
+					await alice.client.editUntilConfirmed(messageId, '@Bob look', { changeId, mentions: everyone });
+					await alice.client.editUntilConfirmed(messageId, '@Bob look', { mentions: everyone });
+					await alice.client.editUntilConfirmed(messageId, '@Bob look now');
+
+					await waitForWebhookCount(
+						receivedWebhooks,
+						({ body }) => body.event === MeetWebhookEventType.CHAT_MESSAGE_UPDATED,
+						2
+					);
+					expect(mentionsOfWebhook(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED)).toEqual([
+						everyone,
+						undefined
+					]);
+					const message = (await stored(roomId)).find((item) => item.messageId === messageId)!;
+					expect(message).toMatchObject({ text: '@Bob look now' });
+					expect(message).not.toHaveProperty('mentions');
+					expect(message.editDate).toBeGreaterThanOrEqual(message.sendDate);
+				});
+
+				it('removes the mentions with an empty list, the text staying as it is', async () => {
+					const { roomId, alice, messageId } = await startMentioning();
+
+					await alice.client.editUntilConfirmed(messageId, '@Bob look', { mentions: [] });
+
+					const message = (await stored(roomId)).find((item) => item.messageId === messageId)!;
+					expect(message.text).toBe('@Bob look');
+					expect(message).not.toHaveProperty('mentions');
+					expect(message.editDate).toBeDefined();
+				});
+			});
+
+			describe('deletions', () => {
+				it('drops the mentions of the message and sends the webhook without them', async () => {
+					const { room, roomId, alice, bob } = await startConversation();
+					const messageId = await sendMentioning(alice, '@Bob look', [mentionOf(bob.client, 'Bob')]);
+
+					await alice.client.deleteUntilConfirmed(alice.client.identity, messageId);
+					const carol = await joinMeeting(room, 'Carol');
+
+					await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_DELETED, { roomId });
+					expect(mentionsOfWebhook(roomId, MeetWebhookEventType.CHAT_MESSAGE_DELETED)).toEqual([undefined]);
+					const deleted = (await historyOf(roomId, carol.token)).find((item) => item.messageId === messageId);
+					expect(deleted).toMatchObject({ text: '' });
+					expect(deleted).not.toHaveProperty('mentions');
+					const document = (await stored(roomId)).find((item) => item.messageId === messageId);
+					expect(document).not.toHaveProperty('mentions');
+				});
+			});
+		});
+
 		describe('deletions', () => {
 			const deletedWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_DELETED);
 			const joinModerator = (room: RoomData, name = 'Mia') =>
@@ -2052,7 +2206,7 @@ describe('Chat saver Tests', () => {
 			it('stores the edits of a participant in order once the server can store again, the first one sent again', async () => {
 				const { roomId, alice, messageId } = await startConversation();
 				const update = jest
-					.spyOn(chatMessageRepository, 'updateText')
+					.spyOn(chatMessageRepository, 'updateContent')
 					.mockRejectedValue(new Error('MongoDB is down'));
 				const first = randomUUID();
 

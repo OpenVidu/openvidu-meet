@@ -322,16 +322,15 @@ export class IframeBridgeService {
 			}
 
 			case EmbeddedCommandName.CHAT_EDIT_MESSAGE: {
-				const { messageId, text } = (('payload' in message ? message.payload : undefined) ?? {}) as Partial<
-					EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>
-				>;
+				const { messageId, text, mentions } = (('payload' in message ? message.payload : undefined) ??
+					{}) as Partial<EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>>;
 
 				if (!messageId || text === undefined) {
 					this.log.e('chatEditMessage command received without a messageId and a text');
 					return;
 				}
 
-				await commandService.chatEditMessage({ messageId, text });
+				await commandService.chatEditMessage({ messageId, text, ...(mentions !== undefined && { mentions }) });
 				break;
 			}
 

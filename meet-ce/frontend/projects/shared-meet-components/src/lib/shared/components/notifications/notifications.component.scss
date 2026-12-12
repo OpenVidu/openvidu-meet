@@ -15,6 +15,8 @@
 	// through, which is how it can be closed without the layer swallowing the stage underneath.
 	pointer-events: auto;
 	gap: 12px;
+	// Only the reply field, which takes a line of its own, makes the row wrap.
+	flex-wrap: wrap;
 	box-sizing: border-box;
 	padding: 12px;
 	border-radius: var(--ov-surface-radius);
@@ -94,7 +96,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	flex-grow: 1;
+	flex: 1 1 0;
 	min-width: 0;
 }
 
@@ -109,6 +111,11 @@
 	line-height: 1.5;
 	color: var(--ov-text-secondary-color);
 	text-wrap: pretty;
+
+	::ng-deep .mention {
+		color: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-text-surface-color));
+		font-weight: 500;
+	}
 
 	&.preview {
 		display: -webkit-box;
@@ -168,6 +175,57 @@
 		font-size: 20px;
 		width: 20px;
 		height: 20px;
+	}
+}
+
+// A field to answer where the notification stands, on a line of its own under the copy.
+.notification-reply {
+	display: flex;
+	align-items: center;
+	flex: 0 0 100%;
+	gap: 6px;
+	box-sizing: border-box;
+	padding: 4px 4px 4px 12px;
+	border: 1px solid var(--ov-border-color);
+	border-radius: 22px;
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+
+	input {
+		flex-grow: 1;
+		min-width: 0;
+		height: 36px;
+		padding: 0;
+		border: 0;
+		outline: none;
+		background: transparent;
+		color: var(--ov-text-primary-color);
+		font-family: inherit;
+		font-size: 14px;
+
+		&::placeholder {
+			color: var(--ov-text-secondary-color);
+		}
+	}
+}
+
+.notification-reply-send {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background-color: var(--ov-accent-action-color);
+	color: var(--ov-text-on-accent-color);
+	cursor: pointer;
+
+	mat-icon {
+		font-size: 18px;
+		width: 18px;
+		height: 18px;
 	}
 }
 

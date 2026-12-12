@@ -1,4 +1,4 @@
-import type { MeetChatMessageReplyTo } from './database/chat-message.entity.js';
+import type { MeetChatMessageMention, MeetChatMessageReplyTo } from './database/chat-message.entity.js';
 import { MeetReaction } from './reaction.js';
 
 /**
@@ -43,6 +43,8 @@ export interface MeetChatSaveRequest {
 	 * {@link MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY} name it
 	 */
 	replyTo?: MeetChatMessageReplyTo;
+	/** Who it mentions, as {@link MeetChatStreamAttribute.MENTIONS} carries it */
+	mentions?: MeetChatMessageMention[];
 }
 
 /**
@@ -74,6 +76,8 @@ export interface MeetChatEditChange {
 	messageId: string;
 	/** The new text of the message */
 	text: string;
+	/** Who the message mentions after the edit, the whole list; absent or empty when it mentions nobody */
+	mentions?: MeetChatMessageMention[];
 }
 
 /**
@@ -121,5 +125,7 @@ export enum MeetChatStreamAttribute {
 	/** `messageId` of the message this one replies to. Set together with {@link REPLY_TO_PARTICIPANT_IDENTITY} */
 	REPLY_TO_MESSAGE_ID = 'meet.replyToMessageId',
 	/** Identity of the sender of the message this one replies to. Set together with {@link REPLY_TO_MESSAGE_ID} */
-	REPLY_TO_PARTICIPANT_IDENTITY = 'meet.replyToParticipantIdentity'
+	REPLY_TO_PARTICIPANT_IDENTITY = 'meet.replyToParticipantIdentity',
+	/** Who the message mentions, a JSON array of {@link MeetChatMessageMention} */
+	MENTIONS = 'meet.mentions'
 }

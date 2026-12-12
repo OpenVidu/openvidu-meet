@@ -383,9 +383,10 @@
 		<div class="ta-card__header">
 			<h2>Chat</h2>
 			<span class="ta-hint"
-				>chatSendMessage() with the text typed and, to reply, the message id, chatReactToMessage() with the
-				message id, reaction and remove, chatEditMessage() with the message id and the new text,
-				chatDeleteMessage() with the message id</span
+				>chatSendMessage() with the text typed and, to reply, the message id and, to mention, the mentions as
+				JSON, chatReactToMessage() with the message id, reaction and remove, chatEditMessage() with the message
+				id, the new text and, to replace them, the mentions as JSON, chatDeleteMessage() with the message
+				id</span
 			>
 		</div>
 		<div class="ta-field">
@@ -406,6 +407,16 @@
 				placeholder="messageId (optional)"
 				data-testid="input-chat-reply-message-id"
 				[(ngModel)]="commands.chatReplyMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-mentions-input">Mentions (JSON)</label>
+			<input
+				id="chat-mentions-input"
+				type="text"
+				placeholder='[{"type":"meeting"}]'
+				data-testid="input-chat-mentions"
+				[(ngModel)]="commands.chatMentions"
 			/>
 		</div>
 		<button
@@ -472,6 +483,16 @@
 				placeholder="text"
 				data-testid="input-chat-edit-text"
 				[(ngModel)]="commands.chatEditText"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-edit-mentions-input">New mentions (JSON)</label>
+			<input
+				id="chat-edit-mentions-input"
+				type="text"
+				placeholder="mentions (blank keeps them)"
+				data-testid="input-chat-edit-mentions"
+				[(ngModel)]="commands.chatEditMentions"
 			/>
 		</div>
 		<button

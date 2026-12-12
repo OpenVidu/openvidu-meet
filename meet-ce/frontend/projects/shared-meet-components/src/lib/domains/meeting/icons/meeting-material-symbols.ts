@@ -3,6 +3,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'add',
 	'add_moderator',
 	'add_reaction',
+	'alternate_email',
 	'arrow_back',
 	'arrow_downward',
 	'background_replace',

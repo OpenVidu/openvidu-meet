@@ -38,7 +38,7 @@ const livekitParticipant = (permissions: object) => ({
 describe('ChatChangeStoreService', () => {
 	let chatMessageRepository: {
 		updateReaction: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
-		updateText: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
+		updateContent: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
 		markDeleted: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
 		messageExists: jest.Mock<(key: unknown) => Promise<boolean>>;
 	};
@@ -54,7 +54,7 @@ describe('ChatChangeStoreService', () => {
 		jest.clearAllMocks();
 		chatMessageRepository = {
 			updateReaction: jest.fn(async () => message),
-			updateText: jest.fn(async () => edited),
+			updateContent: jest.fn(async () => edited),
 			markDeleted: jest.fn(async () => deleted),
 			messageExists: jest.fn(async () => true)
 		};
@@ -144,20 +144,63 @@ describe('ChatChangeStoreService', () => {
 		it('replaces the text on the message of the authenticated participant, confirms it and sends the webhook with the message stored', async () => {
 			await expect(service.edit(meeting, alice, edit)).resolves.toBe('confirmed');
 
-			expect(chatMessageRepository.updateText).toHaveBeenCalledWith(key, 'see you at 6');
+			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', []);
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledTimes(1);
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledWith(edited);
 			expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
 		});
 
+		describe('mentions', () => {
+			const sara = { type: 'participant', participantIdentity: 'sara', participantName: 'Sara Díaz' };
+			const editWith = (mentions: unknown) => service.edit(meeting, alice, { ...edit, mentions });
+
+			it('stores the whole list after the edit, the meeting included', async () => {
+				const mentions = [{ type: 'meeting' }, sara];
+
+				await editWith(mentions);
+
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', mentions);
+			});
+
+			it('stores the well-formed entries only, duplicates collapsed', async () => {
+				await editWith([sara, { type: 'participant' }, { ...sara }, null]);
+
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', [sara]);
+			});
+
+			it.each([
+				['no mentions', undefined],
+				['an empty list', []],
+				['a list over 50 entries', Array.from({ length: 51 }, () => ({ type: 'meeting' }))],
+				['mentions that are not a list', 'meeting']
+			])('stores none for %s, which removes the ones the message has', async (_, mentions) => {
+				await editWith(mentions);
+
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', []);
+			});
+
+			it('sends the webhook of an edit that only changes the mentions, and none for the same text and mentions sent again', async () => {
+				await editWith([sara]);
+				expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledTimes(1);
+
+				chatMessageRepository.updateContent.mockResolvedValue(undefined);
+				await editWith([sara]);
+				expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledTimes(1);
+			});
+		});
+
 		it('names the message by the participant the server authenticated, never by the request', async () => {
 			await service.edit(meeting, bob, { ...edit, sender: 'alice' } as never);
 
-			expect(chatMessageRepository.updateText).toHaveBeenCalledWith({ ...key, sender: 'bob' }, 'see you at 6');
+			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(
+				{ ...key, sender: 'bob' },
+				'see you at 6',
+				[]
+			);
 		});
 
 		it('confirms an edit sent again, or to the text the message has, without a second webhook', async () => {
-			chatMessageRepository.updateText.mockResolvedValue(undefined);
+			chatMessageRepository.updateContent.mockResolvedValue(undefined);
 
 			await expect(service.edit(meeting, alice, edit)).resolves.toBe('confirmed');
 
@@ -166,7 +209,7 @@ describe('ChatChangeStoreService', () => {
 		});
 
 		it('answers missing for a message that is not stored, another sender included, and sends no webhook', async () => {
-			chatMessageRepository.updateText.mockResolvedValue(undefined);
+			chatMessageRepository.updateContent.mockResolvedValue(undefined);
 			chatMessageRepository.messageExists.mockResolvedValue(false);
 
 			await expect(service.edit(meeting, bob, edit)).resolves.toBe('missing');
@@ -176,7 +219,7 @@ describe('ChatChangeStoreService', () => {
 		});
 
 		it('answers missing for a system message, which has no sender identity to match', async () => {
-			chatMessageRepository.updateText.mockResolvedValue(undefined);
+			chatMessageRepository.updateContent.mockResolvedValue(undefined);
 			chatMessageRepository.messageExists.mockResolvedValue(false);
 
 			await expect(service.edit(meeting, alice, { messageId: 'system-1', text: 'edited' })).resolves.toBe(
@@ -194,7 +237,7 @@ describe('ChatChangeStoreService', () => {
 		])('confirms an edit with %s without storing it', async (_, invalid) => {
 			await expect(service.edit(meeting, alice, { ...edit, ...invalid })).resolves.toBe('confirmed');
 
-			expect(chatMessageRepository.updateText).not.toHaveBeenCalled();
+			expect(chatMessageRepository.updateContent).not.toHaveBeenCalled();
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
 		});
 
@@ -203,14 +246,14 @@ describe('ChatChangeStoreService', () => {
 
 			await service.edit(meeting, alice, { ...edit, text });
 
-			expect(chatMessageRepository.updateText).toHaveBeenCalledWith(key, text);
+			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, text, []);
 		});
 
 		it.each([
-			['write', () => chatMessageRepository.updateText.mockRejectedValue(new Error('MongoDB down'))],
+			['write', () => chatMessageRepository.updateContent.mockRejectedValue(new Error('MongoDB down'))],
 			['read', () => chatMessageRepository.messageExists.mockRejectedValue(new Error('MongoDB down'))]
 		])('leaves the edit unconfirmed, and logs it, when the %s fails', async (kind, arrange) => {
-			chatMessageRepository.updateText.mockResolvedValue(undefined);
+			chatMessageRepository.updateContent.mockResolvedValue(undefined);
 			arrange();
 
 			await expect(service.edit(meeting, alice, edit)).resolves.toBe('failed');
