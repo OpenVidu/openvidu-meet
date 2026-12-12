@@ -2,6 +2,16 @@
 
 @if (!deleted()) {
 	<div class="actions" role="toolbar" [attr.aria-label]="'PANEL.CHAT.MESSAGE_ACTIONS' | translate">
+		@if (canReply()) {
+			<button
+				type="button"
+				class="action reply-button"
+				[attr.aria-label]="'PANEL.CHAT.REPLY' | translate"
+				(click)="reply()"
+			>
+				<mat-icon class="material-symbols-outlined">reply</mat-icon>
+			</button>
+		}
 		@if (canReact()) {
 			<button
 				type="button"
@@ -47,6 +57,12 @@
 }
 
 <mat-menu #menu="matMenu">
+	@if (canReply()) {
+		<button mat-menu-item class="reply-action" (click)="reply()">
+			<mat-icon class="material-symbols-outlined">reply</mat-icon>
+			<span>{{ 'PANEL.CHAT.REPLY' | translate }}</span>
+		</button>
+	}
 	@if (canEdit()) {
 		<button mat-menu-item class="edit-action" (click)="edit()">
 			<mat-icon class="material-symbols-outlined">edit</mat-icon>

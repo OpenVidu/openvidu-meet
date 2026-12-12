@@ -68,6 +68,7 @@ describe('ChatMessageActionsComponent', () => {
 					provide: ChatService,
 					useValue: {
 						canReactTo: () => canReact,
+						canReplyTo: () => canReact,
 						canEdit: () => canEdit,
 						canDelete: () => canDelete,
 						isDeleted: () => deletedTextKey !== undefined,
@@ -93,6 +94,29 @@ describe('ChatMessageActionsComponent', () => {
 
 			expect(element('.react-button')).not.toBeNull();
 			expect(element('.more-button')).not.toBeNull();
+		});
+
+		it('offers Reply before the reactions, and asks to reply to the message when it is used', async () => {
+			await create();
+			const requested = jasmine.createSpy('replyRequested');
+			fixture.componentInstance.replyRequested.subscribe(requested);
+
+			const buttons = [...host().querySelectorAll('.actions .action')];
+
+			const kinds = ['reply-button', 'react-button', 'more-button'];
+
+			expect(buttons.map((button) => kinds.find((kind) => button.classList.contains(kind)))).toEqual(kinds);
+
+			element('.reply-button').click();
+
+			expect(requested).toHaveBeenCalledTimes(1);
+		});
+
+		it('offers no Reply to a participant who cannot reply to the message', async () => {
+			canReact = false;
+			await create();
+
+			expect(element('.reply-button')).toBeNull();
 		});
 
 		it('offers only the menu to a participant who cannot react to the message', async () => {
@@ -368,25 +392,25 @@ describe('ChatMessageActionsComponent', () => {
 		const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
 
 		const labels = () =>
-			menuItems().map((item) => item.textContent!.replace(/content_copy|edit|delete/, '').trim());
+			menuItems().map((item) => item.textContent!.replace(/content_copy|edit|delete|reply/, '').trim());
 
-		it('offers Copy and nothing else when the participant cannot edit the message', async () => {
+		it('offers Reply and Copy when the participant cannot edit the message', async () => {
 			await create();
 
 			element('.more-button').click();
 			await render();
 
-			expect(labels()).toEqual(['PANEL.CHAT.COPY']);
+			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.COPY']);
 		});
 
-		it('offers Edit before Copy on a message the participant can edit', async () => {
+		it('offers Reply, then Edit, then Copy on a message the participant can edit', async () => {
 			canEdit = true;
 			await create(message({ isLocal: true, identity: 'me' }));
 
 			element('.more-button').click();
 			await render();
 
-			expect(labels()).toEqual(['PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY']);
+			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY']);
 		});
 
 		it('asks to edit the message and folds the bar when Edit is chosen', async () => {
@@ -397,7 +421,7 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			menuItems()[0].click();
+			menuItems()[1].click();
 
 			expect(requested).toHaveBeenCalledTimes(1);
 			expect(copy).not.toHaveBeenCalled();
@@ -409,7 +433,7 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			menuItems()[0].click();
+			menuItems()[1].click();
 
 			expect(copy).toHaveBeenCalledOnceWith('see you at 6');
 			expect(host().getAttribute('aria-label')).toBe('Alice: see you at 6');
@@ -420,7 +444,7 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			menuItems()[0].click();
+			menuItems()[1].click();
 
 			expect(copy).toHaveBeenCalledOnceWith('see you at 5');
 		});
@@ -433,7 +457,7 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			expect(labels()).toEqual(['PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
+			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
 		});
 
 		it("offers Delete on another participant's message to a participant who can delete it", async () => {
@@ -443,7 +467,7 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			expect(labels()).toEqual(['PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
+			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
 		});
 
 		it('asks to delete the message, without deleting it, when Delete is chosen', async () => {
@@ -454,7 +478,20 @@ describe('ChatMessageActionsComponent', () => {
 			element('.more-button').click();
 			await render();
 
-			menuItems()[1].click();
+			menuItems()[2].click();
+
+			expect(requested).toHaveBeenCalledTimes(1);
+			expect(copy).not.toHaveBeenCalled();
+		});
+
+		it('asks to reply to the message, and folds the bar, when Reply is chosen', async () => {
+			await create();
+			const requested = jasmine.createSpy('replyRequested');
+			fixture.componentInstance.replyRequested.subscribe(requested);
+			element('.more-button').click();
+			await render();
+
+			menuItems()[0].click();
 
 			expect(requested).toHaveBeenCalledTimes(1);
 			expect(copy).not.toHaveBeenCalled();

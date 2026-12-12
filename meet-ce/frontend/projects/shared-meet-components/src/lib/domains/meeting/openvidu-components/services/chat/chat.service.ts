@@ -10,6 +10,7 @@ import {
 	MeetChatMessageParticipant,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
+	MeetChatMessageReplyTo,
 	MeetChatReactionChange,
 	MeetChatChangeMissing,
 	MeetChatSaveConfirmation,
@@ -19,7 +20,14 @@ import {
 	MeetParticipantType,
 	MeetReaction
 } from '@openvidu-meet/typings';
-import { ChatMessage, ChatSender, isChatTextValid, normalizeChatText, withReaction } from '../../models/chat.model';
+import {
+	ChatMessage,
+	ChatSender,
+	isChatTextValid,
+	MAX_CHAT_REPLY_ID_LENGTH,
+	normalizeChatText,
+	withReaction
+} from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
 import {
@@ -98,6 +106,7 @@ interface LoadedPage extends Served {
 interface UnconfirmedMessage {
 	messageId: string;
 	text: string;
+	replyTo?: MeetChatMessageReplyTo;
 }
 
 /** A reaction change this participant made that the server has not confirmed storing. */
@@ -137,6 +146,15 @@ export interface ChatMessageEdited {
 	reactions: readonly MeetChatMessageReaction[];
 }
 
+/**
+ * What the quote above a reply shows, resolved against the messages the chat shows: the original, deleted or not,
+ * the name of its sender while it is in history not loaded yet, or nothing when it cannot be shown.
+ */
+export type ReplyQuote =
+	| { state: 'shown' | 'deleted'; original: ChatMessage }
+	| { state: 'earlier'; name?: string }
+	| { state: 'unavailable' };
+
 /** What the panel showed when the connection was lost: where the messages missed meanwhile go, and what to look for. */
 interface ConnectionGap {
 	after?: ChatMessage;
@@ -169,6 +187,21 @@ const participantInfo = (
 	...(participantName && { participantName }),
 	type
 });
+
+const replyAttributesOf = ({ messageId, participantIdentity }: MeetChatMessageReplyTo): Record<string, string> => ({
+	[MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID]: messageId,
+	[MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY]: participantIdentity
+});
+
+const isReplyId = (id: string | undefined): id is string => !!id && id.length <= MAX_CHAT_REPLY_ID_LENGTH;
+
+/** The message a text stream replies to, when its attributes name one well. */
+const replyToOf = (attributes: Record<string, string>): MeetChatMessageReplyTo | undefined => {
+	const messageId = attributes[MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID];
+	const participantIdentity = attributes[MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY];
+
+	return isReplyId(messageId) && isReplyId(participantIdentity) ? { messageId, participantIdentity } : undefined;
+};
 
 const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
 
@@ -254,6 +287,7 @@ export class ChatService {
 	private readonly reactionMap = signal<ServedReactions>(new Map());
 	private readonly editMap = signal<ServedEdits>(new Map());
 	private readonly deleteMap = signal<ServedDeletions>(new Map());
+	private readonly firstPageLoaded = signal(false);
 
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
@@ -318,7 +352,6 @@ export class ChatService {
 	private parkedTimer?: ReturnType<typeof setTimeout>;
 	/** Changes received before the history they may belong to is in place, applied quietly once it is. */
 	private waiting: ((quiet: boolean) => unknown)[] = [];
-	private firstPageLoaded = false;
 	/** Messages that arrived before the participant's chat appeared. */
 	private held: ChatMessage[] = [];
 	private gap?: ConnectionGap;
@@ -420,6 +453,7 @@ export class ChatService {
 	 * @param attributes The attributes of the text stream the message came in
 	 */
 	addRemoteMessage(message: string, sender: ChatSender, attributes: Record<string, string> = {}): void {
+		const replyTo = replyToOf(attributes);
 		const received: ChatMessage = {
 			isLocal: false,
 			participantName: sender.name || sender.identity || 'Unknown',
@@ -427,7 +461,8 @@ export class ChatService {
 			sentAt: Date.now(),
 			messageId: attributes[MeetChatStreamAttribute.MESSAGE_ID],
 			identity: sender.identity,
-			type: sender.type
+			type: sender.type,
+			...(replyTo && { replyTo })
 		};
 
 		this.receive(received, attributes[MeetChatStreamAttribute.FORWARDED] === 'true');
@@ -451,8 +486,9 @@ export class ChatService {
 	 * chat it also goes to the server, which confirms it once stored; until then it is kept to be sent again.
 	 *
 	 * @param message The message text to send
+	 * @param replyTo The message it replies to, if any
 	 */
-	async sendMessage(message: string) {
+	async sendMessage(message: string, replyTo?: MeetChatMessageReplyTo) {
 		const plainTextMessage = normalizeChatText(message);
 
 		if (plainTextMessage !== '' && plainTextMessage !== ' ') {
@@ -464,12 +500,12 @@ export class ChatService {
 				const sendToServer = saves && this.serverIsIdle();
 
 				if (saves) {
-					this.keepUntilConfirmed({ messageId, text: plainTextMessage });
+					this.keepUntilConfirmed({ messageId, text: plainTextMessage, ...(replyTo && { replyTo }) });
 					this.hasSent.set(true);
 				}
 
 				try {
-					await this.deliver(plainTextMessage, messageId, sendToServer);
+					await this.deliver(plainTextMessage, messageId, sendToServer, replyTo);
 				} catch (error) {
 					if (saves) this.release(messageId);
 
@@ -484,7 +520,8 @@ export class ChatService {
 						sentAt: Date.now(),
 						messageId,
 						identity,
-						type: this.participantService.getMyType()
+						type: this.participantService.getMyType(),
+						...(replyTo && { replyTo })
 					},
 					false
 				);
@@ -729,11 +766,15 @@ export class ChatService {
 		const changes = this.unconfirmedChanges();
 
 		try {
-			for (const { messageId, text } of messages.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
+			for (const { messageId, text, replyTo } of messages.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
 				await this.participantService.sendText(text, {
 					topic: DataTopic.CHAT,
 					destinationIdentities: [identity],
-					attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId, ...forwarded }
+					attributes: {
+						[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
+						...(replyTo && replyAttributesOf(replyTo)),
+						...forwarded
+					}
 				});
 			}
 
@@ -756,6 +797,42 @@ export class ChatService {
 		} catch (error) {
 			this.log.w('Could not load earlier chat messages:', error);
 		}
+	}
+
+	/** Whether the participant can reply to the message, on the same grounds as they can react to it. */
+	canReplyTo(message: ChatMessage): boolean {
+		return this.canReactTo(message);
+	}
+
+	/**
+	 * What the quote above a reply shows, or `undefined` when the message replies to nothing or is deleted, which
+	 * drops its `replyTo`. The original is looked for among the messages the chat shows, so an edited one quotes its
+	 * current text; one that is not shown is in history not loaded yet unless there is none left to load.
+	 */
+	replyQuoteOf(message: ChatMessage): ReplyQuote | undefined {
+		const { replyTo } = message;
+
+		if (!replyTo || this.isDeleted(message)) return undefined;
+
+		const original = this.messageOf(replyTo.messageId, replyTo.participantIdentity);
+
+		if (original) return { state: this.isDeleted(original) ? 'deleted' : 'shown', original };
+
+		const historyEnded = !this.showsHistory() || (this.firstPageLoaded() && !this.hasEarlierMessages());
+
+		return historyEnded
+			? { state: 'unavailable' }
+			: { state: 'earlier', name: this.nameOf(replyTo.participantIdentity) };
+	}
+
+	/** The name of a participant of the meeting, or of the sender of a message shown, if the browser knows it. */
+	private nameOf(identity: string): string | undefined {
+		if (identity === this.participantService.getMyIdentity()) return this.participantService.getMyName();
+
+		return (
+			this.participantService.remoteParticipants().find((participant) => participant.identity === identity)
+				?.name ?? this.messages().find((message) => message.identity === identity)?.participantName
+		);
 	}
 
 	/**
@@ -806,7 +883,7 @@ export class ChatService {
 		this.editMap.set(new Map());
 		this.deleteMap.set(new Map());
 		this.waiting = [];
-		this.firstPageLoaded = false;
+		this.firstPageLoaded.set(false);
 		this.nextPageToken.set(undefined);
 		this.loadingPage.set(false);
 		this.noticedDifferentKeys.clear();
@@ -916,18 +993,21 @@ export class ChatService {
 		return reactionParticipant(this.participantService.getMyIdentity()!, this.participantService.getMyName());
 	}
 
-	private async deliver(text: string, messageId: string, sendToServer: boolean) {
+	private async deliver(text: string, messageId: string, sendToServer: boolean, replyTo?: MeetChatMessageReplyTo) {
 		const readers = this.readers();
 
 		if (readers.length > 0) {
 			await this.participantService.sendText(text, {
 				topic: DataTopic.CHAT,
 				destinationIdentities: readers,
-				attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId }
+				attributes: {
+					[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
+					...(replyTo && replyAttributesOf(replyTo))
+				}
 			});
 		}
 
-		if (sendToServer) this.sendCopy({ messageId, text });
+		if (sendToServer) this.sendCopy({ messageId, text, ...(replyTo && { replyTo }) });
 	}
 
 	/** Delivers a change as a text stream, on the topic of its kind, to the participants who read the chat. */
@@ -960,9 +1040,7 @@ export class ChatService {
 
 	private sendCopy(item: Unconfirmed) {
 		if (!isPendingChange(item)) {
-			const { messageId, text } = item;
-
-			this.saveSocket.send(MeetChatSaveMessageType.SAVE, { messageId, text } satisfies MeetChatSaveRequest);
+			this.saveSocket.send(MeetChatSaveMessageType.SAVE, item satisfies MeetChatSaveRequest);
 		} else if (isReaction(item)) {
 			this.saveSocket.send(MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange);
 		} else if (isEdit(item)) {
@@ -1163,7 +1241,7 @@ export class ChatService {
 			this.log.w('Could not load the chat history:', error);
 		} finally {
 			if (epoch === this.epoch) {
-				this.firstPageLoaded = true;
+				this.firstPageLoaded.set(true);
 				this.settleWaiting();
 			}
 		}
@@ -1172,7 +1250,7 @@ export class ChatService {
 	/** Applies a change another participant made, or keeps it until the history it may belong to is in place. */
 	private receiveChange(apply: (quiet: boolean) => unknown, quiet: boolean) {
 		const canRead = this.uiConfig.chatPanelButtonSignal();
-		const historyPending = !canRead || this.gap !== undefined || !this.firstPageLoaded;
+		const historyPending = !canRead || this.gap !== undefined || !this.firstPageLoaded();
 
 		if (this.showsHistory() && historyPending) {
 			this.waiting.push(apply);
@@ -1423,7 +1501,7 @@ export class ChatService {
 						{ deletedAt: deleteDate!, deletedBy: deletedBy! }
 					])
 			),
-			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate }) => ({
+			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate, replyTo }) => ({
 				isLocal:
 					participant.participantIdentity === myIdentity ||
 					sent.has(messageKey(participant.participantIdentity, messageId)),
@@ -1434,6 +1512,7 @@ export class ChatService {
 				identity: participant.participantIdentity,
 				...(participant.type === 'system' ? { system: true as const } : { type: participant.type }),
 				...(participant.formerMember && { formerMember: true }),
+				...(replyTo && { replyTo }),
 				...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
 			})),
 			next: pagination.isTruncated ? pagination.nextPageToken : undefined

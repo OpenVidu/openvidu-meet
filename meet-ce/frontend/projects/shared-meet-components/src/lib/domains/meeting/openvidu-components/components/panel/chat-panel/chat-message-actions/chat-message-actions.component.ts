@@ -16,9 +16,9 @@ const PICKER_HEIGHT_PX = 70;
 
 /**
  * Wraps a message of the chat panel with its actions: a bar shown while the pointer is over the message or the
- * keyboard focus is on it, or after a long press on a touch screen. The bar holds the reactions, offered only
- * to who can react to the message, and a menu with Edit, for who can edit the message, Copy and Delete, for who can
- * delete it. A deleted message offers nothing.
+ * keyboard focus is on it, or after a long press on a touch screen. The bar holds Reply and the reactions, offered
+ * only to who can react to the message, and a menu with Reply, Edit, for who can edit the message, Copy and Delete,
+ * for who can delete it. A deleted message offers nothing.
  *
  * The messages of the list are one tab stop, the one with `tabStop`: the arrow keys move the focus between them,
  * and Tab goes on into the buttons and reactions of the focused one.
@@ -52,6 +52,8 @@ export class ChatMessageActionsComponent {
 	readonly tabStop = input(false);
 	/** Emits when the focus gets to the message or to something in it. */
 	readonly focused = output();
+	/** Emits when the participant chooses to reply to the message. */
+	readonly replyRequested = output();
 	/** Emits when the participant chooses to edit the message. */
 	readonly editRequested = output();
 	/** Emits when the participant chooses to delete the message. */
@@ -96,6 +98,7 @@ export class ChatMessageActionsComponent {
 	readonly deleted = computed(() => this.chatService.isDeleted(this.message()));
 	readonly canDelete = computed(() => this.chatService.canDelete(this.message()));
 	readonly canReact = computed(() => this.chatService.canReactTo(this.message()));
+	readonly canReply = computed(() => this.chatService.canReplyTo(this.message()));
 	readonly canEdit = computed(() => this.chatService.canEdit(this.message()));
 	/** Whether the bar stays on view whatever the pointer does. */
 	readonly shown = computed(() => this.pressed() || this.pickerOpen() || this.menuOpen() || this.keyboardFocus());
@@ -112,6 +115,11 @@ export class ChatMessageActionsComponent {
 
 	react(reaction: MeetReaction): void {
 		void this.chatService.toggleReaction(this.message(), reaction);
+		this.dismiss();
+	}
+
+	reply(): void {
+		this.replyRequested.emit();
 		this.dismiss();
 	}
 
@@ -141,6 +149,11 @@ export class ChatMessageActionsComponent {
 
 	cancelLongPress(): void {
 		clearTimeout(this.pressTimer);
+	}
+
+	/** Brings the message to the middle of the list. */
+	scrollIntoView(): void {
+		this.host.nativeElement.scrollIntoView({ block: 'center' });
 	}
 
 	private hasNoRoomAbove(): boolean {

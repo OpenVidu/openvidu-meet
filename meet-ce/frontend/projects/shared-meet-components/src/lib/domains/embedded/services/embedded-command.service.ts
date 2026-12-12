@@ -4,6 +4,7 @@ import {
 	EmbeddedCommandPayloadFor,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
+	MeetChatMessageReplyTo,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantModerationAction,
 	MeetParticipantMuteOptions,
@@ -221,7 +222,9 @@ export class EmbeddedCommandService {
 		});
 	}
 
-	async chatSendMessage(message: { text: string }): Promise<void> {
+	async chatSendMessage(
+		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']
+	): Promise<void> {
 		await this.run(EmbeddedCommandName.CHAT_SEND_MESSAGE, 'chatWrite', async () => {
 			const text = typeof message?.text === 'string' ? message.text.trim() : '';
 
@@ -237,7 +240,22 @@ export class EmbeddedCommandService {
 				return;
 			}
 
-			await this.chatService.sendMessage(text);
+			let replyTo: MeetChatMessageReplyTo | undefined;
+
+			if (message.replyTo !== undefined) {
+				const original = this.shownMessage(message.replyTo?.messageId);
+
+				if (!original || !this.chatService.canReplyTo(original)) {
+					this.log.w(
+						`chatSendMessage() called with a replyTo of '${message.replyTo?.messageId}', which does not name one message of the chat to reply to`
+					);
+					return;
+				}
+
+				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
+			}
+
+			await this.chatService.sendMessage(text, replyTo);
 		});
 	}
 
@@ -258,16 +276,16 @@ export class EmbeddedCommandService {
 			}
 
 			const messageId = options.messageId;
-			const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+			const shown = this.shownMessage(messageId);
 
-			if (typeof messageId !== 'string' || shown.length !== 1 || !this.chatService.canReactTo(shown[0])) {
+			if (!shown || !this.chatService.canReactTo(shown)) {
 				this.log.w(
 					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat to react to`
 				);
 				return;
 			}
 
-			await this.chatService.react(shown[0], reaction, options.remove === true);
+			await this.chatService.react(shown, reaction, options.remove === true);
 		});
 	}
 
@@ -313,24 +331,31 @@ export class EmbeddedCommandService {
 			}
 
 			const messageId = options?.messageId;
-			const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+			const shown = this.shownMessage(messageId);
 
-			if (typeof messageId !== 'string' || shown.length !== 1 || shown[0].system) {
+			if (!shown || shown.system) {
 				this.log.w(
 					`chatDeleteMessage() called with '${messageId}', which does not name one message of the chat`
 				);
 				return;
 			}
 
-			if (this.chatService.isDeleted(shown[0])) return;
+			if (this.chatService.isDeleted(shown)) return;
 
-			if (!this.chatService.canDelete(shown[0])) {
+			if (!this.chatService.canDelete(shown)) {
 				this.log.w(`chatDeleteMessage() called with '${messageId}', a message the participant cannot delete`);
 				return;
 			}
 
-			await this.chatService.delete(shown[0]);
+			await this.chatService.delete(shown);
 		});
+	}
+
+	/** The one message the chat shows with that id, if there is exactly one. */
+	private shownMessage(messageId: unknown) {
+		const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+
+		return typeof messageId === 'string' && shown.length === 1 ? shown[0] : undefined;
 	}
 
 	private async startRecording(roomId: string): Promise<void> {

@@ -222,6 +222,8 @@ const chatMessagePaths = {
 	'participant.type': 'String required',
 	reactionEntries: 'Array',
 	'reactionEntries.reaction': 'String required',
+	'replyTo.messageId': 'String',
+	'replyTo.participantIdentity': 'String',
 	'reactionEntries.participantIdentity': 'String required',
 	'reactionEntries.participantName': 'String'
 };

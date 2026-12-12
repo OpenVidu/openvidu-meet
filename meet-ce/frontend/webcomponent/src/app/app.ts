@@ -380,7 +380,9 @@ export class App {
 		return this.commandService.participantSendReaction(reaction);
 	}
 
-	chatSendMessage(message: { text: string }): Promise<void> {
+	chatSendMessage(
+		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']
+	): Promise<void> {
 		return this.commandService.chatSendMessage(message);
 	}
 

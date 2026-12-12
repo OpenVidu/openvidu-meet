@@ -69,6 +69,7 @@ describe('EmbeddedCommandService', () => {
 		canEdit: (message: { identity?: string; messageId?: string }) => boolean;
 		canDelete: (message: { identity?: string; messageId?: string }) => boolean;
 		canReactTo: (message: { identity?: string; messageId?: string }) => boolean;
+		canReplyTo: (message: { identity?: string; messageId?: string }) => boolean;
 		isDeleted: (message: { messageId?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
 		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
@@ -140,6 +141,7 @@ describe('EmbeddedCommandService', () => {
 			canEdit: ({ identity, messageId }) => identity === 'alice' && !deletedIds.has(messageId!),
 			canDelete: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
 			canReactTo: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
+			canReplyTo: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
 			isDeleted: ({ messageId }) => deletedIds.has(messageId!),
 			canSend: signal(true),
 			chatMessages: signal([
@@ -550,13 +552,13 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: '  hello  ' });
 
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello');
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined);
 			});
 
 			it('sends a text of exactly 500 characters', async () => {
 				await service.chatSendMessage({ text: 'a'.repeat(500) });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500));
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -601,6 +603,63 @@ describe('EmbeddedCommandService', () => {
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('chatSendMessage with replyTo', () => {
+			const replyTo = (messageId: unknown) =>
+				service.chatSendMessage({ text: 'yes, at ten', replyTo: { messageId } } as Parameters<
+					typeof service.chatSendMessage
+				>[0]);
+
+			it('replies to the message the chat shows with that id, with its sender', async () => {
+				await replyTo('m1');
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('yes, at ten', {
+					messageId: 'm1',
+					participantIdentity: 'alice'
+				});
+			});
+
+			it('rejects a message the chat does not show, with a warning', async () => {
+				await replyTo('unknown');
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a message shown twice, with a warning', async () => {
+				chatService.chatMessages.update((messages) => [...messages, { messageId: 'm1', identity: 'bob' }]);
+
+				await replyTo('m1');
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a system message, with a warning', async () => {
+				await replyTo('s1');
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a deleted message, with a warning', async () => {
+				deletedIds.add('m1');
+
+				await replyTo('m1');
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			[undefined, null, 42].forEach((messageId) => {
+				it(`rejects a replyTo whose messageId is ${JSON.stringify(messageId)}, with a warning`, async () => {
+					await replyTo(messageId);
+
+					expect(chatService.sendMessage).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
 			});
 		});
 

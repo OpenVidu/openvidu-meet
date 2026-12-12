@@ -242,7 +242,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Empties a stored message, drops its reactions and edit mark and records MongoDB's time as its `deleteDate` and
+	 * Empties a stored message, drops its reactions, edit mark and reply and records MongoDB's time as its `deleteDate` and
 	 * who deleted it, in one atomic update whose filter an already deleted message does not match.
 	 *
 	 * @returns The message after the deletion, undefined when it does not exist or was already deleted
@@ -263,7 +263,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 							deletedBy: { $literal: deletedBy }
 						}
 					},
-					{ $unset: ['reactionEntries', 'editDate'] }
+					{ $unset: ['reactionEntries', 'editDate', 'replyTo'] }
 				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)

@@ -41,6 +41,7 @@ import {
 	chatMessageUpdatedLocator,
 	chatPanelRow,
 	chatReactToMessageCommand,
+	chatReplyQuote,
 	chatSendMessageCommand,
 	sendChatFromPanel,
 	broadcastStartToCommand,
@@ -690,6 +691,80 @@ for (const integration of INTEGRATIONS) {
 				expect(JSON.parse((await received.textContent()) ?? '{}').participant.participantIdentity).toBe(
 					hostIdentity
 				);
+
+				await reader.context.close();
+			});
+
+			test('should send the text as a reply to the message of the chat, quoting it for the others, and tell the host', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const writer = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Writer' });
+				const writerIdentity = await joinedParticipantIdentity(writer.page);
+				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await chatSendMessageCommand(page, 'yes, at ten', messageId);
+
+				const quote = chatReplyQuote(writer.page, 'webcomponent', 'yes, at ten');
+				await expect(quote).toContainText('Writer', { timeout: 15_000 });
+				await expect(quote).toContainText('ready?');
+				const received = chatMessageReceivedLocator(page, 'yes, at ten');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').replyTo).toEqual({
+					messageId,
+					participantIdentity: writerIdentity
+				});
+
+				await writer.context.close();
+			});
+
+			test('should reject a reply to a message the chat does not show, with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+
+				await chatSendMessageCommand(page, 'lost reply', 'not-a-message');
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
+				await expectControlMessage(reader.page, page);
+
+				await expect(chatMessageReceivedLocator(page, 'lost reply')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(reader.page, 'lost reply')).toHaveCount(0);
+
+				await reader.context.close();
+			});
+
+			test('should reject a reply to a system message, with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+				const noticeId = await chatMessageId(page, 'The session ends in 5 minutes');
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await chatSendMessageCommand(page, 'reply to a notice', noticeId);
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
+				await expectControlMessage(reader.page, page);
+
+				await expect(chatMessageReceivedLocator(page, 'reply to a notice')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(reader.page, 'reply to a notice')).toHaveCount(0);
 
 				await reader.context.close();
 			});

@@ -81,6 +81,7 @@ export const INTERNAL_CONFIG = {
 
 	// Chat saving: the saving connection that stores the chat of a meeting
 	CHAT_MESSAGE_MAX_LENGTH: 500, // Longest chat message the server stores, in UTF-16 code units, which is what the chat input's maxlength counts
+	CHAT_REPLY_ID_MAX_LENGTH: 256, // Longest message id or participant identity a stored reply names
 	CHAT_SAVE_RECHECK_INTERVAL: (process.env.CHAT_SAVE_RECHECK_INTERVAL || '5m') as StringValue, // The longest a saving connection goes unchecked, which ends one whose notice between replicas was lost; each is checked a little earlier, at the ping cycle that follows
 	CHAT_SAVE_BURST: 20, // Messages one participant's client may ask a replica to save at once, per meeting
 	CHAT_SAVE_RATE_PER_SECOND: 5, // Messages per second a replica saves of one participant once the burst is spent

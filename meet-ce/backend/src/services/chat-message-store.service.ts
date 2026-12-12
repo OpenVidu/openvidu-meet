@@ -1,4 +1,4 @@
-import type { MeetChatMessage, MeetChatSaveRequest } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetChatMessageReplyTo, MeetChatSaveRequest } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { ChatMessageToSave } from '../repositories/chat-message.repository.js';
@@ -13,6 +13,15 @@ export interface ChatMeeting {
 	roomId: string;
 	meetingId: string;
 	meetingStartDate: number;
+}
+
+/** The reply a client sent, as it is kept: both ids non-empty strings of a sane length; anything else is no reply. */
+function validReplyTo(replyTo: unknown): MeetChatMessageReplyTo | undefined {
+	const { messageId, participantIdentity } = (replyTo ?? {}) as Record<string, unknown>;
+	const isValidId = (id: unknown): id is string =>
+		typeof id === 'string' && id.length > 0 && id.length <= INTERNAL_CONFIG.CHAT_REPLY_ID_MAX_LENGTH;
+
+	return isValidId(messageId) && isValidId(participantIdentity) ? { messageId, participantIdentity } : undefined;
 }
 
 interface QueuedMessage {
@@ -40,7 +49,7 @@ export class ChatMessageStoreService {
 	 * Messages that arrive while a write is in flight are written together.
 	 * A message without a valid message id, or whose write fails, is left unconfirmed, for its sender to send
 	 * again. One whose text is refused is confirmed without being stored, so it does not hold the sender's next
-	 * ones back.
+	 * ones back. A malformed `replyTo` is dropped and the message stored without it.
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The sender, as the server authenticated them
@@ -49,7 +58,7 @@ export class ChatMessageStoreService {
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
 		participant: MeetChatMessage['participant'],
-		{ messageId, text }: MeetChatSaveRequest
+		{ messageId, text, replyTo }: MeetChatSaveRequest
 	): Promise<boolean> {
 		if (!UUID_PATTERN.test(messageId)) {
 			this.logger.debug(
@@ -60,9 +69,20 @@ export class ChatMessageStoreService {
 
 		if (!text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) return true;
 
+		const reply = validReplyTo(replyTo);
+
 		return new Promise<boolean>((resolve) => {
 			this.queue.push({
-				message: { roomId, meetingId, meetingStartDate, messageId, channel: 'all', text, participant },
+				message: {
+					roomId,
+					meetingId,
+					meetingStartDate,
+					messageId,
+					channel: 'all',
+					text,
+					participant,
+					...(reply && { replyTo: reply })
+				},
 				confirm: resolve
 			});
 			void this.flush();

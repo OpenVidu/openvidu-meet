@@ -66,6 +66,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'refresh',
 	'remove',
 	'remove_moderator',
+	'reply',
 	'schedule',
 	'screen_rotation',
 	'screen_share',

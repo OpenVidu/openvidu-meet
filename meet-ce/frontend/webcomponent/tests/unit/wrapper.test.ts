@@ -81,7 +81,7 @@ interface TestableElement extends FakeNgElementBase {
 	participantLowerHand(participantIdentity?: string): void;
 	participantLowerAllHands(): void;
 	participantSendReaction(reaction: string): void;
-	chatSendMessage(message: { text: string }): void;
+	chatSendMessage(message: { text: string; replyTo?: { messageId: string } }): void;
 	chatReactToMessage(options: { messageId: string; reaction: string; remove?: boolean }): void;
 	chatEditMessage(options: { messageId: string; text: string }): void;
 	chatDeleteMessage(options: { messageId: string }): void;
@@ -329,6 +329,11 @@ describe('openvidu-meet custom element', () => {
 			['participantLowerAllHands', (el) => el.participantLowerAllHands(), []],
 			['participantSendReaction', (el) => el.participantSendReaction('thumbs_up'), ['thumbs_up']],
 			['chatSendMessage', (el) => el.chatSendMessage({ text: 'hello' }), [{ text: 'hello' }]],
+			[
+				'chatSendMessage',
+				(el) => el.chatSendMessage({ text: 'yes', replyTo: { messageId: 'm1' } }),
+				[{ text: 'yes', replyTo: { messageId: 'm1' } }]
+			],
 			[
 				'chatReactToMessage',
 				(el) => el.chatReactToMessage({ messageId: 'm1', reaction: 'thumbs_up', remove: true }),

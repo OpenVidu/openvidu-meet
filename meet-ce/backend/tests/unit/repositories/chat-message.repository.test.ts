@@ -324,6 +324,36 @@ describe('ChatMessageRepository reactions', () => {
 		});
 	});
 
+	describe('markDeleted', () => {
+		const deletedBy = { participantIdentity: 'carol', participantName: 'Carol', type: MeetParticipantType.USER };
+
+		it('empties the message and unsets its reactions, edit mark and reply, only when it is not deleted yet', async () => {
+			updated({ ...stored, text: '', deleteDate: 9500, deletedBy });
+
+			const message = await repository.markDeleted(key, deletedBy);
+
+			const [filter, update] = findOneAndUpdate.mock.calls[0];
+			expect(filter).toEqual({
+				roomId: 'room-1',
+				'participant.participantIdentity': 'alice',
+				messageId: 'id-0',
+				deleteDate: { $exists: false }
+			});
+			expect(update).toEqual([
+				{ $set: { text: '', deleteDate: { $toLong: '$$NOW' }, deletedBy: { $literal: deletedBy } } },
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo'] }
+			]);
+			expect(message).not.toHaveProperty('replyTo');
+		});
+	});
+
+	it('serves the reply of a stored message that has one', async () => {
+		const replyTo = { messageId: 'id-9', participantIdentity: 'bob' };
+		updated({ ...stored, replyTo });
+
+		await expect(repository.updateText(key, 'one')).resolves.toHaveProperty('replyTo', replyTo);
+	});
+
 	it('keeps the edit date of a stored message when it is mapped, and has none for one never edited', async () => {
 		updated({ ...stored, editDate: 9500 });
 		await expect(repository.updateText(key, 'one')).resolves.toHaveProperty('editDate', 9500);
