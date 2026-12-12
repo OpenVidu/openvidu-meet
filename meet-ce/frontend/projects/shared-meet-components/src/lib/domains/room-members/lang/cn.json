@@ -212,6 +212,10 @@
           "LABEL": "发送消息",
           "DESCRIPTION": "允许发送聊天消息。需要“阅读”"
         },
+        "chatAdmin": {
+          "LABEL": "删除他人消息",
+          "DESCRIPTION": "允许删除其他参与者的聊天消息。需要“阅读”和“发送消息”"
+        },
         "accessBypassLock": {
           "LABEL": "加入锁定的房间",
           "DESCRIPTION": "允许无需等待准入，直接加入锁定的房间"

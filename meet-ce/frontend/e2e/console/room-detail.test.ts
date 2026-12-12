@@ -112,6 +112,33 @@ test.describe('Console Room detail E2E Tests', () => {
 		await expect(permissionSwitch('broadcastEdit')).toBeEnabled();
 	});
 
+	test('the member form groups the chat permissions, with chatAdmin off for a speaker and on for a moderator', async ({
+		page
+	}) => {
+		const permissionSwitch = (key: string) => page.locator(`#member-permission-${key} button`);
+
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/members/new`, { waitUntil: 'domcontentloaded' });
+		await page.locator('.permissions-panel mat-expansion-panel-header').click();
+		await expect(permissionSwitch('chatRead')).toBeVisible({ timeout: 20_000 });
+
+		const chatRows = page.locator('.permission-group', { hasText: 'Chat' }).locator('.permission-row');
+		await expect(chatRows).toHaveCount(3);
+		await expect(chatRows.nth(2)).toHaveAttribute('id', 'member-permission-chatAdmin');
+		await expect(permissionSwitch('chatAdmin')).toHaveAttribute('aria-checked', 'false');
+
+		await page.locator('mat-select[formcontrolname="role"]').click();
+		await page.getByRole('option', { name: /moderator/i }).click();
+		await expect(permissionSwitch('chatAdmin')).toHaveAttribute('aria-checked', 'true');
+
+		await permissionSwitch('chatWrite').click();
+		await expect(permissionSwitch('chatAdmin')).toBeDisabled();
+		await expect(permissionSwitch('chatAdmin')).toHaveAttribute('aria-checked', 'true');
+
+		await permissionSwitch('chatWrite').click();
+		await permissionSwitch('chatRead').click();
+		await expect(permissionSwitch('chatAdmin')).toBeDisabled();
+	});
+
 	test('shows the notice of copying a member link in the selected language', async ({ page }) => {
 		const member = await createRoomMember(room.roomId, {
 			name: 'Invitada',

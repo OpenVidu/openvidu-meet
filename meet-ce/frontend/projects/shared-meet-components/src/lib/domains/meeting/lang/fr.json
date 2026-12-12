@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ modifie votre dernier message",
 			"EDITED": "modifié",
 			"EDITED_AT": "Modifié à {time}",
+			"DELETE": "Supprimer",
+			"DELETE_TITLE": "Supprimer ce message ?",
+			"DELETE_BODY": "Cette action est irréversible.",
+			"DELETE_CANCEL": "Annuler",
+			"DELETED": "Ce message a été supprimé",
+			"DELETED_BY_MODERATOR": "Un modérateur a supprimé ce message",
 			"REACTED_YOU": "vous",
 			"REACTION_COUNT": "{reaction} : {count}"
 		},

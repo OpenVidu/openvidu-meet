@@ -212,6 +212,10 @@
           "LABEL": "Schrijven",
           "DESCRIPTION": "Chatberichten versturen toestaan. Vereist \"Lezen\""
         },
+        "chatAdmin": {
+          "LABEL": "Berichten van anderen verwijderen",
+          "DESCRIPTION": "Chatberichten van andere deelnemers verwijderen toestaan. Vereist \"Lezen\" en \"Schrijven\""
+        },
         "accessBypassLock": {
           "LABEL": "Deelnemen aan een vergrendelde kamer",
           "DESCRIPTION": "Deelnemen aan een vergrendelde kamer toestaan zonder op toelating te wachten"

@@ -583,6 +583,7 @@ describe('RoomWizardStateService.initializeWizard (the room it proposes)', () =>
 					...everyPermission(true),
 					recordingControl: false,
 					recordingDelete: false,
+					chatAdmin: false,
 					broadcastControl: false,
 					broadcastEdit: false,
 					roomShareAccessLinks: false,

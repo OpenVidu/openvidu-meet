@@ -260,9 +260,9 @@ export class EmbeddedCommandService {
 			const messageId = options.messageId;
 			const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
 
-			if (typeof messageId !== 'string' || shown.length !== 1 || shown[0].system) {
+			if (typeof messageId !== 'string' || shown.length !== 1 || !this.chatService.canReactTo(shown[0])) {
 				this.log.w(
-					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat`
+					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat to react to`
 				);
 				return;
 			}
@@ -300,6 +300,36 @@ export class EmbeddedCommandService {
 			}
 
 			await this.chatService.edit(own, text);
+		});
+	}
+
+	async chatDeleteMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
+	): Promise<void> {
+		await this.run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, 'chatWrite', async () => {
+			if (!this.chatService.canSend()) {
+				this.log.w('chatDeleteMessage() called but the chat is disabled or the participant cannot read it');
+				return;
+			}
+
+			const messageId = options?.messageId;
+			const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+
+			if (typeof messageId !== 'string' || shown.length !== 1 || shown[0].system) {
+				this.log.w(
+					`chatDeleteMessage() called with '${messageId}', which does not name one message of the chat`
+				);
+				return;
+			}
+
+			if (this.chatService.isDeleted(shown[0])) return;
+
+			if (!this.chatService.canDelete(shown[0])) {
+				this.log.w(`chatDeleteMessage() called with '${messageId}', a message the participant cannot delete`);
+				return;
+			}
+
+			await this.chatService.delete(shown[0]);
 		});
 	}
 

@@ -118,6 +118,24 @@ describe('RoomMemberTokenMetadataSchema — round-trip of the correlation fields
 	});
 });
 
+describe('RoomMemberTokenMetadataSchema — token issued before chatAdmin existed', () => {
+	it('reads the permission it lacks as denied, whatever the other chat permissions grant, and keeps the ones present', () => {
+		const { chatAdmin, ...permissions } = allPermissions;
+		void chatAdmin;
+
+		const result = RoomMemberTokenMetadataSchema.parse({
+			iat: 1,
+			roomId: 'room-abc',
+			permissions,
+			badge: MeetRoomMemberUIBadge.MODERATOR
+		});
+
+		expect(result.permissions.chatAdmin).toBe(false);
+		expect(result.permissions.chatRead).toBe(true);
+		expect(result.permissions.chatWrite).toBe(true);
+	});
+});
+
 describe('RoomMemberTokenOptionsSchema basics', () => {
 	it('does not join the meeting unless asked to', () => {
 		expect(RoomMemberTokenOptionsSchema.parse({})).toEqual({ joinMeeting: false });

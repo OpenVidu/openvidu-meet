@@ -76,7 +76,8 @@ describe('MeetWebhookOptionsSchema', () => {
 			'broadcastEnded',
 			'chatMessageReceived',
 			'chatMessageReactionsChanged',
-			'chatMessageUpdated'
+			'chatMessageUpdated',
+			'chatMessageDeleted'
 		];
 
 		expect(MeetWebhookOptionsSchema.parse(webhook({ events })).events).toEqual(events);

@@ -181,6 +181,7 @@ describe('ChatMessageRepository reactions', () => {
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
+			deleteDate: { $exists: false },
 			reactionEntries: { $not: reacted }
 		});
 		expect(update).toEqual({ $push: { reactionEntries: entry } });
@@ -205,6 +206,7 @@ describe('ChatMessageRepository reactions', () => {
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
+			deleteDate: { $exists: false },
 			reactionEntries: { $elemMatch: entry }
 		});
 		expect(update).toEqual({ $pull: { reactionEntries: entry } });
@@ -289,6 +291,7 @@ describe('ChatMessageRepository reactions', () => {
 				roomId: 'room-1',
 				'participant.participantIdentity': 'alice',
 				messageId: 'id-0',
+				deleteDate: { $exists: false },
 				text: { $ne: '$5 more' }
 			});
 			expect(update).toEqual([{ $set: { text: { $literal: '$5 more' }, editDate: { $toLong: '$$NOW' } } }]);

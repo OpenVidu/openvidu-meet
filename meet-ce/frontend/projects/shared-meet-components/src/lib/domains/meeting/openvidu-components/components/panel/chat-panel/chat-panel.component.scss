@@ -271,6 +271,26 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	overflow-wrap: anywhere;
 }
 
+.deleted-message {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 12px;
+	border: 1px dashed $divider-color;
+	border-radius: var(--ov-surface-radius);
+	color: var(--ov-text-secondary-color);
+	font-size: 14px;
+	font-style: italic;
+	line-height: 20px;
+
+	mat-icon {
+		flex-shrink: 0;
+		width: 16px;
+		height: 16px;
+		font-size: 16px;
+	}
+}
+
 .edited-mark {
 	text-decoration: underline dotted;
 	cursor: default;

@@ -92,6 +92,7 @@
 						[tabStop]="data === tabStop()"
 						(focused)="focusedMessage.set(data)"
 						(editRequested)="startEdit(data)"
+						(deleteRequested)="confirmDelete(data)"
 					>
 						<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
 							@if (!data.isLocal) {
@@ -132,30 +133,39 @@
 										}
 									</p>
 								</div>
-								<div class="chat-message" [class.editing]="data === editing()">
-									<p [innerHTML]="textOf(data) | linkify"></p>
-								</div>
-								@let reactions = reactionsOf(data);
-								@if (reactions.length > 0) {
-									<div class="reactions">
-										@for (entry of reactions; track entry.reaction) {
-											<button
-												type="button"
-												class="reaction-chip"
-												[class.mine]="hasReacted(data, entry.reaction)"
-												[class.read-only]="!canWrite()"
-												[attr.tabindex]="data === tabStop() ? null : -1"
-												[attr.data-reaction]="entry.reaction"
-												[attr.aria-pressed]="hasReacted(data, entry.reaction)"
-												[attr.aria-label]="reactionLabel(entry)"
-												[matTooltip]="reactionNames(entry)"
-												(click)="toggleReaction(data, entry.reaction)"
-											>
-												<span class="reaction-emoji">{{ reactionEmoji[entry.reaction] }}</span>
-												<span>{{ entry.participants.length }}</span>
-											</button>
-										}
+								@if (deletionTextKeyOf(data); as deletedTextKey) {
+									<div class="deleted-message">
+										<mat-icon class="material-symbols-outlined">block</mat-icon>
+										<span>{{ deletedTextKey | translate }}</span>
 									</div>
+								} @else {
+									<div class="chat-message" [class.editing]="data === editing()">
+										<p [innerHTML]="textOf(data) | linkify"></p>
+									</div>
+									@let reactions = reactionsOf(data);
+									@if (reactions.length > 0) {
+										<div class="reactions">
+											@for (entry of reactions; track entry.reaction) {
+												<button
+													type="button"
+													class="reaction-chip"
+													[class.mine]="hasReacted(data, entry.reaction)"
+													[class.read-only]="!canWrite()"
+													[attr.tabindex]="data === tabStop() ? null : -1"
+													[attr.data-reaction]="entry.reaction"
+													[attr.aria-pressed]="hasReacted(data, entry.reaction)"
+													[attr.aria-label]="reactionLabel(entry)"
+													[matTooltip]="reactionNames(entry)"
+													(click)="toggleReaction(data, entry.reaction)"
+												>
+													<span class="reaction-emoji">{{
+														reactionEmoji[entry.reaction]
+													}}</span>
+													<span>{{ entry.participants.length }}</span>
+												</button>
+											}
+										</div>
+									}
 								}
 							</div>
 						</div>

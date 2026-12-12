@@ -212,6 +212,10 @@
           "LABEL": "Écrire",
           "DESCRIPTION": "Autoriser à envoyer des messages dans le chat. Nécessite « Lire »"
         },
+        "chatAdmin": {
+          "LABEL": "Supprimer les messages des autres",
+          "DESCRIPTION": "Autoriser à supprimer les messages du chat des autres participants. Nécessite « Lire » et « Écrire »"
+        },
         "accessBypassLock": {
           "LABEL": "Rejoindre une salle verrouillée",
           "DESCRIPTION": "Autoriser à rejoindre une salle verrouillée sans attendre d'être admis"

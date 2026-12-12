@@ -24,6 +24,7 @@ const roomMigrationV9ToV10Name = generateSchemaMigrationName(meetRoomCollectionN
 const roomMigrationV10ToV11Name = generateSchemaMigrationName(meetRoomCollectionName, 10, 11);
 const roomMigrationV11ToV12Name = generateSchemaMigrationName(meetRoomCollectionName, 11, 12);
 const roomMigrationV12ToV13Name = generateSchemaMigrationName(meetRoomCollectionName, 12, 13);
+const roomMigrationV13ToV14Name = generateSchemaMigrationName(meetRoomCollectionName, 13, 14);
 
 const roomMigrationV1ToV2Transform: SchemaTransform<MeetRoomDocument> = (room) => {
 	room.config.captions = { enabled: true };
@@ -211,6 +212,14 @@ const roomMigrationV11ToV12Transform: SchemaTransform<MeetRoomDocument> = (room)
 // starts: a room that is active during the upgrade records none and ends by its status.
 const roomMigrationV12ToV13Transform: SchemaTransform<MeetRoomDocument> = (room) => room;
 
+// v14 adds the `chatAdmin` permission, completed by the same normalization as the previous steps and then
+// granted to the moderator role, as a room created from this version on has it.
+const roomMigrationV13ToV14Transform: SchemaTransform<MeetRoomDocument> = (room) => {
+	normalizeRolePermissionsTransform(room);
+	room.roles.moderator.permissions.chatAdmin = true;
+	return room;
+};
+
 /**
  * Schema migrations for MeetRoom.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -227,5 +236,6 @@ export const roomMigrations: SchemaMigrationMap<MeetRoomDocument> = new Map([
 	[roomMigrationV9ToV10Name, roomMigrationV9ToV10Transform],
 	[roomMigrationV10ToV11Name, roomMigrationV10ToV11Transform],
 	[roomMigrationV11ToV12Name, roomMigrationV11ToV12Transform],
-	[roomMigrationV12ToV13Name, roomMigrationV12ToV13Transform]
+	[roomMigrationV12ToV13Name, roomMigrationV12ToV13Transform],
+	[roomMigrationV13ToV14Name, roomMigrationV13ToV14Transform]
 ]);

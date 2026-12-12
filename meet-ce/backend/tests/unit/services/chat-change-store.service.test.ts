@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
+import { MeetRoomMemberHelper } from '../../../src/helpers/room-member.helper.js';
 import { ChatChangeStoreService } from '../../../src/services/chat-change-store.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -20,17 +21,33 @@ const message = {
 const alice = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
 const edit = { messageId: 'id-1', text: 'see you at 6' };
 const edited = { ...message, text: 'see you at 6', editDate: 9500 } as MeetChatMessage;
+const deletion = { messageId: 'id-1', sender: 'alice' };
+const deleted = { ...message, text: '', deleteDate: 9800, deletedBy: alice } as MeetChatMessage;
+
+/** A participant as LiveKit lists them, with the permissions their metadata carries. */
+const livekitParticipant = (permissions: object) => ({
+	identity: 'bob',
+	metadata: JSON.stringify({
+		iat: 1,
+		roomId: 'room-1',
+		badge: 'moderator',
+		permissions: { ...MeetRoomMemberHelper.allPermissions(), ...permissions }
+	})
+});
 
 describe('ChatChangeStoreService', () => {
 	let chatMessageRepository: {
 		updateReaction: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
 		updateText: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
+		markDeleted: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
 		messageExists: jest.Mock<(key: unknown) => Promise<boolean>>;
 	};
 	let webhookDispatcher: {
 		sendChatMessageReactionsChangedWebhook: jest.Mock<(message: MeetChatMessage) => void>;
 		sendChatMessageUpdatedWebhook: jest.Mock<(message: MeetChatMessage) => void>;
+		sendChatMessageDeletedWebhook: jest.Mock<(message: MeetChatMessage) => void>;
 	};
+	let livekitService: { findParticipant: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
 	let service: ChatChangeStoreService;
 
 	beforeEach(() => {
@@ -38,16 +55,20 @@ describe('ChatChangeStoreService', () => {
 		chatMessageRepository = {
 			updateReaction: jest.fn(async () => message),
 			updateText: jest.fn(async () => edited),
+			markDeleted: jest.fn(async () => deleted),
 			messageExists: jest.fn(async () => true)
 		};
 		webhookDispatcher = {
 			sendChatMessageReactionsChangedWebhook: jest.fn(),
-			sendChatMessageUpdatedWebhook: jest.fn()
+			sendChatMessageUpdatedWebhook: jest.fn(),
+			sendChatMessageDeletedWebhook: jest.fn()
 		};
+		livekitService = { findParticipant: jest.fn(async () => livekitParticipant({ chatAdmin: true })) };
 		service = new ChatChangeStoreService(
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
-			webhookDispatcher as never
+			webhookDispatcher as never,
+			livekitService as never
 		);
 	});
 
@@ -196,6 +217,108 @@ describe('ChatChangeStoreService', () => {
 
 			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("'alice'"), expect.any(Error));
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('delete', () => {
+		it('deletes the message of the authenticated participant as them, confirms it and sends the webhook with the message stored', async () => {
+			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('confirmed');
+
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, alice);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledTimes(1);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledWith(deleted);
+			expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
+			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
+			expect(livekitService.findParticipant).not.toHaveBeenCalled();
+		});
+
+		it("deletes another participant's message when LiveKit lists the participant holding chatAdmin, recording who deleted it", async () => {
+			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('confirmed');
+
+			expect(livekitService.findParticipant).toHaveBeenCalledWith('room-1', 'bob');
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, bob);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps no name for a deleting participant who has none', async () => {
+			await service.delete(meeting, { ...bob, participantName: undefined }, deletion);
+
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, {
+				participantIdentity: 'bob',
+				type: MeetParticipantType.USER
+			});
+		});
+
+		it.each([
+			['without chatAdmin', livekitParticipant({ chatAdmin: false })],
+			['with chatAdmin but without chatWrite', livekitParticipant({ chatAdmin: true, chatWrite: false })],
+			['with chatAdmin but without chatRead', livekitParticipant({ chatAdmin: true, chatRead: false })],
+			["whose metadata is not Meet's", { identity: 'bob', metadata: '' }],
+			['who is no longer in the meeting', undefined]
+		])("confirms another participant's deletion of a participant %s without storing it", async (_, listed) => {
+			livekitService.findParticipant.mockResolvedValue(listed);
+
+			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('confirmed');
+
+			expect(chatMessageRepository.markDeleted).not.toHaveBeenCalled();
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+		});
+
+		it('reads the permission as LiveKit holds it now: a revoked chatAdmin deletes nothing', async () => {
+			await service.delete(meeting, bob, deletion);
+			livekitService.findParticipant.mockResolvedValue(livekitParticipant({ chatAdmin: false }));
+			await service.delete(meeting, bob, { ...deletion, messageId: 'id-2' });
+
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves the deletion unconfirmed, and logs it, when LiveKit does not answer', async () => {
+			livekitService.findParticipant.mockRejectedValue(new Error('LiveKit down'));
+
+			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('failed');
+
+			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("'bob'"), expect.any(Error));
+			expect(chatMessageRepository.markDeleted).not.toHaveBeenCalled();
+		});
+
+		it('confirms a deletion sent again, or of a message already deleted, without a second webhook', async () => {
+			chatMessageRepository.markDeleted.mockResolvedValue(undefined);
+
+			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('confirmed');
+
+			expect(chatMessageRepository.messageExists).toHaveBeenCalledWith(key);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+		});
+
+		it('answers missing for a message that is not stored, and sends no webhook', async () => {
+			chatMessageRepository.markDeleted.mockResolvedValue(undefined);
+			chatMessageRepository.messageExists.mockResolvedValue(false);
+
+			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('missing');
+
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a message id that is not a string', { messageId: 1 }],
+			['a sender that is not a string', { sender: null }]
+		])('confirms a deletion with %s without storing it', async (_, invalid) => {
+			await expect(service.delete(meeting, alice, { ...deletion, ...invalid })).resolves.toBe('confirmed');
+
+			expect(chatMessageRepository.markDeleted).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['write', () => chatMessageRepository.markDeleted.mockRejectedValue(new Error('MongoDB down'))],
+			['read', () => chatMessageRepository.messageExists.mockRejectedValue(new Error('MongoDB down'))]
+		])('leaves the deletion unconfirmed, and logs it, when the %s fails', async (kind, arrange) => {
+			chatMessageRepository.markDeleted.mockResolvedValue(undefined);
+			arrange();
+
+			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('failed');
+
+			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("'alice'"), expect.any(Error));
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
 		});
 	});
 });

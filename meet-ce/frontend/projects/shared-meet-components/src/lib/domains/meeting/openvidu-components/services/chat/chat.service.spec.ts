@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+	MeetChatDeleteChange,
 	MeetChatEditChange,
 	MeetChatHistory,
 	MeetChatHistoryMessage,
@@ -10,7 +11,8 @@ import {
 	MeetChatChangeMissing,
 	MeetChatSaveConfirmation,
 	MeetParticipantType,
-	MeetReaction
+	MeetReaction,
+	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
@@ -30,7 +32,13 @@ import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
 import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
-import { ChatMessageEdited, ChatReactionsChanged, ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
+import {
+	ChatMessageDeleted,
+	ChatMessageEdited,
+	ChatReactionsChanged,
+	ChatService,
+	MAX_FORWARDED_CHAT_MESSAGES
+} from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
 const roomMetadata = (persist: boolean, history?: MeetChatHistory, { e2ee = false }: { e2ee?: boolean } = {}) =>
@@ -139,7 +147,10 @@ describe('ChatService', () => {
 	const sessionActive = signal(true);
 	const meetingConnected = signal(true);
 	const roomMemberToken = signal<string | undefined>('token-1');
+	const permissions = signal<Partial<MeetRoomMemberPermissions>>({});
 	let saveSocket: FakeSaveSocket;
+	/** How many messages arrived live, not loaded and not quiet. */
+	let arrivedLive: number;
 	let refreshToken: jasmine.Spy;
 	let updateTokenInMeeting: jasmine.Spy;
 
@@ -181,6 +192,7 @@ describe('ChatService', () => {
 		sessionActive.set(true);
 		meetingConnected.set(true);
 		roomMemberToken.set('token-1');
+		permissions.set({});
 		saveSocket = new FakeSaveSocket();
 		refreshToken = jasmine.createSpy('refreshToken').and.callFake(async () => {
 			roomMemberToken.set('token-2');
@@ -249,7 +261,7 @@ describe('ChatService', () => {
 				{ provide: ChatSaveWebSocketService, useValue: saveSocket },
 				{
 					provide: RoomMemberContextService,
-					useValue: { roomMemberToken, refreshToken, updateTokenInMeeting }
+					useValue: { roomMemberToken, permissions, refreshToken, updateTokenInMeeting }
 				},
 				{
 					provide: BrowserStorageService,
@@ -266,6 +278,8 @@ describe('ChatService', () => {
 	function start(roomMetadataOfTheMeeting: string) {
 		metadata = roomMetadataOfTheMeeting;
 		service = TestBed.inject(ChatService);
+		arrivedLive = 0;
+		service.newMessage$.subscribe(() => arrivedLive++);
 		TestBed.tick();
 	}
 
@@ -294,7 +308,6 @@ describe('ChatService', () => {
 			service.clear();
 
 			expect(service.chatMessages()).toEqual([]);
-			expect(service.newMessageCount()).toBe(0);
 			expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
 		});
 
@@ -420,7 +433,7 @@ describe('ChatService', () => {
 				joinWithOtherKey('eve');
 
 				expect(notices().length).toBe(1);
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 			});
 
@@ -476,14 +489,14 @@ describe('ChatService', () => {
 			TestBed.tick();
 
 			expect(texts()).toEqual(['early', 'forwarded early']);
-			expect(service.newMessageCount()).toBe(0);
+			expect(arrivedLive).toBe(0);
 			expect(notificationService.showNotification).not.toHaveBeenCalled();
 		});
 
 		it('counts a message that arrives live as new', () => {
 			service.addRemoteMessage('hello', alice);
 
-			expect(service.newMessageCount()).toBe(1);
+			expect(arrivedLive).toBe(1);
 		});
 
 		it('loads nothing when chatRead is revoked and granted again', async () => {
@@ -567,7 +580,7 @@ describe('ChatService', () => {
 				service.addRemoteMessage('pending', alice, { 'meet.messageId': 'p1', 'meet.forwarded': 'true' });
 
 				expect(texts()).toEqual(['pending']);
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 
 				store(saved('pending', alice, 'p1'));
@@ -593,7 +606,7 @@ describe('ChatService', () => {
 				await settle();
 
 				expect(texts()).toEqual(['forwarded', 'live']);
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 			});
 		});
@@ -606,7 +619,7 @@ describe('ChatService', () => {
 				await settle();
 
 				expect(texts()).toEqual(Array.from({ length: 20 }, (_, i) => `message-${i + 11}`));
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 				expect(getRequest).toHaveBeenCalledOnceWith(
 					'internal-api/v1/meetings/room1/chat/messages?maxItems=20',
@@ -762,7 +775,7 @@ describe('ChatService', () => {
 					await grantReading();
 
 					expect(texts()).toEqual(['before-1', 'before-2', ...meanwhile]);
-					expect(service.newMessageCount()).toBe(0);
+					expect(arrivedLive).toBe(0);
 					expect(notificationService.showNotification).not.toHaveBeenCalled();
 				});
 
@@ -775,7 +788,7 @@ describe('ChatService', () => {
 					await settle();
 
 					expect(texts()).toEqual(['before-1', 'before-2', 'meanwhile', 'newer']);
-					expect(service.newMessageCount()).toBe(0);
+					expect(arrivedLive).toBe(0);
 				});
 
 				it('keeps its place when the connection comes back while the participant cannot read', async () => {
@@ -863,7 +876,7 @@ describe('ChatService', () => {
 				await service.connectionRestored();
 
 				expect(texts()).toEqual(['before-1', 'before-2', ...missed, 'after']);
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 			});
 
 			it('does not stop at an own message that was unconfirmed when the connection was lost and stored after the missed ones', async () => {
@@ -901,13 +914,13 @@ describe('ChatService', () => {
 
 				service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': 'm1' });
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
-				expect(service.newMessageCount()).toBe(0);
+				expect(arrivedLive).toBe(0);
 
 				await service.connectionRestored();
 				service.addRemoteMessage('later', alice, { 'meet.messageId': 'm2' });
 
 				expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
-				expect(service.newMessageCount()).toBe(1);
+				expect(arrivedLive).toBe(1);
 			});
 
 			it('keeps the live messages when the history cannot be loaded, and raises notices again', async () => {
@@ -1591,7 +1604,7 @@ describe('ChatService', () => {
 
 			expect(getRequest).not.toHaveBeenCalled();
 			expect(texts()).toEqual(['missed you']);
-			expect(service.newMessageCount()).toBe(1);
+			expect(arrivedLive).toBe(1);
 			expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
 		});
 	});
@@ -1702,7 +1715,7 @@ describe('ChatService', () => {
 					system: true
 				}
 			]);
-			expect(service.newMessageCount()).toBe(1);
+			expect(arrivedLive).toBe(1);
 		});
 
 		it('shows it once however many times it arrives', () => {
@@ -1710,7 +1723,7 @@ describe('ChatService', () => {
 			service.addSystemMessage(systemMessage('hello', 's1'));
 
 			expect(texts()).toEqual(['hello']);
-			expect(service.newMessageCount()).toBe(1);
+			expect(arrivedLive).toBe(1);
 			expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
 		});
 
@@ -1739,7 +1752,7 @@ describe('ChatService', () => {
 				['after', undefined, 'Alice']
 			]);
 			expect(service.chatMessages()[1].isLocal).toBeFalse();
-			expect(service.newMessageCount()).toBe(0);
+			expect(arrivedLive).toBe(0);
 			expect(notificationService.showNotification).not.toHaveBeenCalled();
 		});
 
@@ -1794,7 +1807,7 @@ describe('ChatService', () => {
 			TestBed.tick();
 
 			expect(texts()).toEqual(['early']);
-			expect(service.newMessageCount()).toBe(0);
+			expect(arrivedLive).toBe(0);
 			expect(notificationService.showNotification).not.toHaveBeenCalled();
 		});
 
@@ -1804,7 +1817,7 @@ describe('ChatService', () => {
 			service.addSystemMessage(systemMessage('meanwhile', 's1'));
 
 			expect(texts()).toEqual(['meanwhile']);
-			expect(service.newMessageCount()).toBe(0);
+			expect(arrivedLive).toBe(0);
 			expect(notificationService.showNotification).not.toHaveBeenCalled();
 		});
 	});
@@ -2095,13 +2108,13 @@ describe('ChatService', () => {
 			});
 
 			it('raises no notice, sound or unread count', () => {
-				const unread = service.newMessageCount();
+				const unread = arrivedLive;
 				notificationService.showNotification.calls.reset();
 
 				service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
 
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
-				expect(service.newMessageCount()).toBe(unread);
+				expect(arrivedLive).toBe(unread);
 			});
 
 			it('drops a change received before the chat is shown, as no history is coming', () => {
@@ -2642,14 +2655,14 @@ describe('ChatService', () => {
 
 			it('keeps the place and the identity of the message, and raises no notice, sound or unread count', async () => {
 				const before = service.chatMessages();
-				const unread = service.newMessageCount();
+				const unread = arrivedLive;
 				notificationService.showNotification.calls.reset();
 
 				await service.edit(own(), 'see you at 6');
 
 				expect(service.chatMessages().length).toBe(before.length);
 				expect(service.chatMessages().every((message, index) => message === before[index])).toBeTrue();
-				expect(service.newMessageCount()).toBe(unread);
+				expect(arrivedLive).toBe(unread);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 			});
 
@@ -2720,7 +2733,7 @@ describe('ChatService', () => {
 			});
 
 			it('applies the edit of another participant to their message, emits it and raises no notice', () => {
-				const unread = service.newMessageCount();
+				const unread = arrivedLive;
 				notificationService.showNotification.calls.reset();
 				const now = spyOn(Date, 'now').and.returnValue(7_000);
 
@@ -2732,7 +2745,7 @@ describe('ChatService', () => {
 					{ text: 'ready!', editedAt: 7_000 }
 				]);
 				expect(edited[0].message).toBe(shown('m1'));
-				expect(service.newMessageCount()).toBe(unread);
+				expect(arrivedLive).toBe(unread);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 				expect(now).toHaveBeenCalled();
 			});
@@ -3142,6 +3155,633 @@ describe('ChatService', () => {
 					await sendOwn();
 					await service.edit(own(), 'hello!');
 					saveSocket.serverConfirmsChange(sentEdits()[0].changeId);
+					sendText.calls.reset();
+
+					await service.forwardUnconfirmedTo('carol');
+
+					expect(sendText).not.toHaveBeenCalled();
+				});
+			});
+		});
+	});
+	describe('deletions', () => {
+		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
+		const moderator: ChatSender = { ...bob, identity: 'mod', name: 'Mod', canAdminChat: true };
+		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
+		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const deletion = (messageId = 'm1', sender = 'alice'): MeetChatDeleteChange => ({ messageId, sender });
+		const deleteStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-delete');
+		const sentDeletions = () =>
+			saveSocket.sent
+				.filter(({ type }) => type === 'chat.delete')
+				.map(({ data }) => data as Required<MeetChatDeleteChange>);
+		let deleted: ChatMessageDeleted[];
+
+		const subscribe = () => {
+			deleted = [];
+			service.messageDeleted$.subscribe((message) => deleted.push(message));
+		};
+
+		describe('in a meeting that does not save its chat', () => {
+			beforeEach(async () => {
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(DOES_NOT_SAVE);
+				subscribe();
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				await service.sendMessage('see you at 5');
+				sendText.calls.reset();
+			});
+
+			it('shows an own message deleted at once, without text, reactions or edit mark, and emits it', async () => {
+				service.addRemoteReaction(
+					{ messageId: own().messageId, sender: 'me', reaction: MeetReaction.THUMBS_UP, remove: false },
+					bob
+				);
+				await service.edit(own(), 'see you at 6');
+				const now = spyOn(Date, 'now').and.returnValue(5_000);
+
+				await service.delete(own());
+
+				expect(service.isDeleted(own())).toBeTrue();
+				expect(service.textOf(own())).toBe('');
+				expect(service.reactionsOf(own())).toEqual([]);
+				expect(service.editedAtOf(own())).toBeUndefined();
+				expect(service.deletionTextKeyOf(own())).toBe('PANEL.CHAT.DELETED');
+				expect(deleted).toEqual([
+					{
+						message: own(),
+						deletion: {
+							deletedAt: 5_000,
+							deletedBy: {
+								participantIdentity: 'me',
+								participantName: 'Me',
+								type: MeetParticipantType.USER
+							}
+						}
+					}
+				]);
+				expect(now).toHaveBeenCalled();
+			});
+
+			it('keeps the place and the sender of the message, and raises no notice, sound or unread count', async () => {
+				const before = service.chatMessages();
+				const unread = arrivedLive;
+				notificationService.showNotification.calls.reset();
+
+				await service.delete(own());
+
+				expect(service.chatMessages().every((message, index) => message === before[index])).toBeTrue();
+				expect(service.chatMessages().length).toBe(before.length);
+				expect(own().identity).toBe('me');
+				expect(arrivedLive).toBe(unread);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('tells the readers on the delete topic with the identifiers, and sends nothing to the server', async () => {
+				await service.delete(own());
+				TestBed.tick();
+
+				expect(deleteStreams()).toEqual([
+					[
+						JSON.stringify(deletion(own().messageId, 'me')),
+						{ topic: 'chat-delete', destinationIdentities: ['reader'] }
+					]
+				]);
+				expect(saveSocket.connect).not.toHaveBeenCalled();
+				expect(saveSocket.sent).toEqual([]);
+			});
+
+			it('deletes a message once: deleting it again changes nothing and emits nothing', async () => {
+				await service.delete(own());
+				await service.delete(own());
+
+				expect(deleted.length).toBe(1);
+				expect(deleteStreams().length).toBe(1);
+			});
+
+			it('offers to delete the own messages sent with the current identity, by a participant who may write', () => {
+				expect(service.canDelete(own())).toBeTrue();
+				expect(service.canDelete({ ...own(), identity: 'me-before' })).toBeFalse();
+
+				chatInput.set(false);
+				TestBed.tick();
+
+				expect(service.canDelete(own())).toBeFalse();
+			});
+
+			it("offers to delete another participant's message only with chatAdmin, never a system message", () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+
+				expect(service.canDelete(shown('m1'))).toBeFalse();
+
+				permissions.set({ chatAdmin: true });
+				TestBed.tick();
+
+				expect(service.canDelete(shown('m1'))).toBeTrue();
+				expect(service.canDelete(shown('s1'))).toBeFalse();
+
+				chatInput.set(false);
+				TestBed.tick();
+
+				expect(service.canDelete(shown('m1'))).toBeFalse();
+			});
+
+			it("refuses to delete another participant's message without chatAdmin and a system message with it", async () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+
+				await service.delete(shown('m1'));
+				permissions.set({ chatAdmin: true });
+				TestBed.tick();
+				await service.delete(shown('s1'));
+
+				expect(deleteStreams()).toEqual([]);
+				expect(deleted).toEqual([]);
+				expect(service.textOf(shown('m1'))).toBe('ready?');
+				expect(service.textOf(shown('s1'))).toBe('notice');
+			});
+
+			it("deletes another participant's message with chatAdmin, and tells a moderator's deletion from the author's", async () => {
+				permissions.set({ chatAdmin: true });
+				TestBed.tick();
+
+				await service.delete(shown('m1'));
+
+				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+				expect(service.deletionOf(shown('m1'))?.deletedBy.participantIdentity).toBe('me');
+				expect(JSON.parse(deleteStreams()[0][0])).toEqual(deletion('m1', 'alice'));
+			});
+
+			it('applies the deletion of a message by its sender, emits it and builds who deleted it from the stream', () => {
+				const unread = arrivedLive;
+				notificationService.showNotification.calls.reset();
+				const now = spyOn(Date, 'now').and.returnValue(7_000);
+
+				service.addRemoteDelete(deletion(), alice);
+
+				expect(service.isDeleted(shown('m1'))).toBeTrue();
+				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+				expect(deleted).toEqual([
+					{
+						message: shown('m1'),
+						deletion: {
+							deletedAt: 7_000,
+							deletedBy: {
+								participantIdentity: 'alice',
+								participantName: 'Alice',
+								type: MeetParticipantType.USER
+							}
+						}
+					}
+				]);
+				expect(arrivedLive).toBe(unread);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(now).toHaveBeenCalled();
+			});
+
+			it('applies the deletion of a moderator, whose type is the one of their stream, anonymous when unknown', () => {
+				service.addRemoteDelete(deletion(), moderator);
+				service.addRemoteMessage('hi', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteDelete(deletion('m2'), { identity: 'mod2', canAdminChat: true });
+
+				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+				expect(deleted[0].deletion.deletedBy).toEqual({
+					participantIdentity: 'mod',
+					participantName: 'Mod',
+					type: MeetParticipantType.USER
+				});
+				expect(deleted[1].deletion.deletedBy).toEqual({
+					participantIdentity: 'mod2',
+					type: MeetParticipantType.ANONYMOUS
+				});
+			});
+
+			it('drops a deletion of someone else without chatAdmin, of a system message, of an unknown message and a malformed one', () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+
+				service.addRemoteDelete(deletion(), bob);
+				service.addRemoteDelete({ messageId: 's1', sender: 'undefined' }, { ...moderator });
+				service.addRemoteDelete(deletion('unknown'), moderator);
+				service.addRemoteDelete({ messageId: 'm1' }, alice);
+				service.addRemoteDelete({ sender: 'alice' }, alice);
+				service.addRemoteDelete({ messageId: 7, sender: 'alice' }, alice);
+				service.addRemoteDelete(null, alice);
+				service.addRemoteDelete('m1', alice);
+
+				expect(service.isDeleted(shown('m1'))).toBeFalse();
+				expect(service.isDeleted(shown('s1'))).toBeFalse();
+				expect(deleted).toEqual([]);
+			});
+
+			it('changes nothing and emits nothing for a deletion of a message that is deleted already', () => {
+				service.addRemoteDelete(deletion(), alice);
+				service.addRemoteDelete(deletion(), moderator);
+
+				expect(deleted.length).toBe(1);
+				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+			});
+
+			it('applies a forwarded deletion without emitting it', () => {
+				service.addRemoteDelete(deletion(), alice, true);
+
+				expect(service.isDeleted(shown('m1'))).toBeTrue();
+				expect(deleted).toEqual([]);
+			});
+
+			it('drops a deletion received before the chat is shown, as no history is coming', () => {
+				chatPanelButton.set(false);
+				TestBed.tick();
+
+				service.addRemoteDelete(deletion(), alice);
+				chatPanelButton.set(true);
+				TestBed.tick();
+
+				expect(service.isDeleted(shown('m1'))).toBeFalse();
+			});
+
+			it('closes the notice of the message it announces when that message is deleted, and no other', () => {
+				service.addRemoteMessage('unread', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('latest', bob, { 'meet.messageId': 'm3' });
+
+				notificationService.dismissNotification.calls.reset();
+				service.addRemoteDelete(deletion('m2'), alice);
+				expect(notificationService.dismissNotification).not.toHaveBeenCalled();
+
+				service.addRemoteDelete(deletion('m3', 'bob'), bob);
+				expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
+			});
+
+			it('leaves a notice that announces another message when a message is deleted', () => {
+				service.addRemoteMessage('unread', alice, { 'meet.messageId': 'm2' });
+				notificationService.dismissNotification.calls.reset();
+
+				service.addRemoteDelete(deletion(), alice);
+
+				expect(notificationService.dismissNotification).not.toHaveBeenCalled();
+			});
+
+			it('drops an edit and a reaction received after the deletion, and refuses to make the own ones', async () => {
+				service.addRemoteDelete(deletion(), alice);
+				const reactions: ChatReactionsChanged[] = [];
+				const edits: ChatMessageEdited[] = [];
+				service.reactionsChanged$.subscribe((change) => reactions.push(change));
+				service.messageEdited$.subscribe((edit) => edits.push(edit));
+
+				service.addRemoteEdit({ messageId: 'm1', text: 'ready!' }, alice);
+				service.addRemoteReaction(
+					{ messageId: 'm1', sender: 'alice', reaction: MeetReaction.THUMBS_UP, remove: false },
+					bob
+				);
+				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+
+				expect(service.textOf(shown('m1'))).toBe('');
+				expect(service.reactionsOf(shown('m1'))).toEqual([]);
+				expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+				expect(reactions).toEqual([]);
+				expect(edits).toEqual([]);
+				expect(service.canReactTo(shown('m1'))).toBeFalse();
+			});
+
+			it('refuses to edit an own message that was deleted', async () => {
+				await service.delete(own());
+				sendText.calls.reset();
+
+				await service.edit(own(), 'changed');
+
+				expect(service.canEdit(own())).toBeFalse();
+				expect(service.editedAtOf(own())).toBeUndefined();
+				expect(sendText).not.toHaveBeenCalled();
+			});
+
+			it('forgets the deletions of the meeting it clears', async () => {
+				await service.delete(own());
+
+				service.clear();
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+
+				expect(service.isDeleted(shown('m1'))).toBeFalse();
+			});
+		});
+
+		describe('in a meeting that saves its chat', () => {
+			const openConnection = () => {
+				saveSocket.serverAccepts();
+				saveSocket.answered.calls.reset();
+			};
+
+			beforeEach(async () => {
+				jasmine.clock().install();
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(SAVES);
+				await settle();
+				subscribe();
+			});
+
+			describe('holding the history back', () => {
+				beforeEach(() => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('ready?', alice, 'm1'));
+				});
+
+				it('keeps a deletion received before the first page until it is in place, and then applies it without emitting it', async () => {
+					start(SAVES);
+					subscribe();
+
+					service.addRemoteDelete(deletion(), alice);
+					expect(service.chatMessages()).toEqual([]);
+
+					await settle();
+
+					expect(service.isDeleted(shown('m1'))).toBeTrue();
+					expect(deleted).toEqual([]);
+				});
+
+				it('drops a deletion received before the first page for a message that is not in it', async () => {
+					start(SAVES);
+
+					service.addRemoteDelete(deletion('m0'), alice);
+					await settle();
+					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': 'm0' });
+
+					expect(service.isDeleted(shown('m0'))).toBeFalse();
+				});
+
+				it('keeps a deletion received during a connection gap until the reload, then applies it quietly', async () => {
+					start(SAVES);
+					await settle();
+					subscribe();
+					service.connectionLost();
+
+					service.addRemoteDelete(deletion(), alice);
+					expect(service.isDeleted(shown('m1'))).toBeFalse();
+
+					await service.connectionRestored();
+
+					expect(service.isDeleted(shown('m1'))).toBeTrue();
+					expect(deleted).toEqual([]);
+				});
+			});
+
+			describe('the history', () => {
+				const deletedBy = {
+					participantIdentity: 'mod',
+					participantName: 'Mod',
+					type: MeetParticipantType.USER
+				};
+
+				it('serves a deleted message without text, with who deleted it and when, for the first page and the earlier ones', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('', alice, 'm1', { deleteDate: 4_000, deletedBy }));
+
+					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+					start(SAVES);
+					await settle();
+					await service.loadEarlier();
+
+					expect(service.textOf(shown('m1'))).toBe('');
+					expect(service.deletionOf(shown('m1'))).toEqual({ deletedAt: 4_000, deletedBy });
+					expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+					expect(service.isDeleted(shown('m2'))).toBeFalse();
+				});
+
+				it("tells the author's deletion from a moderator's by who deleted it", async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(
+						saved('', alice, 'm1', {
+							deleteDate: 4_000,
+							deletedBy: { participantIdentity: 'alice', type: MeetParticipantType.USER }
+						})
+					);
+					start(SAVES);
+					await settle();
+
+					expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+				});
+
+				it('emits nothing and counts nothing for the deletions it loads', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('', alice, 'm1', { deleteDate: 4_000, deletedBy }));
+					start(SAVES);
+					subscribe();
+					await settle();
+
+					expect(deleted).toEqual([]);
+					expect(arrivedLive).toBe(0);
+				});
+
+				it('names the meeting of an earlier message in the message a deletion of it emits', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('hello', alice, 'h1', { meetingId: 'RM_0', meetingStartDate: 12 }));
+					start(SAVES_ALL_MEETINGS);
+					subscribe();
+					await settle();
+
+					service.addRemoteDelete(deletion('h1'), moderator);
+
+					expect(deleted[0].message.meeting).toEqual({ id: 'RM_0', startDate: 12 });
+				});
+
+				it('gives every message of the pages a reload fetches the deletion the server serves, the shown ones included, and the own unconfirmed deletions on top', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
+					store(saved('first', alice, 'm1'), saved('second', alice, 'm2'), saved('mine', mine, 'm3'));
+					start(SAVES);
+					await settle();
+					saveSocket.serverAccepts();
+					service.connectionLost();
+					stored[0] = saved('first', alice, 'm1');
+					stored[1] = saved('', alice, 'm2', { deleteDate: 3_000, deletedBy });
+					await service.delete(shown('m3'));
+
+					await service.connectionRestored();
+
+					expect(service.isDeleted(shown('m1'))).toBeFalse();
+					expect(service.deletionOf(shown('m2'))).toEqual({ deletedAt: 3_000, deletedBy });
+					expect(service.isDeleted(shown('m3'))).toBeTrue();
+					expect(service.textOf(shown('m3'))).toBe('');
+				});
+
+				it('drops the own unconfirmed reaction and edit of a message the server serves deleted, which are not sent again', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
+					store(saved('first', alice, 'm1'), saved('mine', mine, 'm2'));
+					start(SAVES);
+					await settle();
+					saveSocket.serverAccepts();
+					await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+					await service.edit(shown('m2'), 'mine, edited');
+					service.connectionLost();
+					stored[0] = saved('', alice, 'm1', { deleteDate: 3_000, deletedBy });
+					stored[1] = saved('', mine, 'm2', { deleteDate: 3_000, deletedBy });
+
+					await service.connectionRestored();
+					saveSocket.sent.length = 0;
+					saveSocket.serverAccepts();
+					jasmine.clock().tick(60_000);
+
+					expect(service.isDeleted(shown('m1'))).toBeTrue();
+					expect(service.reactionsOf(shown('m1'))).toEqual([]);
+					expect(service.textOf(shown('m2'))).toBe('');
+					expect(service.editedAtOf(shown('m2'))).toBeUndefined();
+					expect(saveSocket.sent.filter(({ type }) => type !== 'chat.delete')).toEqual([]);
+				});
+			});
+
+			describe('saving the own deletions', () => {
+				const sendOwn = async (text = 'hello') => {
+					openConnection();
+					await service.sendMessage(text);
+					saveSocket.serverConfirms(own().messageId!);
+				};
+
+				it('opens the saving connection at the first deletion of a message, not before', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					permissions.set({ chatAdmin: true });
+					store(saved('spam', alice, 'm1'));
+					start(SAVES);
+					await settle();
+					TestBed.tick();
+					expect(saveSocket.connect).not.toHaveBeenCalled();
+
+					await service.delete(shown('m1'));
+					TestBed.tick();
+
+					expect(saveSocket.connect).toHaveBeenCalledOnceWith(
+						{ name: 'roomMemberToken', value: 'token-1' },
+						{ openedBy: 'chat.ready' }
+					);
+				});
+
+				it('sends the deletion on the connection with an identifier, once the server accepts it, and not on the stream', async () => {
+					await sendOwn();
+					sendText.calls.reset();
+
+					await service.delete(own());
+
+					expect(sentDeletions()).toEqual([
+						{
+							changeId: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
+							messageId: own().messageId!,
+							sender: 'me'
+						}
+					]);
+					expect(JSON.parse(deleteStreams()[0][0])).toEqual(deletion(own().messageId, 'me'));
+				});
+
+				it('stops sending the deletion once the server confirms it', async () => {
+					await sendOwn();
+					await service.delete(own());
+
+					saveSocket.serverConfirmsChange(sentDeletions()[0].changeId);
+					jasmine.clock().tick(60_000);
+					await settle();
+
+					expect(sentDeletions().length).toBe(1);
+				});
+
+				it('sends it again, with the same identifier, on a connection opened again when it is not confirmed in 5 seconds', async () => {
+					await sendOwn();
+					await service.delete(own());
+
+					jasmine.clock().tick(5_000);
+					await settle();
+					expect(saveSocket.reopen).toHaveBeenCalledTimes(1);
+					openConnection();
+
+					const [first, second] = sentDeletions();
+
+					expect(sentDeletions().length).toBe(2);
+					expect(second.changeId).toBe(first.changeId);
+				});
+
+				it('sends the deletion of a message still being saved after the message', async () => {
+					openConnection();
+					await service.sendMessage('hello');
+					const messageId = own().messageId!;
+
+					await service.delete(own());
+					expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.save']);
+
+					saveSocket.serverConfirms(messageId);
+					expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.save', 'chat.delete']);
+				});
+
+				it('parks the deletion the server could not match to a message, with the later changes of that message, and sends it again alone', async () => {
+					await sendOwn();
+					await service.delete(own());
+					const [{ changeId }] = sentDeletions();
+
+					saveSocket.serverHasNotStored(changeId);
+					jasmine.clock().tick(5_000);
+
+					expect(sentDeletions().length).toBe(2);
+					expect(sentDeletions()[1]).toEqual(sentDeletions()[0]);
+
+					saveSocket.serverConfirmsChange(changeId);
+					jasmine.clock().tick(60_000);
+
+					expect(sentDeletions().length).toBe(2);
+				});
+
+				it("sends a moderator's deletion of another participant's message with the sender's identity", async () => {
+					TestBed.resetTestingModule();
+					configure();
+					permissions.set({ chatAdmin: true });
+					store(saved('spam', alice, 'm1'));
+					start(SAVES);
+					await settle();
+					openConnection();
+
+					await service.delete(shown('m1'));
+					TestBed.tick();
+
+					expect(sentDeletions()).toEqual([
+						{ changeId: jasmine.any(String), messageId: 'm1', sender: 'alice' }
+					]);
+				});
+
+				it('forwards an unconfirmed deletion to a participant who starts reading the chat, after the unconfirmed messages, marked as forwarded', async () => {
+					openConnection();
+					await service.sendMessage('hello');
+					await service.delete(own());
+					sendText.calls.reset();
+
+					await service.forwardUnconfirmedTo('carol');
+
+					expect(sendText.calls.allArgs()).toEqual([
+						[
+							'hello',
+							{
+								topic: 'chat',
+								destinationIdentities: ['carol'],
+								attributes: { 'meet.messageId': own().messageId!, 'meet.forwarded': 'true' }
+							}
+						],
+						[
+							JSON.stringify(deletion(own().messageId, 'me')),
+							{
+								topic: 'chat-delete',
+								destinationIdentities: ['carol'],
+								attributes: { 'meet.forwarded': 'true' }
+							}
+						]
+					]);
+				});
+
+				it('forwards no deletion once the server confirmed it', async () => {
+					await sendOwn();
+					await service.delete(own());
+					saveSocket.serverConfirmsChange(sentDeletions()[0].changeId);
 					sendText.calls.reset();
 
 					await service.forwardUnconfirmedTo('carol');

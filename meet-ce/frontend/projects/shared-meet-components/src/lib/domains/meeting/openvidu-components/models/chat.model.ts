@@ -24,6 +24,12 @@ export const MAX_CHAT_REACTION_LENGTH = 1_000;
 export const MAX_CHAT_EDIT_LENGTH = 4_000;
 
 /**
+ * Longest text stream, in characters, a deletion may have: its two identifiers.
+ * @internal
+ */
+export const MAX_CHAT_DELETE_LENGTH = 1_000;
+
+/**
  * The text a chat message is typed with: runs of spaces collapse into one.
  * @internal
  */
@@ -82,6 +88,8 @@ export interface ChatSender {
 	identity: string;
 	name?: string;
 	type?: MeetParticipantType;
+	/** Whether the sender holds `chatAdmin` and `chatRead`, as the server last wrote it in their metadata. */
+	canAdminChat?: boolean;
 }
 
 /**

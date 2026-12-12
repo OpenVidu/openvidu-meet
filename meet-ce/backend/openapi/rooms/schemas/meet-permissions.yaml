@@ -153,6 +153,14 @@ properties:
         description: >
             Can send chat messages in the meeting. Only effective together with `chatRead`: the server lets a
             participant publish chat messages only when they can also read the chat.
+    chatAdmin:
+        type: boolean
+        example: false
+        description: >
+            Can delete other participants' chat messages. Only effective together with `chatRead` and
+            `chatWrite`; deleting one's own messages needs only those two. Has no deprecated `can*`
+            equivalent. Granted to the moderator role and denied to the speaker role by default, also in the
+            rooms and members that existed before 3.11.0.
     mediaChangeVirtualBackground:
         type: boolean
         example: true

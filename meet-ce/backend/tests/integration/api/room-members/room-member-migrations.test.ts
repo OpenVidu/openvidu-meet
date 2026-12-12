@@ -74,6 +74,7 @@ const expectedCurrentEffectivePermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: false,
 	mediaChangeVirtualBackground: true
 };
 
@@ -82,6 +83,7 @@ const buildLegacyRoomMemberV6 = (roomId: string, memberId: string, baseRole: Mee
 	const {
 		accessBypassLock: _bypass,
 		waitingParticipantAdmin: _admin,
+		chatAdmin: _chatAdmin,
 		...effectivePermissions
 	} = expectedCurrentEffectivePermissions;
 
@@ -97,6 +99,17 @@ const buildLegacyRoomMemberV6 = (roomId: string, memberId: string, baseRole: Mee
 		customPermissions: { chatWrite: false },
 		effectivePermissions,
 		permissionsUpdatedAt: Date.now()
+	};
+};
+
+// v7 is what the builds before the chat administration store: the current shape without `chatAdmin`.
+const buildLegacyRoomMemberV7 = (roomId: string, memberId: string, baseRole: MeetRoomMemberRole) => {
+	const { chatAdmin: _chatAdmin, ...effectivePermissions } = expectedCurrentEffectivePermissions;
+
+	return {
+		...buildLegacyRoomMemberV6(roomId, memberId, baseRole),
+		schemaVersion: 7,
+		effectivePermissions: { ...effectivePermissions, accessBypassLock: false, waitingParticipantAdmin: false }
 	};
 };
 
@@ -152,6 +165,31 @@ describe('Room Member Schema Migrations', () => {
 				accessBypassLock: false,
 				waitingParticipantAdmin: false
 			});
+		});
+
+		it('should transform room member schema from v7 to v8 granting chatAdmin to a moderator only', () => {
+			const migrationName = generateSchemaMigrationName(meetRoomMemberCollectionName, 7, 8);
+			const transform = roomMemberMigrations.get(migrationName);
+			expect(transform).toBeDefined();
+
+			const moderator = transform!(
+				buildLegacyRoomMemberV7(
+					'room-v7',
+					'moderator-v7',
+					MeetRoomMemberRole.MODERATOR
+				) as unknown as MeetRoomMemberDocument
+			);
+			expect(moderator.effectivePermissions.chatAdmin).toBe(true);
+			expect(moderator.customPermissions).toEqual({ chatWrite: false });
+
+			const speaker = transform!(
+				buildLegacyRoomMemberV7(
+					'room-v7',
+					'speaker-v7',
+					MeetRoomMemberRole.SPEAKER
+				) as unknown as MeetRoomMemberDocument
+			);
+			expect(speaker.effectivePermissions.chatAdmin).toBe(false);
 		});
 
 		it('should leave an absent customPermissions untouched', () => {
@@ -222,8 +260,35 @@ describe('Room Member Schema Migrations', () => {
 				effectivePermissions: {
 					...expectedCurrentEffectivePermissions,
 					accessBypassLock: true,
-					waitingParticipantAdmin: true
+					waitingParticipantAdmin: true,
+					chatAdmin: true
 				},
+				customPermissions: { chatWrite: false }
+			});
+			expect(speaker).toMatchObject({
+				schemaVersion: INTERNAL_CONFIG.ROOM_MEMBER_SCHEMA_VERSION,
+				effectivePermissions: expectedCurrentEffectivePermissions,
+				customPermissions: { chatWrite: false }
+			});
+		});
+
+		it('should migrate a legacy room member document from v7 to the current version, granting chatAdmin by role', async () => {
+			const roomId = `legacy-member-room-v7-${Date.now()}`;
+			const moderatorId = `legacy-moderator-v7-${Date.now()}`;
+			const speakerId = `legacy-speaker-v7-${Date.now()}`;
+			testRoomIds.push(roomId);
+
+			await MeetRoomMemberModel.collection.insertMany([
+				buildLegacyRoomMemberV7(roomId, moderatorId, MeetRoomMemberRole.MODERATOR),
+				buildLegacyRoomMemberV7(roomId, speakerId, MeetRoomMemberRole.SPEAKER)
+			]);
+			await migrationService.runMigrations();
+
+			const moderator = await MeetRoomMemberModel.collection.findOne({ roomId, memberId: moderatorId });
+			const speaker = await MeetRoomMemberModel.collection.findOne({ roomId, memberId: speakerId });
+			expect(moderator).toMatchObject({
+				schemaVersion: INTERNAL_CONFIG.ROOM_MEMBER_SCHEMA_VERSION,
+				effectivePermissions: { ...expectedCurrentEffectivePermissions, chatAdmin: true },
 				customPermissions: { chatWrite: false }
 			});
 			expect(speaker).toMatchObject({

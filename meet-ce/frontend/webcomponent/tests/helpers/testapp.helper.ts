@@ -503,6 +503,13 @@ export const chatEditMessageCommand = async (page: Page, messageId: string, text
 	await page.getByTestId('btn-chat-edit-message').click();
 };
 
+/** Fills the message id and clicks the testapp's `chatDeleteMessage()` button. */
+export const chatDeleteMessageCommand = async (page: Page, messageId: string): Promise<void> => {
+	await showControlsPanel(page, 'commands');
+	await page.getByTestId('input-chat-delete-message-id').fill(messageId);
+	await page.getByTestId('btn-chat-delete-message').click();
+};
+
 /** Sends `text` from the chat panel of the meeting, opening it when it is closed, the way a participant does. */
 export const sendChatFromPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
 	const input = meetLocator(page, integration, '#chat-input');
@@ -537,6 +544,20 @@ export const editFromChatPanel = async (
 	await input.press('Enter');
 };
 
+/** Deletes the message of the open chat panel that says `text` from its menu, confirming the dialog. */
+export const deleteFromChatPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
+	const row = chatPanelRow(page, integration, text);
+
+	await row.hover();
+	await row.locator('.more-button').click();
+	await meetLocator(page, integration, '.delete-action').click();
+	await meetLocator(page, integration, 'mat-dialog-container .confirm-button').click();
+};
+
+/** The deleted lines of the open chat panel. */
+export const deletedChatLines = (page: Page, integration: Integration): Locator =>
+	meetLocator(page, integration, '.deleted-message span');
+
 /** Reacts to the message of the open chat panel that says `text` from its action bar. */
 export const reactFromChatPanel = async (
 	page: Page,
@@ -568,6 +589,10 @@ export const chatMessageReactionsChangedLocator = (page: Page, messageId: string
 /** The `.event-chatMessageUpdated` markers about the message `messageId`. */
 export const chatMessageUpdatedLocator = (page: Page, messageId: string): Locator =>
 	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED).filter({ hasText: `"messageId":"${messageId}"` });
+
+/** The `.event-chatMessageDeleted` markers about the message `messageId`. */
+export const chatMessageDeletedLocator = (page: Page, messageId: string): Locator =>
+	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED).filter({ hasText: `"messageId":"${messageId}"` });
 
 /** The `.event-chatMessageReceived` markers whose message says `text`. */
 export const chatMessageReceivedLocator = (page: Page, text: string): Locator =>

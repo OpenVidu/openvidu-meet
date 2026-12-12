@@ -43,11 +43,14 @@ import { openWebcomponentWithAttributes } from '../helpers/webcomponent-attribut
 import {
 	askToJoin,
 	broadcastStartCommand,
+	chatMessageDeletedLocator,
 	chatMessageId,
 	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
 	chatMessageUpdatedLocator,
 	chatPanelRow,
+	deleteFromChatPanel,
+	deletedChatLines,
 	editFromChatPanel,
 	reactFromChatPanel,
 	sendChatFromPanel,
@@ -940,6 +943,129 @@ for (const integration of INTEGRATIONS) {
 					{ timeout: 15_000 }
 				);
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await first.close();
+			});
+		});
+
+		test.describe('CHAT_MESSAGE_DELETED Event', () => {
+			/** A second embedded participant, in a browser of its own, with the chat panel open. */
+			const joinObserver = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const observerPage = await context.newPage();
+				await openMeeting(observerPage, room, options);
+				await expectEvent(observerPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(observerPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(observerPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: observerPage, context };
+			};
+
+			test('should tell both hosts the emptied message with when it was deleted and who deleted it', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const aliceIdentity = await joinedParticipantIdentity(page);
+				const mallory = await joinObserver(browser, roomId, { role: 'speaker', name: 'Mallory' });
+				await sendChatFromPanel(mallory.page, 'webcomponent', 'spam');
+				const messageId = await chatMessageId(page, 'spam');
+				await chatMessageId(mallory.page, 'spam');
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await deleteFromChatPanel(page, integration, 'spam');
+
+				for (const host of [page, mallory.page]) {
+					await expect(chatMessageDeletedLocator(host, messageId)).toHaveCount(1, { timeout: 15_000 });
+					expect(await eventPayloads(host, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toEqual([
+						expect.objectContaining({
+							messageId,
+							roomId,
+							meetingId: expect.any(String),
+							text: '',
+							deleteDate: expect.any(Number),
+							deletedBy: expect.objectContaining({
+								participantIdentity: aliceIdentity,
+								participantName: 'Alice',
+								type: expect.any(String)
+							}),
+							participant: expect.objectContaining({ participantName: 'Mallory' })
+						})
+					]);
+				}
+
+				await mallory.context.close();
+			});
+
+			test('should tell the host about a deletion in a room that does not save its chat', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+				await sendChatFromPanel(bob.page, 'webcomponent', 'wrong room');
+				const messageId = await chatMessageId(page, 'wrong room');
+
+				await deleteFromChatPanel(bob.page, 'webcomponent', 'wrong room');
+
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				expect(await eventPayloads(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toEqual([
+					expect.objectContaining({ messageId, text: '' })
+				]);
+
+				await bob.context.close();
+			});
+
+			test('should tell no host about a deleted message that the panel loads from the history', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				const first = await browser.newContext();
+				const firstPage = await first.newPage();
+				firstPage.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(firstPage, roomId, { integration: 'webcomponent', role: 'moderator', name: 'Alice' });
+				await expectEvent(firstPage, EmbeddedEventName.MEETING_JOINED);
+				await sendChatFromPanel(firstPage, 'webcomponent', 'wrong room');
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(({ text }) => text),
+						{ timeout: 45_000 }
+					)
+					.toEqual(['wrong room']);
+				await deleteFromChatPanel(firstPage, 'webcomponent', 'wrong room');
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(
+								({ text, deleteDate }) => [text, deleteDate !== undefined]
+							),
+						{ timeout: 45_000 }
+					)
+					.toEqual([['', true]]);
+
+				await openMeeting(page, roomId, { integration, role: 'speaker', name: 'Late' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await expect(deletedChatLines(page, integration)).toHaveText('This message was deleted', {
+					timeout: 15_000
+				});
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toHaveCount(0);
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
 				await first.close();

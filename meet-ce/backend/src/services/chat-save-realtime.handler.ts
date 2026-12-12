@@ -37,13 +37,14 @@ const CHECK_TIMED_OUT = Symbol('check timed out');
 const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
 const REACT_MESSAGE: string = MeetChatSaveMessageType.REACT;
 const EDIT_MESSAGE: string = MeetChatSaveMessageType.EDIT;
+const DELETE_MESSAGE: string = MeetChatSaveMessageType.DELETE;
 
 /**
  * The saving connection of a participant, opened with their room member token and addressed by their
- * identity, in a meeting that saves its chat. It stores the messages, the reaction changes and the edits its
- * participant sends as the participant the server authenticated, and confirms each on the connection.
+ * identity, in a meeting that saves its chat. It stores the messages, the reaction changes, the edits and the
+ * deletions its participant sends as the participant the server authenticated, and confirms each on the connection.
  *
- * It stores one frame at a time: a message, a reaction or an edit that arrives while the previous one is being
+ * It stores one frame at a time: a message or a change that arrives while the previous one is being
  * stored is ignored and its sender sends it again. So is one over the limit saved per participant (`ChatSaveLimiter`).
  *
  * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
@@ -139,6 +140,8 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			change = () => this.chatChangeStore.react(meeting, participant, { messageId, sender, reaction, remove });
 		} else if (type === EDIT_MESSAGE) {
 			change = () => this.chatChangeStore.edit(meeting, participant, { messageId, text });
+		} else if (type === DELETE_MESSAGE) {
+			change = () => this.chatChangeStore.delete(meeting, participant, { messageId, sender });
 		} else {
 			return;
 		}

@@ -2,9 +2,11 @@ import type { MeetChatMessage, MeetChatMessageParticipant } from '@openvidu-meet
 import { MeetReaction } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
+import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
+import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
@@ -13,6 +15,9 @@ export type ChatReactionRequest = { [Field in 'messageId' | 'sender' | 'reaction
 
 /** What a client sent as an edit, before it is checked. */
 export type ChatEditRequest = { [Field in 'messageId' | 'text']?: unknown };
+
+/** What a client sent as a deletion, before it is checked. */
+export type ChatDeleteRequest = { [Field in 'messageId' | 'sender']?: unknown };
 
 /**
  * What the saving connection tells the client of a change: `confirmed` it no longer has to send it, `missing` the
@@ -24,14 +29,15 @@ const REACTIONS: readonly unknown[] = Object.values(MeetReaction);
 
 /**
  * Stores the changes the participants of the meetings that save their chat send through their saving connection
- * to a message already stored, the reactions and the edits, and sends the webhook of each change it stored.
+ * to a message already stored, the reactions, the edits and the deletions, and sends the webhook of each change it stored.
  */
 @injectable()
 export class ChatChangeStoreService {
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService
+		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService,
+		@inject(LiveKitService) protected livekitService: LiveKitService
 	) {}
 
 	/**
@@ -103,6 +109,54 @@ export class ChatChangeStoreService {
 			() => this.chatMessageRepository.updateText(key, text),
 			(message) => this.webhookDispatcher.sendChatMessageUpdatedWebhook(message)
 		);
+	}
+
+	/**
+	 * Deletes a stored message of the participant or, while they hold `chatAdmin`, of anyone. Who holds it is read
+	 * from the participant's current metadata in LiveKit, which every replica shares, so a change of permissions
+	 * counts at once; a deletion without it is confirmed without being stored. A message already deleted is
+	 * confirmed without a webhook, and one that is not stored, or is a system message, is `missing`.
+	 *
+	 * @param meeting - The meeting the participant is in
+	 * @param participant - The deleting participant, as the server authenticated them
+	 * @param request - The deletion, as the client sent it
+	 */
+	async delete(
+		{ roomId }: ChatMeeting,
+		participant: MeetChatMessageParticipant,
+		{ messageId, sender }: ChatDeleteRequest
+	): Promise<ChatChangeOutcome> {
+		if (typeof messageId !== 'string' || typeof sender !== 'string') return 'confirmed';
+
+		const { participantIdentity, participantName, type } = participant;
+		const description = `a deletion of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`;
+
+		try {
+			if (sender !== participantIdentity && !(await this.holdsChatAdmin(roomId, participantIdentity!))) {
+				return 'confirmed';
+			}
+		} catch (error) {
+			this.logger.error(`Error checking the permissions for ${description}:`, error);
+			return 'failed';
+		}
+
+		const key = { roomId, sender, messageId };
+		const deletedBy = { participantIdentity, ...(participantName && { participantName }), type };
+
+		return this.change(
+			description,
+			key,
+			() => this.chatMessageRepository.markDeleted(key, deletedBy),
+			(message) => this.webhookDispatcher.sendChatMessageDeletedWebhook(message)
+		);
+	}
+
+	/** Whether the participant, as LiveKit lists them now, holds `chatAdmin` with `chatRead` and `chatWrite`. */
+	protected async holdsChatAdmin(roomId: string, participantIdentity: string): Promise<boolean> {
+		const participant = await this.livekitService.findParticipant(roomId, participantIdentity);
+		const permissions = participant && MeetParticipantHelper.parseMeetingMetadata(participant)?.permissions;
+
+		return !!permissions?.chatAdmin && permissions.chatRead && permissions.chatWrite;
 	}
 
 	/**

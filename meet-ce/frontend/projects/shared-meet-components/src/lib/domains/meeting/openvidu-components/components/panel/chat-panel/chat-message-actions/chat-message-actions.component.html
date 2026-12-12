@@ -1,32 +1,34 @@
 <ng-content />
 
-<div class="actions" role="toolbar" [attr.aria-label]="'PANEL.CHAT.MESSAGE_ACTIONS' | translate">
-	@if (canReact()) {
+@if (!deleted()) {
+	<div class="actions" role="toolbar" [attr.aria-label]="'PANEL.CHAT.MESSAGE_ACTIONS' | translate">
+		@if (canReact()) {
+			<button
+				type="button"
+				class="action react-button"
+				[class.active]="pickerOpen()"
+				[attr.aria-label]="'PANEL.CHAT.REACT' | translate"
+				[attr.aria-expanded]="pickerOpen()"
+				(click)="togglePicker()"
+			>
+				<mat-icon class="material-symbols-outlined">add_reaction</mat-icon>
+			</button>
+		}
 		<button
 			type="button"
-			class="action react-button"
-			[class.active]="pickerOpen()"
-			[attr.aria-label]="'PANEL.CHAT.REACT' | translate"
-			[attr.aria-expanded]="pickerOpen()"
-			(click)="togglePicker()"
+			class="action more-button"
+			[class.active]="menuOpen()"
+			[attr.aria-label]="'PANEL.CHAT.MORE_ACTIONS' | translate"
+			[matMenuTriggerFor]="menu"
+			(menuOpened)="menuOpen.set(true)"
+			(menuClosed)="menuOpen.set(false)"
 		>
-			<mat-icon class="material-symbols-outlined">add_reaction</mat-icon>
+			<mat-icon class="material-symbols-outlined">more_vert</mat-icon>
 		</button>
-	}
-	<button
-		type="button"
-		class="action more-button"
-		[class.active]="menuOpen()"
-		[attr.aria-label]="'PANEL.CHAT.MORE_ACTIONS' | translate"
-		[matMenuTriggerFor]="menu"
-		(menuOpened)="menuOpen.set(true)"
-		(menuClosed)="menuOpen.set(false)"
-	>
-		<mat-icon class="material-symbols-outlined">more_vert</mat-icon>
-	</button>
-</div>
+	</div>
+}
 
-@if (pickerOpen()) {
+@if (pickerOpen() && !deleted()) {
 	<div class="picker" [class.below]="pickerBelow()" role="group" [attr.aria-label]="'REACTIONS.SEND' | translate">
 		@for (reaction of reactions; track reaction) {
 			<button
@@ -55,4 +57,10 @@
 		<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
 		<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>
 	</button>
+	@if (canDelete()) {
+		<button mat-menu-item class="delete-action" (click)="delete()">
+			<mat-icon class="material-symbols-outlined">delete</mat-icon>
+			<span>{{ 'PANEL.CHAT.DELETE' | translate }}</span>
+		</button>
+	}
 </mat-menu>

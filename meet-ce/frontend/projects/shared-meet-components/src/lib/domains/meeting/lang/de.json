@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ bearbeitet deine letzte Nachricht",
 			"EDITED": "bearbeitet",
 			"EDITED_AT": "Bearbeitet um {time}",
+			"DELETE": "Löschen",
+			"DELETE_TITLE": "Diese Nachricht löschen?",
+			"DELETE_BODY": "Das kann nicht rückgängig gemacht werden.",
+			"DELETE_CANCEL": "Abbrechen",
+			"DELETED": "Diese Nachricht wurde gelöscht",
+			"DELETED_BY_MODERATOR": "Ein Moderator hat diese Nachricht gelöscht",
 			"REACTED_YOU": "du",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

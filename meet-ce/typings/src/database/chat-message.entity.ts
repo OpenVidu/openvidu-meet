@@ -58,6 +58,18 @@ export interface MeetChatMessage {
 	 */
 	editDate?: number;
 	/**
+	 * Timestamp of the deletion (milliseconds since epoch), absent while the message is not deleted: when the
+	 * server stored it in the REST response and the webhook of a room that saves its chat, and the time the
+	 * browser applied it in the embedded event and in a room that does not save. A deleted message has `text`
+	 * `""` and neither `reactions` nor `editDate`.
+	 */
+	deleteDate?: number;
+	/**
+	 * Who deleted the message, its sender or a participant holding `chatAdmin`; present only when it is
+	 * deleted. See {@link MeetChatMessageParticipant}.
+	 */
+	deletedBy?: MeetChatMessageParticipant;
+	/**
 	 * Timestamp when the meeting the message was sent in started (milliseconds since epoch).
 	 */
 	meetingStartDate: number;

@@ -51,6 +51,7 @@ interface ComponentInstance {
 	chatSendMessage: jest.Mock;
 	chatReactToMessage: jest.Mock;
 	chatEditMessage: jest.Mock;
+	chatDeleteMessage: jest.Mock;
 	broadcastStart: jest.Mock;
 	broadcastStop: jest.Mock;
 	broadcastStopAll: jest.Mock;
@@ -83,6 +84,7 @@ interface TestableElement extends FakeNgElementBase {
 	chatSendMessage(message: { text: string }): void;
 	chatReactToMessage(options: { messageId: string; reaction: string; remove?: boolean }): void;
 	chatEditMessage(options: { messageId: string; text: string }): void;
+	chatDeleteMessage(options: { messageId: string }): void;
 	broadcastStart(options?: MeetBroadcastStartOptions): void;
 	broadcastStop(options: MeetBroadcastStopOptions): void;
 	broadcastStopAll(): void;
@@ -116,6 +118,7 @@ const componentInstance = (): ComponentInstance => ({
 	chatSendMessage: jest.fn(),
 	chatReactToMessage: jest.fn(),
 	chatEditMessage: jest.fn(),
+	chatDeleteMessage: jest.fn(),
 	broadcastStart: jest.fn(),
 	broadcastStop: jest.fn(),
 	broadcastStopAll: jest.fn(),
@@ -336,6 +339,7 @@ describe('openvidu-meet custom element', () => {
 				(el) => el.chatEditMessage({ messageId: 'm1', text: 'see you at 6' }),
 				[{ messageId: 'm1', text: 'see you at 6' }]
 			],
+			['chatDeleteMessage', (el) => el.chatDeleteMessage({ messageId: 'm1' }), [{ messageId: 'm1' }]],
 			['broadcastStart', (el) => el.broadcastStart(start), [start]],
 			['broadcastStop', (el) => el.broadcastStop(stop), [stop]],
 			['broadcastStopAll', (el) => el.broadcastStopAll(), []],

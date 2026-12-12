@@ -162,6 +162,7 @@ const expectedCurrentModeratorPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -189,6 +190,7 @@ const expectedCurrentSpeakerPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: false,
 	mediaChangeVirtualBackground: true
 };
 
@@ -301,7 +303,8 @@ const buildLegacyRoomV7 = (roomId: string) => ({
 				expectedCurrentModeratorPermissions,
 				'broadcast',
 				'accessBypassLock',
-				'waitingParticipantAdmin'
+				'waitingParticipantAdmin',
+				'chatAdmin'
 			)
 		},
 		speaker: {
@@ -309,7 +312,8 @@ const buildLegacyRoomV7 = (roomId: string) => ({
 				expectedCurrentSpeakerPermissions,
 				'broadcast',
 				'accessBypassLock',
-				'waitingParticipantAdmin'
+				'waitingParticipantAdmin',
+				'chatAdmin'
 			)
 		}
 	},
@@ -347,14 +351,16 @@ const buildLegacyRoomV9 = (roomId: string) => {
 				permissions: withoutPermissionsStartingWith(
 					expectedCurrentModeratorPermissions,
 					'accessBypassLock',
-					'waitingParticipantAdmin'
+					'waitingParticipantAdmin',
+					'chatAdmin'
 				)
 			},
 			speaker: {
 				permissions: withoutPermissionsStartingWith(
 					expectedCurrentSpeakerPermissions,
 					'accessBypassLock',
-					'waitingParticipantAdmin'
+					'waitingParticipantAdmin',
+					'chatAdmin'
 				)
 			}
 		}
@@ -369,8 +375,10 @@ const buildLegacyRoomV10 = (roomId: string) => {
 		...roomV9,
 		schemaVersion: 10,
 		roles: {
-			moderator: { permissions: expectedCurrentModeratorPermissions },
-			speaker: { permissions: expectedCurrentSpeakerPermissions }
+			moderator: {
+				permissions: withoutPermissionsStartingWith(expectedCurrentModeratorPermissions, 'chatAdmin')
+			},
+			speaker: { permissions: withoutPermissionsStartingWith(expectedCurrentSpeakerPermissions, 'chatAdmin') }
 		},
 		access: { ...roomV9.access, lock: { enabled: false } }
 	};
@@ -397,6 +405,9 @@ const buildLegacyRoomV12 = (roomId: string) => {
 		config: { ...roomV11.config, chat: { enabled: true, persist: false, history: 'current_meeting' } }
 	};
 };
+
+// v13 is what the builds before the chat administration store: v12 with the meeting identity, without `chatAdmin`.
+const buildLegacyRoomV13 = (roomId: string) => ({ ...buildLegacyRoomV12(roomId), schemaVersion: 13 });
 
 describe('Room Schema Migrations', () => {
 	/**
@@ -581,7 +592,8 @@ describe('Room Schema Migrations', () => {
 				...expectedCurrentModeratorPermissions,
 				participantLowerHand: false,
 				accessBypassLock: false,
-				waitingParticipantAdmin: false
+				waitingParticipantAdmin: false,
+				chatAdmin: false
 			});
 			expect(migratedRoom.roles.speaker.permissions).toEqual(expectedCurrentSpeakerPermissions);
 		});
@@ -594,8 +606,26 @@ describe('Room Schema Migrations', () => {
 			const migratedRoom = transform!(buildLegacyRoomV9('room-v9') as unknown as MeetRoomDocument);
 
 			expect(migratedRoom.access.lock).toEqual({ enabled: false });
-			expect(migratedRoom.roles.moderator.permissions).toEqual(expectedCurrentModeratorPermissions);
+			expect(migratedRoom.roles.moderator.permissions).toEqual({
+				...expectedCurrentModeratorPermissions,
+				chatAdmin: false
+			});
 			expect(migratedRoom.roles.speaker.permissions).toEqual(expectedCurrentSpeakerPermissions);
+		});
+
+		it('should transform room schema from v13 to v14 granting chatAdmin to the moderator role and denying it to the speaker role', () => {
+			const transform = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 13, 14));
+			expect(transform).toBeDefined();
+
+			const roomV13 = buildLegacyRoomV13('room-v13');
+			roomV13.roles.speaker.permissions.participantKick = true;
+			const migratedRoom = transform!(roomV13 as unknown as MeetRoomDocument);
+
+			expect(migratedRoom.roles.moderator.permissions).toEqual(expectedCurrentModeratorPermissions);
+			expect(migratedRoom.roles.speaker.permissions).toEqual({
+				...expectedCurrentSpeakerPermissions,
+				participantKick: true
+			});
 		});
 	});
 

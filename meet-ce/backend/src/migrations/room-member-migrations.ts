@@ -11,6 +11,7 @@ const roomMemberMigrationV3ToV4Name = generateSchemaMigrationName(meetRoomMember
 const roomMemberMigrationV4ToV5Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 4, 5);
 const roomMemberMigrationV5ToV6Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 5, 6);
 const roomMemberMigrationV6ToV7Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 6, 7);
+const roomMemberMigrationV7ToV8Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 7, 8);
 
 // Brings customPermissions and effectivePermissions to the current key set through
 // normalizePermissions(), which does both halves of the job. It renames the deprecated `can*` spellings
@@ -74,6 +75,18 @@ const roomMemberMigrationV6ToV7Transform: SchemaTransform<MeetRoomMemberDocument
 	return roomMember;
 };
 
+// v8 adds the `chatAdmin` permission: the normalization completes it, and a member with the moderator role is
+// then granted it, as the moderator role of every room is.
+const roomMemberMigrationV7ToV8Transform: SchemaTransform<MeetRoomMemberDocument> = (roomMember) => {
+	normalizeMemberPermissionsTransform(roomMember);
+
+	if (roomMember.baseRole === MeetRoomMemberRole.MODERATOR) {
+		roomMember.effectivePermissions.chatAdmin = true;
+	}
+
+	return roomMember;
+};
+
 /**
  * Schema migrations for MeetRoomMember.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -84,5 +97,6 @@ export const roomMemberMigrations: SchemaMigrationMap<MeetRoomMemberDocument> = 
 	[roomMemberMigrationV3ToV4Name, roomMemberMigrationV3ToV4Transform],
 	[roomMemberMigrationV4ToV5Name, normalizeMemberPermissionsTransform],
 	[roomMemberMigrationV5ToV6Name, normalizeMemberPermissionsTransform],
-	[roomMemberMigrationV6ToV7Name, roomMemberMigrationV6ToV7Transform]
+	[roomMemberMigrationV6ToV7Name, roomMemberMigrationV6ToV7Transform],
+	[roomMemberMigrationV7ToV8Name, roomMemberMigrationV7ToV8Transform]
 ]);

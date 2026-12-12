@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ modifica il tuo ultimo messaggio",
 			"EDITED": "modificato",
 			"EDITED_AT": "Modificato alle {time}",
+			"DELETE": "Elimina",
+			"DELETE_TITLE": "Eliminare questo messaggio?",
+			"DELETE_BODY": "Questa azione non può essere annullata.",
+			"DELETE_CANCEL": "Annulla",
+			"DELETED": "Questo messaggio è stato eliminato",
+			"DELETED_BY_MODERATOR": "Un moderatore ha eliminato questo messaggio",
 			"REACTED_YOU": "tu",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

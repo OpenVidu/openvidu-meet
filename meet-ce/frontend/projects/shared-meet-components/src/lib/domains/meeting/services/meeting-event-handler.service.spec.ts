@@ -54,6 +54,7 @@ import {
 	Track
 } from '../openvidu-components';
 import {
+	ChatMessageDeleted,
 	ChatMessageEdited,
 	ChatReactionsChanged,
 	ChatService
@@ -108,6 +109,7 @@ describe('MeetingEventHandlerService', () => {
 	let chatMessages: Subject<ChatMessage>;
 	let chatReactions: Subject<ChatReactionsChanged>;
 	let chatEdits: Subject<ChatMessageEdited>;
+	let chatDeletions: Subject<ChatMessageDeleted>;
 	let meetingContextStub: {
 		endedBySelf: () => boolean;
 		markMeetingEndedBySelf: jasmine.Spy;
@@ -161,6 +163,7 @@ describe('MeetingEventHandlerService', () => {
 		chatMessages = new Subject<ChatMessage>();
 		chatReactions = new Subject<ChatReactionsChanged>();
 		chatEdits = new Subject<ChatMessageEdited>();
+		chatDeletions = new Subject<ChatMessageDeleted>();
 		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
 			endedBySelf: () => endedBySelf(),
@@ -242,6 +245,7 @@ describe('MeetingEventHandlerService', () => {
 						newMessage$: chatMessages.asObservable(),
 						reactionsChanged$: chatReactions.asObservable(),
 						messageEdited$: chatEdits.asObservable(),
+						messageDeleted$: chatDeletions.asObservable(),
 						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
 					}
 				},
@@ -842,6 +846,102 @@ describe('MeetingEventHandlerService', () => {
 			await update(edited());
 
 			expect(updateEvents()).toEqual([]);
+		});
+	});
+
+	describe('chat message deletions', () => {
+		const MEETING_START = 1_700_000_000_000;
+		const deletedBy = {
+			participantIdentity: 'mod',
+			participantName: 'Mod',
+			type: MeetParticipantType.USER
+		};
+		const deletion = (message: Partial<ChatMessage> = {}): ChatMessageDeleted => ({
+			message: {
+				isLocal: false,
+				participantName: 'Alice',
+				message: '',
+				sentAt: 5_000,
+				messageId: 'id-1',
+				identity: 'alice',
+				type: MeetParticipantType.USER,
+				...message
+			},
+			deletion: { deletedAt: 9_000, deletedBy }
+		});
+
+		const deleteEvents = () =>
+			eventBus
+				.events()
+				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_DELETED)
+				.map((event) => ('payload' in event ? event.payload : undefined));
+
+		const remove = async (change: ChatMessageDeleted): Promise<void> => {
+			chatDeletions.next(change);
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		beforeEach(() => {
+			lkRoom.set({
+				metadata: JSON.stringify({ startDate: MEETING_START }),
+				getSid: () => Promise.resolve('RM_1'),
+				localParticipant: { identity: 'me', name: 'Me', metadata: undefined, attributes: {} },
+				remoteParticipants: new Map()
+			} as unknown as Room);
+		});
+
+		it('tells the host the message without text, when it was deleted and by whom', async () => {
+			await remove(deletion());
+
+			expect(deleteEvents()).toEqual([
+				{
+					messageId: 'id-1',
+					roomId: 'room1',
+					meetingId: 'RM_1',
+					channel: 'all',
+					sendDate: 5_000,
+					meetingStartDate: MEETING_START,
+					text: '',
+					participant: {
+						participantIdentity: 'alice',
+						participantName: 'Alice',
+						type: MeetParticipantType.USER
+					},
+					deleteDate: 9_000,
+					deletedBy
+				}
+			]);
+		});
+
+		it('tells the host the message even when its sender is no longer in the meeting', async () => {
+			await remove(deletion({ identity: 'gone', participantName: 'Gone', type: MeetParticipantType.ANONYMOUS }));
+
+			expect(deleteEvents()).toEqual([
+				jasmine.objectContaining({
+					participant: {
+						participantIdentity: 'gone',
+						participantName: 'Gone',
+						type: MeetParticipantType.ANONYMOUS
+					}
+				})
+			]);
+		});
+
+		it('names the meeting a message of the history was sent in, and when it started', async () => {
+			await remove(deletion({ meeting: { id: 'RM_0', startDate: 1_600_000_000_000 } }));
+
+			expect(deleteEvents()).toEqual([
+				jasmine.objectContaining({ meetingId: 'RM_0', meetingStartDate: 1_600_000_000_000 })
+			]);
+		});
+
+		it('tells no host outside the embedded modes', async () => {
+			isEmbeddedMode = false;
+
+			await remove(deletion());
+
+			expect(deleteEvents()).toEqual([]);
 		});
 	});
 

@@ -2,10 +2,12 @@ import { computed, effect, inject, Service, signal, untracked } from '@angular/c
 import { Subject } from 'rxjs';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
+	MeetChatDeleteChange,
 	MeetChatHistory,
 	MeetChatEditChange,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatMessageParticipant,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
 	MeetChatReactionChange,
@@ -14,6 +16,7 @@ import {
 	MeetChatSaveMessageType,
 	MeetChatSaveRequest,
 	MeetChatStreamAttribute,
+	MeetParticipantType,
 	MeetReaction
 } from '@openvidu-meet/typings';
 import { ChatMessage, ChatSender, isChatTextValid, normalizeChatText, withReaction } from '../../models/chat.model';
@@ -69,10 +72,20 @@ interface MessageEdit {
 /** The edits the server serves, by `messageKey` of the message that has one. */
 type ServedEdits = ReadonlyMap<string, MessageEdit>;
 
+/** When a message was deleted, and by whom. */
+export interface MessageDeletion {
+	deletedAt: number;
+	deletedBy: MeetChatMessageParticipant;
+}
+
+/** The deletions the server serves, by `messageKey` of the message that was deleted. */
+type ServedDeletions = ReadonlyMap<string, MessageDeletion>;
+
 /** What the server serves for the messages of a page of the history. */
 interface Served {
 	reactions: ServedReactions;
 	edits: ServedEdits;
+	deletions: ServedDeletions;
 }
 
 /** The messages of a page of the history, newest first, what the server serves for them and the token of the next older page. */
@@ -93,8 +106,11 @@ type PendingReaction = MeetChatReactionChange & { changeId: string };
 /** An edit this participant made that the server has not confirmed storing, of the message `sender` sent. */
 type PendingEdit = Required<MeetChatEditChange> & { sender: string };
 
+/** A deletion this participant made that the server has not confirmed storing, of the message `sender` sent. */
+type PendingDeletion = Required<MeetChatDeleteChange>;
+
 /** A change to a message this participant made that the server has not confirmed storing. */
-type PendingChange = PendingReaction | PendingEdit;
+type PendingChange = PendingReaction | PendingEdit | PendingDeletion;
 
 /** What the server has not confirmed storing, in the order it was made. */
 type Unconfirmed = UnconfirmedMessage | PendingChange;
@@ -105,6 +121,12 @@ export interface ChatReactionsChanged {
 	/** The meeting the message was sent in; absent for the current meeting's messages. */
 	meetingId?: string;
 	reactions: readonly MeetChatMessageReaction[];
+}
+
+/** The message after a deletion that was applied and emitted, with when and by whom. */
+export interface ChatMessageDeleted {
+	message: ChatMessage;
+	deletion: MessageDeletion;
 }
 
 /** The message after an edit that was applied and emitted, with what the browser shows of it. */
@@ -138,11 +160,23 @@ const reactionParticipant = (
 ): MeetChatMessageReactionParticipant =>
 	participantName ? { participantIdentity, participantName } : { participantIdentity };
 
+const participantInfo = (
+	participantIdentity: string,
+	participantName?: string,
+	type: MeetParticipantType = MeetParticipantType.ANONYMOUS
+): MeetChatMessageParticipant => ({
+	participantIdentity,
+	...(participantName && { participantName }),
+	type
+});
+
 const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
 
 const isPendingChange = (item: Unconfirmed): item is PendingChange => 'changeId' in item;
 
 const isReaction = (change: PendingChange): change is PendingReaction => 'reaction' in change;
+
+const isEdit = (change: PendingChange): change is PendingEdit => 'text' in change;
 
 const idOf = (item: Unconfirmed): string => (isPendingChange(item) ? item.changeId : item.messageId);
 
@@ -165,6 +199,29 @@ const isEditChange = (change: unknown): change is MeetChatEditChange => {
 
 	return typeof messageId === 'string' && typeof text === 'string' && isChatTextValid(text);
 };
+
+const isDeleteChange = (change: unknown): change is MeetChatDeleteChange => {
+	const { messageId, sender } = (change ?? {}) as Partial<MeetChatDeleteChange>;
+
+	return typeof messageId === 'string' && typeof sender === 'string';
+};
+
+/** A copy of the map where each key holds what `served` holds for it, or nothing when it holds nothing. */
+const withServed = <T>(map: ReadonlyMap<string, T>, keys: string[], served: ReadonlyMap<string, T>) => {
+	const next = new Map(map);
+
+	for (const key of keys) {
+		const value = served.get(key);
+
+		if (value) next.set(key, value);
+		else next.delete(key);
+	}
+
+	return next;
+};
+
+/** A copy of the map without the key. */
+const without = <T>(map: ReadonlyMap<string, T>, key: string) => new Map([...map].filter(([entry]) => entry !== key));
 
 /** Sets the reactions of a message in a map, or removes them when it has none. */
 const setReactions = (
@@ -192,16 +249,14 @@ export class ChatService {
 	private log: ILogger = inject(LoggerService).get('ChatService');
 
 	private readonly messages = signal<ChatMessage[]>([]);
-	private readonly newMessages = signal(0);
 	private readonly nextPageToken = signal<string | undefined>(undefined);
 	private readonly loadingPage = signal(false);
 	private readonly reactionMap = signal<ServedReactions>(new Map());
 	private readonly editMap = signal<ServedEdits>(new Map());
+	private readonly deleteMap = signal<ServedDeletions>(new Map());
 
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
-	/** How many messages arrived live, not loaded and not quiet, in the meeting so far. */
-	readonly newMessageCount = this.newMessages.asReadonly();
 	/** Whether a page of the history is loading, the first one included. */
 	readonly loadingHistory = this.loadingPage.asReadonly();
 	/**
@@ -246,9 +301,14 @@ export class ChatService {
 	private readonly messageEdit = new Subject<ChatMessageEdited>();
 	/** Each message after an edit applied live, the participant's own included. */
 	readonly messageEdited$ = this.messageEdit.asObservable();
+	private readonly messageDelete = new Subject<ChatMessageDeleted>();
+	/** Each message after a deletion applied live, the participant's own included. */
+	readonly messageDeleted$ = this.messageDelete.asObservable();
 
 	private messageSound?: HTMLAudioElement;
 	private shownId: number | undefined;
+	/** The message the notice on screen announces. */
+	private announced?: ChatMessage;
 	private unconfirmed: Unconfirmed[] = [];
 	private resendTimer?: ReturnType<typeof setTimeout>;
 	/** Changes whose message the server has not stored yet, sent again one at a time. */
@@ -444,11 +504,36 @@ export class ChatService {
 		return (key !== undefined && this.reactionMap().get(key)) || NO_REACTIONS;
 	}
 
-	/** The text of a message: the one it was sent with, or the one of its last edit. */
+	/** The text of a message: the one it was sent with, or the one of its last edit; none once it is deleted. */
 	textOf(message: ChatMessage): string {
+		if (this.isDeleted(message)) return '';
+
 		const key = keyOf(message);
 
 		return (key !== undefined && this.editMap().get(key)?.text) || message.message;
+	}
+
+	/** When and by whom the message was deleted, or `undefined` when it was not. */
+	deletionOf(message: ChatMessage): MessageDeletion | undefined {
+		const key = keyOf(message);
+
+		return key === undefined ? undefined : this.deleteMap().get(key);
+	}
+
+	/** Whether the message was deleted. */
+	isDeleted(message: ChatMessage): boolean {
+		return this.deletionOf(message) !== undefined;
+	}
+
+	/** The translation key of what a deleted message reads, which tells its author's deletion from a moderator's. */
+	deletionTextKeyOf(message: ChatMessage): string | undefined {
+		const deletion = this.deletionOf(message);
+
+		if (!deletion) return undefined;
+
+		return deletion.deletedBy.participantIdentity === message.identity
+			? 'PANEL.CHAT.DELETED'
+			: 'PANEL.CHAT.DELETED_BY_MODERATOR';
 	}
 
 	/** When the message was last edited, in milliseconds since epoch, or `undefined` when it never was. */
@@ -462,18 +547,33 @@ export class ChatService {
 	 * Whether the participant can edit the message: it is one they sent with their current identity (a message
 	 * this browser sent under an earlier identity is not), and they may write in the chat.
 	 */
-	canEdit({ messageId, identity }: ChatMessage): boolean {
+	canEdit(message: ChatMessage): boolean {
+		return this.canReactTo(message) && this.isOwn(message);
+	}
+
+	/**
+	 * Whether the participant can delete the message: it is a message of a participant, not deleted, they may write
+	 * in the chat and it is one they sent with their current identity or they hold `chatAdmin`.
+	 */
+	canDelete(message: ChatMessage): boolean {
 		return (
-			this.canSend() &&
-			messageId !== undefined &&
-			identity !== undefined &&
-			identity === this.participantService.getMyIdentity()
+			this.canReactTo(message) &&
+			(this.isOwn(message) || this.roomMemberContext.permissions()?.chatAdmin === true)
 		);
 	}
 
-	/** Whether the participant can react to the message: it has a sender and they may write in the chat. */
-	canReactTo({ messageId, identity }: ChatMessage): boolean {
-		return this.canSend() && messageId !== undefined && identity !== undefined;
+	/** Whether the participant can react to the message: it is not deleted, has a sender and they may write in the chat. */
+	canReactTo(message: ChatMessage): boolean {
+		return (
+			this.canSend() &&
+			message.messageId !== undefined &&
+			message.identity !== undefined &&
+			!this.isDeleted(message)
+		);
+	}
+
+	private isOwn({ identity }: ChatMessage): boolean {
+		return identity === this.participantService.getMyIdentity();
 	}
 
 	/** Whether the participant has reacted to the message with the reaction. */
@@ -550,6 +650,21 @@ export class ChatService {
 	}
 
 	/**
+	 * Deletes a message, one of the participant's own or, with `chatAdmin`, another participant's, and does nothing
+	 * when they cannot or it is deleted already. The participants holding `chatRead` get the deletion as a text
+	 * stream; in a meeting that saves its chat it also goes to the server, which confirms it once stored.
+	 */
+	async delete(message: ChatMessage): Promise<void> {
+		if (!this.canDelete(message)) return;
+
+		const { messageId, identity: sender } = message;
+
+		if (!this.applyDelete(messageId!, sender!, this.localParticipantInfo(), false)) return;
+
+		await this.publish({ changeId: crypto.randomUUID(), messageId: messageId!, sender: sender! }, 'a deletion');
+	}
+
+	/**
 	 * Keeps a change this participant made until the server confirms it, delivers it to the participants holding
 	 * `chatRead` and, in a meeting that saves its chat, sends it to the server.
 	 */
@@ -584,7 +699,25 @@ export class ChatService {
 	}
 
 	/**
-	 * Delivers the messages and changes (reactions and edits) still unconfirmed, the newest
+	 * Adds a deletion another participant made, to the message it names once the chat shows it. A deletion that is not
+	 * well formed, names a message the chat does not show or, unless it is of the deleter's own message, comes from
+	 * someone who does not hold `chatAdmin`, is dropped.
+	 *
+	 * @param change What the text stream of the deletion carried
+	 * @param deleter The participant the stream came from, who is the one deleting
+	 * @param forwarded Whether the deletion came forwarded because it was still unconfirmed when this participant
+	 * started reading
+	 */
+	addRemoteDelete(change: unknown, deleter: ChatSender, forwarded = false): void {
+		if (!isDeleteChange(change) || (change.sender !== deleter.identity && !deleter.canAdminChat)) return;
+
+		const deletedBy = participantInfo(deleter.identity, deleter.name, deleter.type);
+
+		this.receiveChange((quiet) => this.applyDelete(change.messageId, change.sender, deletedBy, quiet), forwarded);
+	}
+
+	/**
+	 * Delivers the messages and changes (reactions, edits and deletions) still unconfirmed, the newest
 	 * {@link MAX_FORWARDED_CHAT_MESSAGES} of each, to a participant who starts reading the chat, since they never
 	 * received them.
 	 */
@@ -671,9 +804,9 @@ export class ChatService {
 		this.messages.set([]);
 		this.reactionMap.set(new Map());
 		this.editMap.set(new Map());
+		this.deleteMap.set(new Map());
 		this.waiting = [];
 		this.firstPageLoaded = false;
-		this.newMessages.set(0);
 		this.nextPageToken.set(undefined);
 		this.loadingPage.set(false);
 		this.noticedDifferentKeys.clear();
@@ -718,7 +851,6 @@ export class ChatService {
 
 		if (quiet) return;
 
-		this.newMessages.update((count) => count + 1);
 		this.newMessage.next(message);
 	}
 
@@ -772,6 +904,14 @@ export class ChatService {
 			.map((participant) => participant.identity);
 	}
 
+	private localParticipantInfo(): MeetChatMessageParticipant {
+		return participantInfo(
+			this.participantService.getMyIdentity()!,
+			this.participantService.getMyName(),
+			this.participantService.getMyType()
+		);
+	}
+
 	private localReactor(): MeetChatMessageReactionParticipant {
 		return reactionParticipant(this.participantService.getMyIdentity()!, this.participantService.getMyName());
 	}
@@ -804,7 +944,12 @@ export class ChatService {
 						remove: change.remove
 					} satisfies MeetChatReactionChange
 				]
-			: [DataTopic.CHAT_EDIT, { messageId: change.messageId, text: change.text } satisfies MeetChatEditChange];
+			: isEdit(change)
+				? [DataTopic.CHAT_EDIT, { messageId: change.messageId, text: change.text } satisfies MeetChatEditChange]
+				: [
+						DataTopic.CHAT_DELETE,
+						{ messageId: change.messageId, sender: change.sender } satisfies MeetChatDeleteChange
+					];
 
 		await this.participantService.sendText(JSON.stringify(body), {
 			topic,
@@ -820,7 +965,7 @@ export class ChatService {
 			this.saveSocket.send(MeetChatSaveMessageType.SAVE, { messageId, text } satisfies MeetChatSaveRequest);
 		} else if (isReaction(item)) {
 			this.saveSocket.send(MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange);
-		} else {
+		} else if (isEdit(item)) {
 			const { changeId, messageId, text } = item;
 
 			this.saveSocket.send(MeetChatSaveMessageType.EDIT, {
@@ -828,6 +973,8 @@ export class ChatService {
 				messageId,
 				text
 			} satisfies MeetChatEditChange);
+		} else {
+			this.saveSocket.send(MeetChatSaveMessageType.DELETE, item satisfies MeetChatDeleteChange);
 		}
 	}
 
@@ -1052,11 +1199,9 @@ export class ChatService {
 		participant: MeetChatMessageReactionParticipant,
 		quiet: boolean
 	): boolean {
-		const target = this.messages().find(
-			(message) => message.messageId === messageId && message.identity === sender
-		);
+		const target = this.messageOf(messageId, sender);
 
-		if (!target) return false;
+		if (!target || this.isDeleted(target)) return false;
 
 		const key = messageKey(sender, messageId);
 		const before = this.reactionMap().get(key) ?? NO_REACTIONS;
@@ -1082,11 +1227,9 @@ export class ChatService {
 	 * @returns Whether the text of the message changed
 	 */
 	private applyEdit(messageId: string, sender: string, text: string, quiet: boolean): boolean {
-		const target = this.messages().find(
-			(message) => message.messageId === messageId && message.identity === sender
-		);
+		const target = this.messageOf(messageId, sender);
 
-		if (!target || this.textOf(target) === text) return false;
+		if (!target || this.isDeleted(target) || this.textOf(target) === text) return false;
 
 		const editedAt = Date.now();
 
@@ -1095,6 +1238,41 @@ export class ChatService {
 		if (!quiet) this.messageEdit.next({ message: target, text, editedAt, reactions: this.reactionsOf(target) });
 
 		return true;
+	}
+
+	/**
+	 * Applies a deletion to the message of the sender that the chat shows: it loses its text, reactions and edit, and
+	 * the notice and the unread count of it go.
+	 *
+	 * @returns Whether the message was deleted by this
+	 */
+	private applyDelete(
+		messageId: string,
+		sender: string,
+		deletedBy: MeetChatMessageParticipant,
+		quiet: boolean
+	): boolean {
+		const target = this.messageOf(messageId, sender);
+
+		if (!target || this.isDeleted(target)) return false;
+
+		const key = messageKey(sender, messageId);
+		const deletion = { deletedAt: Date.now(), deletedBy };
+
+		this.deleteMap.update((map) => new Map(map).set(key, deletion));
+		this.reactionMap.update((map) => without(map, key));
+		this.editMap.update((map) => without(map, key));
+
+		if (target === this.announced) this.dismissAnnouncement();
+
+		if (!quiet) this.messageDelete.next({ message: target, deletion });
+
+		return true;
+	}
+
+	/** The message of the sender the chat shows with that id. */
+	private messageOf(messageId: string, sender: string): ChatMessage | undefined {
+		return this.messages().find((message) => message.messageId === messageId && message.identity === sender);
 	}
 
 	private updateReactions(edit: (map: Map<string, readonly MeetChatMessageReaction[]>) => void) {
@@ -1107,28 +1285,19 @@ export class ChatService {
 		});
 	}
 
-	/** Gives each message the reactions and the edit the server serves for it, none when it serves none. */
-	private serve(messages: ChatMessage[], { reactions, edits }: Served) {
+	/** Gives each message the reactions, the edit and the deletion the server serves for it, none when it serves none. */
+	private serve(messages: ChatMessage[], { reactions, edits, deletions }: Served) {
 		const keys = messages.map(keyOf) as string[];
 
-		this.updateReactions((map) => {
-			for (const key of keys) setReactions(map, key, reactions.get(key));
-		});
-		this.editMap.update((map) => {
-			const next = new Map(map);
-
-			for (const key of keys) {
-				const edit = edits.get(key);
-
-				if (edit) next.set(key, edit);
-				else next.delete(key);
-			}
-
-			return next;
-		});
+		this.reactionMap.update((map) => withServed(map, keys, reactions));
+		this.editMap.update((map) => withServed(map, keys, edits));
+		this.deleteMap.update((map) => withServed(map, keys, deletions));
 	}
 
-	/** Puts the participant's own changes that the server has not confirmed back on top of what it served. */
+	/**
+	 * Puts the participant's own changes that the server has not confirmed back on top of what it served, and drops
+	 * the ones of a message that is deleted.
+	 */
 	private reapplyOwnChanges(fetched: ChatMessage[]) {
 		const keys = new Set(fetched.map(keyOf));
 
@@ -1136,11 +1305,20 @@ export class ChatService {
 			if (!keys.has(messageKey(change.sender, change.messageId))) continue;
 
 			if (isReaction(change)) {
-				this.applyReaction(change, this.localReactor(), true);
+				if (!this.applyReaction(change, this.localReactor(), true)) this.dropIfDeleted(change);
+			} else if (isEdit(change)) {
+				if (!this.applyEdit(change.messageId, change.sender, change.text, true)) this.dropIfDeleted(change);
 			} else {
-				this.applyEdit(change.messageId, change.sender, change.text, true);
+				this.applyDelete(change.messageId, change.sender, this.localParticipantInfo(), true);
 			}
 		}
+	}
+
+	/** Stops keeping a change of a message that is deleted: the server would store nothing of it. */
+	private dropIfDeleted({ changeId, messageId, sender }: PendingReaction | PendingEdit) {
+		const target = this.messageOf(messageId, sender);
+
+		if (target && this.isDeleted(target)) this.release(changeId);
 	}
 
 	/** Puts a page of the history above the messages shown, unless the meeting ended while it loaded. */
@@ -1173,6 +1351,7 @@ export class ChatService {
 		const fetched: ChatMessage[] = [];
 		const reactions = new Map<string, readonly MeetChatMessageReaction[]>();
 		const edits = new Map<string, MessageEdit>();
+		const deletions = new Map<string, MessageDeletion>();
 		let token: string | undefined;
 
 		do {
@@ -1183,13 +1362,14 @@ export class ChatService {
 			fetched.push(...page.messages);
 			page.reactions.forEach((served, key) => reactions.set(key, served));
 			page.edits.forEach((edit, key) => edits.set(key, edit));
+			page.deletions.forEach((deletion, key) => deletions.set(key, deletion));
 
 			if (known !== -1) break;
 
 			token = page.next;
 		} while (token !== undefined && shown.size > 0);
 
-		return { missed, fetched, served: { reactions, edits } };
+		return { missed, fetched, served: { reactions, edits, deletions } };
 	}
 
 	/** Of messages from the history, newest first, the ones `shown` does not hold yet, oldest first. */
@@ -1233,6 +1413,14 @@ export class ChatService {
 					.map(({ participant, messageId, text, editDate }) => [
 						messageKey(participant.participantIdentity, messageId),
 						{ text, editedAt: editDate! }
+					])
+			),
+			deletions: new Map(
+				items
+					.filter(({ deleteDate, deletedBy }) => deleteDate !== undefined && deletedBy)
+					.map(({ participant, messageId, deleteDate, deletedBy }) => [
+						messageKey(participant.participantIdentity, messageId),
+						{ deletedAt: deleteDate!, deletedBy: deletedBy! }
 					])
 			),
 			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate }) => ({
@@ -1289,8 +1477,11 @@ export class ChatService {
 	 * Tells the participant a message arrived while they had the chat closed, offering to open it.
 	 * Only the latest message is announced: a burst of them must not stack up over the meeting.
 	 */
-	private announceMessage({ system, message, participantName }: ChatMessage): void {
+	private announceMessage(chatMessage: ChatMessage): void {
+		const { system, message, participantName } = chatMessage;
+
 		this.dismissAnnouncement();
+		this.announced = chatMessage;
 		this.shownId = this.notificationService.showNotification({
 			kind: 'chat-message',
 			icon: 'chat',
@@ -1329,5 +1520,6 @@ export class ChatService {
 
 		this.notificationService.dismissNotification(this.shownId);
 		this.shownId = undefined;
+		this.announced = undefined;
 	}
 }
