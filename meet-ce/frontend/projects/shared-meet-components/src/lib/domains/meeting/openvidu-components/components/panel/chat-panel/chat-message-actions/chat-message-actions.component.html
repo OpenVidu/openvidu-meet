@@ -45,6 +45,12 @@
 }
 
 <mat-menu #menu="matMenu">
+	@if (canEdit()) {
+		<button mat-menu-item class="edit-action" (click)="edit()">
+			<mat-icon class="material-symbols-outlined">edit</mat-icon>
+			<span>{{ 'PANEL.CHAT.EDIT' | translate }}</span>
+		</button>
+	}
 	<button mat-menu-item class="copy-action" (click)="copy()">
 		<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
 		<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>

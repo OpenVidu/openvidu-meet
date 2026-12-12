@@ -16,7 +16,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MeetChatMessageReaction, MeetReaction } from '@openvidu-meet/typings';
+import { MeetChatMessageReaction, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { ChatMessage, MAX_CHAT_MESSAGE_LENGTH } from '../../../models/chat.model';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
@@ -79,6 +79,18 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly message = signal<string>('');
+	/**
+	 * The message the input is editing, if any.
+	 * @ignore
+	 */
+	readonly editing = signal<ChatMessage | undefined>(undefined);
+	/**
+	 * Whether the keyboard focus is in the input.
+	 * @ignore
+	 */
+	readonly inputFocused = signal(false);
+	/** What the input held when an edit began, to put back when it ends. */
+	private draft = '';
 	/** The input grows with its text, one line at a time, up to its max-height, and scrolls beyond it. */
 	private readonly fitInputEffect = effect(() => {
 		this.message();
@@ -135,6 +147,21 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * Whether the local participant may send messages (gated by the `chatWrite` permission).
 	 */
 	readonly canWrite = inject(MeetingUiConfigService).chatInputEnabledSignal;
+	/** The messages the participant may edit, oldest first. */
+	private readonly editable = computed(() =>
+		this.messageList().filter((message) => this.chatService.canEdit(message))
+	);
+	/**
+	 * Whether the up arrow would edit the last message: the focus is in the empty input and there is one to edit.
+	 * @ignore
+	 */
+	readonly offersEditShortcut = computed(
+		() => !this.editing() && this.inputFocused() && this.message() === '' && this.editable().length > 0
+	);
+	/**
+	 * @ignore
+	 */
+	readonly anonymousType = MeetParticipantType.ANONYMOUS;
 	/**
 	 * @ignore
 	 */
@@ -223,6 +250,13 @@ export class ChatPanelComponent implements AfterViewInit {
 		});
 	});
 
+	/** An edit ends when its message can no longer be edited, because `chatWrite` or `chatRead` was taken away. */
+	private readonly editGuardEffect = effect(() => {
+		const target = this.editing();
+
+		if (target && !this.chatService.canEdit(target)) untracked(() => this.endEdit());
+	});
+
 	/**
 	 * A reaction under the message the participant is reading at the end of the list grows the list down: the
 	 * end stays in view, and nothing is counted as new.
@@ -254,6 +288,20 @@ export class ChatPanelComponent implements AfterViewInit {
 			.find((participant) => participant.identity === identity);
 
 		return sender?.colorProfile ?? FORMER_PARTICIPANT_AVATAR_COLOR;
+	}
+
+	/**
+	 * @ignore
+	 */
+	textOf(message: ChatMessage): string {
+		return this.chatService.textOf(message);
+	}
+
+	/**
+	 * @ignore
+	 */
+	editedAtOf(message: ChatMessage): number | undefined {
+		return this.chatService.editedAtOf(message);
 	}
 
 	/**
@@ -311,8 +359,72 @@ export class ChatPanelComponent implements AfterViewInit {
 		// Pressed 'Enter' key
 		if (event && event.key === 'Enter') {
 			event.preventDefault();
-			this.sendMessage();
+			void this.submit();
 		}
+	}
+
+	/**
+	 * Escape cancels an edit; the up arrow opens the last message for editing from an empty input, and the one
+	 * before it while the edit is unchanged.
+	 * @ignore
+	 */
+	onKeydown(event: KeyboardEvent): void {
+		const editing = this.editing();
+
+		if (event.key === 'Escape' && editing) {
+			event.preventDefault();
+			event.stopPropagation();
+			this.endEdit();
+		} else if (event.key === 'ArrowUp' && (editing ? this.message() === this.textOf(editing) : !this.message())) {
+			const editable = this.editable();
+			const target = editing ? editable[editable.indexOf(editing) - 1] : editable.at(-1);
+
+			if (target) {
+				event.preventDefault();
+				this.startEdit(target);
+			}
+		}
+	}
+
+	/**
+	 * Puts a message in the input to be edited, setting aside what the input held until the edit ends.
+	 * @ignore
+	 */
+	startEdit(message: ChatMessage): void {
+		if (!this.chatService.canEdit(message)) return;
+
+		if (!this.editing()) this.draft = this.message();
+
+		this.editing.set(message);
+		this.message.set(this.textOf(message));
+		this.focusInput();
+	}
+
+	/**
+	 * Ends the edit without changing the message and brings the draft back.
+	 * @ignore
+	 */
+	endEdit(): void {
+		this.editing.set(undefined);
+		this.message.set(this.draft);
+		this.draft = '';
+		this.focusInput();
+	}
+
+	/**
+	 * Saves the edit or sends the message, whichever the input holds. A blank edit stays open.
+	 * @ignore
+	 */
+	async submit(): Promise<void> {
+		const editing = this.editing();
+
+		if (!editing) return this.sendMessage();
+
+		if (!this.canWrite() || !this.message().trim()) return;
+
+		const text = this.message();
+		this.endEdit();
+		await this.chatService.edit(editing, text);
 	}
 
 	/**
@@ -349,6 +461,18 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
 
 		this.newMessagesBelow.set(0);
+	}
+
+	private focusInput(): void {
+		afterNextRender(
+			() => {
+				const input: HTMLTextAreaElement | undefined = this.chatInput()?.nativeElement;
+
+				input?.focus({ preventScroll: true });
+				input?.setSelectionRange(input.value.length, input.value.length);
+			},
+			{ injector: this.injector }
+		);
 	}
 
 	private isAtEnd(): boolean {

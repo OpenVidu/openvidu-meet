@@ -23,6 +23,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'delete',
 	'do_not_touch',
 	'door_front',
+	'edit',
 	'error',
 	'event_busy',
 	'expand_more',

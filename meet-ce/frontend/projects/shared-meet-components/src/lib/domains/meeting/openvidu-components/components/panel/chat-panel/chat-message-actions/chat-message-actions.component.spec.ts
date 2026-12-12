@@ -20,6 +20,8 @@ const message = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 describe('ChatMessageActionsComponent', () => {
 	let fixture: ComponentFixture<ChatMessageActionsComponent>;
 	let canReact: boolean;
+	let canEdit: boolean;
+	let editedText: string | undefined;
 	let mine: Set<MeetReaction>;
 	let toggleReaction: jasmine.Spy;
 	let copy: jasmine.Spy;
@@ -44,6 +46,8 @@ describe('ChatMessageActionsComponent', () => {
 
 	beforeEach(() => {
 		canReact = true;
+		canEdit = false;
+		editedText = undefined;
 		mine = new Set();
 		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
 		copy = jasmine.createSpy('copy').and.returnValue(true);
@@ -60,6 +64,8 @@ describe('ChatMessageActionsComponent', () => {
 					provide: ChatService,
 					useValue: {
 						canReactTo: () => canReact,
+						canEdit: () => canEdit,
+						textOf: ({ message: text }: ChatMessage) => editedText ?? text,
 						hasReacted: (_: ChatMessage, reaction: MeetReaction) => mine.has(reaction),
 						toggleReaction
 					}
@@ -354,15 +360,51 @@ describe('ChatMessageActionsComponent', () => {
 	describe('the menu', () => {
 		const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
 
-		it('offers Copy and nothing else', async () => {
+		const labels = () => menuItems().map((item) => item.textContent!.replace(/content_copy|edit/, '').trim());
+
+		it('offers Copy and nothing else when the participant cannot edit the message', async () => {
 			await create();
 
 			element('.more-button').click();
 			await render();
 
-			expect(menuItems().map((item) => item.textContent!.replace('content_copy', '').trim())).toEqual([
-				'PANEL.CHAT.COPY'
-			]);
+			expect(labels()).toEqual(['PANEL.CHAT.COPY']);
+		});
+
+		it('offers Edit before Copy on a message the participant can edit', async () => {
+			canEdit = true;
+			await create(message({ isLocal: true, identity: 'me' }));
+
+			element('.more-button').click();
+			await render();
+
+			expect(labels()).toEqual(['PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY']);
+		});
+
+		it('asks to edit the message and folds the bar when Edit is chosen', async () => {
+			canEdit = true;
+			await create(message({ isLocal: true, identity: 'me' }));
+			const requested = jasmine.createSpy('editRequested');
+			fixture.componentInstance.editRequested.subscribe(requested);
+			element('.more-button').click();
+			await render();
+
+			menuItems()[0].click();
+
+			expect(requested).toHaveBeenCalledTimes(1);
+			expect(copy).not.toHaveBeenCalled();
+		});
+
+		it('copies the edited text, and names the message after it for the keyboard', async () => {
+			editedText = 'see you at 6';
+			await create();
+			element('.more-button').click();
+			await render();
+
+			menuItems()[0].click();
+
+			expect(copy).toHaveBeenCalledOnceWith('see you at 6');
+			expect(host().getAttribute('aria-label')).toBe('Alice: see you at 6');
 		});
 
 		it('copies the text of the message', async () => {

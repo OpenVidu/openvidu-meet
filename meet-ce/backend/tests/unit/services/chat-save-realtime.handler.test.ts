@@ -64,7 +64,10 @@ describe('ChatSaveRealtimeHandler', () => {
 		findParticipant: jest.Mock<() => Promise<unknown>>;
 	};
 	let chatMessageStore: { store: jest.Mock<(...args: unknown[]) => Promise<boolean>> };
-	let chatReactionStore: { apply: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>> };
+	let chatChangeStore: {
+		react: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>>;
+		edit: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>>;
+	};
 	let handler: ChatSaveRealtimeHandler;
 
 	const verified = (permissions = allPermissions) => ({
@@ -80,14 +83,17 @@ describe('ChatSaveRealtimeHandler', () => {
 			findParticipant: jest.fn(async () => livekitParticipant())
 		};
 		chatMessageStore = { store: jest.fn(async () => true) };
-		chatReactionStore = { apply: jest.fn(async () => 'confirmed' as const) };
+		chatChangeStore = {
+			react: jest.fn(async () => 'confirmed' as const),
+			edit: jest.fn(async () => 'confirmed' as const)
+		};
 		const webSocketService = { register: jest.fn() };
 		handler = new ChatSaveRealtimeHandler(
 			webSocketService as never,
 			tokenService as never,
 			livekitService as never,
 			chatMessageStore as never,
-			chatReactionStore as never,
+			chatChangeStore as never,
 			logger as unknown as LoggerService,
 			new ChatSaveLimiter()
 		);
@@ -371,6 +377,91 @@ describe('ChatSaveRealtimeHandler', () => {
 		});
 	});
 
+	describe('changes to a stored message', () => {
+		const react = { changeId: 'change-1', messageId: MESSAGE_ID, sender: 'bob', reaction: MeetReaction.THUMBS_UP };
+		const edit = { changeId: 'change-2', messageId: MESSAGE_ID, text: 'edited' };
+
+		it('stores an edit as the participant the server authenticated, and confirms it with its change id', async () => {
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, edit);
+
+			expect(chatChangeStore.edit).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{ messageId: MESSAGE_ID, text: 'edited' }
+			);
+			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-2' } }]);
+		});
+
+		it('stores a reaction change as the participant the server authenticated, and confirms it with its change id', async () => {
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.REACT, react);
+
+			expect(chatChangeStore.react).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{ messageId: MESSAGE_ID, sender: 'bob', reaction: MeetReaction.THUMBS_UP, remove: undefined }
+			);
+			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-1' } }]);
+		});
+
+		it.each([
+			['edit', MeetChatSaveMessageType.EDIT, edit],
+			['reaction change', MeetChatSaveMessageType.REACT, react]
+		])('answers a %s whose message is not stored with its change id', async (_, type, data) => {
+			chatChangeStore.edit.mockResolvedValue('missing');
+			chatChangeStore.react.mockResolvedValue('missing');
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, type, data);
+
+			expect(sent).toEqual([{ type: MeetChatSaveMessageType.MISSING, data: { changeId: data.changeId } }]);
+		});
+
+		it.each([
+			['edit', MeetChatSaveMessageType.EDIT, edit],
+			['reaction change', MeetChatSaveMessageType.REACT, react]
+		])('answers nothing to a %s that failed to be stored', async (_, type, data) => {
+			chatChangeStore.edit.mockResolvedValue('failed');
+			chatChangeStore.react.mockResolvedValue('failed');
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, type, data);
+
+			expect(sent).toEqual([]);
+		});
+
+		it.each([
+			['an edit', MeetChatSaveMessageType.EDIT, { messageId: MESSAGE_ID, text: 'edited' }],
+			['an edit with a change id that is not a string', MeetChatSaveMessageType.EDIT, { ...edit, changeId: 1 }],
+			['a reaction change', MeetChatSaveMessageType.REACT, { ...react, changeId: undefined }]
+		])('ignores %s without a change id', async (_, type, data) => {
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, type, data);
+
+			expect(chatChangeStore.edit).not.toHaveBeenCalled();
+			expect(chatChangeStore.react).not.toHaveBeenCalled();
+			expect(sent).toEqual([]);
+		});
+
+		it('ignores an edit that arrives while the previous change is being stored, and confirms the first', async () => {
+			let settle: (outcome: 'confirmed') => void = () => {};
+			chatChangeStore.edit.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)));
+			const { connection, sent } = await connectionOf();
+
+			const first = handler.onMessage(connection, MeetChatSaveMessageType.EDIT, edit);
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, { ...edit, changeId: 'change-3' });
+			settle('confirmed');
+			await first;
+
+			expect(chatChangeStore.edit).toHaveBeenCalledTimes(1);
+			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-2' } }]);
+		});
+	});
+
 	describe('saving limit', () => {
 		const SECOND_ID = '9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
 		const withBurst = (burst: number) =>
@@ -439,7 +530,22 @@ describe('ChatSaveRealtimeHandler', () => {
 				remove: false
 			});
 
-			expect(chatReactionStore.apply).not.toHaveBeenCalled();
+			expect(chatChangeStore.react).not.toHaveBeenCalled();
+			expect(sent.map(({ data }) => data)).toEqual([{ messageId: MESSAGE_ID }]);
+		});
+
+		it('spends the same tokens on an edit, and neither stores nor confirms one over the limit', async () => {
+			withBurst(1);
+			const { connection, sent } = await connectionOf();
+
+			await save(connection);
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, {
+				changeId: 'change-1',
+				messageId: MESSAGE_ID,
+				text: 'edited'
+			});
+
+			expect(chatChangeStore.edit).not.toHaveBeenCalled();
 			expect(sent.map(({ data }) => data)).toEqual([{ messageId: MESSAGE_ID }]);
 		});
 

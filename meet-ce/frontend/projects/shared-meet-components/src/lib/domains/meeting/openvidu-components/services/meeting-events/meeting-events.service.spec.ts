@@ -3,12 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import {
 	MeetBroadcastStatus,
 	MeetParticipantMediaMutedPayload,
+	MeetParticipantType,
 	MeetRecordingStatus,
 	MeetSignalType
 } from '@openvidu-meet/typings';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { MeetStorageService } from '../../../../../shared/services/storage.service';
-import { MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
+import { MAX_CHAT_EDIT_LENGTH, MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import { ParticipantModel } from '../../models/participant.model';
 import { ConnectionQuality, Encryption_Type, RemoteParticipant, Room, RoomEvent, Track } from '../../services/livekit';
@@ -29,6 +30,7 @@ const chatServiceSpy = () =>
 	jasmine.createSpyObj<ChatService>('ChatService', [
 		'addRemoteMessage',
 		'addRemoteReaction',
+		'addRemoteEdit',
 		'addSystemMessage',
 		'forwardUnconfirmedTo',
 		'connectionLost',
@@ -58,8 +60,9 @@ describe('MeetingEventsService', () => {
 	) => Promise<void>;
 	let onChat: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 	let onReaction: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
+	let onEdit: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 
-	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', isAnonymous: false };
+	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', type: MeetParticipantType.USER };
 
 	type Packet = { identity?: string; encryptionType?: Encryption_Type; listedSender?: { sid: string } };
 
@@ -127,6 +130,8 @@ describe('MeetingEventsService', () => {
 				if (topic === DataTopic.CHAT) onChat = handler;
 
 				if (topic === DataTopic.CHAT_REACTION) onReaction = handler;
+
+				if (topic === DataTopic.CHAT_EDIT) onEdit = handler;
 			}
 		};
 		service.bindRoom(room as never, {
@@ -361,6 +366,47 @@ describe('MeetingEventsService', () => {
 				await onReaction(stream(body), { identity: storedParticipant.identity });
 
 				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('edits', () => {
+			const body = JSON.stringify({ messageId: 'm1', text: 'see you at 6' });
+
+			it('delivers an edit from a participant of the meeting, parsed, with who sent it', async () => {
+				await onEdit(stream(body.slice(0, 10), body.slice(10)), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, false);
+			});
+
+			it('delivers it as forwarded when the sender marked it so', async () => {
+				await onEdit(streamWith({ 'meet.forwarded': 'true' }, body), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, true);
+			});
+
+			it('delivers text that is not JSON for the chat to drop', async () => {
+				await onEdit(stream('see you at 6'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(null, storedParticipant, false);
+			});
+
+			it('discards an edit from a participant that is not in the roster', async () => {
+				await onEdit(stream(body), { identity: 'unknown' });
+
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
+			});
+
+			it('discards an edit longer than one can be', async () => {
+				await onEdit(stream('a'.repeat(MAX_CHAT_EDIT_LENGTH), 'a'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
+			});
+
+			it('does not deliver it as a chat message or a reaction', async () => {
+				await onEdit(stream(body), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
+				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
 			});
 		});
 	});

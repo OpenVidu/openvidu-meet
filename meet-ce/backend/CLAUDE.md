@@ -159,17 +159,18 @@ what LiveKit's webhooks never told.
   logged.
 - **Chat saving**: a meeting that saves its chat (the config in its LiveKit room metadata) saves it through the saving
   connections of its participants (`ChatSaveRealtimeHandler`): nothing joins the meeting and no replica holds it. Each
-  participant who can send opens a saving connection on the realtime channel at their first message or reaction change of the meeting and
+  participant who can send opens a saving connection on the realtime channel at their first message, reaction change or edit of the meeting and
   keeps it until they leave (a participant who only reads costs nothing; the client reopens one that does not answer
   within 5 seconds), opened with their room member token and addressed by their identity. Any replica stores what it
   receives, as that participant, and confirms on the same socket (`chat.saved`). Everything ends in
   `ChatMessageStoreService.store`, which drops what it cannot store and queues the rest: one write runs at a time, a lone
   message through `ChatMessageRepository.save` and what queued meanwhile through `saveMany` (one unordered bulk write of
   the same upserts and one read of what it inserted). It sends the `chatMessageReceived` webhook of each message it
-  stored and tells each caller whether its message is confirmed. A reaction change (`chat.react`) goes through
-  `ChatReactionStoreService.apply` instead: one atomic update of the stored message's document-only `reactionEntries`
-  whose filter a no-op does not match (so a resend sends no second webhook), answered `chat.saved` with its `changeId`,
-  or `chat.missing` when the message is not stored yet. `ChatSaveRealtimeHandler.onMessage` asks
+  stored and tells each caller whether its message is confirmed. A reaction change (`chat.react`) and an edit
+  (`chat.edit`) go through `ChatChangeStoreService` (`react`, `edit`) instead: one atomic update of the stored
+  message (its document-only `reactionEntries`, or its `text` and `editDate`, an edit matching only a message of the
+  connection's participant) whose filter a no-op does not match (so a resend sends no second webhook), answered `chat.saved` with its
+  `changeId`, or `chat.missing` when the message is not stored yet. `ChatSaveRealtimeHandler.onMessage` asks
   `ChatSaveLimiter` first: a token bucket in the process per room and participant identity (`CHAT_SAVE_BURST`,
   `CHAT_SAVE_RATE_PER_SECOND`), not shared between replicas and not keyed by connection; what exceeds it is neither
   stored nor confirmed and its sender sends it again. The handler checks the right to open a connection (a current

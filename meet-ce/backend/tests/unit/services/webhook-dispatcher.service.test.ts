@@ -118,6 +118,25 @@ describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () =
 	});
 });
 
+describe('WebhookDispatcherService.sendChatMessageUpdatedWebhook', () => {
+	it('sends the message as stored, with its edit date and its reactions, as the event', () => {
+		const service = buildService();
+		const message = {
+			roomId: 'room-1',
+			meetingId: 'RM_earlier',
+			messageId: 'm-1',
+			text: 'see you at 6',
+			sendDate: 9000,
+			editDate: 9500,
+			reactions: [{ reaction: MeetReaction.RED_HEART, participants: [{ participantIdentity: 'bob' }] }]
+		} as MeetChatMessage;
+
+		service.sendChatMessageUpdatedWebhook(message);
+
+		expect(service.calls).toEqual([{ event: MeetWebhookEventType.CHAT_MESSAGE_UPDATED, payload: message }]);
+	});
+});
+
 describe('WebhookDispatcherService.sendMeetingEndedWebhook (C7: additive reason field)', () => {
 	it('omits reason entirely for a normal end', () => {
 		const service = buildService();
@@ -375,17 +394,19 @@ describe('WebhookDispatcherService delivery', () => {
 		).toHaveLength(3);
 	});
 
-	it('logs the delivery of a chat message or of its reactions at debug and of any other event at info', async () => {
+	it('logs the delivery of a chat message, of its reactions or of its edit at debug and of any other event at info', async () => {
 		const { send, sendChatMessages, logged } = build([webhook('/all')]);
 
 		await sendChatMessages(['m-1']);
 		await send(MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, { roomId: 'room-1' });
+		await send(MeetWebhookEventType.CHAT_MESSAGE_UPDATED, { roomId: 'room-1' });
 		await send(MeetWebhookEventType.MEETING_STARTED, fakeRoom);
 
 		expect(logged).toEqual({
 			debug: [
 				'Sending webhook event chatMessageReceived to 1 endpoint(s)',
-				'Sending webhook event chatMessageReactionsChanged to 1 endpoint(s)'
+				'Sending webhook event chatMessageReactionsChanged to 1 endpoint(s)',
+				'Sending webhook event chatMessageUpdated to 1 endpoint(s)'
 			],
 			info: ['Sending webhook event meetingStarted to 1 endpoint(s)']
 		});

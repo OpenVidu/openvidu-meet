@@ -271,6 +271,7 @@
         "CHAT_DESC": "Permite que los participantes envíen mensajes durante la reunión",
         "CHAT_PERSIST": "Guardar el chat de la sala",
         "CHAT_PERSIST_DESC": "Conserva los mensajes de todas las reuniones de la sala",
+        "CHAT_PERSIST_OFF_NOTE": "Sin guardar, quien se une más tarde no ve los mensajes anteriores y quien se reconecta no ve lo que cambió mientras estaba desconectado",
         "CHAT_HISTORY": "Quien se une a la reunión ve",
         "CHAT_HISTORY_NONE": "Ningún mensaje anterior a su entrada",
         "CHAT_HISTORY_CURRENT_MEETING": "Mensajes de la reunión actual",

@@ -271,6 +271,7 @@
         "CHAT_DESC": "Teilnehmern erlauben, während des Meetings Nachrichten zu senden",
         "CHAT_PERSIST": "Chat des Raums speichern",
         "CHAT_PERSIST_DESC": "Behält die Nachrichten aller Meetings des Raums",
+        "CHAT_PERSIST_OFF_NOTE": "Ohne Speicherung sehen Personen, die später beitreten, frühere Nachrichten nicht, und Personen, die sich neu verbinden, verpassen, was sich während ihrer Abwesenheit geändert hat",
         "CHAT_HISTORY": "Wer dem Meeting beitritt, sieht",
         "CHAT_HISTORY_NONE": "Keine Nachrichten von vor ihrem Beitritt",
         "CHAT_HISTORY_CURRENT_MEETING": "Nachrichten des aktuellen Meetings",

@@ -319,6 +319,11 @@
 									<span class="feature-description">{{
 										'ROOMS.WIZARD.MEETING.CHAT_PERSIST_DESC' | translate
 									}}</span>
+									@if (!chatPersistEnabled) {
+										<span class="feature-description" id="chat-persist-off-note">{{
+											'ROOMS.WIZARD.MEETING.CHAT_PERSIST_OFF_NOTE' | translate
+										}}</span>
+									}
 								</div>
 							</div>
 							<mat-slide-toggle

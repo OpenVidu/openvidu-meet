@@ -46,7 +46,9 @@ import {
 	chatMessageId,
 	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
+	chatMessageUpdatedLocator,
 	chatPanelRow,
+	editFromChatPanel,
 	reactFromChatPanel,
 	sendChatFromPanel,
 	broadcastStopAllCommand,
@@ -827,6 +829,120 @@ for (const integration of INTEGRATIONS) {
 
 				await first.close();
 				await bob.context.close();
+			});
+		});
+
+		test.describe('CHAT_MESSAGE_UPDATED Event', () => {
+			/** A second embedded participant, in a browser of its own, with the chat panel open. */
+			const joinObserver = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const observerPage = await context.newPage();
+				await openMeeting(observerPage, room, options);
+				await expectEvent(observerPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(observerPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(observerPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: observerPage, context };
+			};
+
+			test('should tell both hosts the message with its new text and the time of the edit', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+				const aliceIdentity = await joinedParticipantIdentity(page);
+				await sendChatFromPanel(page, integration, 'see you at 5');
+				const messageId = await chatMessageId(page, 'see you at 5');
+				await chatMessageId(bob.page, 'see you at 5');
+
+				await editFromChatPanel(page, integration, 'see you at 5', 'see you at 6');
+
+				for (const host of [page, bob.page]) {
+					await expect(chatMessageUpdatedLocator(host, messageId)).toHaveCount(1, { timeout: 15_000 });
+					expect(await eventPayloads(host, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toEqual([
+						expect.objectContaining({
+							messageId,
+							roomId,
+							meetingId: expect.any(String),
+							text: 'see you at 6',
+							editDate: expect.any(Number),
+							participant: expect.objectContaining({
+								participantIdentity: aliceIdentity,
+								participantName: 'Alice'
+							})
+						})
+					]);
+				}
+
+				await bob.context.close();
+			});
+
+			test('should tell the host about an edit in a room that does not save its chat', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+				await sendChatFromPanel(bob.page, 'webcomponent', 'see you at 5');
+				const messageId = await chatMessageId(page, 'see you at 5');
+
+				await editFromChatPanel(bob.page, 'webcomponent', 'see you at 5', 'see you at 6');
+
+				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				expect(await eventPayloads(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toEqual([
+					expect.objectContaining({ messageId, text: 'see you at 6' })
+				]);
+
+				await bob.context.close();
+			});
+
+			test('should tell no host about an edited message that the panel loads from the history', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				const first = await browser.newContext();
+				const firstPage = await first.newPage();
+				firstPage.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(firstPage, roomId, { integration: 'webcomponent', role: 'moderator', name: 'Alice' });
+				await expectEvent(firstPage, EmbeddedEventName.MEETING_JOINED);
+				await sendChatFromPanel(firstPage, 'webcomponent', 'see you at 5');
+				await editFromChatPanel(firstPage, 'webcomponent', 'see you at 5', 'see you at 6');
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(
+								({ text, editDate }) => [text, editDate !== undefined]
+							),
+						{ timeout: 45_000 }
+					)
+					.toEqual([['see you at 6', true]]);
+
+				await openMeeting(page, roomId, { integration, role: 'speaker', name: 'Late' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await expect(chatPanelRow(page, integration, 'see you at 6').locator('.edited-mark')).toHaveText(
+					'edited',
+					{ timeout: 15_000 }
+				);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await first.close();
 			});
 		});
 

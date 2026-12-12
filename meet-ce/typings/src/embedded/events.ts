@@ -140,6 +140,12 @@ export enum EmbeddedEventName {
 	 */
 	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged',
 	/**
+	 * Event emitted to a participant holding `chatRead` each time a message their chat shows is edited, their
+	 * own edits included. Edits loaded with the history emit nothing. Emitted in every room with chat, saving
+	 * or not.
+	 */
+	CHAT_MESSAGE_UPDATED = 'chatMessageUpdated',
+	/**
 	 * Event emitted when the participant asks to close OpenVidu Meet by dismissing the post-meeting,
 	 * join, error or recording screen. The host application responds by removing the embedded
 	 * element or routing the participant elsewhere; the meeting itself may still be running for the
@@ -322,6 +328,11 @@ export interface EmbeddedEventPayloads {
 	 * {@link MeetChatMessageReactionsChangedPayload}).
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessageReactionsChangedPayload;
+	/**
+	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_UPDATED} event: the edited message (see
+	 * {@link MeetChatMessage}), with its new `text` and `editDate` the time the browser applied the edit.
+	 */
+	[EmbeddedEventName.CHAT_MESSAGE_UPDATED]: MeetChatMessage;
 	/**
 	 * Payload for the {@link EmbeddedEventName.JOINED} event.
 	 * @deprecated Use {@link EmbeddedEventName.MEETING_JOINED}. Removed in 3.12.0.
@@ -587,6 +598,16 @@ export interface EmbeddedChatMessageReactionsChangedEvent {
 }
 
 /**
+ * Event message emitted when a chat message is edited: the event name plus its payload, derived from
+ * {@link EmbeddedEventPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatMessageUpdatedEvent {
+	event: EmbeddedEventName.CHAT_MESSAGE_UPDATED;
+	payload: EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_UPDATED>;
+}
+
+/**
  * Event message emitted when the participant asks to close OpenVidu Meet (no payload).
  * @category Communication
  */
@@ -652,6 +673,7 @@ export type EmbeddedEvent =
 	| EmbeddedBroadcastEndedEvent
 	| EmbeddedChatMessageReceivedEvent
 	| EmbeddedChatMessageReactionsChangedEvent
+	| EmbeddedChatMessageUpdatedEvent
 	| EmbeddedCloseRequestedEvent
 	| EmbeddedJoinedEvent
 	| EmbeddedLeftEvent

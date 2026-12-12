@@ -271,6 +271,7 @@
         "CHAT_DESC": "会議中に参加者がメッセージを送信できるようにします",
         "CHAT_PERSIST": "ルームのチャットを保存",
         "CHAT_PERSIST_DESC": "ルームのすべての会議のメッセージを保持します",
+        "CHAT_PERSIST_OFF_NOTE": "保存しない場合、後から参加した人は以前のメッセージを見ることができず、再接続した人は不在の間に変更された内容を確認できません",
         "CHAT_HISTORY": "会議に参加した人に見えるもの",
         "CHAT_HISTORY_NONE": "参加前のメッセージは表示しない",
         "CHAT_HISTORY_CURRENT_MEETING": "現在の会議のメッセージ",

@@ -149,6 +149,7 @@ export class App {
 	readonly chatMessageReceived = output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_RECEIVED>>();
 	readonly chatMessageReactionsChanged =
 		output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED>>();
+	readonly chatMessageUpdated = output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_UPDATED>>();
 	readonly broadcastStarted = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_STARTED>>();
 	readonly broadcastUpdated = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_UPDATED>>();
 	readonly broadcastEnded = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_ENDED>>();
@@ -386,6 +387,10 @@ export class App {
 		return this.commandService.chatReactToMessage(options);
 	}
 
+	chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): Promise<void> {
+		return this.commandService.chatEditMessage(options);
+	}
+
 	broadcastStart(options?: MeetBroadcastStartOptions): Promise<void> {
 		return this.commandService.broadcastStart(options);
 	}
@@ -479,6 +484,9 @@ export class App {
 				break;
 			case EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED:
 				this.chatMessageReactionsChanged.emit(payload);
+				break;
+			case EmbeddedEventName.CHAT_MESSAGE_UPDATED:
+				this.chatMessageUpdated.emit(payload);
 				break;
 			case EmbeddedEventName.BROADCAST_STARTED:
 				this.broadcastStarted.emit(payload);

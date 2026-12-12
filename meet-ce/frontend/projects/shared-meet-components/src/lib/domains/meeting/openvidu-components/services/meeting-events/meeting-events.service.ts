@@ -9,7 +9,7 @@ import {
 	MeetSignalType
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
-import { MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
+import { MAX_CHAT_EDIT_LENGTH, MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import {
 	canReadChatOf,
@@ -341,8 +341,8 @@ export class MeetingEventsService {
 
 	/**
 	 * Chat travels as text streams, not as data packets: in an encrypted room a packet hides its recipients
-	 * from the media server, which then delivers it to everyone, while a stream keeps them visible. A message
-	 * and a reaction to one have a topic each.
+	 * from the media server, which then delivers it to everyone, while a stream keeps them visible. A message,
+	 * a reaction to one and an edit of one have a topic each.
 	 */
 	private subscribeToChat(room: Room) {
 		this.onChatStream(room, DataTopic.CHAT, MAX_CHAT_MESSAGE_LENGTH, (text, sender, attributes) =>
@@ -350,6 +350,13 @@ export class MeetingEventsService {
 		);
 		this.onChatStream(room, DataTopic.CHAT_REACTION, MAX_CHAT_REACTION_LENGTH, (text, sender, attributes) =>
 			this.chatService.addRemoteReaction(
+				safeJsonParse(text),
+				sender,
+				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
+			)
+		);
+		this.onChatStream(room, DataTopic.CHAT_EDIT, MAX_CHAT_EDIT_LENGTH, (text, sender, attributes) =>
+			this.chatService.addRemoteEdit(
 				safeJsonParse(text),
 				sender,
 				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'

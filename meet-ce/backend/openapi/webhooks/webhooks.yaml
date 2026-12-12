@@ -404,6 +404,59 @@ chatMessageReactionsChanged:
             '200':
                 $ref: ./responses/success/webhook-success.yaml
 
+chatMessageUpdated:
+    post:
+        summary: Chat message updated
+        description: |
+            Triggered at most once for every edit of a chat message the server stores: the participant who sent the
+            message replaces its text. It carries the message as stored after the edit, with its `editDate` and its
+            reactions, and is not sent again when a participant's browser sends the same edit again.
+
+            > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
+            > meeting started) stores edits, so a room that does not save sends no webhook. Two changes of one
+            > message stored at once by two replicas of Meet (an edit and a reaction) may be delivered in either
+            > order, each with the state after its own change. The delivery is not retried if the server stops
+            > between storing the edit and sending it.
+            >
+            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, of the meeting the message
+            > was sent in. `messageId` ties it to the `chatMessageUpdated` embedded event.
+        operationId: chatMessageUpdatedWebhook
+        parameters:
+            - $ref: ./parameters/x-timestamp.yaml
+            - $ref: ./parameters/x-signature.yaml
+        requestBody:
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        allOf:
+                            - $ref: ./schemas/webhook-base-event.yaml
+                            - properties:
+                                  event:
+                                      example: chatMessageUpdated
+                                  data:
+                                      $ref: ../meetings/schemas/meet-chat-message.yaml
+                    example:
+                        creationDate: 1620000300000
+                        event: chatMessageUpdated
+                        data:
+                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            roomId: 'room-123'
+                            meetingId: 'RM_a1B2c3D4e5F6'
+                            channel: all
+                            sendDate: 1620000060000
+                            editDate: 1620000300000
+                            meetingStartDate: 1619999000000
+                            text: 'Hello, everyone'
+                            participant:
+                                participantIdentity: 'alice_smith'
+                                participantName: 'Alice Smith'
+                                type: user
+        responses:
+            '200':
+                $ref: ./responses/success/webhook-success.yaml
+
 meetingStarted:
     post:
         summary: Meeting started

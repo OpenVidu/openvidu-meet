@@ -436,12 +436,12 @@ export class ParticipantModel {
 	}
 
 	/**
-	 * Whether the participant joined with a shared link of the room, as the server wrote it in their metadata.
+	 * How the participant joined, as the server wrote it in their metadata.
 	 */
-	get isAnonymous(): boolean {
+	get type(): MeetParticipantType | undefined {
 		const metadata = parseParticipantMetadata(this.participant.metadata);
 
-		return metadata !== undefined && participantTypeOf(metadata) === MeetParticipantType.ANONYMOUS;
+		return metadata && participantTypeOf(metadata);
 	}
 
 	// ── Public setters ────────────────────────────────────────────────────────────────────────────

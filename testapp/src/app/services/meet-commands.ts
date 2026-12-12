@@ -57,6 +57,10 @@ export class MeetCommandsService {
 	readonly chatReaction = signal<string>(MeetReaction.THUMBS_UP);
 	/** Whether `chatReactToMessage()` removes the reaction instead of adding it. */
 	readonly chatReactRemove = signal(false);
+	/** Message `chatEditMessage()` edits, by its `messageId`. */
+	readonly chatEditMessageId = signal('');
+	/** New text `chatEditMessage()` gives the message. */
+	readonly chatEditText = signal('');
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -325,6 +329,19 @@ export class MeetCommandsService {
 			(element) => element.chatReactToMessage(options)
 		);
 		this.log.command('chatReactToMessage', `(${JSON.stringify(options)})`);
+	}
+
+	chatEditMessage(): void {
+		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE> = {
+			messageId: this.chatEditMessageId(),
+			text: this.chatEditText()
+		};
+
+		this.dispatch(
+			() => this.iframeHost.chatEditMessage(options),
+			(element) => element.chatEditMessage(options)
+		);
+		this.log.command('chatEditMessage', `(${JSON.stringify(options)})`);
 	}
 
 	// ── Live broadcast ──────────────────────────────────────────────────────
