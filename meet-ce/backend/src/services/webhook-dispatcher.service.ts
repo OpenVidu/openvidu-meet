@@ -34,7 +34,8 @@ import { LoggerService } from './logger.service.js';
 /** The events of the chat, as frequent as its messages: their deliveries are logged at debug level. */
 const CHAT_EVENTS: readonly MeetWebhookEventType[] = [
 	MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
-	MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED
+	MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+	MeetWebhookEventType.CHAT_MESSAGE_UPDATED
 ];
 
 /** What every event raised together reads once: the webhooks that receive events and the key that signs them. */
@@ -277,6 +278,19 @@ export class WebhookDispatcherService {
 			MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
 			{ roomId, meetingId, messageId, reactions },
 			`Room ID: ${roomId}, Message ID: ${messageId}`
+		);
+	}
+
+	/**
+	 * Sends the webhook of a stored edit of a chat message, with the message as stored.
+	 *
+	 * @param message - The message as stored after the edit, of the meeting it was sent in
+	 */
+	sendChatMessageUpdatedWebhook(message: MeetChatMessage) {
+		this.sendWebhookEventInBackground(
+			MeetWebhookEventType.CHAT_MESSAGE_UPDATED,
+			message,
+			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
 		);
 	}
 

@@ -23,7 +23,7 @@ const DUPLICATE_KEY_ERROR_CODE = 11000;
  */
 export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate' | 'reactions'>;
 
-/** The message a reaction change names: its sender and its id, in a room. */
+/** The message a change names: its sender and its id, in a room. */
 export interface ChatMessageKey {
 	roomId: string;
 	sender: string;
@@ -200,6 +200,28 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					? { $pull: { reactionEntries: entry } }
 					: { $push: { reactionEntries: { ...entry, ...(participantName && { participantName }) } } },
 				{ returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
+			)
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * Replaces the text of a stored message and records MongoDB's time as its `editDate`, in one atomic update whose
+	 * filter an edit that would change nothing does not match.
+	 *
+	 * @returns The message after the edit, undefined when it does not exist or already has that text
+	 * @throws Any failure to write
+	 */
+	async updateText(
+		{ roomId, sender, messageId }: ChatMessageKey,
+		text: string
+	): Promise<MeetChatMessage | undefined> {
+		const stored = await this.model
+			.findOneAndUpdate(
+				{ roomId, 'participant.participantIdentity': sender, messageId, text: { $ne: text } },
+				[{ $set: { text: { $literal: text }, editDate: { $toLong: '$$NOW' } } }],
+				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();
 

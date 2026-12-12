@@ -271,6 +271,7 @@
         "CHAT_DESC": "Sta deelnemers toe om tijdens de meeting berichten te sturen",
         "CHAT_PERSIST": "Chat van de kamer opslaan",
         "CHAT_PERSIST_DESC": "Bewaart de berichten van elke meeting van de kamer",
+        "CHAT_PERSIST_OFF_NOTE": "Zonder opslaan zien mensen die later deelnemen eerdere berichten niet, en missen mensen die opnieuw verbinden wat er veranderde terwijl ze weg waren",
         "CHAT_HISTORY": "Wie aan de meeting deelneemt, ziet",
         "CHAT_HISTORY_NONE": "Geen berichten van vóór hun deelname",
         "CHAT_HISTORY_CURRENT_MEETING": "Berichten van de huidige meeting",

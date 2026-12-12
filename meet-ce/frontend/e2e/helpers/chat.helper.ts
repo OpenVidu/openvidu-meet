@@ -488,6 +488,40 @@ export const expectNoReactions = async (page: Page, text: string): Promise<void>
 	await expect(chatRow(page, text).locator('.reaction-chip')).toHaveCount(0);
 };
 
+/** The chat input of the open panel. */
+export const chatInput = (page: Page) => page.locator('#chat-input');
+
+/** The banner the input shows while it edits a message. */
+export const editingBanner = (page: Page) => page.locator('#chat-editing-banner');
+
+/** Opens the message in the input for editing from its menu. */
+export const startEditingFromMenu = async (page: Page, text: string): Promise<void> => {
+	await openMessageMenu(page, text);
+	await page.locator('.mat-mdc-menu-panel .edit-action').click();
+	await expect(editingBanner(page)).toBeVisible();
+};
+
+/** Replaces the text of the input and presses Enter, which saves the edit that is open. */
+export const submitInputWithEnter = async (page: Page, text: string): Promise<void> => {
+	await chatInput(page).fill(text);
+	await chatInput(page).press('Enter');
+};
+
+/** The "edited" mark by the time of the message with this text. */
+export const editedMark = (page: Page, text: string) => chatRow(page, text).locator('.edited-mark');
+
+/** Asserts the message with this text is shown marked "edited". */
+export const expectEdited = async (page: Page, text: string): Promise<void> => {
+	await expect(chatRow(page, text)).toHaveCount(1);
+	await expect(editedMark(page, text)).toHaveText('edited');
+};
+
+/** Asserts the message with this text is shown and not marked "edited". */
+export const expectNotEdited = async (page: Page, text: string): Promise<void> => {
+	await expect(chatRow(page, text)).toHaveCount(1);
+	await expect(editedMark(page, text)).toHaveCount(0);
+};
+
 /** The text the browser's clipboard holds. */
 export const readClipboard = (page: Page): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
 

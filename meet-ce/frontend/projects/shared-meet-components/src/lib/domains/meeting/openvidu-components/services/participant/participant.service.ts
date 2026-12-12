@@ -1,4 +1,5 @@
 import { Service, Signal, WritableSignal, computed, inject, signal } from '@angular/core';
+import type { MeetParticipantType } from '@openvidu-meet/typings';
 import { ParticipantModel, ParticipantProperties, raisedHandQueue } from '../../models/participant.model';
 import { E2eeService } from '../e2ee/e2ee.service';
 import type { LocalParticipant, Participant, RemoteParticipant, SendTextOptions } from '../livekit';
@@ -277,6 +278,10 @@ export class ParticipantService {
 
 	getMyIdentity(): string | undefined {
 		return this.localParticipantIdentitySignal() || undefined;
+	}
+
+	getMyType(): MeetParticipantType | undefined {
+		return this._localParticipant()?.type;
 	}
 
 	/**

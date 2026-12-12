@@ -271,6 +271,7 @@
         "CHAT_DESC": "Allow participants to send messages during the meeting",
         "CHAT_PERSIST": "Save the room's chat",
         "CHAT_PERSIST_DESC": "Keeps the messages of every meeting of the room",
+        "CHAT_PERSIST_OFF_NOTE": "Without saving, people who join later do not see earlier messages, and people who reconnect miss what changed while they were away",
         "CHAT_HISTORY": "People who join the meeting see",
         "CHAT_HISTORY_NONE": "No messages from before they joined",
         "CHAT_HISTORY_CURRENT_MEETING": "Messages from the current meeting",

@@ -41,6 +41,15 @@ properties:
             Timestamp of the message (milliseconds since epoch): when the server stored it, in the response
             and in the webhook of a room that saves its chat (saved messages are ordered by it), and the
             server's time in the response of a room that does not save.
+    editDate:
+        type: integer
+        format: int64
+        example: 1620000300000
+        description: >
+            Timestamp of the last edit of the text (milliseconds since epoch): when the server stored it. Absent when
+            the message was never edited; a message of a room that saves its chat carries it in the chat history, and
+            the [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhook reports each edit. The earlier
+            text is not kept.
     meetingStartDate:
         type: integer
         format: int64

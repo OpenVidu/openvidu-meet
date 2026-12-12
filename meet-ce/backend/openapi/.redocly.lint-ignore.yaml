@@ -26,6 +26,7 @@ webhooks/webhooks.yaml:
     - '#/broadcastEnded/post'
     - '#/chatMessageReceived/post'
     - '#/chatMessageReactionsChanged/post'
+    - '#/chatMessageUpdated/post'
     - '#/meetingStarted/post'
     - '#/meetingEnded/post'
     - '#/participantJoined/post'

@@ -342,21 +342,21 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
+		const startConversation = async (config = {}) => {
+			const room = await savingRoom(config);
+			const { roomId } = room.room;
+			const alice = await joinMeeting(room, 'Alice');
+			const bob = await joinMeeting(room, 'Bob');
+			const messageId = await alice.client.sendUntilConfirmed('ready?');
+			return { room, roomId, alice, bob, messageId };
+		};
+
+		const historyOf = async (roomId: string, token: string) =>
+			(await listChatMessages(roomId, token)).body.items as MeetChatMessage[];
+
 		describe('reactions', () => {
 			const reactionWebhooksOf = (roomId: string) =>
 				webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED);
-
-			const startConversation = async (config = {}) => {
-				const room = await savingRoom(config);
-				const { roomId } = room.room;
-				const alice = await joinMeeting(room, 'Alice');
-				const bob = await joinMeeting(room, 'Bob');
-				const messageId = await alice.client.sendUntilConfirmed('ready?');
-				return { room, roomId, alice, bob, messageId };
-			};
-
-			const historyOf = async (roomId: string, token: string) =>
-				(await listChatMessages(roomId, token)).body.items as { messageId: string; reactions?: unknown }[];
 
 			it('stores the reaction as its participant, once per kind, and serves it in the history of whoever joins later', async () => {
 				const { room, roomId, alice, bob, messageId } = await startConversation();
@@ -530,6 +530,206 @@ describe('Chat saver Tests', () => {
 					roomId: saved.roomId
 				});
 				expect(reactionWebhooksOf(unsaved.room.roomId)).toEqual([]);
+			});
+		});
+
+		describe('edits', () => {
+			const updatedWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED);
+
+			/** Edits as its author, once the server stored it and sent its webhook: whatever was refused before is settled. */
+			const editAndWaitForWebhook = async (
+				roomId: string,
+				{ client }: Awaited<ReturnType<typeof joinMeeting>>,
+				messageId: string,
+				text: string
+			) => {
+				await client.editUntilConfirmed(messageId, text);
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) =>
+						body.event === MeetWebhookEventType.CHAT_MESSAGE_UPDATED &&
+						(body.data as MeetChatMessage).roomId === roomId &&
+						(body.data as MeetChatMessage).text === text,
+					1
+				);
+			};
+
+			it('serves the edited text, with the time of the edit, to whoever joins later', async () => {
+				const { room, roomId, alice, messageId } = await startConversation();
+
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				expect(message).toMatchObject({ messageId, text: 'see you at 6' });
+				expect(message.editDate).toBeGreaterThanOrEqual(message.sendDate);
+			});
+
+			it('keeps the send date and the reactions of the message it edits', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				const [before] = await stored(roomId);
+
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				expect(message.sendDate).toBe(before.sendDate);
+				expect(message.reactions).toEqual([
+					{
+						reaction: 'thumbs_up',
+						participants: [{ participantIdentity: bob.client.identity, participantName: 'Bob' }]
+					}
+				]);
+			});
+
+			it('stores a text starting with $ as sent', async () => {
+				const { roomId, alice, messageId } = await startConversation();
+
+				await alice.client.editUntilConfirmed(messageId, '$5 off');
+
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['$5 off']);
+			});
+
+			it('stores an edit of a message of an earlier meeting on that message, and sends its webhook with that meeting', async () => {
+				const room = await savingRoom({
+					chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS }
+				});
+				const { roomId } = room.room;
+				const bob = await joinMeeting(room, 'Bob');
+				const earlier = randomUUID();
+				await chatMessageRepository.save({
+					roomId,
+					meetingId: 'RM_earlier',
+					meetingStartDate: 1,
+					messageId: earlier,
+					channel: 'all',
+					text: 'figures soon',
+					participant: {
+						participantIdentity: bob.client.identity,
+						participantName: 'Bob',
+						type: MeetParticipantType.ANONYMOUS
+					}
+				});
+
+				await bob.client.editUntilConfirmed(earlier, 'figures on Monday');
+
+				const [message] = await historyOf(roomId, bob.token);
+				expect(message).toMatchObject({ meetingId: 'RM_earlier', text: 'figures on Monday' });
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, {
+					roomId
+				});
+				expect(webhook.body.data).toMatchObject({ meetingId: 'RM_earlier', messageId: earlier });
+			});
+
+			it("stores no edit of another sender's message, whoever a modified client claims to be, and sends no webhook", async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const changeId = randomUUID();
+
+				bob.client.saving!.edit({
+					changeId,
+					messageId,
+					text: 'see you at 6',
+					sender: alice.client.identity,
+					participant: { participantIdentity: alice.client.identity },
+					participantIdentity: alice.client.identity
+				} as never);
+				await pollUntil(async () => bob.client.saving!.missing.includes(changeId), {
+					errorMessage: 'The server did not answer that the message is not stored'
+				});
+
+				expect(bob.client.confirmed).not.toContain(changeId);
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('ready?');
+				expect(message).not.toHaveProperty('editDate');
+				await editAndWaitForWebhook(roomId, alice, messageId, 'see you at 7');
+				expect(updatedWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it('stores no edit of a system message, and sends no webhook', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const system = await sendChatSystemMessage(roomId, { text: 'The session ends in 5 minutes' });
+				expect(system.status).toBe(201);
+
+				const changeId = bob.client.edit(system.body.messageId, 'nothing ends');
+				await pollUntil(async () => bob.client.saving!.missing.includes(changeId), {
+					errorMessage: 'The server did not answer that the message is not stored'
+				});
+
+				const systemMessage = (await stored(roomId)).find(({ messageId: id }) => id === system.body.messageId);
+				expect(systemMessage?.text).toBe('The session ends in 5 minutes');
+				expect(systemMessage).not.toHaveProperty('editDate');
+				await editAndWaitForWebhook(roomId, alice, messageId, 'see you at 7');
+				expect(updatedWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it.each([
+				['over 500 characters', 'x'.repeat(501)],
+				['blank', ' \n ']
+			])('confirms an edit %s without storing it, and sends no webhook', async (_, text) => {
+				const { roomId, alice, messageId } = await startConversation();
+
+				await alice.client.editUntilConfirmed(messageId, text);
+
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('ready?');
+				expect(message).not.toHaveProperty('editDate');
+				await editAndWaitForWebhook(roomId, alice, messageId, 'see you at 7');
+				expect(updatedWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it('sends one webhook with the message as stored, its reactions included', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+
+				await editAndWaitForWebhook(roomId, alice, messageId, 'see you at 6');
+
+				const [message] = await stored(roomId);
+				expect(updatedWebhooksOf(roomId).map(({ body }) => body.data)).toEqual([
+					{
+						roomId,
+						meetingId: (await livekitService.getRoom(roomId)).sid,
+						meetingStartDate: expect.any(Number),
+						messageId,
+						channel: 'all',
+						sendDate: message.sendDate,
+						editDate: message.editDate,
+						text: 'see you at 6',
+						participant: {
+							participantIdentity: alice.client.identity,
+							participantName: 'Alice',
+							type: MeetParticipantType.ANONYMOUS
+						},
+						reactions: [
+							{
+								reaction: 'thumbs_up',
+								participants: [{ participantIdentity: bob.client.identity, participantName: 'Bob' }]
+							}
+						]
+					}
+				]);
+			});
+
+			it('sends no second webhook for an edit sent again, nor for one that leaves the text as it is', async () => {
+				const { roomId, alice, messageId } = await startConversation();
+
+				const changeId = await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6', { changeId });
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+				await editAndWaitForWebhook(roomId, alice, messageId, 'see you at 7');
+
+				expect(updatedWebhooksOf(roomId).map(({ body }) => (body.data as MeetChatMessage).text)).toEqual([
+					'see you at 6',
+					'see you at 7'
+				]);
+			});
+
+			it('refuses the saving connection an edit would need in a room that does not save its chat, so no edit sends a webhook there', async () => {
+				const unsaved = await savingRoom({ chat: { enabled: true, persist: false } });
+				const { client } = await joinMeeting(unsaved, 'Bob');
+				await waitForMeetingToStart(unsaved.room.roomId);
+
+				expect(await refused(savingReplica(), client.jwt)).toEqual(FORBIDDEN_WITHOUT_MESSAGES);
 			});
 		});
 
@@ -1338,24 +1538,25 @@ describe('Chat saver Tests', () => {
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['first', 'second']);
 		});
 
+		const THUMBS_UP = MeetReaction.THUMBS_UP;
+
+		const startConversation = async (limiter?: ChatSaveLimiter) => {
+			const roomId = await startMeeting();
+			await startSaving(roomId, undefined, limiter);
+			const alice = await joinAs(roomId, 'alice', 'Alice');
+			const bob = await joinAs(roomId, 'bob', 'Bob');
+			const messageId = await sendAndWait(alice, 'ready?');
+			return { roomId, alice, bob, messageId };
+		};
+
+		const answeredMissing = (client: ChatClient, changeId: string) =>
+			pollUntil(async () => client.saving!.missing.includes(changeId), {
+				errorMessage: 'The server did not answer that the message is not stored'
+			});
+
 		describe('reactions', () => {
-			const THUMBS_UP = MeetReaction.THUMBS_UP;
 			const entriesOf = async (roomId: string, messageId: string) =>
 				(await stored(roomId)).find((message) => message.messageId === messageId)?.reactionEntries;
-
-			const startConversation = async (limiter?: ChatSaveLimiter) => {
-				const roomId = await startMeeting();
-				await startSaving(roomId, undefined, limiter);
-				const alice = await joinAs(roomId, 'alice', 'Alice');
-				const bob = await joinAs(roomId, 'bob', 'Bob');
-				const messageId = await sendAndWait(alice, 'ready?');
-				return { roomId, alice, bob, messageId };
-			};
-
-			const answeredMissing = (client: ChatClient, changeId: string) =>
-				pollUntil(async () => client.saving!.missing.includes(changeId), {
-					errorMessage: 'The server did not answer that the message is not stored'
-				});
 
 			it('stores what two participants react at once through connections on different replicas, all of it', async () => {
 				const roomId = await startMeeting();
@@ -1487,6 +1688,125 @@ describe('Chat saver Tests', () => {
 				expect(await entriesOf(roomId, messageId)).toEqual([
 					{ reaction: 'thumbs_up', participantIdentity: 'mallory', participantName: 'Mallory' }
 				]);
+			});
+		});
+
+		describe('edits', () => {
+			const textsOf = async (roomId: string) => (await stored(roomId)).map(({ text }) => text);
+
+			it('stores the edits of a participant in order once the server can store again, the first one sent again', async () => {
+				const { roomId, alice, messageId } = await startConversation();
+				const update = jest
+					.spyOn(chatMessageRepository, 'updateText')
+					.mockRejectedValue(new Error('MongoDB is down'));
+				const first = randomUUID();
+
+				try {
+					await pollUntil(
+						async () => {
+							alice.edit(messageId, 'two', { changeId: first });
+							await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+							return update.mock.calls.length > 0;
+						},
+						{ errorMessage: 'The server did not try to store it' }
+					);
+					expect(alice.confirmed).not.toContain(first);
+				} finally {
+					update.mockRestore();
+				}
+
+				await alice.editUntilConfirmed(messageId, 'two', { changeId: first });
+				await alice.editUntilConfirmed(messageId, 'three');
+
+				expect(await textsOf(roomId)).toEqual(['three']);
+			});
+
+			it('answers an edit of a message that is not stored yet that it is missing, and stores it once the message is stored and the edit is sent again', async () => {
+				const roomId = await startMeeting();
+				const storage = { down: true };
+				const attempts: string[] = [];
+				await startSaving(roomId, async (message) => {
+					attempts.push(message.messageId);
+
+					if (storage.down) throw new Error('MongoDB is down');
+
+					await chatMessageRepository.save(message);
+				});
+				const alice = await joinAs(roomId, 'alice', 'Alice');
+				const messageId = randomUUID();
+
+				await pollUntil(
+					async () => {
+						await alice.send('see you at 5', { messageId });
+						await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+						return attempts.includes(messageId);
+					},
+					{ errorMessage: 'The server did not try to store it' }
+				);
+				const changeId = alice.edit(messageId, 'see you at 6');
+				await answeredMissing(alice, changeId);
+				expect(alice.confirmed).not.toContain(changeId);
+				expect(await stored(roomId)).toEqual([]);
+
+				storage.down = false;
+				await sendAndWait(alice, 'see you at 5', { messageId });
+				await alice.editUntilConfirmed(messageId, 'see you at 6', { changeId });
+
+				expect(await textsOf(roomId)).toEqual(['see you at 6']);
+				expect((await stored(roomId))[0].editDate).toBeDefined();
+			});
+
+			it('stores no edit asked over the limit, which spends the same tokens as a message, until it is sent again within it', async () => {
+				const limiter = new TestChatSaveLimiter();
+				const { roomId } = await startConversation(limiter);
+				const mallory = await joinAs(roomId, 'mallory', 'Mallory');
+				const own = await sendAndWait(mallory, 'mine');
+				const asked = limiter.asked;
+
+				for (let sent = 0; sent < 100; sent++) await mallory.send(`flood ${sent}`);
+				await pollUntil(async () => limiter.asked >= asked + 100, {
+					errorMessage: 'The server was not asked to save the flood'
+				});
+				const changeId = mallory.edit(own, 'edited');
+				await pollUntil(async () => limiter.asked >= asked + 101, {
+					errorMessage: 'The server was not asked to save the edit'
+				});
+
+				expect(mallory.confirmed).not.toContain(changeId);
+				expect(await textsOf(roomId)).toContain('mine');
+
+				limiter.time += 1000;
+				await mallory.editUntilConfirmed(own, 'edited', { changeId });
+
+				expect(await textsOf(roomId)).not.toContain('mine');
+				expect(await textsOf(roomId)).toContain('edited');
+			});
+
+			it('stores what a participant edits while another reacts to the same messages, through connections on different replicas, all of it', async () => {
+				const roomId = await startMeeting();
+				const [a, b] = [await newReplica(), await newReplica()];
+				const alice = await joinAs(roomId, 'alice', 'Alice');
+				const bob = await joinAs(roomId, 'bob', 'Bob');
+				await alice.openSaving(a);
+				await bob.openSaving(b);
+
+				for (let round = 0; round < 10; round++) {
+					const messageId = await alice.sendUntilConfirmed(`before ${round}`);
+
+					await Promise.all([
+						alice.editUntilConfirmed(messageId, `after ${round}`),
+						bob.reactUntilConfirmed('alice', messageId, THUMBS_UP)
+					]);
+				}
+
+				const messages = await stored(roomId);
+				expect(messages.map(({ text }) => text)).toEqual(Array.from({ length: 10 }, (_, i) => `after ${i}`));
+				for (const message of messages) {
+					expect(message.editDate).toBeDefined();
+					expect(message.reactionEntries).toEqual([
+						{ reaction: 'thumbs_up', participantIdentity: 'bob', participantName: 'Bob' }
+					]);
+				}
 			});
 		});
 

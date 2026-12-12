@@ -151,6 +151,10 @@ export class IframeHostService {
 		this.post({ command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, payload: options });
 	}
 
+	chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): void {
+		this.post({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE, payload: options });
+	}
+
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void {
 		this.post({ command: EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, payload: options });
 	}

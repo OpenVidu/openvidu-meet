@@ -6,10 +6,12 @@ import {
 	handRaiseDateOf,
 	LeftEventReason,
 	MeetBroadcastInfo,
+	MeetChatMessageReaction,
 	MeetBroadcastUpdatedPayload,
 	MeetEventOrigin,
 	MeetParticipantAttribute,
 	MeetParticipantMediaMutedPayload,
+	MeetParticipantType,
 	MeetParticipantPermissionsUpdatedPayload,
 	MeetParticipantReactionSentPayload,
 	MeetReaction,
@@ -61,7 +63,11 @@ import {
 	raisedHandQueue,
 	settleBroadcast
 } from '../openvidu-components';
-import { ChatReactionsChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
+import {
+	ChatMessageEdited,
+	ChatReactionsChanged,
+	ChatService
+} from '../openvidu-components/services/chat/chat.service';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -111,6 +117,12 @@ const withSortedKeys = (_key: string, value: unknown): unknown =>
 
 const haveSameContent = (a: object, b: object): boolean =>
 	JSON.stringify(a, withSortedKeys) === JSON.stringify(b, withSortedKeys);
+
+const copyOfReactions = (reactions: readonly MeetChatMessageReaction[]): MeetChatMessageReaction[] =>
+	reactions.map(({ reaction, participants }) => ({
+		reaction,
+		participants: participants.map((participant) => ({ ...participant }))
+	}));
 
 /**
  * Service that handles all LiveKit/OpenVidu room events.
@@ -164,6 +176,10 @@ export class MeetingEventHandlerService {
 		this.chatService.reactionsChanged$
 			.pipe(takeUntilDestroyed())
 			.subscribe((change) => void this.emitChatMessageReactionsChanged(change));
+
+		this.chatService.messageEdited$
+			.pipe(takeUntilDestroyed())
+			.subscribe((edited) => void this.emitChatMessageUpdated(edited));
 
 		this.localMedia.notSent$.pipe(takeUntilDestroyed()).subscribe((kinds) => {
 			if (kinds.includes(Track.Kind.Audio)) {
@@ -774,10 +790,46 @@ export class MeetingEventHandlerService {
 				roomId: this.meetingContext.roomId() ?? '',
 				meetingId: meetingId ?? (await room.getSid()),
 				messageId,
-				reactions: reactions.map(({ reaction, participants }) => ({
-					reaction,
-					participants: participants.map((participant) => ({ ...participant }))
-				}))
+				reactions: copyOfReactions(reactions)
+			}
+		});
+	}
+
+	/**
+	 * Tells the host a chat message was edited (embedded modes only). The message is built from what the chat
+	 * holds of it, not from the participant, who may have left, nor from the current meeting, which a message of an
+	 * earlier one is not part of.
+	 */
+	private async emitChatMessageUpdated({ message, text, editedAt, reactions }: ChatMessageEdited): Promise<void> {
+		const room = this.meetingState.lkRoom();
+		const meetingStartDate = message.meeting?.startDate ?? this.chatService.meetingStartDate();
+
+		if (
+			!this.runtimeConfigService.isEmbeddedMode() ||
+			!room ||
+			!message.messageId ||
+			meetingStartDate === undefined
+		) {
+			return;
+		}
+
+		this.eventBus.emit({
+			event: EmbeddedEventName.CHAT_MESSAGE_UPDATED,
+			payload: {
+				messageId: message.messageId,
+				roomId: this.meetingContext.roomId() ?? '',
+				meetingId: message.meeting?.id ?? (await room.getSid()),
+				channel: 'all',
+				sendDate: message.sentAt,
+				editDate: editedAt,
+				meetingStartDate,
+				text,
+				participant: {
+					participantIdentity: message.identity,
+					...(message.participantName && { participantName: message.participantName }),
+					type: message.type ?? MeetParticipantType.ANONYMOUS
+				},
+				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
 			}
 		});
 	}

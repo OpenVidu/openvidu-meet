@@ -277,4 +277,55 @@ describe('ChatMessageRepository reactions', () => {
 		});
 		expect(read).toHaveBeenCalledWith('primary');
 	});
+
+	describe('updateText', () => {
+		it("replaces the text of the message of that sender with MongoDB's time as its edit date, only when the text differs", async () => {
+			updated({ ...stored, text: '$5 more', editDate: 9500 });
+
+			const message = await repository.updateText(key, '$5 more');
+
+			const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+			expect(filter).toEqual({
+				roomId: 'room-1',
+				'participant.participantIdentity': 'alice',
+				messageId: 'id-0',
+				text: { $ne: '$5 more' }
+			});
+			expect(update).toEqual([{ $set: { text: { $literal: '$5 more' }, editDate: { $toLong: '$$NOW' } } }]);
+			expect(options).toMatchObject({ updatePipeline: true, returnDocument: 'after' });
+			expect(message).toEqual({ ...messages[0], sendDate: 9000, text: '$5 more', editDate: 9500 });
+		});
+
+		it('serves the reactions of the edited message and not the fields of the document only', async () => {
+			updated({
+				...stored,
+				editDate: 9500,
+				reactionEntries: [
+					{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'bob', participantName: 'Bob' }
+				]
+			});
+
+			const message = await repository.updateText(key, 'one');
+
+			expect(message?.reactions).toEqual([
+				{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
+			]);
+			expect(message).not.toHaveProperty('reactionEntries');
+			expect(message).not.toHaveProperty('schemaVersion');
+		});
+
+		it('returns nothing when no message matches', async () => {
+			updated(null);
+
+			await expect(repository.updateText(key, 'one')).resolves.toBeUndefined();
+		});
+	});
+
+	it('keeps the edit date of a stored message when it is mapped, and has none for one never edited', async () => {
+		updated({ ...stored, editDate: 9500 });
+		await expect(repository.updateText(key, 'one')).resolves.toHaveProperty('editDate', 9500);
+
+		updated(stored);
+		await expect(repository.updateText(key, 'one')).resolves.not.toHaveProperty('editDate');
+	});
 });

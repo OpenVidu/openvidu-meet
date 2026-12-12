@@ -32,8 +32,10 @@ import {
 	askToJoin,
 	broadcastStartCommand,
 	chatMessageId,
+	chatEditMessageCommand,
 	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
+	chatMessageUpdatedLocator,
 	chatPanelRow,
 	chatReactToMessageCommand,
 	chatSendMessageCommand,
@@ -904,6 +906,151 @@ for (const integration of INTEGRATIONS) {
 				).toHaveCount(0);
 				await expect(chatPanelRow(page, integration, 'ready?').locator('.reaction-chip')).toHaveCount(0);
 				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+		});
+
+		test.describe('CHAT_EDIT_MESSAGE Command', () => {
+			const joinParticipant = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const participantPage = await context.newPage();
+				await openMeeting(participantPage, room, options);
+				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: participantPage, context };
+			};
+
+			const editedMark = (page: Page, panelIntegration: typeof integration, text: string) =>
+				chatPanelRow(page, panelIntegration, text).locator('.edited-mark');
+
+			const collectWarnings = (page: Page): string[] => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				return warnings;
+			};
+
+			const warningsAbout = (warnings: string[]) =>
+				warnings.filter((warning) => warning.includes('chatEditMessage'));
+
+			/** The host, who sent `ready?`, and a participant who reads it. */
+			const hostWithOwnMessage = async (page: Page, browser: Browser, room = roomId) => {
+				await openMeeting(page, room, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, room, { role: 'speaker', name: 'Reader' });
+				await chatSendMessageCommand(page, 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'ready?')).toBeVisible({ timeout: 15_000 });
+
+				return { reader, messageId };
+			};
+
+			test('should edit the message of the host for everyone and tell the host', async ({ page, browser }) => {
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+
+				await chatEditMessageCommand(page, messageId, 'see you at 6');
+
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'see you at 6')).toBeVisible({
+					timeout: 15_000
+				});
+				await expect(editedMark(reader.page, 'webcomponent', 'see you at 6')).toHaveText('edited');
+				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await reader.context.close();
+			});
+
+			test('should change nothing, and tell no host, when the text is the one the message has', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+
+				await chatEditMessageCommand(page, messageId, 'ready?');
+				await chatEditMessageCommand(page, messageId, 'ready now');
+				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'ready now')).toBeVisible();
+				expect(warningsAbout(warnings)).toEqual([]);
+
+				await reader.context.close();
+			});
+
+			test('should reject the message of another participant, a message the chat does not show and a text over 500 characters, with a console warning', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+				await sendChatFromPanel(reader.page, 'webcomponent', 'from the reader');
+				const readerMessageId = await chatMessageId(page, 'from the reader');
+
+				await chatEditMessageCommand(page, readerMessageId, 'hijacked');
+				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+
+				await chatEditMessageCommand(page, 'not-a-message', 'see you at 6');
+				await expect.poll(() => warningsAbout(warnings).length).toBe(2);
+
+				await chatEditMessageCommand(page, messageId, 'a'.repeat(501));
+				await expect.poll(() => warningsAbout(warnings).length).toBe(3);
+
+				await chatEditMessageCommand(page, messageId, 'ready now');
+				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'from the reader')).toBeVisible();
+				await expect(editedMark(reader.page, 'webcomponent', 'from the reader')).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(1);
+
+				await reader.context.close();
+			});
+
+			test('should reject the command of a participant without chatRead, with a console warning', async ({
+				page
+			}) => {
+				const { roomId: noReadRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatRead: false, chatWrite: true } } }
+				});
+				createdRoomIds.push(noReadRoomId);
+				const warnings = collectWarnings(page);
+				await openMeeting(page, noReadRoomId, { integration, role: 'speaker', name: 'No reader' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+
+				await chatEditMessageCommand(page, 'any-message', 'see you at 6');
+
+				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
+			});
+
+			test('should reject the command of a participant without chatWrite on a message they did not send, changing nothing', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: readOnlyRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatWrite: false } } }
+				});
+				createdRoomIds.push(readOnlyRoomId);
+				await openMeeting(page, readOnlyRoomId, { integration, role: 'speaker', name: 'Read only' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, readOnlyRoomId, {
+					role: 'moderator',
+					name: 'Moderator'
+				});
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+
+				await chatEditMessageCommand(page, messageId, 'hijacked');
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'control message');
+				await expect(chatMessageReceivedLocator(page, 'control message')).toHaveCount(1, { timeout: 15_000 });
+
+				await expect(chatPanelRow(moderator.page, 'webcomponent', 'ready?')).toBeVisible();
+				await expect(editedMark(moderator.page, 'webcomponent', 'ready?')).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
 
 				await moderator.context.close();
 			});

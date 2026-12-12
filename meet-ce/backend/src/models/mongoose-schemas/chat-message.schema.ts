@@ -88,6 +88,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			type: Number,
 			required: true
 		},
+		editDate: {
+			type: Number,
+			required: false
+		},
 		meetingStartDate: {
 			type: Number,
 			required: true
