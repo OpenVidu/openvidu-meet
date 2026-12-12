@@ -1,4 +1,5 @@
 import type {
+	MeetChatMessageMention,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
 	MeetChatMessageReplyTo,
@@ -18,11 +19,30 @@ export const MAX_CHAT_MESSAGE_LENGTH = 500;
 export const MAX_CHAT_REACTION_LENGTH = 1_000;
 
 /**
- * Longest text stream, in characters, an edit may have: an identifier and a text of at most
- * {@link MAX_CHAT_MESSAGE_LENGTH} characters, each of which JSON may spell with up to six.
+ * Longest `messageId` or `participantIdentity` of a reply, in characters.
  * @internal
  */
-export const MAX_CHAT_EDIT_LENGTH = 4_000;
+export const MAX_CHAT_REPLY_ID_LENGTH = 256;
+
+/**
+ * Most mentions a message may carry.
+ * @internal
+ */
+export const MAX_CHAT_MENTIONS = 50;
+
+/**
+ * Largest list of mentions a message may carry, in bytes of UTF-8 JSON: about half the 15,000 bytes of the header of a
+ * LiveKit text stream, which also holds the rest of the message's attributes and one identity per reader.
+ * @internal
+ */
+export const MAX_CHAT_MENTIONS_BYTES = 8_192;
+
+/**
+ * Longest text stream, in characters, an edit may have: an identifier, a text of at most
+ * {@link MAX_CHAT_MESSAGE_LENGTH} characters, each of which JSON may spell with up to six, and its mentions.
+ * @internal
+ */
+export const MAX_CHAT_EDIT_LENGTH = 4_000 + MAX_CHAT_MENTIONS_BYTES;
 
 /**
  * Longest text stream, in characters, a deletion may have: its two identifiers.
@@ -31,16 +51,10 @@ export const MAX_CHAT_EDIT_LENGTH = 4_000;
 export const MAX_CHAT_DELETE_LENGTH = 1_000;
 
 /**
- * Longest `messageId` or `participantIdentity` of a reply, in characters.
+ * The text a chat message is typed with: runs of spaces collapse into one and the edges are trimmed.
  * @internal
  */
-export const MAX_CHAT_REPLY_ID_LENGTH = 256;
-
-/**
- * The text a chat message is typed with: runs of spaces collapse into one.
- * @internal
- */
-export const normalizeChatText = (text: string): string => text.replace(/ +(?= )/g, '');
+export const normalizeChatText = (text: string): string => text.trim().replace(/ +(?= )/g, '');
 
 /**
  * Whether a normalized text may be a chat message: not blank and within {@link MAX_CHAT_MESSAGE_LENGTH}.
@@ -69,6 +83,8 @@ export interface ChatMessage {
 	meeting?: ChatMeeting;
 	/** The message this one replies to, as it was sent: the quote is resolved against the messages shown. */
 	replyTo?: MeetChatMessageReplyTo;
+	/** Who the message mentions as it was sent: an edit replaces them. */
+	mentions?: MeetChatMessageMention[];
 	/** Set on a message the integrator sent through the REST API, which no participant wrote. */
 	system?: true;
 	/** Set on a notice the meeting adds among the messages, which has no sender and no text of its own. */
@@ -138,3 +154,139 @@ export function withReaction(
 		? reactions.map((entry) => (entry === current ? { ...entry, participants } : entry))
 		: reactions.filter((entry) => entry !== current);
 }
+
+/** The `@` and the name a mention is written with in a text. */
+const mentionTextOf = (mention: MeetChatMessageMention): string =>
+	mention.type === 'meeting' ? '@meeting' : `@${mention.participantName}`;
+
+/** Letters, digits and the underscore, which a mention may not touch in a text. */
+const WORD_CHARACTER = '[\\p{L}\\p{N}_]';
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** The expression that finds each of the `@name` texts, whole, in a text. */
+const mentionPattern = (names: string[]): RegExp =>
+	new RegExp(
+		`(?<!${WORD_CHARACTER})(${names
+			.map(escapeRegExp)
+			.sort((a, b) => b.length - a.length)
+			.join('|')})(?!${WORD_CHARACTER})`,
+		'gu'
+	);
+
+/**
+ * Whether the text holds the `@name` of the mention, as a word of its own: not the start of a longer name or the end
+ * of an address.
+ * @internal
+ */
+export const textHoldsMention = (text: string, mention: MeetChatMessageMention): boolean =>
+	mentionPattern([mentionTextOf(mention)]).test(text);
+
+/**
+ * Whether the value is a non-empty string of at most {@link MAX_CHAT_REPLY_ID_LENGTH} characters, as an identifier or
+ * a name of a reply or a mention is.
+ * @internal
+ */
+export const isBoundedString = (value: unknown): value is string =>
+	typeof value === 'string' && value !== '' && value.length <= MAX_CHAT_REPLY_ID_LENGTH;
+
+/**
+ * Whether the value is a mention as a message may carry it: the whole meeting, or a participant with their identity and
+ * a name of at most {@link MAX_CHAT_REPLY_ID_LENGTH} characters each.
+ * @internal
+ */
+export const isChatMention = (value: unknown): value is MeetChatMessageMention => {
+	const { type, participantIdentity, participantName } = (value ?? {}) as Record<string, unknown>;
+
+	return (
+		type === 'meeting' ||
+		(type === 'participant' && isBoundedString(participantIdentity) && isBoundedString(participantName))
+	);
+};
+
+const withinMentionBudget = (mentions: readonly MeetChatMessageMention[]): boolean =>
+	new TextEncoder().encode(JSON.stringify(mentions)).length <= MAX_CHAT_MENTIONS_BYTES;
+
+/**
+ * Whether the value is a list of at most {@link MAX_CHAT_MENTIONS} mentions, each well formed, within
+ * {@link MAX_CHAT_MENTIONS_BYTES} once normalized.
+ * @internal
+ */
+export const isChatMentionList = (value: unknown): value is MeetChatMessageMention[] =>
+	Array.isArray(value) &&
+	value.length <= MAX_CHAT_MENTIONS &&
+	value.every(isChatMention) &&
+	withinMentionBudget(normalizeMentions(value));
+
+/**
+ * The mentions with duplicates collapsed and each entry in the field order of the wire.
+ * @internal
+ */
+export const normalizeMentions = (mentions: readonly MeetChatMessageMention[] = []): MeetChatMessageMention[] => {
+	const unique = new Map<string, MeetChatMessageMention>();
+
+	for (const mention of mentions) {
+		const ordered: MeetChatMessageMention =
+			mention.type === 'meeting'
+				? { type: 'meeting' }
+				: {
+						type: 'participant',
+						participantIdentity: mention.participantIdentity,
+						participantName: mention.participantName
+					};
+
+		unique.set(JSON.stringify(ordered), ordered);
+	}
+
+	return [...unique.values()];
+};
+
+/**
+ * Whether two lists of mentions are the same once normalized, a missing list being an empty one.
+ * @internal
+ */
+export const sameMentions = (
+	a: readonly MeetChatMessageMention[] | undefined,
+	b: readonly MeetChatMessageMention[] | undefined
+): boolean => JSON.stringify(normalizeMentions(a)) === JSON.stringify(normalizeMentions(b));
+
+/**
+ * The mentions a participant sent: the well-formed entries, normalized, of a list of at most
+ * {@link MAX_CHAT_MENTIONS} within {@link MAX_CHAT_MENTIONS_BYTES}; `undefined` for anything else, a larger list or
+ * one that holds none.
+ * @internal
+ */
+export const mentionsFrom = (value: unknown): MeetChatMessageMention[] | undefined => {
+	if (!Array.isArray(value) || value.length > MAX_CHAT_MENTIONS) return undefined;
+
+	const mentions = normalizeMentions(value.filter(isChatMention));
+
+	return mentions.length > 0 && withinMentionBudget(mentions) ? mentions : undefined;
+};
+
+/**
+ * The text, as HTML the links of which are found, with the `@name` of each mention wrapped in a `mention` span, but
+ * inside a link.
+ * @internal
+ */
+export const highlightMentions = (html: string, mentions: readonly MeetChatMessageMention[] | undefined): string => {
+	if (!html || !mentions?.length) return html;
+
+	const pattern = mentionPattern(mentions.map((mention) => escapeHtml(mentionTextOf(mention))));
+
+	return html
+		.split(/(<a\b.*?<\/a>)/s)
+		.map((part, index) => (index % 2 ? part : part.replace(pattern, '<span class="mention">$1</span>')))
+		.join('');
+};
+
+/**
+ * A plain text, as HTML, with the `@name` of each mention wrapped in a `mention` span.
+ * @internal
+ */
+export const highlightMentionsInText = (
+	text: string,
+	mentions: readonly MeetChatMessageMention[] | undefined
+): string => highlightMentions(escapeHtml(text), mentions);

@@ -60,7 +60,7 @@ export const INTERNAL_CONFIG = {
 	WEBSOCKET_PING_INTERVAL: (process.env.WEBSOCKET_PING_INTERVAL || '20s') as StringValue, // Each connection is pinged and sent a heartbeat this often, and terminated when the previous ping went unanswered; below the 60 s idle timeout of common load balancers
 	WEBSOCKET_CREDENTIAL_TIMEOUT: '5s' as StringValue, // How long a feature may take to resolve a connection's credential before the connection closes with 1013 (try again later)
 	WEBSOCKET_MAX_PENDING_HANDSHAKES: 100, // Handshakes one replica resolves at once; beyond it a handshake answers 429
-	WEBSOCKET_MAX_PAYLOAD_BYTES: 4096, // Largest frame a client may send; a chat message of CHAT_MESSAGE_MAX_LENGTH characters fits, escaped
+	WEBSOCKET_MAX_PAYLOAD_BYTES: 16384, // Largest frame a client may send; a chat message of CHAT_MESSAGE_MAX_LENGTH characters with a reply and CHAT_MENTIONS_MAX_BYTES of mentions fits, escaped
 
 	// Waiting participants of a locked room
 	WAITING_PARTICIPANT_MAX_ENTRIES: 100, // Participants a locked room holds waiting, admitted ones not joined yet included; one more asking answers 409
@@ -81,7 +81,9 @@ export const INTERNAL_CONFIG = {
 
 	// Chat saving: the saving connection that stores the chat of a meeting
 	CHAT_MESSAGE_MAX_LENGTH: 500, // Longest chat message the server stores, in UTF-16 code units, which is what the chat input's maxlength counts
-	CHAT_REPLY_ID_MAX_LENGTH: 256, // Longest message id or participant identity a stored reply names
+	CHAT_FIELD_MAX_LENGTH: 256, // Longest message id, participant identity or participant name a stored reply or mention names
+	CHAT_MENTIONS_MAX_COUNT: 50, // Most mentions a stored message carries; a longer list is dropped whole
+	CHAT_MENTIONS_MAX_BYTES: 8192, // Largest list of mentions a stored message carries, as UTF-8 JSON: about half the 15,000-byte header of the LiveKit text stream that carries it; a larger list is dropped whole
 	CHAT_SAVE_RECHECK_INTERVAL: (process.env.CHAT_SAVE_RECHECK_INTERVAL || '5m') as StringValue, // The longest a saving connection goes unchecked, which ends one whose notice between replicas was lost; each is checked a little earlier, at the ping cycle that follows
 	CHAT_SAVE_BURST: 20, // Messages one participant's client may ask a replica to save at once, per meeting
 	CHAT_SAVE_RATE_PER_SECOND: 5, // Messages per second a replica saves of one participant once the burst is spent

@@ -22,7 +22,11 @@
 			@if (notification.title) {
 				<span class="notification-title">{{ notification.title }}</span>
 			}
-			<span class="notification-message" [class.preview]="notification.preview">{{ notification.message }}</span>
+			<span
+				class="notification-message"
+				[class.preview]="notification.preview"
+				[innerHTML]="notification.messageHtml"
+			></span>
 		</div>
 
 		@if (notification.secondaryAction; as action) {
@@ -45,5 +49,26 @@
 		>
 			<mat-icon>close</mat-icon>
 		</button>
+
+		@if (notification.reply; as reply) {
+			<div class="notification-reply">
+				<input
+					#replyInput
+					type="text"
+					[attr.maxlength]="reply.maxLength"
+					[attr.placeholder]="reply.placeholder"
+					[attr.aria-label]="reply.placeholder"
+					(keydown.enter)="sendReply(notification, reply, replyInput.value)"
+				/>
+				<button
+					type="button"
+					class="notification-reply-send"
+					[attr.aria-label]="'NOTIFICATION.REPLY_SEND' | translate"
+					(click)="sendReply(notification, reply, replyInput.value)"
+				>
+					<mat-icon>send</mat-icon>
+				</button>
+			</div>
+		}
 	</div>
 }

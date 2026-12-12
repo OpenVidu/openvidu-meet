@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "Mensaje no disponible",
 			"QUOTE_EARLIER": "Mensaje anterior",
 			"REACTED_YOU": "tú",
-			"REACTION_COUNT": "{reaction}: {count}"
+			"REACTION_COUNT": "{reaction}: {count}",
+			"MENTION_SOMEONE": "Mencionar a alguien",
+			"MENTION_MEETING_HINT": "Avisa a toda la reunión",
+			"MENTION_JOINED_AT": "Entró a las {time}",
+			"MENTION_LIST_HINT": "↑ ↓ para elegir · Intro para insertar",
+			"MENTIONED_YOU": "{name} te ha mencionado",
+			"MENTION_REPLY_PLACEHOLDER": "Responder a {name}",
+			"MENTION_MARK": "Te han mencionado",
+			"NEW_MESSAGES_MENTIONED": "Te han mencionado · {count, plural, one {# nuevo} other {# nuevos}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Actividades"

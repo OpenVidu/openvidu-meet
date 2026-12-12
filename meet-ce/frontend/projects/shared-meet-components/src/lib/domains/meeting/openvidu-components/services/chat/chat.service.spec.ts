@@ -7,6 +7,7 @@ import {
 	MeetChatHistory,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatMessageMention,
 	MeetChatReactionChange,
 	MeetChatChangeMissing,
 	MeetChatSaveConfirmation,
@@ -141,7 +142,10 @@ describe('ChatService', () => {
 	let storage: Map<string, unknown>;
 	let myIdentity: string;
 	let myName: string | undefined;
-	let panelOpened: boolean;
+	const panelOpened = signal(false);
+	/** What the notification service shows, by id: the new-message notice is always `NOTICE_ID`. */
+	const onScreen = signal<{ id: number; kind: string }[]>([]);
+	let mentionNoticeIds: number;
 	const chatPanelButton = signal(true);
 	const chatInput = signal(true);
 	const sessionActive = signal(true);
@@ -152,6 +156,7 @@ describe('ChatService', () => {
 	/** How many messages arrived live, not loaded and not quiet. */
 	let arrivedLive: number;
 	let refreshToken: jasmine.Spy;
+	let togglePanel: jasmine.Spy;
 	let updateTokenInMeeting: jasmine.Spy;
 
 	const saved = (
@@ -201,9 +206,21 @@ describe('ChatService', () => {
 		updateTokenInMeeting = jasmine.createSpy('updateTokenInMeeting');
 		notificationService = jasmine.createSpyObj<NotificationService>('NotificationService', [
 			'showNotification',
+			'updateNotification',
 			'dismissNotification'
 		]);
-		notificationService.showNotification.and.returnValue(NOTICE_ID);
+		Object.assign(notificationService, { notifications: onScreen });
+		notificationService.showNotification.and.callFake(({ kind }) => {
+			const id = kind === 'chat-mention' ? NOTICE_ID + ++mentionNoticeIds : NOTICE_ID;
+
+			onScreen.update((shown) => [...shown, { id, kind }]);
+
+			return id;
+		});
+		notificationService.dismissNotification.and.callFake((id) =>
+			onScreen.update((shown) => shown.filter((notification) => notification.id !== id))
+		);
+		togglePanel = jasmine.createSpy('togglePanel').and.callFake(() => panelOpened.update((opened) => !opened));
 		sendText = jasmine.createSpy('sendText').and.resolveTo();
 		remoteParticipants = [];
 		differentKey.set([]);
@@ -211,7 +228,9 @@ describe('ChatService', () => {
 		meetingSid = 'RM_1';
 		myIdentity = 'me';
 		myName = 'Me';
-		panelOpened = false;
+		panelOpened.set(false);
+		onScreen.set([]);
+		mentionNoticeIds = 0;
 		storage = new Map();
 
 		// A history that pages like the server's: newest first, the next page named by a token.
@@ -230,7 +249,10 @@ describe('ChatService', () => {
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: NotificationService, useValue: notificationService },
-				{ provide: PanelService, useValue: { isChatPanelOpened: () => panelOpened } },
+				{
+					provide: PanelService,
+					useValue: { isChatPanelOpened: () => panelOpened(), togglePanel: togglePanel }
+				},
 				{
 					provide: MeetingUiConfigService,
 					useValue: { chatPanelButtonSignal: chatPanelButton, chatInputEnabledSignal: chatInput }
@@ -326,6 +348,15 @@ describe('ChatService', () => {
 			});
 			expect(texts()).toEqual(['hello there']);
 			expect(service.chatMessages()[0].isLocal).toBeTrue();
+		});
+
+		it('sends and shows a message without the spaces at its edges, as the mention list leaves one after the name', async () => {
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+
+			await service.sendMessage('hello @dave ');
+
+			expect(sendText).toHaveBeenCalledOnceWith('hello @dave', jasmine.anything());
+			expect(texts()).toEqual(['hello @dave']);
 		});
 
 		it('stamps a message from another participant with its arrival time and an own message with its send time', async () => {
@@ -1788,7 +1819,7 @@ describe('ChatService', () => {
 		});
 
 		it('raises no notification with the panel open, and still shows the message', () => {
-			panelOpened = true;
+			panelOpened.set(true);
 
 			service.addSystemMessage(systemMessage('hello', 's1'));
 
@@ -1904,6 +1935,667 @@ describe('ChatService', () => {
 			expect(received[0].messageId).toMatch(/^[0-9a-f]{8}-/);
 		});
 	});
+	describe('mentions', () => {
+		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
+		const me: MeetChatMessageMention = { type: 'participant', participantIdentity: 'me', participantName: 'Me' };
+		const luis: MeetChatMessageMention = {
+			type: 'participant',
+			participantIdentity: 'luis',
+			participantName: 'Luis Gil'
+		};
+		const meeting: MeetChatMessageMention = { type: 'meeting' };
+		const arrives = (mentions: unknown, messageId = 'm1', sender = alice) =>
+			service.addRemoteMessage('@Me look', sender, {
+				'meet.messageId': messageId,
+				...(mentions !== undefined && { 'meet.mentions': JSON.stringify(mentions) })
+			});
+		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const notices = () => notificationService.showNotification.calls.allArgs().map(([options]) => options);
+		const mentionNotice = () => notices().find(({ kind }) => kind === 'chat-mention')!;
+		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-edit');
+		const sentEdits = () =>
+			saveSocket.sent
+				.filter(({ type }) => type === 'chat.edit')
+				.map(({ data }) => data as Required<MeetChatEditChange>);
+
+		describe('in a meeting that does not save its chat', () => {
+			beforeEach(() => {
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(DOES_NOT_SAVE);
+			});
+
+			describe('travelling with the message', () => {
+				it('sends the mentions of a message as an attribute, normalized, and shows the own message with them', async () => {
+					await service.sendMessage('@Luis Gil and @meeting', undefined, [luis, meeting, luis]);
+
+					expect(sendText).toHaveBeenCalledOnceWith('@Luis Gil and @meeting', {
+						topic: 'chat',
+						destinationIdentities: ['reader'],
+						attributes: {
+							'meet.messageId': jasmine.any(String),
+							'meet.mentions': JSON.stringify([luis, meeting])
+						}
+					});
+					expect(service.chatMessages()[0].mentions).toEqual([luis, meeting]);
+				});
+
+				it('keeps no mention of a message when the list holds over 50 entries', async () => {
+					await service.sendMessage(
+						'hello',
+						undefined,
+						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
+					);
+
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(service.chatMessages()[0].mentions).toBeUndefined();
+				});
+
+				it('keeps no mention of a message when the list is over 8 KB as JSON', async () => {
+					await service.sendMessage(
+						'hello',
+						undefined,
+						Array.from({ length: 30 }, (_, i) => ({
+							type: 'participant' as const,
+							participantIdentity: `p${i}`,
+							participantName: 'n'.repeat(256)
+						}))
+					);
+
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(service.chatMessages()[0].mentions).toBeUndefined();
+				});
+
+				it('sends no attribute for a message without mentions', async () => {
+					await service.sendMessage('hello', undefined, []);
+
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(service.chatMessages()[0].mentions).toBeUndefined();
+				});
+
+				it('keeps the mentions a received message carries', () => {
+					arrives([luis, meeting]);
+
+					expect(shown('m1').mentions).toEqual([luis, meeting]);
+				});
+
+				it('keeps the well-formed entries of a list within the limit, once each', () => {
+					arrives([
+						{ type: 'participant' },
+						luis,
+						{ type: 'team' },
+						luis,
+						{ type: 'participant', participantIdentity: 'x', participantName: 'n'.repeat(257) },
+						'luis'
+					]);
+
+					expect(shown('m1').mentions).toEqual([luis]);
+				});
+
+				it('drops the whole list when it holds over 50 entries', () => {
+					arrives(Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+
+					expect(shown('m1').mentions).toBeUndefined();
+				});
+
+				it('drops the whole list when it is over 8 KB as JSON', () => {
+					arrives(
+						Array.from({ length: 30 }, (_, i) => ({
+							type: 'participant',
+							participantIdentity: `p${i}`,
+							participantName: 'n'.repeat(256)
+						}))
+					);
+
+					expect(shown('m1').mentions).toBeUndefined();
+				});
+
+				it('keeps 50 entries', () => {
+					arrives(Array.from({ length: 50 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+
+					expect(shown('m1').mentions!.length).toBe(50);
+				});
+
+				[undefined, 'not json', {}, [], [{ type: 'participant' }]].forEach((mentions) => {
+					it(`shows a message whose mentions attribute is ${JSON.stringify(mentions)} as one that mentions nobody`, () => {
+						service.addRemoteMessage('hello', alice, {
+							'meet.messageId': 'm1',
+							...(mentions !== undefined && {
+								'meet.mentions': typeof mentions === 'string' ? mentions : JSON.stringify(mentions)
+							})
+						});
+
+						expect(shown('m1').mentions).toBeUndefined();
+					});
+				});
+			});
+
+			describe('who is mentioned', () => {
+				it('is the local participant when the list names their identity', () => {
+					arrives([me]);
+
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+
+				it('is the local participant when the list holds the meeting', () => {
+					arrives([meeting]);
+
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+
+				it('is not the local participant when the list names another, or no list', () => {
+					arrives([luis], 'm1');
+					arrives(undefined, 'm2');
+
+					expect(service.mentionsMe(shown('m1'))).toBeFalse();
+					expect(service.mentionsMe(shown('m2'))).toBeFalse();
+				});
+
+				it('never depends on the text: a text that names the participant mentions nobody', () => {
+					service.addRemoteMessage('@Me hello', alice, { 'meet.messageId': 'm1' });
+
+					expect(service.mentionsMe(shown('m1'))).toBeFalse();
+				});
+
+				it('is never the sender of the message', async () => {
+					await service.sendMessage('@meeting hello', undefined, [meeting, me]);
+
+					expect(service.mentionsMe(service.chatMessages()[0])).toBeFalse();
+				});
+
+				it('is nobody once the message is deleted', () => {
+					arrives([me]);
+					service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+
+					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
+					expect(service.mentionsMe(shown('m1'))).toBeFalse();
+				});
+			});
+
+			describe('with the chat panel closed', () => {
+				it('raises the mention notice, with the text, the sender as set and a field to reply, instead of the new-message notice', () => {
+					arrives([me]);
+
+					expect(notices().length).toBe(1);
+					expect(mentionNotice()).toEqual(
+						jasmine.objectContaining({
+							kind: 'chat-mention',
+							title: { key: 'PANEL.CHAT.MENTIONED_YOU', params: { name: 'Alice' } },
+							message: '@Me look',
+							mentions: [me],
+							preview: true,
+							placement: 'bottom-corner',
+							action: jasmine.objectContaining({ label: { key: 'PANEL.CHAT.OPEN_CHAT' } }),
+							reply: jasmine.objectContaining({ maxLength: 500 })
+						})
+					);
+					expect(mentionNotice().durationMs).toBeUndefined();
+					expect(arrivedLive).toBe(1);
+				});
+
+				it('raises it for the whole meeting', () => {
+					arrives([meeting]);
+
+					expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention']);
+				});
+
+				it('offers no field to reply to a participant who cannot write', () => {
+					chatInput.set(false);
+
+					arrives([me]);
+
+					expect(mentionNotice().reply).toBeUndefined();
+				});
+
+				it('takes the field to reply away from the notice on screen when chatWrite is revoked, and keeps the rest', () => {
+					arrives([me]);
+					const { id } = onScreen()[0];
+
+					chatInput.set(false);
+					TestBed.tick();
+
+					expect(notificationService.updateNotification).toHaveBeenCalledOnceWith(
+						id,
+						jasmine.objectContaining({ kind: 'chat-mention', message: '@Me look', mentions: [me] })
+					);
+					expect(notificationService.updateNotification.calls.mostRecent().args[1].reply).toBeUndefined();
+				});
+
+				it('gives the field to reply back to the notice on screen when chatWrite is given back', () => {
+					arrives([me]);
+					const { id } = onScreen()[0];
+					chatInput.set(false);
+					TestBed.tick();
+
+					chatInput.set(true);
+					TestBed.tick();
+
+					expect(notificationService.updateNotification).toHaveBeenCalledTimes(2);
+					expect(notificationService.updateNotification.calls.mostRecent().args[0]).toBe(id);
+					expect(notificationService.updateNotification.calls.mostRecent().args[1].reply).toEqual(
+						jasmine.objectContaining({ maxLength: 500 })
+					);
+				});
+
+				it('leaves the field to reply while chatWrite is held', () => {
+					arrives([me]);
+
+					TestBed.tick();
+
+					expect(notificationService.updateNotification).not.toHaveBeenCalled();
+				});
+
+				it('marks the chat button until the chat opens, which also closes the notice', () => {
+					arrives([me]);
+
+					expect(service.hasUnreadMention()).toBeTrue();
+
+					panelOpened.set(true);
+					TestBed.tick();
+
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(notificationService.dismissNotification).toHaveBeenCalledWith(NOTICE_ID + 1);
+				});
+
+				it('opens the chat with the action of the notice', () => {
+					arrives([me]);
+
+					mentionNotice().action!.run();
+
+					expect(togglePanel).toHaveBeenCalledOnceWith('chat');
+				});
+
+				it('keeps the mark when the notice is closed with its button', () => {
+					arrives([me]);
+					onScreen.set([]);
+
+					expect(service.hasUnreadMention()).toBeTrue();
+				});
+
+				it('raises no notice for the own message, nor for one that mentions someone else', async () => {
+					await service.sendMessage('@Me', undefined, [me]);
+					arrives([luis]);
+
+					expect(notices().map(({ kind }) => kind)).toEqual(['chat-message']);
+					expect(service.hasUnreadMention()).toBeFalse();
+				});
+
+				it('raises no notice for a forwarded message, but highlights it', () => {
+					service.addRemoteMessage('@Me forwarded', alice, {
+						'meet.messageId': 'f1',
+						'meet.forwarded': 'true',
+						'meet.mentions': JSON.stringify([me])
+					});
+
+					expect(notices()).toEqual([]);
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(service.mentionsMe(shown('f1'))).toBeTrue();
+				});
+
+				it('raises no notice for a message held until the chat appears', () => {
+					chatPanelButton.set(false);
+					TestBed.tick();
+					arrives([me]);
+
+					chatPanelButton.set(true);
+					TestBed.tick();
+
+					expect(notices()).toEqual([]);
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+
+				describe('replying from the notice', () => {
+					it('sends the text as a reply to that message, closes the mark and the notice and adds nothing to the unread count', async () => {
+						arrives([me]);
+						const unread = arrivedLive;
+						const mentioned = notificationService.showNotification.calls.mostRecent().returnValue;
+
+						mentionNotice().reply!.send('on it');
+						await settle();
+
+						expect(sendText).toHaveBeenCalledOnceWith('on it', {
+							topic: 'chat',
+							destinationIdentities: ['reader'],
+							attributes: {
+								'meet.messageId': jasmine.any(String),
+								'meet.replyToMessageId': 'm1',
+								'meet.replyToParticipantIdentity': 'alice'
+							}
+						});
+						expect(service.hasUnreadMention()).toBeFalse();
+						expect(notificationService.dismissNotification).toHaveBeenCalledWith(mentioned);
+						expect(service.chatMessages().at(-1)!.isLocal).toBeTrue();
+						expect(arrivedLive).toBe(unread + 1);
+					});
+				});
+
+				describe('while the mention notice is on screen', () => {
+					beforeEach(() => {
+						arrives([me]);
+						notificationService.dismissNotification.calls.reset();
+					});
+
+					it('stays when a message that does not mention the participant arrives, which raises no notice or sound and counts', () => {
+						const unread = arrivedLive;
+						const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
+
+						arrives([luis], 'm2', bob);
+
+						expect(notices().length).toBe(1);
+						expect(notificationService.dismissNotification).not.toHaveBeenCalled();
+						expect(play).not.toHaveBeenCalled();
+						expect(arrivedLive).toBe(unread + 1);
+					});
+
+					it('stays when a system message arrives, which only counts', () => {
+						const unread = arrivedLive;
+
+						service.addSystemMessage(systemMessage('maintenance', 's1'));
+
+						expect(notices().length).toBe(1);
+						expect(arrivedLive).toBe(unread + 1);
+					});
+
+					it('is replaced by the notice of a newer mention', () => {
+						const first = notificationService.showNotification.calls.mostRecent().returnValue;
+
+						arrives([meeting], 'm2', bob);
+
+						expect(notificationService.dismissNotification).toHaveBeenCalledWith(first);
+						expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention', 'chat-mention']);
+						expect(mentionNotice().title).toEqual(jasmine.objectContaining({ params: { name: 'Alice' } }));
+					});
+
+					it('closes with the deletion of its message, which also takes the message from the unread mentions', () => {
+						service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+
+						expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID + 1);
+						expect(service.hasUnreadMention()).toBeFalse();
+					});
+
+					it('lets the next plain message raise its notice once it was closed', () => {
+						onScreen.set([]);
+
+						arrives(undefined, 'm2', bob);
+
+						expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention', 'chat-message']);
+					});
+				});
+
+				it('keeps the mark while a mention is left unread, however many are deleted', () => {
+					arrives([me], 'm1');
+					arrives([me], 'm2', bob);
+
+					service.addRemoteDelete({ messageId: 'm2', sender: 'bob' }, bob);
+					expect(service.hasUnreadMention()).toBeTrue();
+
+					service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+					expect(service.hasUnreadMention()).toBeFalse();
+				});
+			});
+
+			describe('with the chat panel open', () => {
+				beforeEach(() => panelOpened.set(true));
+
+				it('raises no notice and no mark, and the message shows highlighted for the participant', () => {
+					arrives([me]);
+
+					expect(notices()).toEqual([]);
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+			});
+
+			describe('edited', () => {
+				const edit = (messageId: string, text: string, mentions?: unknown) =>
+					service.addRemoteEdit({ messageId, text, ...(mentions !== undefined && { mentions }) }, alice);
+				let edited: ChatMessageEdited[];
+
+				beforeEach(() => {
+					edited = [];
+					service.messageEdited$.subscribe((message) => edited.push(message));
+					arrives([luis]);
+					notificationService.showNotification.calls.reset();
+				});
+
+				it('replaces the mentions of the message with those of the edit', () => {
+					edit('m1', '@Me look', [me]);
+
+					expect(service.mentionsOf(shown('m1'))).toEqual([me]);
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+
+				it('removes them with an edit that carries none', () => {
+					edit('m1', '@Me look again');
+
+					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
+				});
+
+				it('applies an edit that only changes the mentions, which marks the message edited', () => {
+					edit('m1', '@Me look', [me]);
+
+					expect(service.editedAtOf(shown('m1'))).toBeDefined();
+					expect(edited.length).toBe(1);
+					expect(edited[0].mentions).toEqual([me]);
+				});
+
+				it('changes nothing for the same text and mentions, whatever the order of their fields and their duplicates', () => {
+					edit('m1', '@Me look', [
+						{ participantName: 'Luis Gil', participantIdentity: 'luis', type: 'participant' },
+						luis
+					]);
+
+					expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+					expect(edited).toEqual([]);
+				});
+
+				it('notifies nobody: no notice, no sound, no mark and no unread count', () => {
+					const unread = arrivedLive;
+					const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
+
+					edit('m1', '@Me look', [me]);
+
+					expect(notificationService.showNotification).not.toHaveBeenCalled();
+					expect(play).not.toHaveBeenCalled();
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(arrivedLive).toBe(unread);
+				});
+
+				it('drops an edit whose mentions are over 50, as a list that mentions nobody', () => {
+					edit(
+						'm1',
+						'@Me look',
+						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
+					);
+
+					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
+				});
+			});
+
+			describe('edited by the participant', () => {
+				beforeEach(async () => {
+					await service.sendMessage('@Luis Gil hello', undefined, [luis]);
+					sendText.calls.reset();
+				});
+
+				const own = () => service.chatMessages()[0];
+
+				it('sends the whole list after the edit on the edit stream', async () => {
+					await service.edit(own(), '@Luis Gil hello again', [luis, meeting]);
+
+					expect(JSON.parse(editStreams()[0][0])).toEqual({
+						messageId: own().messageId,
+						text: '@Luis Gil hello again',
+						mentions: [luis, meeting]
+					});
+					expect(service.mentionsOf(own())).toEqual([luis, meeting]);
+				});
+
+				it('removes the mentions when the list after the edit holds over 50 entries', async () => {
+					await service.edit(
+						own(),
+						'@Luis Gil hello again',
+						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
+					);
+
+					expect(JSON.parse(editStreams()[0][0]).mentions).toEqual([]);
+					expect(service.mentionsOf(own())).toBeUndefined();
+				});
+
+				it('removes the mentions when the list after the edit is over 8 KB as JSON', async () => {
+					await service.edit(
+						own(),
+						'@Luis Gil hello again',
+						Array.from({ length: 30 }, (_, i) => ({
+							type: 'participant' as const,
+							participantIdentity: `p${i}`,
+							participantName: 'n'.repeat(256)
+						}))
+					);
+
+					expect(JSON.parse(editStreams()[0][0]).mentions).toEqual([]);
+					expect(service.mentionsOf(own())).toBeUndefined();
+				});
+
+				it('keeps the mentions when left out, and removes them with an empty list', async () => {
+					await service.edit(own(), '@Luis Gil hello again');
+					expect(service.mentionsOf(own())).toEqual([luis]);
+					expect(JSON.parse(editStreams()[0][0]).mentions).toEqual([luis]);
+
+					await service.edit(own(), '@Luis Gil hello again', []);
+					expect(service.mentionsOf(own())).toBeUndefined();
+					expect(JSON.parse(editStreams()[1][0]).mentions).toEqual([]);
+				});
+
+				it('applies and sends an edit that only changes the mentions', async () => {
+					await service.edit(own(), '@Luis Gil hello', [meeting]);
+
+					expect(editStreams().length).toBe(1);
+					expect(service.editedAtOf(own())).toBeDefined();
+				});
+
+				it('sends nothing for the same text and mentions', async () => {
+					await service.edit(own(), '@Luis Gil hello', [luis, luis]);
+
+					expect(editStreams()).toEqual([]);
+					expect(service.editedAtOf(own())).toBeUndefined();
+				});
+
+				it('emits the mentions after the edit', async () => {
+					const edited: ChatMessageEdited[] = [];
+					service.messageEdited$.subscribe((message) => edited.push(message));
+
+					await service.edit(own(), '@Luis Gil hello', [meeting]);
+
+					expect(edited[0].mentions).toEqual([meeting]);
+				});
+			});
+		});
+
+		describe('in a meeting that saves its chat', () => {
+			beforeEach(() => {
+				jasmine.clock().install();
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+			});
+
+			it('sends the mentions with the copy of the message', async () => {
+				start(SAVES);
+				saveSocket.serverAccepts();
+
+				await service.sendMessage('@Luis Gil hello', undefined, [luis]);
+
+				expect(saveSocket.sent).toEqual([
+					{
+						type: 'chat.save',
+						data: { messageId: jasmine.any(String), text: '@Luis Gil hello', mentions: [luis] }
+					}
+				]);
+			});
+
+			it('forwards them with an unconfirmed message to a participant who starts reading', async () => {
+				start(SAVES);
+				await service.sendMessage('@Luis Gil hello', undefined, [luis]);
+				sendText.calls.reset();
+
+				await service.forwardUnconfirmedTo('carol');
+
+				expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
+					'meet.messageId': jasmine.any(String),
+					'meet.mentions': JSON.stringify([luis]),
+					'meet.forwarded': 'true'
+				});
+			});
+
+			it('sends the whole list of an edit on the connection, an empty one when it removes them', async () => {
+				start(SAVES);
+				saveSocket.serverAccepts();
+				await service.sendMessage('@Luis Gil hello', undefined, [luis]);
+				const own = service.chatMessages()[0];
+				saveSocket.serverConfirms(own.messageId!);
+
+				await service.edit(own, '@Luis Gil hello again');
+				saveSocket.serverConfirmsChange(sentEdits()[0].changeId);
+				await service.edit(own, 'hello again', []);
+
+				expect(sentEdits().map(({ mentions }) => mentions)).toEqual([[luis], []]);
+			});
+
+			describe('the history', () => {
+				it('gives each message the mentions it was stored with, those of its last edit, and none to a deleted one', async () => {
+					store(
+						saved('@Me look', alice, 'm1', { mentions: [me] }),
+						saved('@Meeting look', alice, 'm2', { mentions: [meeting], editDate: 5 }),
+						saved('plain', alice, 'm3')
+					);
+					start(SAVES);
+					await settle();
+
+					expect(service.mentionsOf(shown('m1'))).toEqual([me]);
+					expect(service.mentionsOf(shown('m2'))).toEqual([meeting]);
+					expect(service.mentionsOf(shown('m3'))).toBeUndefined();
+					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+				});
+
+				it('highlights without raising a notice or the mark', async () => {
+					store(saved('@Me look', alice, 'm1', { mentions: [me] }));
+					start(SAVES);
+					await settle();
+
+					expect(notices()).toEqual([]);
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(arrivedLive).toBe(0);
+				});
+
+				it('raises no notice for a mention received while the connection was lost, but highlights it', async () => {
+					store(saved('first', alice, 'm1'));
+					start(SAVES);
+					await settle();
+
+					service.connectionLost();
+					arrives([me], 'm2');
+
+					expect(notices()).toEqual([]);
+					expect(service.hasUnreadMention()).toBeFalse();
+					expect(service.mentionsMe(shown('m2'))).toBeTrue();
+				});
+
+				it('gives the messages loaded after a connection loss their mentions, with no notice', async () => {
+					store(saved('first', alice, 'm1'));
+					start(SAVES);
+					await settle();
+
+					service.connectionLost();
+					store(saved('@Me look', alice, 'm2', { mentions: [me] }));
+					await service.connectionRestored();
+
+					expect(service.mentionsMe(shown('m2'))).toBeTrue();
+					expect(notices()).toEqual([]);
+				});
+			});
+		});
+	});
+
 	describe('reactions', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 		const change = (reaction: MeetReaction, remove = false, messageId = 'm1'): MeetChatReactionChange => ({
@@ -2611,7 +3303,7 @@ describe('ChatService', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
-		const edit = (text: string, messageId = 'm1'): MeetChatEditChange => ({ messageId, text });
+		const edit = (text: string, messageId = 'm1'): MeetChatEditChange => ({ messageId, text, mentions: [] });
 		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-edit');
 		const sentEdits = () =>
 			saveSocket.sent
@@ -2688,6 +3380,18 @@ describe('ChatService', () => {
 				expect(edited).toEqual([]);
 				expect(service.editedAtOf(own())).toBeUndefined();
 				expect(service.textOf(own())).toBe('see you at 5');
+			});
+
+			it('saves a text without the spaces at its edges, and no change when only they differ', async () => {
+				await service.edit(own(), 'see you at 6 @dave ');
+
+				expect(service.textOf(own())).toBe('see you at 6 @dave');
+				expect(editStreams()[0][0]).toBe(JSON.stringify(edit('see you at 6 @dave', own().messageId)));
+
+				sendText.calls.reset();
+				await service.edit(own(), ' see you at 6 @dave ');
+
+				expect(editStreams()).toEqual([]);
 			});
 
 			it('refuses a blank text and one of more than 500 characters', async () => {
@@ -3018,10 +3722,15 @@ describe('ChatService', () => {
 						{
 							changeId: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
 							messageId: own().messageId!,
-							text: 'hello!'
+							text: 'hello!',
+							mentions: []
 						}
 					]);
-					expect(JSON.parse(editStreams()[0][0])).toEqual({ messageId: own().messageId, text: 'hello!' });
+					expect(JSON.parse(editStreams()[0][0])).toEqual({
+						messageId: own().messageId,
+						text: 'hello!',
+						mentions: []
+					});
 				});
 
 				it('stops sending the edit once the server confirms it', async () => {

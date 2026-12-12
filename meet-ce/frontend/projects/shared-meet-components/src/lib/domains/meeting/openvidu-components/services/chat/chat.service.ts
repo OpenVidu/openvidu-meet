@@ -7,6 +7,7 @@ import {
 	MeetChatEditChange,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatMessageMention,
 	MeetChatMessageParticipant,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
@@ -23,9 +24,12 @@ import {
 import {
 	ChatMessage,
 	ChatSender,
+	isBoundedString,
 	isChatTextValid,
-	MAX_CHAT_REPLY_ID_LENGTH,
+	MAX_CHAT_MESSAGE_LENGTH,
+	mentionsFrom,
 	normalizeChatText,
+	sameMentions,
 	withReaction
 } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
@@ -44,10 +48,12 @@ import { AssetsService } from '../../../../../shared/services/assets.service';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
 import { HttpService } from '../../../../../shared/services/http.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
+import type { NotificationOptions } from '../../../../../shared/models/notification.model';
 import { NotificationService } from '../../../../../shared/services/notification.service';
 import type { ILogger } from '../../../../../shared/models/logger.model';
 import { RoomMemberContextService } from '../../../../room-members/services/room-member-context.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
+import { safeJsonParse } from '../../utils/utils';
 import { ChatSaveWebSocketService } from '../../../services/websocket.service';
 
 /** Long enough to reach the button it offers, which three seconds was not. */
@@ -71,9 +77,10 @@ interface ChatHistoryPage {
 /** The reactions the server serves, by `messageKey` of the message that has them. */
 type ServedReactions = ReadonlyMap<string, readonly MeetChatMessageReaction[]>;
 
-/** The text of a message that was edited, and when. */
+/** The text and mentions of a message that was edited, and when. */
 interface MessageEdit {
 	text: string;
+	mentions?: MeetChatMessageMention[];
 	editedAt: number;
 }
 
@@ -107,6 +114,7 @@ interface UnconfirmedMessage {
 	messageId: string;
 	text: string;
 	replyTo?: MeetChatMessageReplyTo;
+	mentions?: MeetChatMessageMention[];
 }
 
 /** A reaction change this participant made that the server has not confirmed storing. */
@@ -142,6 +150,7 @@ export interface ChatMessageDeleted {
 export interface ChatMessageEdited {
 	message: ChatMessage;
 	text: string;
+	mentions?: MeetChatMessageMention[];
 	editedAt: number;
 	reactions: readonly MeetChatMessageReaction[];
 }
@@ -193,15 +202,26 @@ const replyAttributesOf = ({ messageId, participantIdentity }: MeetChatMessageRe
 	[MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY]: participantIdentity
 });
 
-const isReplyId = (id: string | undefined): id is string => !!id && id.length <= MAX_CHAT_REPLY_ID_LENGTH;
+/** The attributes of the text stream a message travels in. */
+const attributesOf = ({ messageId, replyTo, mentions }: UnconfirmedMessage): Record<string, string> => ({
+	[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
+	...(replyTo && replyAttributesOf(replyTo)),
+	...(mentions?.length ? { [MeetChatStreamAttribute.MENTIONS]: JSON.stringify(mentions) } : {})
+});
 
 /** The message a text stream replies to, when its attributes name one well. */
 const replyToOf = (attributes: Record<string, string>): MeetChatMessageReplyTo | undefined => {
 	const messageId = attributes[MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID];
 	const participantIdentity = attributes[MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY];
 
-	return isReplyId(messageId) && isReplyId(participantIdentity) ? { messageId, participantIdentity } : undefined;
+	return isBoundedString(messageId) && isBoundedString(participantIdentity)
+		? { messageId, participantIdentity }
+		: undefined;
 };
+
+/** The mentions a text stream carries, when its attributes hold a well-formed list of them. */
+const mentionsOfAttributes = (attributes: Record<string, string>): MeetChatMessageMention[] | undefined =>
+	mentionsFrom(safeJsonParse(attributes[MeetChatStreamAttribute.MENTIONS]));
 
 const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
 
@@ -288,6 +308,8 @@ export class ChatService {
 	private readonly editMap = signal<ServedEdits>(new Map());
 	private readonly deleteMap = signal<ServedDeletions>(new Map());
 	private readonly firstPageLoaded = signal(false);
+	/** The messages that mention the participant that arrived while the chat was closed, until it opens or they reply. */
+	private readonly unreadMentions = signal<readonly ChatMessage[]>([]);
 
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
@@ -298,6 +320,8 @@ export class ChatService {
 	 * `chatRead` and `chatWrite` turn on.
 	 */
 	readonly canSend = computed(() => this.uiConfig.chatPanelButtonSignal() && this.uiConfig.chatInputEnabledSignal());
+	/** Whether an unread message, one that is not deleted, mentions the participant: the chat button's mark. */
+	readonly hasUnreadMention = computed(() => this.unreadMentions().some((message) => !this.isDeleted(message)));
 	/** Whether the history holds messages older than the ones shown. */
 	readonly hasEarlierMessages = computed(() => this.nextPageToken() !== undefined);
 	/** The reactions of the messages shown, by message: read them through {@link reactionsOf}. */
@@ -343,6 +367,8 @@ export class ChatService {
 	private shownId: number | undefined;
 	/** The message the notice on screen announces. */
 	private announced?: ChatMessage;
+	/** The mention notice, apart from the new-message one, its message and whether it offers a field to reply. */
+	private mentionNotice?: { id: number; message: ChatMessage; canReply: boolean };
 	private unconfirmed: Unconfirmed[] = [];
 	private resendTimer?: ReturnType<typeof setTimeout>;
 	/** Changes whose message the server has not stored yet, sent again one at a time. */
@@ -423,6 +449,23 @@ export class ChatService {
 			untracked(() => this.stopSending());
 		}
 	});
+	/** The mention notice on screen has its field to reply only while the participant can send. */
+	private readonly mentionNoticeReplyEffect = effect(() => {
+		const canReply = this.canSend();
+
+		untracked(() => {
+			const notice = this.mentionNotice;
+
+			if (notice && notice.canReply !== canReply) {
+				notice.canReply = canReply;
+				this.notificationService.updateNotification(notice.id, this.mentionNoticeOf(notice.message, canReply));
+			}
+		});
+	});
+	/** Opening the chat shows the mentions: the notice closes and the mark goes. */
+	private readonly chatOpenedEffect = effect(() => {
+		if (this.panelService.isChatPanelOpened()) untracked(() => this.clearMentions());
+	});
 
 	constructor() {
 		this.saveSocket.messages$(MeetChatSaveMessageType.READY).subscribe(() => {
@@ -454,6 +497,7 @@ export class ChatService {
 	 */
 	addRemoteMessage(message: string, sender: ChatSender, attributes: Record<string, string> = {}): void {
 		const replyTo = replyToOf(attributes);
+		const mentions = mentionsOfAttributes(attributes);
 		const received: ChatMessage = {
 			isLocal: false,
 			participantName: sender.name || sender.identity || 'Unknown',
@@ -462,7 +506,8 @@ export class ChatService {
 			messageId: attributes[MeetChatStreamAttribute.MESSAGE_ID],
 			identity: sender.identity,
 			type: sender.type,
-			...(replyTo && { replyTo })
+			...(replyTo && { replyTo }),
+			...(mentions && { mentions })
 		};
 
 		this.receive(received, attributes[MeetChatStreamAttribute.FORWARDED] === 'true');
@@ -487,25 +532,33 @@ export class ChatService {
 	 *
 	 * @param message The message text to send
 	 * @param replyTo The message it replies to, if any
+	 * @param mentions Who it mentions, if anyone
 	 */
-	async sendMessage(message: string, replyTo?: MeetChatMessageReplyTo) {
+	async sendMessage(message: string, replyTo?: MeetChatMessageReplyTo, mentions?: MeetChatMessageMention[]) {
 		const plainTextMessage = normalizeChatText(message);
 
-		if (plainTextMessage !== '' && plainTextMessage !== ' ') {
+		if (plainTextMessage !== '') {
 			try {
 				const messageId = crypto.randomUUID();
 				const saves = this.savesChat();
 				const identity = this.participantService.getMyIdentity()!;
+				const mentioned = mentionsFrom(mentions);
+				const sent: UnconfirmedMessage = {
+					messageId,
+					text: plainTextMessage,
+					...(replyTo && { replyTo }),
+					...(mentioned && { mentions: mentioned })
+				};
 
 				const sendToServer = saves && this.serverIsIdle();
 
 				if (saves) {
-					this.keepUntilConfirmed({ messageId, text: plainTextMessage, ...(replyTo && { replyTo }) });
+					this.keepUntilConfirmed(sent);
 					this.hasSent.set(true);
 				}
 
 				try {
-					await this.deliver(plainTextMessage, messageId, sendToServer, replyTo);
+					await this.deliver(sent, sendToServer);
 				} catch (error) {
 					if (saves) this.release(messageId);
 
@@ -521,7 +574,8 @@ export class ChatService {
 						messageId,
 						identity,
 						type: this.participantService.getMyType(),
-						...(replyTo && { replyTo })
+						...(replyTo && { replyTo }),
+						...(mentioned && { mentions: mentioned })
 					},
 					false
 				);
@@ -548,6 +602,28 @@ export class ChatService {
 		const key = keyOf(message);
 
 		return (key !== undefined && this.editMap().get(key)?.text) || message.message;
+	}
+
+	/** Who the message mentions: the ones it was sent with, or the ones of its last edit; none once it is deleted. */
+	mentionsOf(message: ChatMessage): readonly MeetChatMessageMention[] | undefined {
+		if (this.isDeleted(message)) return undefined;
+
+		const key = keyOf(message);
+		const edit = key === undefined ? undefined : this.editMap().get(key);
+
+		return edit ? edit.mentions : message.mentions;
+	}
+
+	/** Whether the message, sent by another participant, mentions the local one, by name or with the whole meeting. */
+	mentionsMe(message: ChatMessage): boolean {
+		const me = this.participantService.getMyIdentity();
+
+		return (
+			!message.isLocal &&
+			(this.mentionsOf(message) ?? []).some(
+				(mention) => mention.type === 'meeting' || mention.participantIdentity === me
+			)
+		);
 	}
 
 	/** When and by whom the message was deleted, or `undefined` when it was not. */
@@ -667,21 +743,33 @@ export class ChatService {
 	}
 
 	/**
-	 * Replaces the text of one of the participant's own messages, and does nothing when that changes nothing: a
-	 * text that is blank or too long, or the one the message has. The participants holding `chatRead` get the edit as a
-	 * text stream; in a meeting that saves its chat it also goes to the server, which confirms it once stored.
+	 * Replaces the text and the mentions of one of the participant's own messages, which stay when `mentions` is left
+	 * out, and does nothing when that changes nothing: a text that is blank or too long, or the text and mentions the
+	 * message has. The participants holding `chatRead` get the edit as a text stream; in a meeting that saves its chat it
+	 * also goes to the server, which confirms it once stored. An edit never notifies.
 	 */
-	async edit(message: ChatMessage, text: string): Promise<void> {
+	async edit(
+		message: ChatMessage,
+		text: string,
+		mentions: readonly MeetChatMessageMention[] = this.mentionsOf(message) ?? []
+	): Promise<void> {
 		const normalized = normalizeChatText(text);
 
 		if (!this.canEdit(message) || !isChatTextValid(normalized)) return;
 
 		const { messageId, identity: sender } = message;
+		const mentioned = mentionsFrom(mentions) ?? [];
 
-		if (!this.applyEdit(messageId!, sender!, normalized, false)) return;
+		if (!this.applyEdit(messageId!, sender!, normalized, mentioned, false)) return;
 
 		await this.publish(
-			{ changeId: crypto.randomUUID(), messageId: messageId!, text: normalized, sender: sender! },
+			{
+				changeId: crypto.randomUUID(),
+				messageId: messageId!,
+				text: normalized,
+				mentions: mentioned,
+				sender: sender!
+			},
 			'an edit'
 		);
 	}
@@ -732,7 +820,12 @@ export class ChatService {
 	addRemoteEdit(change: unknown, editor: ChatSender, forwarded = false): void {
 		if (!isEditChange(change)) return;
 
-		this.receiveChange((quiet) => this.applyEdit(change.messageId, editor.identity, change.text, quiet), forwarded);
+		const mentions = mentionsFrom(change.mentions) ?? [];
+
+		this.receiveChange(
+			(quiet) => this.applyEdit(change.messageId, editor.identity, change.text, mentions, quiet),
+			forwarded
+		);
 	}
 
 	/**
@@ -766,15 +859,11 @@ export class ChatService {
 		const changes = this.unconfirmedChanges();
 
 		try {
-			for (const { messageId, text, replyTo } of messages.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
-				await this.participantService.sendText(text, {
+			for (const message of messages.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
+				await this.participantService.sendText(message.text, {
 					topic: DataTopic.CHAT,
 					destinationIdentities: [identity],
-					attributes: {
-						[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
-						...(replyTo && replyAttributesOf(replyTo)),
-						...forwarded
-					}
+					attributes: { ...attributesOf(message), ...forwarded }
 				});
 			}
 
@@ -875,7 +964,7 @@ export class ChatService {
 		}
 	}
 
-	/** Forgets the meeting's messages and its new-message notice, so the next meeting starts with an empty chat. */
+	/** Forgets the meeting's messages and its notices, so the next meeting starts with an empty chat. */
 	clear(): void {
 		this.epoch++;
 		this.messages.set([]);
@@ -896,6 +985,7 @@ export class ChatService {
 		this.tokenRenewedAfterForbidden = false;
 		this.saveFailureWarned = false;
 		this.dismissAnnouncement();
+		this.clearMentions();
 	}
 
 	/** Losing `chatRead` is the start of a gap that granting it again closes, as a lost connection's is. */
@@ -961,10 +1051,22 @@ export class ChatService {
 		const quiet = forwarded || this.gap !== undefined;
 		this.append(message, quiet);
 
-		if (!quiet && !this.panelService.isChatPanelOpened()) {
-			this.announceMessage(message);
-			this.playMessageSound();
-		}
+		if (!quiet && !this.panelService.isChatPanelOpened()) this.notify(message);
+	}
+
+	/**
+	 * Raises the notice of a new message with the chat closed: a message that mentions the participant raises the
+	 * mention notice, and any other raises none while a mention notice is on screen, where it only counts.
+	 */
+	private notify(message: ChatMessage) {
+		const mentioned = this.mentionsMe(message);
+
+		if (!mentioned && this.mentionNoticeOnScreen()) return;
+
+		if (mentioned) this.announceMention(message);
+		else this.announceMessage(message);
+
+		this.playMessageSound();
 	}
 
 	private showHeldMessages() {
@@ -993,21 +1095,18 @@ export class ChatService {
 		return reactionParticipant(this.participantService.getMyIdentity()!, this.participantService.getMyName());
 	}
 
-	private async deliver(text: string, messageId: string, sendToServer: boolean, replyTo?: MeetChatMessageReplyTo) {
+	private async deliver(message: UnconfirmedMessage, sendToServer: boolean) {
 		const readers = this.readers();
 
 		if (readers.length > 0) {
-			await this.participantService.sendText(text, {
+			await this.participantService.sendText(message.text, {
 				topic: DataTopic.CHAT,
 				destinationIdentities: readers,
-				attributes: {
-					[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
-					...(replyTo && replyAttributesOf(replyTo))
-				}
+				attributes: attributesOf(message)
 			});
 		}
 
-		if (sendToServer) this.sendCopy({ messageId, text, ...(replyTo && { replyTo }) });
+		if (sendToServer) this.sendCopy(message);
 	}
 
 	/** Delivers a change as a text stream, on the topic of its kind, to the participants who read the chat. */
@@ -1025,7 +1124,14 @@ export class ChatService {
 					} satisfies MeetChatReactionChange
 				]
 			: isEdit(change)
-				? [DataTopic.CHAT_EDIT, { messageId: change.messageId, text: change.text } satisfies MeetChatEditChange]
+				? [
+						DataTopic.CHAT_EDIT,
+						{
+							messageId: change.messageId,
+							text: change.text,
+							mentions: change.mentions
+						} satisfies MeetChatEditChange
+					]
 				: [
 						DataTopic.CHAT_DELETE,
 						{ messageId: change.messageId, sender: change.sender } satisfies MeetChatDeleteChange
@@ -1044,12 +1150,13 @@ export class ChatService {
 		} else if (isReaction(item)) {
 			this.saveSocket.send(MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange);
 		} else if (isEdit(item)) {
-			const { changeId, messageId, text } = item;
+			const { changeId, messageId, text, mentions } = item;
 
 			this.saveSocket.send(MeetChatSaveMessageType.EDIT, {
 				changeId,
 				messageId,
-				text
+				text,
+				mentions
 			} satisfies MeetChatEditChange);
 		} else {
 			this.saveSocket.send(MeetChatSaveMessageType.DELETE, item satisfies MeetChatDeleteChange);
@@ -1300,20 +1407,44 @@ export class ChatService {
 	}
 
 	/**
-	 * Applies an edit to the message the editor sent that the chat shows.
+	 * Applies an edit to the message the editor sent that the chat shows. An edit notifies nobody: new mentions only
+	 * highlight the message.
 	 *
-	 * @returns Whether the text of the message changed
+	 * @returns Whether the text or the mentions of the message changed
 	 */
-	private applyEdit(messageId: string, sender: string, text: string, quiet: boolean): boolean {
+	private applyEdit(
+		messageId: string,
+		sender: string,
+		text: string,
+		mentions: MeetChatMessageMention[],
+		quiet: boolean
+	): boolean {
 		const target = this.messageOf(messageId, sender);
 
-		if (!target || this.isDeleted(target) || this.textOf(target) === text) return false;
+		if (!target || this.isDeleted(target)) return false;
+
+		if (this.textOf(target) === text && sameMentions(this.mentionsOf(target), mentions)) return false;
 
 		const editedAt = Date.now();
+		const mentioned = mentions.length > 0 ? mentions : undefined;
 
-		this.editMap.update((map) => new Map(map).set(messageKey(sender, messageId), { text, editedAt }));
+		this.editMap.update((map) =>
+			new Map(map).set(messageKey(sender, messageId), {
+				text,
+				editedAt,
+				...(mentioned && { mentions: mentioned })
+			})
+		);
 
-		if (!quiet) this.messageEdit.next({ message: target, text, editedAt, reactions: this.reactionsOf(target) });
+		if (!quiet) {
+			this.messageEdit.next({
+				message: target,
+				text,
+				...(mentioned && { mentions: mentioned }),
+				editedAt,
+				reactions: this.reactionsOf(target)
+			});
+		}
 
 		return true;
 	}
@@ -1342,6 +1473,8 @@ export class ChatService {
 		this.editMap.update((map) => without(map, key));
 
 		if (target === this.announced) this.dismissAnnouncement();
+
+		if (target === this.mentionNotice?.message) this.dismissMentionNotice();
 
 		if (!quiet) this.messageDelete.next({ message: target, deletion });
 
@@ -1385,7 +1518,9 @@ export class ChatService {
 			if (isReaction(change)) {
 				if (!this.applyReaction(change, this.localReactor(), true)) this.dropIfDeleted(change);
 			} else if (isEdit(change)) {
-				if (!this.applyEdit(change.messageId, change.sender, change.text, true)) this.dropIfDeleted(change);
+				if (!this.applyEdit(change.messageId, change.sender, change.text, change.mentions, true)) {
+					this.dropIfDeleted(change);
+				}
 			} else {
 				this.applyDelete(change.messageId, change.sender, this.localParticipantInfo(), true);
 			}
@@ -1488,9 +1623,9 @@ export class ChatService {
 			edits: new Map(
 				items
 					.filter(({ editDate }) => editDate !== undefined)
-					.map(({ participant, messageId, text, editDate }) => [
+					.map(({ participant, messageId, text, mentions, editDate }) => [
 						messageKey(participant.participantIdentity, messageId),
-						{ text, editedAt: editDate! }
+						{ text, editedAt: editDate!, ...(mentions && mentions.length > 0 && { mentions }) }
 					])
 			),
 			deletions: new Map(
@@ -1501,20 +1636,23 @@ export class ChatService {
 						{ deletedAt: deleteDate!, deletedBy: deletedBy! }
 					])
 			),
-			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate, replyTo }) => ({
-				isLocal:
-					participant.participantIdentity === myIdentity ||
-					sent.has(messageKey(participant.participantIdentity, messageId)),
-				participantName: participant.participantName ?? '',
-				message: text,
-				sentAt: sendDate,
-				messageId,
-				identity: participant.participantIdentity,
-				...(participant.type === 'system' ? { system: true as const } : { type: participant.type }),
-				...(participant.formerMember && { formerMember: true }),
-				...(replyTo && { replyTo }),
-				...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
-			})),
+			messages: items.map(
+				({ participant, messageId, text, sendDate, meetingId, meetingStartDate, replyTo, mentions }) => ({
+					isLocal:
+						participant.participantIdentity === myIdentity ||
+						sent.has(messageKey(participant.participantIdentity, messageId)),
+					participantName: participant.participantName ?? '',
+					message: text,
+					sentAt: sendDate,
+					messageId,
+					identity: participant.participantIdentity,
+					...(participant.type === 'system' ? { system: true as const } : { type: participant.type }),
+					...(participant.formerMember && { formerMember: true }),
+					...(replyTo && { replyTo }),
+					...(mentions && mentions.length > 0 && { mentions }),
+					...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
+				})
+			),
 			next: pagination.isTruncated ? pagination.nextPageToken : undefined
 		};
 	}
@@ -1592,6 +1730,76 @@ export class ChatService {
 		}
 
 		this.messageSound.play().catch(() => {});
+	}
+
+	/**
+	 * Tells the participant a message mentions them while they have the chat closed, with a field to reply to it, which
+	 * takes the place of the new-message notice and of the mention notice of an earlier message. The notice stays
+	 * until it is used, closed, its message is deleted or the chat opens.
+	 */
+	private announceMention(message: ChatMessage): void {
+		this.dismissAnnouncement();
+		this.dismissMentionNotice();
+		this.unreadMentions.update((unread) => [...unread, message]);
+		const canReply = this.canSend();
+
+		this.mentionNotice = {
+			message,
+			canReply,
+			id: this.notificationService.showNotification(this.mentionNoticeOf(message, canReply))
+		};
+	}
+
+	private mentionNoticeOf(message: ChatMessage, canReply: boolean): NotificationOptions {
+		const { participantName, message: text, identity, mentions } = message;
+		const color = this.participantService
+			.remoteParticipants()
+			.find((sender) => sender.identity === identity)?.colorProfile;
+
+		return {
+			kind: 'chat-mention',
+			icon: 'chat',
+			avatars: color ? [{ name: participantName, color }] : undefined,
+			title: { key: 'PANEL.CHAT.MENTIONED_YOU', params: { name: participantName } },
+			message: text,
+			mentions,
+			preview: true,
+			placement: 'bottom-corner',
+			action: {
+				label: { key: 'PANEL.CHAT.OPEN_CHAT' },
+				run: () => this.panelService.togglePanel(PanelType.CHAT)
+			},
+			...(canReply && {
+				reply: {
+					placeholder: { key: 'PANEL.CHAT.MENTION_REPLY_PLACEHOLDER', params: { name: participantName } },
+					maxLength: MAX_CHAT_MESSAGE_LENGTH,
+					send: (reply: string) => void this.replyFromMentionNotice(message, reply)
+				}
+			})
+		};
+	}
+
+	/** Answers the message of a mention notice: the mark goes, the unread count stays. */
+	private async replyFromMentionNotice({ messageId, identity }: ChatMessage, text: string): Promise<void> {
+		this.clearMentions();
+
+		if (this.canSend()) await this.sendMessage(text, { messageId: messageId!, participantIdentity: identity! });
+	}
+
+	private mentionNoticeOnScreen(): boolean {
+		return this.notificationService.notifications().some(({ id }) => id === this.mentionNotice?.id);
+	}
+
+	/** Takes the mention notice away, if it is on screen. */
+	private dismissMentionNotice(): void {
+		if (this.mentionNotice) this.notificationService.dismissNotification(this.mentionNotice.id);
+
+		this.mentionNotice = undefined;
+	}
+
+	private clearMentions(): void {
+		this.dismissMentionNotice();
+		this.unreadMentions.set([]);
 	}
 
 	private dismissAnnouncement(): void {

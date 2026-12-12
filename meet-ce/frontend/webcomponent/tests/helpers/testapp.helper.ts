@@ -474,11 +474,20 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 		.click();
 };
 
-/** Fills the text and, when given, the message to reply to, and clicks the testapp's `chatSendMessage()` button. */
-export const chatSendMessageCommand = async (page: Page, text: string, replyToMessageId = ''): Promise<void> => {
+/**
+ * Fills the text and, when given, the message to reply to and the mentions as JSON text (sent as typed, so a malformed
+ * value can be tried), and clicks the testapp's `chatSendMessage()` button.
+ */
+export const chatSendMessageCommand = async (
+	page: Page,
+	text: string,
+	replyToMessageId = '',
+	mentions = ''
+): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
 	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
+	await page.getByTestId('input-chat-mentions').fill(mentions);
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
@@ -496,11 +505,20 @@ export const chatReactToMessageCommand = async (
 	await page.getByTestId('btn-chat-react-to-message').click();
 };
 
-/** Fills the message id and the text and clicks the testapp's `chatEditMessage()` button. */
-export const chatEditMessageCommand = async (page: Page, messageId: string, text: string): Promise<void> => {
+/**
+ * Fills the message id, the text and, when given, the mentions as JSON text, blank leaving the current ones, and clicks
+ * the testapp's `chatEditMessage()` button.
+ */
+export const chatEditMessageCommand = async (
+	page: Page,
+	messageId: string,
+	text: string,
+	mentions = ''
+): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-edit-message-id').fill(messageId);
 	await page.getByTestId('input-chat-edit-text').fill(text);
+	await page.getByTestId('input-chat-edit-mentions').fill(mentions);
 	await page.getByTestId('btn-chat-edit-message').click();
 };
 

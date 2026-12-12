@@ -56,7 +56,7 @@ properties:
         example: 1620000600000
         description: >
             Timestamp of the deletion (milliseconds since epoch): when the server stored it. Absent while the message
-            is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate` and no `replyTo`, and a message of a
+            is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate`, no `replyTo` and no `mentions`, and a message of a
             room that saves its chat carries it in the chat history. The
             [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports each deletion.
     deletedBy:
@@ -106,6 +106,25 @@ properties:
                 description: >
                     Identity of the participant who sent the original message: a `messageId` is unique per sender
                     only.
+    mentions:
+        type: array
+        maxItems: 50
+        description: >
+            Who the message mentions: the whole meeting, or participants. It alone decides who is notified and
+            highlighted, since the text keeps each `@name` as typed and mentions nobody by itself. Absent when the
+            message mentions nobody, and once it is deleted; an edit replaces the whole list. It holds at most 50
+            entries and 8 KB as UTF-8 JSON. A message of a room that
+            saves its chat carries it in the chat history and in the
+            [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) and
+            [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhooks. Only a participant's message carries
+            it: the `chatSendMessage` operation sends none.
+        items:
+            $ref: ./meet-chat-message-mention.yaml
+        example:
+            - type: participant
+              participantIdentity: 'sara_diaz'
+              participantName: 'Sara Díaz'
+            - type: meeting
     meetingStartDate:
         type: integer
         format: int64

@@ -1,3 +1,4 @@
+import { MeetChatMessageMention } from '../database/chat-message.entity.js';
 import { MeetReaction } from '../reaction.js';
 import { MeetBroadcastStartOptions, MeetBroadcastStopOptions } from '../request/broadcast-request.js';
 import { MeetParticipantMuteOptions, MeetWaitingParticipantDecisionOptions } from '../request/meeting-request.js';
@@ -139,7 +140,9 @@ export enum EmbeddedCommandName {
 	 * Sends a chat message to the whole meeting as the local participant, as a reply to the message
 	 * `replyTo` names when it is given. Rejected when the text is blank or longer than 500 characters,
 	 * when the room's chat is disabled, when the participant does not also hold `chatRead`, or when
-	 * `replyTo` names no message the chat shows, one two shown messages share, a system or a deleted one.
+	 * `replyTo` names no message the chat shows, one two shown messages share, a system or a deleted one,
+	 * or when `mentions` is malformed or over 50 entries or 8 KB as JSON. The participants and the meeting
+	 * `mentions` lists are notified.
 	 * @permission chatWrite
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
@@ -154,9 +157,10 @@ export enum EmbeddedCommandName {
 	/**
 	 * Replaces the text of one of the local participant's own messages the chat shows, as if they edited it:
 	 * one sent with their current identity (a user's or identified guest's of any meeting, an anonymous
-	 * participant's only from their current join). An unchanged text changes nothing. Rejected for any other
-	 * message, a blank text or one longer than 500 characters, when the room's chat is disabled, or when the
-	 * participant does not also hold `chatRead`.
+	 * participant's only from their current join), and its mentions when `mentions` is given. An edit notifies
+	 * nobody, and an unchanged text and mentions change nothing. Rejected for any other message, a blank text or
+	 * one longer than 500 characters, malformed `mentions` or a list over 50 entries or 8 KB as JSON, when the
+	 * room's chat is disabled, or when the participant does not also hold `chatRead`.
 	 * @permission chatWrite
 	 */
 	CHAT_EDIT_MESSAGE = 'chatEditMessage',
@@ -316,11 +320,13 @@ export interface EmbeddedCommandPayloads {
 	[EmbeddedCommandName.BROADCAST_STOP_ALL]: void;
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
-	 * `text` is trimmed and holds 1 to 500 characters, and, to send it as a reply, `replyTo` with the
-	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it).
+	 * `text` is trimmed and holds 1 to 500 characters; to send it as a reply, `replyTo` with the
+	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it); and, to
+	 * mention someone, `mentions`, at most 50 and 8 KB as JSON, which alone decide who is notified: the text
+	 * mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
-		message: { text: string; replyTo?: { messageId: string } };
+		message: { text: string; replyTo?: { messageId: string }; mentions?: MeetChatMessageMention[] };
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the
@@ -334,11 +340,14 @@ export interface EmbeddedCommandPayloads {
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_EDIT_MESSAGE} command: the `messageId` of the message
-	 * (as the `chatMessageReceived` event gives it) and its new `text`, trimmed, of 1 to 500 characters.
+	 * (as the `chatMessageReceived` event gives it), its new `text`, trimmed, of 1 to 500 characters, and
+	 * `mentions`, at most 50 and 8 KB as JSON, which replace the message's mentions; left out, they stay as
+	 * they are.
 	 */
 	[EmbeddedCommandName.CHAT_EDIT_MESSAGE]: {
 		messageId: string;
 		text: string;
+		mentions?: MeetChatMessageMention[];
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_DELETE_MESSAGE} command: the `messageId` of the message

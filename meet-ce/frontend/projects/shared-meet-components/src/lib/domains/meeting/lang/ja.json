@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "メッセージを表示できません",
 			"QUOTE_EARLIER": "以前のメッセージ",
 			"REACTED_YOU": "あなた",
-			"REACTION_COUNT": "{reaction}：{count}"
+			"REACTION_COUNT": "{reaction}：{count}",
+			"MENTION_SOMEONE": "メンションする",
+			"MENTION_MEETING_HINT": "ミーティングの全員に通知",
+			"MENTION_JOINED_AT": "{time} に参加",
+			"MENTION_LIST_HINT": "↑ ↓ で選択 · Enter で挿入",
+			"MENTIONED_YOU": "{name} さんがあなたにメンションしました",
+			"MENTION_REPLY_PLACEHOLDER": "{name} さんに返信",
+			"MENTION_MARK": "メンションされました",
+			"NEW_MESSAGES_MENTIONED": "メンションされました · 新着 {count} 件"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"

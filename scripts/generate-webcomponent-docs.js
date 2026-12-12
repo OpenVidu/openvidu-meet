@@ -17,8 +17,9 @@ class WebComponentDocGenerator {
     }
 
     /**
-     * Indexes the exported interfaces, the string enums and the `Exclude<>` aliases of those enums of
-     * the typings package by name, rendered inline ("{ a?: false; b: string }" / "'x' | 'y'"), and
+     * Indexes the exported interfaces, the string enums, the `Exclude<>` aliases of those enums and the
+     * unions of flat object types of the typings package by name, rendered inline
+     * ("{ a?: false; b: string }" / "'x' | 'y'" / "({ type: 'a' } | { type: 'b'; c: string })"), and
      * each enum member by its qualified name ("Enum.MEMBER" / "'x'"). An interface carries the fields
      * of the interfaces it extends. One whose body still contains braces after comment stripping, or
      * that extends one of those, is not indexed: a reference to it must fail the generation rather
@@ -32,6 +33,12 @@ class WebComponentDocGenerator {
         const interfaces = new Map();
         const exclusions = [];
 
+        const fieldsOf = (body) =>
+            [...body.matchAll(/(\w+\??)\s*:\s*({[^{}]*}|[^;\n]+)/g)].map(([, key, type]) => [
+                key,
+                type.replace(/\s+/g, ' ').replace(/;\s*}$/, ' }').trim()
+            ]);
+
         for (const file of this.collectTypingsFiles(this.typingsRoot)) {
             const content = fs.readFileSync(file, 'utf8')
                 .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -41,11 +48,14 @@ class WebComponentDocGenerator {
                 const [, name, bases = '', body] = match;
                 interfaces.set(name, {
                     bases: bases.split(',').map((base) => base.trim()).filter(Boolean),
-                    fields: [...body.matchAll(/(\w+\??)\s*:\s*({[^{}]*}|[^;\n]+)/g)].map(([, key, type]) => [
-                        key,
-                        type.replace(/\s+/g, ' ').replace(/;\s*}$/, ' }').trim()
-                    ])
+                    fields: fieldsOf(body)
                 });
+            }
+
+            for (const match of content.matchAll(/export type (\w+)\s*=\s*((?:\|?\s*{[^{}]*}\s*)+);/g)) {
+                const [, name, body] = match;
+                const members = [...body.matchAll(/{([^{}]*)}/g)].map(([, fields]) => this.objectType(fieldsOf(fields)));
+                this.typeIndex.set(name, `(${members.join(' | ')})`);
             }
 
             for (const match of content.matchAll(/export enum (\w+)\s*{([^}]*)}/g)) {

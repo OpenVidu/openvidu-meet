@@ -2,7 +2,13 @@ import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
-import { MeetChatMessageReaction, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
+import {
+	MeetChatMessageMention,
+	MeetChatMessageReaction,
+	MeetParticipantType,
+	MeetReaction,
+	MeetRoomMemberUIBadge
+} from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
@@ -38,7 +44,17 @@ describe('ChatPanelComponent', () => {
 	let sidenavMode: WritableSignal<SidenavMode>;
 	let togglePanel: jasmine.Spy;
 	let encrypted: boolean;
-	let remoteParticipants: { identity: string; colorProfile: string }[];
+	let remoteParticipants: WritableSignal<
+		{
+			identity: string;
+			colorProfile: string;
+			name?: string;
+			canReadChat?: boolean;
+			getBadge?: () => MeetRoomMemberUIBadge;
+			joinedAt?: Date;
+		}[]
+	>;
+	let mentions: WritableSignal<Record<string, MeetChatMessageMention[]>>;
 	let loadEarlier: jasmine.Spy;
 	let currentMeetingStart: number | undefined;
 	let reactions: WritableSignal<Record<string, MeetChatMessageReaction[]>>;
@@ -79,7 +95,8 @@ describe('ChatPanelComponent', () => {
 		sidenavMode = signal(SidenavMode.SIDE);
 		togglePanel = jasmine.createSpy('togglePanel');
 		encrypted = false;
-		remoteParticipants = [];
+		remoteParticipants = signal([]);
+		mentions = signal({});
 		loadEarlier = jasmine.createSpy('loadEarlier').and.resolveTo();
 		currentMeetingStart = at(16, 30);
 		reactions = signal({});
@@ -143,6 +160,14 @@ describe('ChatPanelComponent', () => {
 							canWrite() && messageId !== undefined && identity === 'me' && !deletions()[messageId],
 						edit: editMessage,
 						sendMessage,
+						mentionsOf: ({ messageId }: ChatMessage) =>
+							deletions()[messageId!] ? undefined : mentions()[messageId!],
+						mentionsMe: ({ messageId, isLocal }: ChatMessage) =>
+							!isLocal &&
+							!deletions()[messageId!] &&
+							(mentions()[messageId!] ?? []).some(
+								(mention) => mention.type === 'meeting' || mention.participantIdentity === 'me'
+							),
 						hasEarlierMessages: hasEarlier,
 						canReplyTo: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity !== undefined && !deletions()[messageId],
@@ -178,7 +203,7 @@ describe('ChatPanelComponent', () => {
 				{
 					provide: ParticipantService,
 					useValue: {
-						remoteParticipants: () => remoteParticipants,
+						remoteParticipants,
 						getMyIdentity: () => 'me'
 					}
 				},
@@ -242,7 +267,7 @@ describe('ChatPanelComponent', () => {
 		});
 
 		it('gives the avatar the color of the participant who sent the message, a neutral one when they left', async () => {
-			remoteParticipants = [{ identity: 'alice', colorProfile: 'rgb(1, 2, 3)' }];
+			remoteParticipants.set([{ identity: 'alice', colorProfile: 'rgb(1, 2, 3)' }]);
 			messages.set([
 				message('hi', { identity: 'alice' }),
 				message('from history', { participantName: 'Diego', identity: 'diego' })
@@ -643,6 +668,50 @@ describe('ChatPanelComponent', () => {
 			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
 		});
 
+		it('says the participant was mentioned when one of the new messages mentions them', async () => {
+			container().scrollTop = 0;
+			mentions.set({ n2: [{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }] });
+
+			messages.update((shown) => [
+				...shown,
+				message('message-31', { messageId: 'n1', identity: 'alice' }),
+				message('@Me message-32', { messageId: 'n2', identity: 'alice' })
+			]);
+			await render();
+
+			expect(container().scrollTop).toBe(0);
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES_MENTIONED 2');
+		});
+
+		it('says it for the whole meeting too, and drops it when the mentioning message is deleted', async () => {
+			container().scrollTop = 0;
+			mentions.set({ n2: [{ type: 'meeting' }] });
+			messages.update((shown) => [
+				...shown,
+				message('message-31', { messageId: 'n1', identity: 'alice' }),
+				message('@meeting message-32', { messageId: 'n2', identity: 'alice' })
+			]);
+			await render();
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES_MENTIONED 2');
+
+			deletions.set({ n2: 'author' });
+			await render();
+
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
+			expect(newMessagesButton().textContent).not.toContain('MENTIONED');
+		});
+
+		it('does not say it for a mention an edit adds after the message arrived', async () => {
+			container().scrollTop = 0;
+			messages.update((shown) => [...shown, message('message-31', { messageId: 'n1', identity: 'alice' })]);
+			await render();
+
+			mentions.set({ n1: [{ type: 'meeting' }] });
+			await render();
+
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
+		});
+
 		it('does not count a message that is deleted before the participant reads it', async () => {
 			container().scrollTop = 0;
 			messages.update((shown) => [...shown, message('message-31', { messageId: 'n1', identity: 'alice' })]);
@@ -997,7 +1066,7 @@ describe('ChatPanelComponent', () => {
 				const enter = await key('keypress', 'Enter');
 
 				expect(enter.defaultPrevented).toBeTrue();
-				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected');
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected', []);
 				expect(element('#chat-editing-banner')).toBeNull();
 				expect(input().value).toBe('are you');
 				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
@@ -1013,7 +1082,7 @@ describe('ChatPanelComponent', () => {
 				await type('one, corrected');
 				await key('keypress', 'Enter');
 
-				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected');
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected', []);
 				expect(element('#chat-editing-banner')).toBeNull();
 				expect(input().value).toBe('are you');
 			});
@@ -1028,7 +1097,7 @@ describe('ChatPanelComponent', () => {
 				await flush();
 				await render();
 
-				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one!');
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one!', []);
 				expect(element('#chat-editing-banner')).toBeNull();
 			});
 
@@ -1079,7 +1148,7 @@ describe('ChatPanelComponent', () => {
 
 				await key('keypress', 'Enter');
 
-				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one');
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one', []);
 				expect(element('#chat-editing-banner')).toBeNull();
 			});
 
@@ -1279,10 +1348,14 @@ describe('ChatPanelComponent', () => {
 				await type('yes, at ten');
 				await key('keypress', 'Enter');
 
-				expect(sendMessage).toHaveBeenCalledOnceWith('yes, at ten', {
-					messageId: 'a1',
-					participantIdentity: 'alice'
-				});
+				expect(sendMessage).toHaveBeenCalledOnceWith(
+					'yes, at ten',
+					{
+						messageId: 'a1',
+						participantIdentity: 'alice'
+					},
+					[]
+				);
 				expect(element('#chat-reply-banner')).toBeNull();
 				expect(input().value).toBe('');
 			});
@@ -1298,7 +1371,7 @@ describe('ChatPanelComponent', () => {
 				await key('keypress', 'Enter');
 
 				expect(element('#chat-reply-banner')).toBeNull();
-				expect(sendMessage).toHaveBeenCalledOnceWith('hello', undefined);
+				expect(sendMessage).toHaveBeenCalledOnceWith('hello', undefined, []);
 			});
 
 			it('closes with Esc, keeping what was typed', async () => {
@@ -1697,6 +1770,550 @@ describe('ChatPanelComponent', () => {
 			expect(element('#chat-editing-banner')).toBeNull();
 			expect(fixture.componentInstance.message()).toBe('draft');
 			expect(editMessage).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('mentions', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+		const luis: MeetChatMessageMention = {
+			type: 'participant',
+			participantIdentity: 'luis',
+			participantName: 'Luis Gil'
+		};
+		const reader = (identity: string, name: string, extra: Record<string, unknown> = {}) => ({
+			identity,
+			name,
+			colorProfile: 'rgb(1, 2, 3)',
+			canReadChat: true,
+			getBadge: () => MeetRoomMemberUIBadge.OTHER,
+			...extra
+		});
+		const options = () => [...fixture.nativeElement.querySelectorAll('.mention-option')] as HTMLElement[];
+		const optionNames = () =>
+			options().map((option) => option.querySelector('.mention-option-name')!.textContent!.trim());
+		const optionDetail = (index: number) =>
+			options()[index].querySelector('.mention-option-detail')?.textContent?.trim();
+
+		const typeText = async (text: string) => {
+			input().value = text;
+			input().setSelectionRange(text.length, text.length);
+			input().dispatchEvent(new Event('input'));
+			await render();
+		};
+
+		const press = async (key: string) => {
+			const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+
+			input().dispatchEvent(event);
+			await render();
+
+			return event;
+		};
+
+		beforeEach(() => {
+			remoteParticipants.set([
+				reader('luis', 'Luis Gil'),
+				reader('sara', 'Sara Díaz'),
+				reader('pedro', 'Pedro Ruiz', { canReadChat: false })
+			]);
+		});
+
+		describe('the list', () => {
+			it('opens with an @ and shows @meeting first, then the participants who can read the chat', async () => {
+				create();
+				await render();
+
+				await typeText('@');
+
+				expect(optionNames()).toEqual(['@meeting', 'Luis Gil', 'Sara Díaz']);
+				expect(optionDetail(0)).toBe('PANEL.CHAT.MENTION_MEETING_HINT');
+			});
+
+			it('leaves out the participants whose name or identity is over 256 characters, which no mention can carry', async () => {
+				remoteParticipants.update((participants) => [
+					...participants,
+					reader('ana', 'n'.repeat(257)),
+					reader('i'.repeat(257), 'Iván Gil')
+				]);
+				create();
+				await render();
+
+				await typeText('@');
+
+				expect(optionNames()).toEqual(['@meeting', 'Luis Gil', 'Sara Díaz']);
+			});
+
+			it('opens for an @ after a space, and not for one that follows a letter', async () => {
+				create();
+				await render();
+
+				await typeText('can you check it, @');
+				expect(options().length).toBe(3);
+
+				await typeText('write me at ana@');
+				expect(options()).toEqual([]);
+			});
+
+			it('opens from the button, which types the @ where the caret is', async () => {
+				create();
+				await render();
+				await typeText('hello');
+
+				(element('#mention-btn') as HTMLButtonElement).click();
+				await render();
+
+				expect(input().value).toBe('hello @');
+				expect(options().length).toBe(3);
+			});
+
+			it('filters by the start of any word of the name, ignoring case and accents', async () => {
+				create();
+				await render();
+
+				await typeText('@gi');
+				expect(optionNames()).toEqual(['Luis Gil']);
+
+				await typeText('@diaz');
+				expect(optionNames()).toEqual(['Sara Díaz']);
+
+				await typeText('@lu');
+				expect(optionNames()).toEqual(['Luis Gil']);
+
+				await typeText('@meet');
+				expect(optionNames()).toEqual(['@meeting']);
+			});
+
+			it('closes when what follows the @ matches nobody', async () => {
+				create();
+				await render();
+
+				await typeText('@zz');
+
+				expect(options()).toEqual([]);
+			});
+
+			it('shows at most 8 entries', async () => {
+				remoteParticipants.set(Array.from({ length: 12 }, (_, i) => reader(`p${i}`, `Person ${i}`)));
+				create();
+				await render();
+
+				await typeText('@');
+
+				expect(options().length).toBe(8);
+			});
+
+			it('tells equal names apart by the role when the roles differ', async () => {
+				remoteParticipants.set([
+					reader('ana-1', 'Ana López', { getBadge: () => MeetRoomMemberUIBadge.MODERATOR }),
+					reader('ana-2', 'Ana López', { joinedAt: new Date(2026, 10, 30, 10, 5) })
+				]);
+				create();
+				await render();
+
+				await typeText('@Ana');
+
+				expect(optionNames()).toEqual(['Ana López', 'Ana López']);
+				expect(optionDetail(0)).toBe('PARTICIPANT_ITEM.BADGE_MODERATOR');
+				expect(optionDetail(1)).toBe('PANEL.CHAT.MENTION_JOINED_AT 10:05');
+			});
+
+			it('tells equal names with the same role apart by when they joined', async () => {
+				remoteParticipants.set([
+					reader('ana-1', 'Ana López', { joinedAt: new Date(2026, 10, 30, 9, 30) }),
+					reader('ana-2', 'Ana López', { joinedAt: new Date(2026, 10, 30, 10, 5) })
+				]);
+				create();
+				await render();
+
+				await typeText('@Ana');
+
+				expect([optionDetail(0), optionDetail(1)]).toEqual([
+					'PANEL.CHAT.MENTION_JOINED_AT 09:30',
+					'PANEL.CHAT.MENTION_JOINED_AT 10:05'
+				]);
+			});
+
+			it('shows no detail for a name nobody shares', async () => {
+				create();
+				await render();
+
+				await typeText('@Luis');
+
+				expect(optionDetail(0)).toBeUndefined();
+			});
+
+			it('drops a participant who leaves while it is open', async () => {
+				create();
+				await render();
+				await typeText('@');
+
+				remoteParticipants.update((participants) => participants.filter(({ identity }) => identity !== 'luis'));
+				await render();
+
+				expect(optionNames()).toEqual(['@meeting', 'Sara Díaz']);
+			});
+
+			it('closes with Esc without closing the panel or cancelling a reply, and stays closed while typing on', async () => {
+				messages.set([message('shall we meet?', { messageId: 'a1', identity: 'alice' })]);
+				create();
+				await render();
+				fixture.componentInstance.startReply(messages()[0]);
+				await render();
+				await typeText('@');
+
+				const escape = await press('Escape');
+
+				expect(escape.defaultPrevented).toBeTrue();
+				expect(options()).toEqual([]);
+				expect(element('#chat-reply-banner')).not.toBeNull();
+
+				await typeText('@L');
+				expect(options()).toEqual([]);
+
+				await typeText('@L and @');
+				expect(options().length).toBe(3);
+			});
+
+			it('opens again for an @ typed at the same place once the text was replaced', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('Enter');
+				expect(input().value).toBe('@meeting ');
+
+				await typeText('@');
+
+				expect(options().length).toBe(3);
+			});
+
+			it('closes when the input loses the focus', async () => {
+				create();
+				await render();
+				await typeText('@');
+
+				input().dispatchEvent(new Event('blur'));
+				await render();
+
+				expect(options()).toEqual([]);
+			});
+		});
+
+		describe('choosing', () => {
+			it('moves with the arrows, wrapping, and inserts with Enter the name and a space', async () => {
+				create();
+				await render();
+				await typeText('can you check it, @lu');
+				await typeText('can you check it, @');
+
+				await press('ArrowDown');
+				expect(options()[1].getAttribute('aria-selected')).toBe('true');
+
+				await press('ArrowDown');
+				await press('ArrowDown');
+				await press('ArrowUp');
+				expect(options()[2].getAttribute('aria-selected')).toBe('true');
+
+				await press('ArrowUp');
+				const enter = await press('Enter');
+
+				expect(enter.defaultPrevented).toBeTrue();
+				expect(input().value).toBe('can you check it, @Luis Gil ');
+				expect(options()).toEqual([]);
+				expect(sendMessage).not.toHaveBeenCalled();
+			});
+
+			it('moves to the last option left when the one chosen leaves, and Enter inserts it', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('ArrowDown');
+				await press('ArrowDown');
+
+				remoteParticipants.update((participants) => participants.filter(({ identity }) => identity !== 'sara'));
+				await render();
+
+				expect(options()[1].getAttribute('aria-selected')).toBe('true');
+				expect(input().getAttribute('aria-activedescendant')).toBe('chat-mention-option-1');
+
+				await press('Enter');
+
+				expect(input().value).toBe('@Luis Gil ');
+			});
+
+			it('inserts the option that is clicked, keeping what follows the caret', async () => {
+				create();
+				await render();
+				input().value = 'check @Sa it please';
+				input().setSelectionRange(9, 9);
+				input().dispatchEvent(new Event('input'));
+				await render();
+
+				options()[0].click();
+				await render();
+
+				expect(optionNames()).toEqual([]);
+				expect(input().value).toBe('check @Sara Díaz  it please');
+			});
+
+			it('does not insert what would pass the 500 characters', async () => {
+				create();
+				await render();
+				await typeText(`${'a'.repeat(490)} @Lu`);
+
+				await press('Enter');
+
+				expect(input().value).toBe(`${'a'.repeat(490)} @Lu`);
+			});
+
+			it('leaves Enter to send the message while no list is open', async () => {
+				create();
+				await render();
+				await typeText('hello');
+
+				await press('Enter');
+
+				expect(options()).toEqual([]);
+				expect(input().value).toBe('hello');
+			});
+		});
+
+		describe('sending', () => {
+			const send = async () => {
+				input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
+
+				for (let i = 0; i < 5; i++) await Promise.resolve();
+
+				await render();
+			};
+
+			it('mentions each participant inserted whose @name the text still holds', async () => {
+				create();
+				await render();
+				await typeText('can you check it, @');
+				await press('ArrowDown');
+				await press('Enter');
+
+				await send();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('can you check it, @Luis Gil ', undefined, [luis]);
+				expect(input().value).toBe('');
+			});
+
+			it('mentions nobody once the @name is deleted from the text', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('ArrowDown');
+				await press('Enter');
+				await typeText('hello ');
+
+				await send();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('hello ', undefined, []);
+			});
+
+			it('mentions the whole meeting when the text holds @meeting, inserted or typed', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('Enter');
+				await typeText('@meeting we start in 5 minutes');
+
+				await send();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('@meeting we start in 5 minutes', undefined, [
+					{ type: 'meeting' }
+				]);
+			});
+
+			it('forgets the participants inserted once the message is sent', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('ArrowDown');
+				await press('Enter');
+				await send();
+
+				await typeText('@Luis Gil again');
+				await send();
+
+				expect(sendMessage.calls.mostRecent().args).toEqual(['@Luis Gil again', undefined, []]);
+			});
+
+			it('does not mention a name that only starts like a longer one', async () => {
+				remoteParticipants.update((participants) => [...participants, reader('ana', 'Ana')]);
+				create();
+				await render();
+				await typeText('@An');
+				await press('Enter');
+				await typeText('@Anabel is here');
+
+				await send();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('@Anabel is here', undefined, []);
+			});
+		});
+
+		describe('editing', () => {
+			const own = () =>
+				message('@Luis Gil and @Sara Díaz hi', {
+					isLocal: true,
+					identity: 'me',
+					participantName: 'Me',
+					messageId: 'o1'
+				});
+
+			beforeEach(() => {
+				messages.set([own()]);
+				mentions.set({
+					o1: [luis, { type: 'participant', participantIdentity: 'sara', participantName: 'Sara Díaz' }]
+				});
+			});
+
+			it('starts from the mentions of the message and saves the whole list after the edit', async () => {
+				create();
+				await render();
+				fixture.componentInstance.startEdit(messages()[0]);
+				await render();
+
+				await typeText('@Luis Gil hi');
+				await press('Enter');
+				input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
+
+				for (let i = 0; i < 5; i++) await Promise.resolve();
+
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[0], '@Luis Gil hi', [luis]);
+			});
+
+			it('brings the draft and its mentions back once the edit ends', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('ArrowDown');
+				await press('Enter');
+				fixture.componentInstance.startEdit(messages()[0]);
+				await render();
+
+				fixture.componentInstance.endEdit();
+				await render();
+				input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
+
+				for (let i = 0; i < 5; i++) await Promise.resolve();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('@Luis Gil ', undefined, [luis]);
+			});
+		});
+
+		describe('how a message shows', () => {
+			const sara: MeetChatMessageMention = {
+				type: 'participant',
+				participantIdentity: 'me',
+				participantName: 'Sara Díaz'
+			};
+			const bubbles = () => [...fixture.nativeElement.querySelectorAll('.chat-message')] as HTMLElement[];
+			const marked = (bubble: HTMLElement) =>
+				[...bubble.querySelectorAll('.mention')].map((mention) => mention.textContent);
+
+			beforeEach(() => {
+				messages.set([
+					message('@Sara Díaz can you send the proposal?', { messageId: 'a1', identity: 'alice' }),
+					message('@luis hello', { messageId: 'a2', identity: 'alice' })
+				]);
+			});
+
+			it('highlights the message for the participant it mentions, and the @name in its text', async () => {
+				mentions.set({ a1: [sara] });
+				create();
+				await render();
+
+				expect(bubbles()[0].classList).toContain('mentioned');
+				expect(marked(bubbles()[0])).toEqual(['@Sara Díaz']);
+			});
+
+			it('highlights the @name for everyone, and the message for the mentioned only', async () => {
+				mentions.set({ a1: [{ ...sara, participantIdentity: 'sara' }] });
+				create();
+				await render();
+
+				expect(bubbles()[0].classList).not.toContain('mentioned');
+				expect(marked(bubbles()[0])).toEqual(['@Sara Díaz']);
+			});
+
+			it('highlights the message for the whole meeting, and the @meeting of its text', async () => {
+				messages.set([message('@meeting we start', { messageId: 'a1', identity: 'alice' })]);
+				mentions.set({ a1: [{ type: 'meeting' }] });
+				create();
+				await render();
+
+				expect(bubbles()[0].classList).toContain('mentioned');
+				expect(marked(bubbles()[0])).toEqual(['@meeting']);
+			});
+
+			it('highlights nothing for a text that names someone the message does not mention', async () => {
+				create();
+				await render();
+
+				expect(bubbles()[1].classList).not.toContain('mentioned');
+				expect(marked(bubbles()[1])).toEqual([]);
+			});
+
+			it('highlights every occurrence, and keeps a link that holds the name as a link', async () => {
+				messages.set([
+					message('@Sara Díaz see https://example.com/@Sara Díaz and @Sara Díaz', {
+						messageId: 'a1',
+						identity: 'alice'
+					})
+				]);
+				mentions.set({ a1: [sara] });
+				create();
+				await render();
+
+				expect(marked(bubbles()[0])).toEqual(['@Sara Díaz', '@Sara Díaz']);
+				expect(bubbles()[0].querySelector('a')!.getAttribute('href')).toBe('https://example.com/@Sara');
+			});
+
+			it('highlights nothing in a mention whose @name the text does not hold, but still the message', async () => {
+				mentions.set({ a2: [sara] });
+				create();
+				await render();
+
+				expect(bubbles()[1].classList).toContain('mentioned');
+				expect(marked(bubbles()[1])).toEqual([]);
+			});
+
+			it('shows a deleted message as deleted, without highlight', async () => {
+				mentions.set({ a1: [sara] });
+				deletions.set({ a1: 'author' });
+				create();
+				await render();
+
+				expect(fixture.nativeElement.querySelector('.deleted-message')).not.toBeNull();
+				expect(bubbles().length).toBe(1);
+			});
+
+			it('shows the mentions of the last edit', async () => {
+				mentions.set({ a1: [sara] });
+				create();
+				await render();
+
+				mentions.set({ a1: [] });
+				await render();
+
+				expect(bubbles()[0].classList).not.toContain('mentioned');
+				expect(marked(bubbles()[0])).toEqual([]);
+			});
+
+			it('does not break a name that holds HTML characters', async () => {
+				messages.set([message('@Tom & <b>Jerry</b> hi', { messageId: 'a1', identity: 'alice' })]);
+				mentions.set({
+					a1: [{ type: 'participant', participantIdentity: 'tj', participantName: 'Tom & <b>Jerry</b>' }]
+				});
+				create();
+				await render();
+
+				expect(marked(bubbles()[0])).toEqual(['@Tom & <b>Jerry</b>']);
+				expect(bubbles()[0].querySelector('b')).toBeNull();
+			});
 		});
 	});
 });

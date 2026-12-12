@@ -280,23 +280,46 @@ describe('ChatMessageRepository reactions', () => {
 		expect(read).toHaveBeenCalledWith('primary');
 	});
 
-	describe('updateText', () => {
-		it("replaces the text of the message of that sender with MongoDB's time as its edit date, only when the text differs", async () => {
-			updated({ ...stored, text: '$5 more', editDate: 9500 });
+	describe('updateContent', () => {
+		const sara = { type: 'participant' as const, participantIdentity: 'sara', participantName: 'Sara Díaz' };
+		const baseFilter = {
+			roomId: 'room-1',
+			'participant.participantIdentity': 'alice',
+			messageId: 'id-0',
+			deleteDate: { $exists: false }
+		};
 
-			const message = await repository.updateText(key, '$5 more');
+		it("replaces the text and sets the mentions of the message of that sender with MongoDB's time as its edit date, only when the text or the mentions differ", async () => {
+			const mentions = [{ type: 'meeting' as const }, sara];
+			updated({ ...stored, text: '$5 more', editDate: 9500, mentions });
+
+			const message = await repository.updateContent(key, '$5 more', mentions);
 
 			const [filter, update, options] = findOneAndUpdate.mock.calls[0];
 			expect(filter).toEqual({
-				roomId: 'room-1',
-				'participant.participantIdentity': 'alice',
-				messageId: 'id-0',
-				deleteDate: { $exists: false },
-				text: { $ne: '$5 more' }
+				...baseFilter,
+				$or: [{ text: { $ne: '$5 more' } }, { mentions: { $ne: mentions } }]
 			});
-			expect(update).toEqual([{ $set: { text: { $literal: '$5 more' }, editDate: { $toLong: '$$NOW' } } }]);
+			expect(update).toEqual([
+				{ $set: { text: { $literal: '$5 more' }, editDate: { $toLong: '$$NOW' } } },
+				{ $set: { mentions: { $literal: mentions } } }
+			]);
 			expect(options).toMatchObject({ updatePipeline: true, returnDocument: 'after' });
-			expect(message).toEqual({ ...messages[0], sendDate: 9000, text: '$5 more', editDate: 9500 });
+			expect(message).toEqual({ ...messages[0], sendDate: 9000, text: '$5 more', editDate: 9500, mentions });
+		});
+
+		it('unsets the mentions when the list is empty, and then matches a message that has some even with the same text', async () => {
+			updated({ ...stored, editDate: 9500 });
+
+			const message = await repository.updateContent(key, 'one', []);
+
+			const [filter, update] = findOneAndUpdate.mock.calls[0];
+			expect(filter).toEqual({ ...baseFilter, $or: [{ text: { $ne: 'one' } }, { mentions: { $exists: true } }] });
+			expect(update).toEqual([
+				{ $set: { text: { $literal: 'one' }, editDate: { $toLong: '$$NOW' } } },
+				{ $unset: 'mentions' }
+			]);
+			expect(message).not.toHaveProperty('mentions');
 		});
 
 		it('serves the reactions of the edited message and not the fields of the document only', async () => {
@@ -308,7 +331,7 @@ describe('ChatMessageRepository reactions', () => {
 				]
 			});
 
-			const message = await repository.updateText(key, 'one');
+			const message = await repository.updateContent(key, 'one', []);
 
 			expect(message?.reactions).toEqual([
 				{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
@@ -320,14 +343,14 @@ describe('ChatMessageRepository reactions', () => {
 		it('returns nothing when no message matches', async () => {
 			updated(null);
 
-			await expect(repository.updateText(key, 'one')).resolves.toBeUndefined();
+			await expect(repository.updateContent(key, 'one', [])).resolves.toBeUndefined();
 		});
 	});
 
 	describe('markDeleted', () => {
 		const deletedBy = { participantIdentity: 'carol', participantName: 'Carol', type: MeetParticipantType.USER };
 
-		it('empties the message and unsets its reactions, edit mark and reply, only when it is not deleted yet', async () => {
+		it('empties the message and unsets its reactions, edit mark, reply and mentions, only when it is not deleted yet', async () => {
 			updated({ ...stored, text: '', deleteDate: 9500, deletedBy });
 
 			const message = await repository.markDeleted(key, deletedBy);
@@ -341,7 +364,7 @@ describe('ChatMessageRepository reactions', () => {
 			});
 			expect(update).toEqual([
 				{ $set: { text: '', deleteDate: { $toLong: '$$NOW' }, deletedBy: { $literal: deletedBy } } },
-				{ $unset: ['reactionEntries', 'editDate', 'replyTo'] }
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
 			]);
 			expect(message).not.toHaveProperty('replyTo');
 		});
@@ -351,14 +374,14 @@ describe('ChatMessageRepository reactions', () => {
 		const replyTo = { messageId: 'id-9', participantIdentity: 'bob' };
 		updated({ ...stored, replyTo });
 
-		await expect(repository.updateText(key, 'one')).resolves.toHaveProperty('replyTo', replyTo);
+		await expect(repository.updateContent(key, 'one', [])).resolves.toHaveProperty('replyTo', replyTo);
 	});
 
 	it('keeps the edit date of a stored message when it is mapped, and has none for one never edited', async () => {
 		updated({ ...stored, editDate: 9500 });
-		await expect(repository.updateText(key, 'one')).resolves.toHaveProperty('editDate', 9500);
+		await expect(repository.updateContent(key, 'one', [])).resolves.toHaveProperty('editDate', 9500);
 
 		updated(stored);
-		await expect(repository.updateText(key, 'one')).resolves.not.toHaveProperty('editDate');
+		await expect(repository.updateContent(key, 'one', [])).resolves.not.toHaveProperty('editDate');
 	});
 });

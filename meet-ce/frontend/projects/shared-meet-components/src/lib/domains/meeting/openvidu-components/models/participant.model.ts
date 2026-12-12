@@ -429,6 +429,13 @@ export class ParticipantModel {
 	}
 
 	/**
+	 * When the participant joined, as LiveKit reports it, to the second.
+	 */
+	get joinedAt(): Date | undefined {
+		return this.participant.joinedAt;
+	}
+
+	/**
 	 * Whether the participant holds `chatRead`, as the server last wrote it in their metadata.
 	 */
 	get canReadChat(): boolean {

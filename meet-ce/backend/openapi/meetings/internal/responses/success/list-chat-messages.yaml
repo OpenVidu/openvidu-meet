@@ -46,7 +46,11 @@ content:
                   channel: all
                   sendDate: 1620000000000
                   meetingStartDate: 1619999000000
-                  text: 'Hello everyone'
+                  text: 'Hello everyone, @Sara Díaz please join'
+                  mentions:
+                      - type: participant
+                        participantIdentity: 'sara_diaz'
+                        participantName: 'Sara Díaz'
                   participant:
                       participantIdentity: 'alice_smith'
                       participantName: 'Alice Smith'

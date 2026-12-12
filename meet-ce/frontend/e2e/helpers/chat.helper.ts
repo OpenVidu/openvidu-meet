@@ -3,6 +3,7 @@ import { expect, type Browser, type Page } from '@playwright/test';
 import { getChatHistory, MEET_BASE_URL } from './meet-api.helper';
 
 const CHAT_NOTIFICATION = '.ov-notification[data-kind="chat-message"]';
+const MENTION_NOTIFICATION = '.ov-notification[data-kind="chat-mention"]';
 
 /**
  * Ensures the chat panel is open or closed, clicking the appropriate control only when the panel is
@@ -359,12 +360,16 @@ export const recordChatAlerts = async (page: Page): Promise<void> => {
 
 		const seen = new WeakSet<Element>();
 		new MutationObserver(() => {
-			document.querySelectorAll('.ov-notification[data-kind="chat-message"]').forEach((notice) => {
-				if (!seen.has(notice)) {
-					seen.add(notice);
-					alerts.notices++;
-				}
-			});
+			document
+				.querySelectorAll(
+					'.ov-notification[data-kind="chat-message"], .ov-notification[data-kind="chat-mention"]'
+				)
+				.forEach((notice) => {
+					if (!seen.has(notice)) {
+						seen.add(notice);
+						alerts.notices++;
+					}
+				});
 
 			const badge = document.querySelector('#chat-panel-btn .mat-badge-content');
 
@@ -681,4 +686,54 @@ export const sendFromModifiedClient = async (
 	} finally {
 		await page.close();
 	}
+};
+
+/** The notice of a message that mentions the participant, raised with the chat panel closed. */
+export const mentionNotice = (page: Page) => page.locator(MENTION_NOTIFICATION);
+
+/** The field of the mention notice to reply from. */
+export const mentionNoticeReply = (page: Page) => mentionNotice(page).locator('.notification-reply input');
+
+/** The mark the chat button shows while an unread message mentions the participant. */
+export const mentionMark = (page: Page) => page.locator('#chat-panel-btn .mention-mark');
+
+/** The list of the participants the chat input offers to mention. */
+export const mentionOptions = (page: Page) => page.locator('#chat-mention-list .mention-option');
+
+/** What each entry of the list reads: the name, and the detail that tells equal names apart when it shows one. */
+export const mentionOptionNames = (page: Page) => mentionOptions(page).locator('.mention-option-name');
+
+/**
+ * Types `text` in the chat input, the way a participant does, so the `@` list follows what is typed.
+ */
+export const typeInChat = async (page: Page, text: string): Promise<void> => {
+	await chatInput(page).fill(text);
+};
+
+/** Types `before` and an `@` with `query`, and inserts the first entry of the list with Enter. */
+export const insertMention = async (page: Page, before: string, query: string): Promise<void> => {
+	await typeInChat(page, `${before}@${query}`);
+	await expect(mentionOptions(page).first()).toBeVisible();
+	await chatInput(page).press('Enter');
+	await expect(mentionOptions(page)).toHaveCount(0);
+};
+
+/** Types and sends a message that mentions the first participant the list offers for `query`. */
+export const sendMention = async (page: Page, before: string, query: string, after = ''): Promise<void> => {
+	await insertMention(page, before, query);
+
+	if (after) await chatInput(page).pressSequentially(after);
+
+	await page.locator('#send-btn').click();
+};
+
+/** The row of a message, highlighted when it mentions the participant. */
+export const mentionedMessage = (page: Page, text: string) => messageRow(page, text).locator('.chat-message.mentioned');
+
+/** The `@name` highlighted in the message with this text. */
+export const mentionSpans = (page: Page, text: string) => messageRow(page, text).locator('.chat-message .mention');
+
+/** Opens the chat from the action of the mention notice, the way a participant does. */
+export const openMentionFromNotice = async (page: Page): Promise<void> => {
+	await mentionNotice(page).locator('.notification-action').click();
 };
