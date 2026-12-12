@@ -56,22 +56,32 @@ The embedded element SHALL send its requests to the Meet server named by its `ro
 - **THEN** the element's requests go to `https://meet.example.com/meet`
 
 ### Requirement: Cross-origin requests to the Meet server
-The server SHALL answer cross-origin requests with the origin configured in `SERVER_CORS_ORIGIN`, every origin (`*`) by default, so that the element running on a host page can call it. It SHALL expose the response headers `RateLimit` and `Content-Disposition` to that origin, and a download made by the element SHALL be saved with the file name the server gives in `Content-Disposition`.
+
+The server SHALL answer cross-origin requests with the origin configured in `SERVER_CORS_ORIGIN`, every origin (`*`) by default, so that the element running on a host page can call it. It SHALL expose the response headers `RateLimit`, `Content-Disposition` and `ETag` to that origin, a download made by the element SHALL be saved with the file name the server gives in `Content-Disposition`, and the element SHALL be able to revalidate what it fetched with that `ETag`.
 
 #### Scenario: Default configuration
+
 - **GIVEN** `SERVER_CORS_ORIGIN` is not set
 - **WHEN** the element on `https://app.example.com` calls the Meet server on `https://meet.example.com`
 - **THEN** the answers allow that origin and the element works
 
 #### Scenario: Restricted origin
+
 - **GIVEN** `SERVER_CORS_ORIGIN=https://app.example.com`
 - **WHEN** a page on `https://other.example.com` embeds the element pointing at that Meet server
 - **THEN** the browser blocks the element's requests, while the element on `https://app.example.com` works
 
 #### Scenario: Download from another origin
+
 - **GIVEN** the element on `https://app.example.com` showing, through `recording-url`, a recording of the Meet server on `https://meet.example.com` whose link grants download
 - **WHEN** the viewer downloads it
 - **THEN** `recordingDownload` exposes its `Content-Disposition` to `https://app.example.com`, and the file is saved with the name it gives
+
+#### Scenario: Revalidating from another origin
+
+- **GIVEN** the element on `https://app.example.com` that fetched a static file of the Meet server on `https://meet.example.com`
+- **WHEN** it reads the answer
+- **THEN** the `ETag` of the answer is exposed to `https://app.example.com`, and a request with that value in `If-None-Match` is answered `304` without a body
 
 ### Requirement: The element is defined at once and the full bundle loads on first use
 The embedded element SHALL be defined as soon as the loader runs, without loading the full bundle. The full bundle SHALL be loaded the first time an `<openvidu-meet>` element is connected to the document, once per page for all elements, and the element SHALL show a loading placeholder, exposed as the shadow part `loading`, until Meet is ready inside it.

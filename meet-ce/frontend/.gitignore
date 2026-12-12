@@ -2,3 +2,4 @@
 # (kept in sync with the installed livekit-client / @mediapipe versions, so not committed).
 /src/assets/livekit/
 /src/assets/mediapipe/wasm/
+/src/assets/emoji/

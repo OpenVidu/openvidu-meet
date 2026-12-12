@@ -138,7 +138,10 @@
 			"MENTIONED_YOU": "{name} vous a mentionné",
 			"MENTION_REPLY_PLACEHOLDER": "Répondre à {name}",
 			"MENTION_MARK": "Vous avez été mentionné",
-			"NEW_MESSAGES_MENTIONED": "Vous avez été mentionné · {count, plural, one {# nouveau} other {# nouveaux}}"
+			"NEW_MESSAGES_MENTIONED": "Vous avez été mentionné · {count, plural, one {# nouveau} other {# nouveaux}}",
+			"EMOJI": "Choisir un emoji",
+			"CHARACTERS_USED": "{used} caractères utilisés sur {max}",
+			"EMOJI_UNAVAILABLE": "Impossible de charger les emoji"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activités"

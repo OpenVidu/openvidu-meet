@@ -1,4 +1,4 @@
-<div class="panel-container" id="chat-container">
+<div class="panel-container" id="chat-container" (keydown.escape)="closeEmojiPicker($event)">
 	<div class="panel-header-container">
 		@if (coversMeeting()) {
 			<button
@@ -192,6 +192,7 @@
 										class="chat-message"
 										[class.editing]="data === editing()"
 										[class.mentioned]="mentionsMe(data)"
+										[class.only-emoji]="hasOnlyEmoji(data)"
 									>
 										<p [innerHTML]="textOf(data) | linkify | mentions: mentionsOf(data)"></p>
 									</div>
@@ -234,6 +235,15 @@
 				}}
 				<mat-icon>arrow_downward</mat-icon>
 			</button>
+		}
+		@if (emojiPickerOpen()) {
+			@defer (on immediate) {
+				<ov-chat-emoji-picker
+					[anchor]="emojiButton()?.nativeElement"
+					(picked)="insertEmoji($event)"
+					(closed)="emojiPickerOpen.set(false)"
+				/>
+			}
 		}
 	</div>
 
@@ -345,6 +355,32 @@
 				>
 					<mat-icon>alternate_email</mat-icon>
 				</button>
+				<button
+					#emojiBtn
+					mat-icon-button
+					type="button"
+					id="emoji-btn"
+					[class.active]="emojiPickerOpen()"
+					[attr.aria-expanded]="emojiPickerOpen()"
+					(mousedown)="$event.preventDefault()"
+					(click)="toggleEmojiPicker()"
+					matTooltip="{{ 'PANEL.CHAT.EMOJI' | translate }}"
+					[attr.aria-label]="'PANEL.CHAT.EMOJI' | translate"
+				>
+					<mat-icon class="material-symbols-outlined">mood</mat-icon>
+				</button>
+				@if (charactersUsed(); as used) {
+					<span
+						class="char-counter"
+						id="chat-char-counter"
+						role="img"
+						[class.at-limit]="counterAtLimit()"
+						[attr.aria-label]="
+							'PANEL.CHAT.CHARACTERS_USED' | translate: { used: used, max: maxMessageLength }
+						"
+						>{{ used }} / {{ maxMessageLength }}</span
+					>
+				}
 				<button
 					mat-icon-button
 					id="send-btn"

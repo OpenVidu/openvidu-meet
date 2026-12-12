@@ -138,7 +138,10 @@
 			"MENTIONED_YOU": "{name} heeft je genoemd",
 			"MENTION_REPLY_PLACEHOLDER": "Antwoord aan {name}",
 			"MENTION_MARK": "Je bent genoemd",
-			"NEW_MESSAGES_MENTIONED": "Je bent genoemd · {count} nieuw"
+			"NEW_MESSAGES_MENTIONED": "Je bent genoemd · {count} nieuw",
+			"EMOJI": "Kies een emoji",
+			"CHARACTERS_USED": "{used} van {max} tekens gebruikt",
+			"EMOJI_UNAVAILABLE": "Emoji's konden niet worden geladen"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"

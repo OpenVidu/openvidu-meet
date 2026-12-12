@@ -99,8 +99,10 @@ export const AREAS = {
 		paths: [
 			`${BACKEND}**/*webcomponent*`,
 			'meet-ce/frontend/webcomponent/package.json',
-			'meet-ce/frontend/webcomponent/angular.json'
+			'meet-ce/frontend/webcomponent/angular.json',
+			`${BACKEND}server.ts`
 		],
+		backend: ['api/global-config/captions.test.ts', 'api/room-members/generate-room-member-token.test.ts'],
 		wc: ['bundle-caching.test.ts', 'room.test.ts']
 	},
 	'live-broadcast': {
@@ -166,7 +168,8 @@ export const AREAS = {
 			`${TYPINGS}websocket.ts`
 		],
 		backend: ['api/meetings/chat-messages.test.ts', 'api/meetings/chat-saver.test.ts'],
-		frontend: ['chat.test.ts', 'e2ee.test.ts']
+		frontend: ['chat.test.ts', 'e2ee.test.ts'],
+		wc: ['chat-emoji.test.ts']
 	},
 	'meeting-join': {
 		paths: [`${BACKEND}**/participant-name*`, `${MEETING}**/*join*`, `${MEETING}**/*entry*`],

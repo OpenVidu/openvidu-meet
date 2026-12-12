@@ -4,7 +4,9 @@
 //   1) livekit-client's E2EE Web Worker                      -> src/assets/livekit/
 //   2) @mediapipe/tasks-vision WASM (used by                 -> src/assets/mediapipe/wasm/
 //      @livekit/track-processors for the virtual background)
-// Both are version-coupled to their packages, so they are copied from node_modules
+//   3) emoji-picker-element-data, the CLDR emoji of each     -> src/assets/emoji/
+//      Meet language, for the chat's emoji picker
+// They are version-coupled to their packages, so they are copied from node_modules
 // on every build/serve/install (gitignored) instead of being committed. Resolving
 // via require.resolve keeps it robust to pnpm hoisting and the track-processors
 // fork (link: override). The selfie-segmenter .tflite model is NOT here: it ships
@@ -31,4 +33,25 @@ const trackProcessorsRequire = createRequire(require.resolve('@livekit/track-pro
 const mediapipeWasmSrc = join(dirname(trackProcessorsRequire.resolve('@mediapipe/tasks-vision')), 'wasm');
 cpSync(mediapipeWasmSrc, join(assetsDir, 'mediapipe', 'wasm'), { recursive: true });
 
-console.log('[livekit] Vendored E2EE worker + MediaPipe WASM into src/assets/');
+// 3) emoji-picker-element-data -> assets/emoji/<meet language>.json
+const EMOJI_DATA_LOCALES = {
+	en: 'en',
+	es: 'es',
+	de: 'de',
+	fr: 'fr',
+	it: 'it',
+	pt: 'pt',
+	nl: 'nl',
+	ja: 'ja',
+	cn: 'zh',
+	hi: 'hi'
+};
+const emojiDataDir = dirname(require.resolve('emoji-picker-element-data/package.json'));
+const emojiDir = join(assetsDir, 'emoji');
+mkdirSync(emojiDir, { recursive: true });
+
+for (const [lang, dataLocale] of Object.entries(EMOJI_DATA_LOCALES)) {
+	copyFileSync(join(emojiDataDir, dataLocale, 'cldr', 'data.json'), join(emojiDir, `${lang}.json`));
+}
+
+console.log('[livekit] Vendored E2EE worker + MediaPipe WASM + emoji data into src/assets/');

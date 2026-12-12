@@ -138,7 +138,10 @@
 			"MENTIONED_YOU": "{name} 提到了你",
 			"MENTION_REPLY_PLACEHOLDER": "回复 {name}",
 			"MENTION_MARK": "你被提到了",
-			"NEW_MESSAGES_MENTIONED": "你被提到了 · {count} 条新消息"
+			"NEW_MESSAGES_MENTIONED": "你被提到了 · {count} 条新消息",
+			"EMOJI": "选择表情符号",
+			"CHARACTERS_USED": "已使用 {used}/{max} 个字符",
+			"EMOJI_UNAVAILABLE": "无法加载表情符号"
 		},
 		"ACTIVITIES": {
 			"TITLE": "活动"

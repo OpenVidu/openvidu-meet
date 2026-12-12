@@ -3,6 +3,7 @@ import {
 	highlightMentions,
 	isChatMention,
 	isChatMentionList,
+	isOnlyEmoji,
 	mentionsFrom,
 	normalizeMentions,
 	sameMentions,
@@ -156,5 +157,41 @@ describe('mentions of a chat message', () => {
 
 			expect(highlightMentions('@Ana López', [ana, anaLopez])).toBe('<span class="mention">@Ana López</span>');
 		});
+	});
+});
+
+describe('isOnlyEmoji', () => {
+	it('holds for one to three emoji, spaces aside', () => {
+		expect(isOnlyEmoji('🎉')).toBeTrue();
+		expect(isOnlyEmoji('🎉🎉🎉')).toBeTrue();
+		expect(isOnlyEmoji('🎉 🎉')).toBeTrue();
+		expect(isOnlyEmoji(' 🎉 \n 🎉 🎉 ')).toBeTrue();
+	});
+
+	it('holds for a flag, a keycap, a family and a skin tone, which are one emoji each', () => {
+		expect(isOnlyEmoji('🇪🇸')).toBeTrue();
+		expect(isOnlyEmoji('1️⃣')).toBeTrue();
+		expect(isOnlyEmoji('👨‍👩‍👧')).toBeTrue();
+		expect(isOnlyEmoji('👍🏽')).toBeTrue();
+		expect(isOnlyEmoji('🇪🇸1️⃣👨‍👩‍👧')).toBeTrue();
+	});
+
+	it('does not hold for more than three emoji', () => {
+		expect(isOnlyEmoji('🎉🎉🎉🎉')).toBeFalse();
+		expect(isOnlyEmoji('👍🏽👍🏽👍🏽 👍🏽')).toBeFalse();
+	});
+
+	it('does not hold when any other character comes with the emoji', () => {
+		expect(isOnlyEmoji('great news 🎉')).toBeFalse();
+		expect(isOnlyEmoji('🎉!')).toBeFalse();
+		expect(isOnlyEmoji('🎉1')).toBeFalse();
+		expect(isOnlyEmoji('1')).toBeFalse();
+	});
+
+	it('does not hold for a text-style symbol, nor for an empty or blank text', () => {
+		expect(isOnlyEmoji('©')).toBeFalse();
+		expect(isOnlyEmoji('™')).toBeFalse();
+		expect(isOnlyEmoji('')).toBeFalse();
+		expect(isOnlyEmoji('   ')).toBeFalse();
 	});
 });

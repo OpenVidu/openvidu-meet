@@ -138,7 +138,10 @@
 			"MENTIONED_YOU": "{name} さんがあなたにメンションしました",
 			"MENTION_REPLY_PLACEHOLDER": "{name} さんに返信",
 			"MENTION_MARK": "メンションされました",
-			"NEW_MESSAGES_MENTIONED": "メンションされました · 新着 {count} 件"
+			"NEW_MESSAGES_MENTIONED": "メンションされました · 新着 {count} 件",
+			"EMOJI": "絵文字を選ぶ",
+			"CHARACTERS_USED": "{max}文字中{used}文字を使用",
+			"EMOJI_UNAVAILABLE": "絵文字を読み込めませんでした"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"
