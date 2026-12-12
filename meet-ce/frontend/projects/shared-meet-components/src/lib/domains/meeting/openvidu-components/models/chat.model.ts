@@ -1,4 +1,9 @@
-import type { MeetChatMessageReaction, MeetChatMessageReactionParticipant, MeetReaction } from '@openvidu-meet/typings';
+import type {
+	MeetChatMessageReaction,
+	MeetChatMessageReactionParticipant,
+	MeetParticipantType,
+	MeetReaction
+} from '@openvidu-meet/typings';
 
 /**
  * @internal
@@ -10,6 +15,25 @@ export const MAX_CHAT_MESSAGE_LENGTH = 500;
  * @internal
  */
 export const MAX_CHAT_REACTION_LENGTH = 1_000;
+
+/**
+ * Longest text stream, in characters, an edit may have: an identifier and a text of at most
+ * {@link MAX_CHAT_MESSAGE_LENGTH} characters, each of which JSON may spell with up to six.
+ * @internal
+ */
+export const MAX_CHAT_EDIT_LENGTH = 4_000;
+
+/**
+ * The text a chat message is typed with: runs of spaces collapse into one.
+ * @internal
+ */
+export const normalizeChatText = (text: string): string => text.replace(/ +(?= )/g, '');
+
+/**
+ * Whether a normalized text may be a chat message: not blank and within {@link MAX_CHAT_MESSAGE_LENGTH}.
+ * @internal
+ */
+export const isChatTextValid = (text: string): boolean => text.trim() !== '' && text.length <= MAX_CHAT_MESSAGE_LENGTH;
 
 /**
  * @internal
@@ -24,8 +48,8 @@ export interface ChatMessage {
 	messageId?: string;
 	/** Identity the sender had in the meeting. */
 	identity?: string;
-	/** Whether the sender joined with a shared link of the room. */
-	anonymous?: boolean;
+	/** How the sender joined the meeting; absent on a system message and a notice. */
+	type?: MeetParticipantType;
 	/** Whether the sender no longer has access to the room. */
 	formerMember?: boolean;
 	/** The meeting a loaded message was sent in; absent for the current meeting's messages. */
@@ -57,7 +81,7 @@ export interface ChatMeeting {
 export interface ChatSender {
 	identity: string;
 	name?: string;
-	isAnonymous: boolean;
+	type?: MeetParticipantType;
 }
 
 /**

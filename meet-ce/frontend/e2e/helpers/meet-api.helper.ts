@@ -500,25 +500,29 @@ export const createRoomAndGetMemberAccessUrl = async (
 /**
  * Deletes the specified rooms.
  */
+/** The most rooms one delete request takes. */
+const MAX_ROOMS_PER_DELETE = 100;
+
 export const deleteRooms = async (roomIds: string[]): Promise<void> => {
 	const ids = roomIds.filter((roomId) => roomId.trim().length > 0);
 
-	if (ids.length === 0) {
-		return;
-	}
-
-	const response = await fetch(
-		withApiPath(`/rooms?roomIds=${ids.map(encodeURIComponent).join(',')}&withMeeting=force&withRecordings=force`),
-		{
-			method: 'DELETE',
-			headers: {
-				'x-api-key': API_KEY
+	for (let first = 0; first < ids.length; first += MAX_ROOMS_PER_DELETE) {
+		const batch = ids.slice(first, first + MAX_ROOMS_PER_DELETE);
+		const response = await fetch(
+			withApiPath(
+				`/rooms?roomIds=${batch.map(encodeURIComponent).join(',')}&withMeeting=force&withRecordings=force`
+			),
+			{
+				method: 'DELETE',
+				headers: {
+					'x-api-key': API_KEY
+				}
 			}
-		}
-	);
+		);
 
-	const responseText = await response.text();
-	assertOk(response, responseText, `delete rooms ${ids.join(',')}`);
+		const responseText = await response.text();
+		assertOk(response, responseText, `delete rooms ${batch.join(',')}`);
+	}
 };
 
 // ---------------------------------------------------------------------------

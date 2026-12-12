@@ -91,6 +91,7 @@
 						[message]="data"
 						[tabStop]="data === tabStop()"
 						(focused)="focusedMessage.set(data)"
+						(editRequested)="startEdit(data)"
 					>
 						<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
 							@if (!data.isLocal) {
@@ -105,8 +106,21 @@
 								<div class="participant-name-container">
 									<p>
 										{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
-										<span class="message-time">&middot; {{ data.sentAt | date: 'HH:mm' }}</span>
-										@if (data.anonymous && !data.isLocal) {
+										<span class="message-time">
+											&middot; {{ data.sentAt | date: 'HH:mm' }}
+											@if (editedAtOf(data); as editedAt) {
+												&middot;
+												<span
+													class="edited-mark"
+													[matTooltip]="
+														'PANEL.CHAT.EDITED_AT'
+															| translate: { time: (editedAt | date: 'HH:mm') ?? '' }
+													"
+													>{{ 'PANEL.CHAT.EDITED' | translate }}</span
+												>
+											}
+										</span>
+										@if (data.type === anonymousType && !data.isLocal) {
 											<span class="anonymous-label">{{
 												'PANEL.CHAT.ANONYMOUS' | translate
 											}}</span>
@@ -118,8 +132,8 @@
 										}
 									</p>
 								</div>
-								<div class="chat-message">
-									<p [innerHTML]="data.message | linkify"></p>
+								<div class="chat-message" [class.editing]="data === editing()">
+									<p [innerHTML]="textOf(data) | linkify"></p>
 								</div>
 								@let reactions = reactionsOf(data);
 								@if (reactions.length > 0) {
@@ -159,7 +173,25 @@
 
 	@if (canWrite()) {
 		<div class="composer">
-			<div class="input-container">
+			@if (editing(); as target) {
+				<div class="editing-banner" id="chat-editing-banner">
+					<mat-icon class="material-symbols-outlined">edit</mat-icon>
+					<div class="editing-text">
+						<span class="editing-title">{{ 'PANEL.CHAT.EDITING' | translate }}</span>
+						<span class="editing-preview">{{ textOf(target) }}</span>
+					</div>
+					<button
+						mat-icon-button
+						class="editing-close"
+						(click)="endEdit()"
+						matTooltip="{{ 'PANEL.CHAT.CANCEL_EDIT' | translate }}"
+						[attr.aria-label]="'PANEL.CHAT.CANCEL_EDIT' | translate"
+					>
+						<mat-icon>close</mat-icon>
+					</button>
+				</div>
+			}
+			<div class="input-container" [class.editing]="editing()">
 				<textarea
 					#chatInput
 					[attr.maxlength]="maxMessageLength"
@@ -167,6 +199,9 @@
 					placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
 					autocomplete="off"
 					(keypress)="eventKeyPress($event)"
+					(keydown)="onKeydown($event)"
+					(focus)="inputFocused.set(true)"
+					(blur)="inputFocused.set(false)"
 					[value]="message()"
 					(input)="message.set($any($event.target).value)"
 					id="chat-input"
@@ -174,14 +209,23 @@
 				<button
 					mat-icon-button
 					id="send-btn"
-					(click)="sendMessage()"
-					matTooltip="{{ 'PANEL.CHAT.SEND' | translate }}"
+					(click)="submit()"
+					matTooltip="{{ (editing() ? 'PANEL.CHAT.SAVE_EDIT' : 'PANEL.CHAT.SEND') | translate }}"
 				>
 					<mat-icon>send</mat-icon>
 				</button>
 			</div>
 			@if (!coversMeeting()) {
-				<p class="send-hint">{{ 'PANEL.CHAT.SEND_HINT' | translate }}</p>
+				<p class="send-hint">
+					{{
+						(editing()
+							? 'PANEL.CHAT.EDIT_HINT'
+							: offersEditShortcut()
+								? 'PANEL.CHAT.EDIT_SHORTCUT_HINT'
+								: 'PANEL.CHAT.SEND_HINT'
+						) | translate
+					}}
+				</p>
 			}
 		</div>
 	} @else {

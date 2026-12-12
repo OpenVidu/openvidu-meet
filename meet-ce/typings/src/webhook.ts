@@ -64,7 +64,12 @@ export enum MeetWebhookEventType {
 	 * Emitted when the reactions of a saved chat message change, with their whole state; sent at most once per change
 	 * and only in rooms that save their chat
 	 */
-	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged'
+	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged',
+	/**
+	 * Emitted when the edit of a saved chat message is stored, carrying the message as stored; sent at most once per
+	 * edit and only in rooms that save their chat
+	 */
+	CHAT_MESSAGE_UPDATED = 'chatMessageUpdated'
 }
 
 /**

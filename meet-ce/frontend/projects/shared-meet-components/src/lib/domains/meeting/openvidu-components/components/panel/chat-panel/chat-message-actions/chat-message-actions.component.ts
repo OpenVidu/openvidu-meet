@@ -16,7 +16,7 @@ const PICKER_HEIGHT_PX = 70;
 /**
  * Wraps a message of the chat panel with its actions: a bar shown while the pointer is over the message or the
  * keyboard focus is on it, or after a long press on a touch screen. The bar holds the reactions, offered only
- * to who can react to the message, and a menu with Copy.
+ * to who can react to the message, and a menu with Edit, for who can edit the message, and Copy.
  *
  * The messages of the list are one tab stop, the one with `tabStop`: the arrow keys move the focus between them,
  * and Tab goes on into the buttons and reactions of the focused one.
@@ -50,6 +50,8 @@ export class ChatMessageActionsComponent {
 	readonly tabStop = input(false);
 	/** Emits when the focus gets to the message or to something in it. */
 	readonly focused = output();
+	/** Emits when the participant chooses to edit the message. */
+	readonly editRequested = output();
 
 	readonly reactions = Object.values(MeetReaction);
 	readonly reactionEmoji = REACTION_EMOJI;
@@ -76,11 +78,13 @@ export class ChatMessageActionsComponent {
 	});
 
 	readonly label = computed(() => {
-		const { system, participantName, message } = this.message();
+		const { system, participantName } = this.message();
+		const text = this.chatService.textOf(this.message());
 
-		return system ? message : `${participantName}: ${message}`;
+		return system ? text : `${participantName}: ${text}`;
 	});
 	readonly canReact = computed(() => this.chatService.canReactTo(this.message()));
+	readonly canEdit = computed(() => this.chatService.canEdit(this.message()));
 	/** Whether the bar stays on view whatever the pointer does. */
 	readonly shown = computed(() => this.pressed() || this.pickerOpen() || this.menuOpen() || this.keyboardFocus());
 
@@ -99,8 +103,13 @@ export class ChatMessageActionsComponent {
 		this.dismiss();
 	}
 
+	edit(): void {
+		this.editRequested.emit();
+		this.dismiss();
+	}
+
 	copy(): void {
-		this.clipboard.copy(this.message().message);
+		this.clipboard.copy(this.chatService.textOf(this.message()));
 		this.dismiss();
 	}
 

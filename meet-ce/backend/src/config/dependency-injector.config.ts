@@ -19,7 +19,7 @@ import { RequestSessionService } from '../services/request-session.service.js';
 import { TaskSchedulerService } from '../services/task-scheduler.service.js';
 
 import { ChatHistoryService } from '../services/chat-history.service.js';
-import { ChatReactionStoreService } from '../services/chat-reaction-store.service.js';
+import { ChatChangeStoreService } from '../services/chat-change-store.service.js';
 import { ChatSaveRealtimeHandler } from '../services/chat-save-realtime.handler.js';
 import { ChatMessageStoreService } from '../services/chat-message-store.service.js';
 import { ChatSaveLimiter } from '../services/chat-save-limiter.js';
@@ -172,7 +172,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(MeetingService).toSelf().inSingletonScope();
 	bind(ChatHistoryService).toSelf().inSingletonScope();
 	bind(ChatMessageStoreService).toSelf().inSingletonScope();
-	bind(ChatReactionStoreService).toSelf().inSingletonScope();
+	bind(ChatChangeStoreService).toSelf().inSingletonScope();
 	bind(ChatSaveLimiter).toSelf().inSingletonScope();
 	bind(ChatSystemMessageService).toSelf().inSingletonScope();
 	bind(ParticipantNameService).toSelf().inSingletonScope();

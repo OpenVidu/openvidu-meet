@@ -22,6 +22,8 @@ properties:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/channel'
     sendDate:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/sendDate'
+    editDate:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/editDate'
     meetingStartDate:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/meetingStartDate'
     text:

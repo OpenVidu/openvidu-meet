@@ -495,6 +495,14 @@ export const chatReactToMessageCommand = async (
 	await page.getByTestId('btn-chat-react-to-message').click();
 };
 
+/** Fills the message id and the text and clicks the testapp's `chatEditMessage()` button. */
+export const chatEditMessageCommand = async (page: Page, messageId: string, text: string): Promise<void> => {
+	await showControlsPanel(page, 'commands');
+	await page.getByTestId('input-chat-edit-message-id').fill(messageId);
+	await page.getByTestId('input-chat-edit-text').fill(text);
+	await page.getByTestId('btn-chat-edit-message').click();
+};
+
 /** Sends `text` from the chat panel of the meeting, opening it when it is closed, the way a participant does. */
 export const sendChatFromPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
 	const input = meetLocator(page, integration, '#chat-input');
@@ -508,6 +516,26 @@ export const sendChatFromPanel = async (page: Page, integration: Integration, te
 /** The message of the open chat panel that says `text`, with its actions and its reactions. */
 export const chatPanelRow = (page: Page, integration: Integration, text: string): Locator =>
 	meetLocator(page, integration, 'ov-chat-message-actions').filter({ hasText: text });
+
+/** Edits the own message of the open chat panel that says `text` to `newText`, from its menu and its input. */
+export const editFromChatPanel = async (
+	page: Page,
+	integration: Integration,
+	text: string,
+	newText: string
+): Promise<void> => {
+	const row = chatPanelRow(page, integration, text);
+
+	await row.hover();
+	await row.locator('.more-button').click();
+	await meetLocator(page, integration, '.edit-action').click();
+
+	const input = meetLocator(page, integration, '#chat-input');
+
+	await expect(input).toHaveValue(text);
+	await input.fill(newText);
+	await input.press('Enter');
+};
 
 /** Reacts to the message of the open chat panel that says `text` from its action bar. */
 export const reactFromChatPanel = async (
@@ -536,6 +564,10 @@ export const chatMessageReactionsChangedLocator = (page: Page, messageId: string
 	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED).filter({
 		hasText: `"messageId":"${messageId}"`
 	});
+
+/** The `.event-chatMessageUpdated` markers about the message `messageId`. */
+export const chatMessageUpdatedLocator = (page: Page, messageId: string): Locator =>
+	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED).filter({ hasText: `"messageId":"${messageId}"` });
 
 /** The `.event-chatMessageReceived` markers whose message says `text`. */
 export const chatMessageReceivedLocator = (page: Page, text: string): Locator =>

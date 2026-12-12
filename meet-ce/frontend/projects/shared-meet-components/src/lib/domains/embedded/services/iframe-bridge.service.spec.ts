@@ -58,6 +58,7 @@ describe('IframeBridgeService', () => {
 			'participantSendReaction',
 			'chatSendMessage',
 			'chatReactToMessage',
+			'chatEditMessage',
 			'broadcastStart',
 			'broadcastStop',
 			'broadcastStopAll',
@@ -83,6 +84,7 @@ describe('IframeBridgeService', () => {
 		commandService.participantSendReaction.and.resolveTo();
 		commandService.chatSendMessage.and.resolveTo();
 		commandService.chatReactToMessage.and.resolveTo();
+		commandService.chatEditMessage.and.resolveTo();
 		commandService.broadcastStart.and.resolveTo();
 		commandService.broadcastStop.and.resolveTo();
 		commandService.broadcastStopAll.and.resolveTo();
@@ -665,6 +667,27 @@ describe('IframeBridgeService', () => {
 			});
 
 			expect(commandService.chatReactToMessage).not.toHaveBeenCalled();
+		});
+
+		it('forwards CHAT_EDIT_MESSAGE with its message id and text', () => {
+			startBridge();
+
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_EDIT_MESSAGE,
+				payload: { messageId: 'm1', text: 'see you at 6' }
+			});
+
+			expect(commandService.chatEditMessage).toHaveBeenCalledOnceWith({ messageId: 'm1', text: 'see you at 6' });
+		});
+
+		it('ignores CHAT_EDIT_MESSAGE without a message id or a text', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE });
+			postFromHost({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE, payload: { text: 'see you at 6' } });
+			postFromHost({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE, payload: { messageId: 'm1' } });
+
+			expect(commandService.chatEditMessage).not.toHaveBeenCalled();
 		});
 	});
 

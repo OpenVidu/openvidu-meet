@@ -1,6 +1,7 @@
 import type {
+	MeetChatChangeMissing,
+	MeetChatEditChange,
 	MeetChatReactionChange,
-	MeetChatReactionMissing,
 	MeetChatSaveConfirmation,
 	MeetReaction,
 	MeetWebSocketMessage
@@ -27,7 +28,7 @@ export class SavingConnection {
 	readonly closed: Promise<number>;
 	/** Everything the server sent but heartbeats. */
 	readonly messages: MeetWebSocketMessage[] = [];
-	/** The reaction changes the server answered with `chat.missing`. */
+	/** The changes the server answered with `chat.missing`. */
 	readonly missing: string[] = [];
 	private readonly socket: WebSocket;
 
@@ -51,7 +52,7 @@ export class SavingConnection {
 				}
 
 				if (message.type === MeetChatSaveMessageType.MISSING) {
-					this.missing.push((message.data as MeetChatReactionMissing).changeId);
+					this.missing.push((message.data as MeetChatChangeMissing).changeId);
 				}
 			});
 			void this.closed.then((code) =>
@@ -81,6 +82,13 @@ export class SavingConnection {
 		}
 	}
 
+	/** Sends the edit to be stored; a connection that is not open sends nothing. */
+	edit(change: Partial<MeetChatEditChange>): void {
+		if (this.isOpen) {
+			this.socket.send(JSON.stringify({ type: MeetChatSaveMessageType.EDIT, data: change }));
+		}
+	}
+
 	/** Sends the message the moment the socket opens, before the server has had the chance to close it. */
 	saveOnOpen(messageId: string, text: string): void {
 		this.socket.once('open', () => this.save(messageId, text));
@@ -97,8 +105,11 @@ interface SendOptions {
 	attributes?: Record<string, string>;
 }
 
-interface ReactOptions {
+interface EditOptions {
 	changeId?: string;
+}
+
+interface ReactOptions extends EditOptions {
 	remove?: boolean;
 }
 
@@ -164,6 +175,12 @@ export class ChatClient {
 		return changeId;
 	}
 
+	/** Sends an edit of one of its messages the way the chat does, on the saving connection. */
+	edit(messageId: string, text: string, { changeId = randomUUID() }: EditOptions = {}): string {
+		this.saving?.edit({ changeId, messageId, text });
+		return changeId;
+	}
+
 	async waitUntilConfirmed(id: string): Promise<void> {
 		await pollUntil(async () => this.confirmed.includes(id), {
 			errorMessage: `'${id}' was not confirmed`
@@ -189,6 +206,16 @@ export class ChatClient {
 		await this.resendUntilConfirmed(changeId, async () =>
 			this.react(sender, messageId, reaction, { changeId, ...options })
 		);
+		return changeId;
+	}
+
+	/** Sends the edit again, as the chat does while the server has not confirmed it. */
+	async editUntilConfirmed(
+		messageId: string,
+		text: string,
+		{ changeId = randomUUID() }: EditOptions = {}
+	): Promise<string> {
+		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId }));
 		return changeId;
 	}
 

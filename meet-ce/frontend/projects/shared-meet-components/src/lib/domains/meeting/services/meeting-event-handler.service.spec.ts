@@ -53,7 +53,11 @@ import {
 	RoomEvent,
 	Track
 } from '../openvidu-components';
-import { ChatReactionsChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
+import {
+	ChatMessageEdited,
+	ChatReactionsChanged,
+	ChatService
+} from '../openvidu-components/services/chat/chat.service';
 import { parseMeetingStartDate } from '../utils/room-metadata.utils';
 import {
 	MeetingEventsService,
@@ -103,6 +107,7 @@ describe('MeetingEventHandlerService', () => {
 	let meetSignals: Subject<MeetSignal>;
 	let chatMessages: Subject<ChatMessage>;
 	let chatReactions: Subject<ChatReactionsChanged>;
+	let chatEdits: Subject<ChatMessageEdited>;
 	let meetingContextStub: {
 		endedBySelf: () => boolean;
 		markMeetingEndedBySelf: jasmine.Spy;
@@ -155,6 +160,7 @@ describe('MeetingEventHandlerService', () => {
 		meetSignals = new Subject<MeetSignal>();
 		chatMessages = new Subject<ChatMessage>();
 		chatReactions = new Subject<ChatReactionsChanged>();
+		chatEdits = new Subject<ChatMessageEdited>();
 		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
 			endedBySelf: () => endedBySelf(),
@@ -235,6 +241,7 @@ describe('MeetingEventHandlerService', () => {
 					useValue: {
 						newMessage$: chatMessages.asObservable(),
 						reactionsChanged$: chatReactions.asObservable(),
+						messageEdited$: chatEdits.asObservable(),
 						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
 					}
 				},
@@ -730,6 +737,111 @@ describe('MeetingEventHandlerService', () => {
 			await change({ messageId: 'id-1', reactions });
 
 			expect(reactionEvents()).toEqual([]);
+		});
+	});
+
+	describe('chat message updates', () => {
+		const MEETING_START = 1_700_000_000_000;
+		const reactions = [
+			{ reaction: MeetReaction.THUMBS_UP, participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
+		];
+		const edited = (
+			message: Partial<ChatMessage> = {},
+			extra: Partial<ChatMessageEdited> = {}
+		): ChatMessageEdited => ({
+			message: {
+				isLocal: false,
+				participantName: 'Alice',
+				message: 'see you at 5',
+				sentAt: 5_000,
+				messageId: 'id-1',
+				identity: 'alice',
+				type: MeetParticipantType.USER,
+				...message
+			},
+			text: 'see you at 6',
+			editedAt: 9_000,
+			reactions: [],
+			...extra
+		});
+
+		const updateEvents = () =>
+			eventBus
+				.events()
+				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_UPDATED)
+				.map((event) => ('payload' in event ? event.payload : undefined));
+
+		const update = async (message: ChatMessageEdited): Promise<void> => {
+			chatEdits.next(message);
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		beforeEach(() => {
+			lkRoom.set({
+				metadata: JSON.stringify({ startDate: MEETING_START }),
+				getSid: () => Promise.resolve('RM_1'),
+				localParticipant: { identity: 'me', name: 'Me', metadata: undefined, attributes: {} },
+				remoteParticipants: new Map()
+			} as unknown as Room);
+		});
+
+		it('tells the host the message with its new text and the edit time, built from what the chat holds of it', async () => {
+			await update(edited());
+
+			expect(updateEvents()).toEqual([
+				{
+					messageId: 'id-1',
+					roomId: 'room1',
+					meetingId: 'RM_1',
+					channel: 'all',
+					sendDate: 5_000,
+					editDate: 9_000,
+					meetingStartDate: MEETING_START,
+					text: 'see you at 6',
+					participant: {
+						participantIdentity: 'alice',
+						participantName: 'Alice',
+						type: MeetParticipantType.USER
+					}
+				}
+			]);
+		});
+
+		it('tells the host the message even when its sender is no longer in the meeting', async () => {
+			await update(edited({ identity: 'gone', participantName: 'Gone', type: MeetParticipantType.ANONYMOUS }));
+
+			expect(updateEvents()).toEqual([
+				jasmine.objectContaining({
+					participant: {
+						participantIdentity: 'gone',
+						participantName: 'Gone',
+						type: MeetParticipantType.ANONYMOUS
+					}
+				})
+			]);
+		});
+
+		it('carries the reactions the message has', async () => {
+			await update(edited({}, { reactions }));
+
+			expect(updateEvents()).toEqual([jasmine.objectContaining({ reactions })]);
+		});
+
+		it('names the meeting a message of the history was sent in, and when it started', async () => {
+			await update(edited({ meeting: { id: 'RM_0', startDate: 1_600_000_000_000 } }));
+
+			expect(updateEvents()).toEqual([
+				jasmine.objectContaining({ meetingId: 'RM_0', meetingStartDate: 1_600_000_000_000 })
+			]);
+		});
+
+		it('tells no host outside the embedded modes', async () => {
+			isEmbeddedMode = false;
+
+			await update(edited());
+
+			expect(updateEvents()).toEqual([]);
 		});
 	});
 

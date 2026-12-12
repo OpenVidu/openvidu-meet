@@ -210,6 +210,7 @@ const chatMessagePaths = {
 	messageId: 'String required',
 	channel: 'String required',
 	sendDate: 'Number required',
+	editDate: 'Number',
 	meetingStartDate: 'Number required',
 	text: 'String required',
 	'participant.participantIdentity': 'String',
