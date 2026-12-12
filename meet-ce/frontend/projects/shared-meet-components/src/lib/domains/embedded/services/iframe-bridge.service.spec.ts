@@ -691,6 +691,33 @@ describe('IframeBridgeService', () => {
 			expect(commandService.chatEditMessage).toHaveBeenCalledOnceWith({ messageId: 'm1', text: 'see you at 6' });
 		});
 
+		it('forwards CHAT_EDIT_MESSAGE with its mentions, an empty list included', () => {
+			startBridge();
+
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_EDIT_MESSAGE,
+				payload: { messageId: 'm1', text: 'see you at 6', mentions: [{ type: 'meeting' }] }
+			});
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_EDIT_MESSAGE,
+				payload: { messageId: 'm1', text: 'see you at 6', mentions: [] }
+			});
+
+			expect(commandService.chatEditMessage.calls.allArgs()).toEqual([
+				[{ messageId: 'm1', text: 'see you at 6', mentions: [{ type: 'meeting' }] }],
+				[{ messageId: 'm1', text: 'see you at 6', mentions: [] }]
+			]);
+		});
+
+		it('forwards CHAT_SEND_MESSAGE with its mentions', () => {
+			startBridge();
+			const message = { text: '@meeting hi', mentions: [{ type: 'meeting' as const }] };
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
+
+			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message);
+		});
+
 		it('ignores CHAT_EDIT_MESSAGE without a message id or a text', () => {
 			startBridge();
 

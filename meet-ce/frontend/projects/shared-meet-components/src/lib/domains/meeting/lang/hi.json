@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "संदेश उपलब्ध नहीं है",
 			"QUOTE_EARLIER": "पहले का संदेश",
 			"REACTED_YOU": "आप",
-			"REACTION_COUNT": "{reaction}: {count}"
+			"REACTION_COUNT": "{reaction}: {count}",
+			"MENTION_SOMEONE": "किसी का उल्लेख करें",
+			"MENTION_MEETING_HINT": "मीटिंग में सभी को सूचित करें",
+			"MENTION_JOINED_AT": "{time} पर शामिल हुए",
+			"MENTION_LIST_HINT": "↑ ↓ चुनने के लिए · डालने के लिए Enter",
+			"MENTIONED_YOU": "{name} ने आपका उल्लेख किया",
+			"MENTION_REPLY_PLACEHOLDER": "{name} को उत्तर दें",
+			"MENTION_MARK": "आपका उल्लेख किया गया",
+			"NEW_MESSAGES_MENTIONED": "आपका उल्लेख किया गया · {count} नए"
 		},
 		"ACTIVITIES": {
 			"TITLE": "गतिविधियाँ"

@@ -81,9 +81,9 @@ interface TestableElement extends FakeNgElementBase {
 	participantLowerHand(participantIdentity?: string): void;
 	participantLowerAllHands(): void;
 	participantSendReaction(reaction: string): void;
-	chatSendMessage(message: { text: string; replyTo?: { messageId: string } }): void;
+	chatSendMessage(message: { text: string; replyTo?: { messageId: string }; mentions?: unknown[] }): void;
 	chatReactToMessage(options: { messageId: string; reaction: string; remove?: boolean }): void;
-	chatEditMessage(options: { messageId: string; text: string }): void;
+	chatEditMessage(options: { messageId: string; text: string; mentions?: unknown[] }): void;
 	chatDeleteMessage(options: { messageId: string }): void;
 	broadcastStart(options?: MeetBroadcastStartOptions): void;
 	broadcastStop(options: MeetBroadcastStopOptions): void;
@@ -335,6 +335,11 @@ describe('openvidu-meet custom element', () => {
 				[{ text: 'yes', replyTo: { messageId: 'm1' } }]
 			],
 			[
+				'chatSendMessage',
+				(el) => el.chatSendMessage({ text: '@meeting hi', mentions: [{ type: 'meeting' }] }),
+				[{ text: '@meeting hi', mentions: [{ type: 'meeting' }] }]
+			],
+			[
 				'chatReactToMessage',
 				(el) => el.chatReactToMessage({ messageId: 'm1', reaction: 'thumbs_up', remove: true }),
 				[{ messageId: 'm1', reaction: 'thumbs_up', remove: true }]
@@ -343,6 +348,11 @@ describe('openvidu-meet custom element', () => {
 				'chatEditMessage',
 				(el) => el.chatEditMessage({ messageId: 'm1', text: 'see you at 6' }),
 				[{ messageId: 'm1', text: 'see you at 6' }]
+			],
+			[
+				'chatEditMessage',
+				(el) => el.chatEditMessage({ messageId: 'm1', text: 'see you at 6', mentions: [] }),
+				[{ messageId: 'm1', text: 'see you at 6', mentions: [] }]
 			],
 			['chatDeleteMessage', (el) => el.chatDeleteMessage({ messageId: 'm1' }), [{ messageId: 'm1' }]],
 			['broadcastStart', (el) => el.broadcastStart(start), [start]],

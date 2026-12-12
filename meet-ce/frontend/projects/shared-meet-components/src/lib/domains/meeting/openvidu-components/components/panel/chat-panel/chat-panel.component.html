@@ -188,8 +188,12 @@
 											}
 										</button>
 									}
-									<div class="chat-message" [class.editing]="data === editing()">
-										<p [innerHTML]="textOf(data) | linkify"></p>
+									<div
+										class="chat-message"
+										[class.editing]="data === editing()"
+										[class.mentioned]="mentionsMe(data)"
+									>
+										<p [innerHTML]="textOf(data) | linkify | mentions: mentionsOf(data)"></p>
 									</div>
 									@let reactions = reactionsOf(data);
 									@if (reactions.length > 0) {
@@ -224,7 +228,10 @@
 		</div>
 		@if (newMessagesBelow() > 0) {
 			<button class="new-messages-button" type="button" (click)="showNewMessages()">
-				{{ 'PANEL.CHAT.NEW_MESSAGES' | translate: { count: newMessagesBelow() } }}
+				{{
+					(mentionedBelow() ? 'PANEL.CHAT.NEW_MESSAGES_MENTIONED' : 'PANEL.CHAT.NEW_MESSAGES')
+						| translate: { count: newMessagesBelow() }
+				}}
 				<mat-icon>arrow_downward</mat-icon>
 			</button>
 		}
@@ -258,6 +265,54 @@
 					</button>
 				</div>
 			}
+			@let mentionable = mentionOptions();
+			@if (mentionable.length > 0) {
+				<div
+					class="mention-list"
+					id="chat-mention-list"
+					role="listbox"
+					[attr.aria-label]="'PANEL.CHAT.MENTION_SOMEONE' | translate"
+					(mousedown)="$event.preventDefault()"
+				>
+					@for (option of mentionable; track $index) {
+						<div
+							class="mention-option"
+							role="option"
+							[id]="'chat-mention-option-' + $index"
+							[class.active]="$index === mentionIndex()"
+							[attr.aria-selected]="$index === mentionIndex()"
+							(click)="insertMention(option)"
+							(mouseenter)="mentionIndex.set($index)"
+						>
+							@if (option.mention.type === 'meeting') {
+								<span class="mention-meeting-icon" aria-hidden="true">
+									<mat-icon>alternate_email</mat-icon>
+								</span>
+							} @else {
+								<ov-participant-avatar
+									class="message-avatar"
+									variant="panel"
+									[nickname]="option.name"
+									[color]="option.color!"
+								/>
+							}
+							<span class="mention-option-text">
+								<span class="mention-option-name">{{
+									option.mention.type === 'meeting' ? '@meeting' : option.name
+								}}</span>
+								@if (option.mention.type === 'meeting') {
+									<span class="mention-option-detail">{{
+										'PANEL.CHAT.MENTION_MEETING_HINT' | translate
+									}}</span>
+								} @else if (option.detail) {
+									<span class="mention-option-detail">{{ option.detail }}</span>
+								}
+							</span>
+						</div>
+					}
+					<p class="mention-hint">{{ 'PANEL.CHAT.MENTION_LIST_HINT' | translate }}</p>
+				</div>
+			}
 			<div class="input-container" [class.has-banner]="target">
 				<textarea
 					#chatInput
@@ -265,14 +320,31 @@
 					rows="1"
 					placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
 					autocomplete="off"
+					[attr.aria-controls]="mentionable.length > 0 ? 'chat-mention-list' : null"
+					[attr.aria-activedescendant]="
+						mentionable.length > 0 ? 'chat-mention-option-' + mentionIndex() : null
+					"
 					(keypress)="eventKeyPress($event)"
 					(keydown)="onKeydown($event)"
+					(keyup)="syncCaret(chatInput)"
+					(click)="syncCaret(chatInput)"
 					(focus)="inputFocused.set(true)"
-					(blur)="inputFocused.set(false)"
+					(blur)="inputFocused.set(false); closeMentions()"
 					[value]="message()"
-					(input)="message.set($any($event.target).value)"
+					(input)="onInput(chatInput)"
 					id="chat-input"
 				></textarea>
+				<button
+					mat-icon-button
+					type="button"
+					id="mention-btn"
+					(mousedown)="$event.preventDefault()"
+					(click)="startMention()"
+					matTooltip="{{ 'PANEL.CHAT.MENTION_SOMEONE' | translate }}"
+					[attr.aria-label]="'PANEL.CHAT.MENTION_SOMEONE' | translate"
+				>
+					<mat-icon>alternate_email</mat-icon>
+				</button>
 				<button
 					mat-icon-button
 					id="send-btn"

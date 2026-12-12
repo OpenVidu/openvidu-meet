@@ -1,9 +1,11 @@
 import { Component, computed, effect, inject, input } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { highlightMentionsInText } from '../../../domains/meeting/openvidu-components/models/chat.model';
 import {
 	NotificationAction,
 	NotificationAvatar,
 	NotificationPlacement,
+	NotificationReply,
 	NotificationText,
 	NotificationTone,
 	ShownNotification
@@ -21,10 +23,17 @@ interface NotificationView {
 	avatars?: AvatarView[];
 	tone: NotificationTone;
 	title?: string;
-	message: string;
+	messageHtml: string;
 	preview: boolean;
 	action?: ActionView;
 	secondaryAction?: ActionView;
+	reply?: ReplyView;
+}
+
+interface ReplyView {
+	placeholder: string;
+	maxLength: number;
+	send: (text: string) => void;
 }
 
 interface AvatarView {
@@ -75,6 +84,14 @@ export class NotificationsComponent {
 		});
 	}
 
+	/** Answering a notification takes it away, as acting on it does; a blank answer is not one. */
+	protected sendReply(notification: NotificationView, reply: ReplyView, text: string): void {
+		if (!text.trim()) return;
+
+		this.dismiss(notification.id);
+		reply.send(text);
+	}
+
 	protected dismiss(id: number): void {
 		this.notificationService.dismissNotification(id);
 	}
@@ -93,10 +110,11 @@ export class NotificationsComponent {
 			avatars: notification.avatars?.map((avatar) => this.toAvatarView(avatar)),
 			tone: notification.tone ?? 'neutral',
 			title: this.resolve(notification.title),
-			message: this.resolve(notification.message)!,
+			messageHtml: highlightMentionsInText(this.resolve(notification.message)!, notification.mentions),
 			preview: notification.preview ?? false,
 			action: this.toActionView(notification.action),
-			secondaryAction: this.toActionView(notification.secondaryAction)
+			secondaryAction: this.toActionView(notification.secondaryAction),
+			reply: this.toReplyView(notification.reply)
 		};
 	}
 
@@ -106,6 +124,10 @@ export class NotificationsComponent {
 
 	private toActionView(action: NotificationAction | undefined): ActionView | undefined {
 		return action && { label: this.resolve(action.label)!, run: action.run };
+	}
+
+	private toReplyView(reply: NotificationReply | undefined): ReplyView | undefined {
+		return reply && { ...reply, placeholder: this.resolve(reply.placeholder)! };
 	}
 
 	private resolve(text: NotificationText | undefined): string | undefined {

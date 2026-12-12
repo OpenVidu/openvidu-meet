@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "Nachricht nicht verfügbar",
 			"QUOTE_EARLIER": "Frühere Nachricht",
 			"REACTED_YOU": "du",
-			"REACTION_COUNT": "{reaction}: {count}"
+			"REACTION_COUNT": "{reaction}: {count}",
+			"MENTION_SOMEONE": "Jemanden erwähnen",
+			"MENTION_MEETING_HINT": "Alle im Meeting benachrichtigen",
+			"MENTION_JOINED_AT": "Beigetreten um {time}",
+			"MENTION_LIST_HINT": "↑ ↓ zum Auswählen · Eingabetaste zum Einfügen",
+			"MENTIONED_YOU": "{name} hat dich erwähnt",
+			"MENTION_REPLY_PLACEHOLDER": "Antwort an {name}",
+			"MENTION_MARK": "Du wurdest erwähnt",
+			"NEW_MESSAGES_MENTIONED": "Du wurdest erwähnt · {count} neu"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Aktivitäten"

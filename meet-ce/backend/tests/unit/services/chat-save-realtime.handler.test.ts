@@ -281,6 +281,26 @@ describe('ChatSaveRealtimeHandler', () => {
 			});
 		});
 
+		it('hands the mentions of a message to the store as the client sent them', async () => {
+			const { connection } = await connectionOf();
+			const mentions = [
+				{ type: 'meeting' },
+				{ type: 'participant', participantIdentity: 'bob', participantName: 'Bob' }
+			];
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, {
+				messageId: MESSAGE_ID,
+				text: '@meeting @Bob',
+				mentions
+			});
+
+			expect(chatMessageStore.store).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+				messageId: MESSAGE_ID,
+				text: '@meeting @Bob',
+				mentions
+			});
+		});
+
 		it('confirms nothing the store step leaves unconfirmed', async () => {
 			chatMessageStore.store.mockResolvedValue(false);
 			const { connection, sent } = await connectionOf();
@@ -425,6 +445,23 @@ describe('ChatSaveRealtimeHandler', () => {
 				{ messageId: MESSAGE_ID, text: 'edited' }
 			);
 			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-2' } }]);
+		});
+
+		it('hands the mentions of an edit to the store as the client sent them', async () => {
+			const { connection } = await connectionOf();
+			const mentions = [{ type: 'meeting' }];
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, { ...edit, mentions });
+
+			expect(chatChangeStore.edit).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{
+					messageId: MESSAGE_ID,
+					text: 'edited',
+					mentions
+				}
+			);
 		});
 
 		it('stores a reaction change as the participant the server authenticated, and confirms it with its change id', async () => {

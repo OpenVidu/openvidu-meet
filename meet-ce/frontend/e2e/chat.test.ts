@@ -8,6 +8,17 @@ import {
 	expectChatMessageCount,
 	expectChatMessageFromAt,
 	expectChatMessageNotification,
+	insertMention,
+	mentionedMessage,
+	mentionMark,
+	mentionNotice,
+	mentionNoticeReply,
+	mentionOptionNames,
+	mentionOptions,
+	mentionSpans,
+	openMentionFromNotice,
+	sendMention,
+	typeInChat,
 	expectChatMessageTextAt,
 	expectChatMessageTexts,
 	expectFirstMessageSender,
@@ -3270,6 +3281,515 @@ test.describe('Chat E2E Tests', () => {
 
 				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
 				await expect(carol.page.locator('#chat-container .reply-quote')).toHaveCount(0);
+			});
+		});
+	});
+
+	test.describe('Mentions', () => {
+		const pages: Page[] = [];
+		const TEXT = 'can you check it,';
+		const MENTION_TEXT = `${TEXT} @luis`;
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		type Joined = { page: Page; roomMemberToken: () => Promise<string> };
+
+		/** Opens the meeting in a browser of its own, with the chat panel open unless the test needs it closed. */
+		const join = async (
+			browser: Browser,
+			url: string,
+			name: string,
+			options: { alerts?: boolean; chat?: boolean } = {}
+		): Promise<Joined> => {
+			const page = await browser.newPage();
+			pages.push(page);
+			const roomMemberToken = trackRoomMemberToken(page);
+
+			if (options.alerts) await recordChatAlerts(page);
+
+			await openMeeting(page, url, { name });
+
+			if (options.chat !== false) await toggleChatPanel(page);
+
+			return { page, roomMemberToken };
+		};
+
+		/** The participants named, in one meeting, each with the others' streams on screen. */
+		const joinAll = async (
+			browser: Browser,
+			names: string[],
+			options: { alerts?: boolean; chat?: boolean; url?: string } = {}
+		): Promise<Record<string, Joined>> => {
+			const joined: Record<string, Joined> = {};
+
+			for (const name of names) joined[name] = await join(browser, options.url ?? accessUrl, name, options);
+
+			await Promise.all(Object.values(joined).map(({ page }) => waitForRemoteStream(page, names.length - 1)));
+
+			return joined;
+		};
+
+		test.describe('Mentioning with @', () => {
+			test('should mention the participant chosen in the list and show it to everyone, highlighted for the mentioned only', async ({
+				browser
+			}) => {
+				const { ana, luis, sara } = await joinAll(browser, ['ana', 'luis', 'sara']);
+
+				await typeInChat(ana.page, `${TEXT} @lu`);
+				await expect(mentionOptionNames(ana.page)).toHaveText(['luis']);
+				await chatInput(ana.page).press('ArrowDown');
+				await chatInput(ana.page).press('Enter');
+				await expect(chatInput(ana.page)).toHaveValue(`${MENTION_TEXT} `);
+				await ana.page.locator('#send-btn').click();
+
+				for (const { page } of [ana, luis, sara]) {
+					await expectChatMessageTexts(page, [MENTION_TEXT]);
+					await expect(mentionSpans(page, MENTION_TEXT)).toHaveText(['@luis']);
+				}
+
+				await expect(mentionedMessage(luis.page, MENTION_TEXT)).toHaveCount(1);
+				await expect(mentionedMessage(sara.page, MENTION_TEXT)).toHaveCount(0);
+				await expect(mentionedMessage(ana.page, MENTION_TEXT)).toHaveCount(0);
+			});
+
+			test('should list @meeting first and the participants who can read the chat, but the own and the ones who cannot', async ({
+				browser
+			}) => {
+				const pedroMember = await createRoomMember(roomId, {
+					name: 'pedro',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatRead: false, chatWrite: false }
+				});
+				const { ana } = await joinAll(browser, ['ana', 'luis']);
+				await join(browser, pedroMember.accessUrl, 'pedro', { chat: false });
+				await waitForRemoteStream(ana.page, 2);
+
+				await typeInChat(ana.page, '@');
+
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
+			});
+
+			test('should choose with the arrows, wrapping around the list', async ({ browser }) => {
+				const { ana } = await joinAll(browser, ['ana', 'luis']);
+
+				await typeInChat(ana.page, '@');
+				await expect(mentionOptions(ana.page).first()).toHaveAttribute('aria-selected', 'true');
+
+				await chatInput(ana.page).press('ArrowDown');
+				await expect(mentionOptions(ana.page).nth(1)).toHaveAttribute('aria-selected', 'true');
+
+				await chatInput(ana.page).press('ArrowDown');
+				await expect(mentionOptions(ana.page).first()).toHaveAttribute('aria-selected', 'true');
+
+				await chatInput(ana.page).press('ArrowUp');
+				await chatInput(ana.page).press('Enter');
+				await expect(chatInput(ana.page)).toHaveValue('@luis ');
+			});
+
+			test('should insert the participant that is clicked, and close the list with Esc', async ({ browser }) => {
+				const { ana } = await joinAll(browser, ['ana', 'luis']);
+
+				await typeInChat(ana.page, '@');
+				await mentionOptions(ana.page).filter({ hasText: 'luis' }).click();
+				await expect(chatInput(ana.page)).toHaveValue('@luis ');
+
+				await typeInChat(ana.page, '@');
+				await expect(mentionOptions(ana.page)).toHaveCount(2);
+				await chatInput(ana.page).press('Escape');
+				await expect(mentionOptions(ana.page)).toHaveCount(0);
+				await expect(chatInput(ana.page)).toHaveValue('@');
+			});
+
+			test('should open the list from the mention button of the input', async ({ browser }) => {
+				const { ana } = await joinAll(browser, ['ana', 'luis']);
+
+				await ana.page.locator('#mention-btn').click();
+
+				await expect(chatInput(ana.page)).toHaveValue('@');
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
+			});
+
+			test('should tell two participants whose names read the same apart by their role', async ({ browser }) => {
+				const { room, accessUrl: moderatorUrl } = await createRoomAndGetAnonymousAccessUrl();
+				createdRoomIds.push(room.roomId);
+				const bob = await join(browser, moderatorUrl, 'bob');
+				await join(browser, moderatorUrl, 'Ana López');
+				await join(browser, room.access.anonymous.speaker.url, 'ana lopez');
+				await waitForRemoteStream(bob.page, 2);
+
+				await typeInChat(bob.page, '@Ana');
+
+				await expect(mentionOptionNames(bob.page)).toHaveText(['Ana López', 'ana lopez']);
+				await expect(mentionOptions(bob.page).filter({ hasText: 'Moderator' })).toHaveCount(1);
+				await expect(mentionOptions(bob.page).filter({ hasText: 'Ana López' })).toContainText('Moderator');
+			});
+
+			test('should take a participant who leaves off the open list', async ({ browser }) => {
+				const { ana, luis } = await joinAll(browser, ['ana', 'luis']);
+				await typeInChat(ana.page, '@');
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
+
+				await leaveMeeting(luis.page);
+
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting']);
+			});
+
+			test('should mention the whole meeting with @meeting', async ({ browser }) => {
+				const { ana, luis } = await joinAll(browser, ['ana', 'luis']);
+
+				await sendMention(ana.page, '', 'meet', ' we start in 5 minutes');
+
+				for (const { page } of [ana, luis]) {
+					await expectChatMessageTexts(page, ['@meeting we start in 5 minutes']);
+					await expect(mentionSpans(page, '@meeting we start in 5 minutes')).toHaveText(['@meeting']);
+				}
+
+				await expect(mentionedMessage(luis.page, '@meeting we start in 5 minutes')).toHaveCount(1);
+			});
+
+			test('should mention nobody once the inserted @name is deleted from the text', async ({ browser }) => {
+				const { ana, luis } = await joinAll(browser, ['ana', 'luis'], { alerts: true, chat: false });
+				await toggleChatPanel(ana.page);
+
+				await insertMention(ana.page, `${TEXT} `, 'lu');
+				await typeInChat(ana.page, TEXT);
+				await ana.page.locator('#send-btn').click();
+
+				await expectChatMessageNotification(luis.page);
+				await expect(mentionNotice(luis.page)).toHaveCount(0);
+				await expect(mentionMark(luis.page)).toHaveCount(0);
+				await toggleChatPanel(luis.page);
+				await expect(mentionedMessage(luis.page, TEXT)).toHaveCount(0);
+			});
+
+			test('should not mention a name the participant typed without choosing it', async ({ browser }) => {
+				const { ana, luis } = await joinAll(browser, ['ana', 'luis']);
+
+				await typeInChat(ana.page, '@luis hello');
+				await ana.page.locator('#send-btn').click();
+
+				await expectChatMessageTexts(luis.page, ['@luis hello']);
+				await expect(mentionedMessage(luis.page, '@luis hello')).toHaveCount(0);
+				await expect(mentionSpans(luis.page, '@luis hello')).toHaveCount(0);
+			});
+		});
+
+		test.describe('How a mention shows', () => {
+			test('should show the message highlighted again to a participant who reloads, with no notice', async ({
+				browser
+			}) => {
+				const saraMember = await createRoomMember(roomId, {
+					name: 'sara',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const ana = await join(browser, accessUrl, 'ana');
+				const sara = await join(browser, saraMember.accessUrl, 'sara', { alerts: true });
+				await waitForRemoteStream(ana.page, 1);
+				const text = '@sara can you send the proposal?';
+				await sendMention(ana.page, '', 'sa', ' can you send the proposal?');
+				await waitForChatStored(roomId, ana.roomMemberToken, [text]);
+
+				await sara.page.close();
+				const returned = await join(browser, saraMember.accessUrl, 'sara', { alerts: true });
+
+				await expectChatMessageTexts(returned.page, [text]);
+				await expect(mentionedMessage(returned.page, text)).toHaveCount(1);
+				await expect(mentionNotice(returned.page)).toHaveCount(0);
+				expect(await chatAlerts(returned.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
+
+			test('should show the highlighted @name of someone who left to a participant who joins later', async ({
+				browser
+			}) => {
+				const { ana, dave } = await joinAll(browser, ['ana', 'dave']);
+				await sendMention(ana.page, 'hello ', 'da');
+				await waitForChatStored(roomId, ana.roomMemberToken, ['hello @dave']);
+				await dave.page.close();
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectChatMessageTexts(carol.page, ['hello @dave']);
+				await expect(mentionSpans(carol.page, 'hello @dave')).toHaveText(['@dave']);
+			});
+
+			test('should show a deleted mention as deleted, without highlight', async ({ browser }) => {
+				const { ana, sara } = await joinAll(browser, ['ana', 'sara']);
+				await sendMention(ana.page, 'hello ', 'sa');
+				await expect(mentionedMessage(sara.page, 'hello @sara')).toHaveCount(1);
+
+				await deleteMessage(ana.page, 'hello @sara');
+
+				await expectDeletedLines(sara.page, [DELETED_BY_AUTHOR]);
+				await expect(sara.page.locator('#chat-container .mentioned')).toHaveCount(0);
+			});
+
+			test('should highlight the mention an edit adds, once the participant opens the chat, and raise nothing', async ({
+				browser
+			}) => {
+				const { ana, sara } = await joinAll(browser, ['ana', 'sara'], { alerts: true, chat: false });
+				await toggleChatPanel(ana.page);
+				await sendChatMessage(ana.page, 'see you at 5');
+				await expectChatMessageNotification(sara.page);
+				await expectUnreadChatMessages(sara.page, 1);
+				const before = await chatAlerts(sara.page);
+
+				await startEditingFromMenu(ana.page, 'see you at 5');
+				await insertMention(ana.page, 'see you at 5 ', 'sa');
+				await chatInput(ana.page).press('Enter');
+				await expectEdited(ana.page, 'see you at 5 @sara');
+				await ana.page.waitForTimeout(1_000);
+
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+				await expectUnreadChatMessages(sara.page, 1);
+				expect(await chatAlerts(sara.page)).toMatchObject({ notices: before.notices, sounds: before.sounds });
+
+				await toggleChatPanel(sara.page);
+
+				await expect(mentionedMessage(sara.page, 'see you at 5 @sara')).toHaveCount(1);
+			});
+		});
+
+		test.describe('The mention notice', () => {
+			const SENT = 'can you send the proposal?';
+			const MENTIONING = `@sara ${SENT}`;
+
+			/** `ana` and `luis` in the meeting and `sara` with the chat closed, who records what alerts her. */
+			const joinWithSaraAway = async (browser: Browser, url = accessUrl) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const luis = await join(browser, accessUrl, 'luis');
+				const sara = await join(browser, url, 'sara', { alerts: true, chat: false });
+				await Promise.all([
+					waitForRemoteStream(ana.page, 2),
+					waitForRemoteStream(luis.page, 2),
+					waitForRemoteStream(sara.page, 2)
+				]);
+
+				return { ana, luis, sara };
+			};
+
+			const anaMentionsSara = (ana: Joined) => sendMention(ana.page, '', 'sa', ` ${SENT}`);
+
+			test('should raise it with the text, a field to reply and the mark on the chat button, instead of the new-message notice', async ({
+				browser
+			}) => {
+				const { ana, sara } = await joinWithSaraAway(browser);
+
+				await anaMentionsSara(ana);
+
+				await expect(mentionNotice(sara.page)).toBeVisible();
+				await expect(mentionNotice(sara.page).locator('.notification-title')).toHaveText('ana mentioned you');
+				await expect(mentionNotice(sara.page).locator('.notification-message')).toHaveText(MENTIONING);
+				await expect(mentionNoticeReply(sara.page)).toBeVisible();
+				await expect(mentionMark(sara.page)).toBeVisible();
+				await expectUnreadChatMessages(sara.page, 1);
+				await expectNoChatMessageNotification(sara.page);
+				expect(await chatAlerts(sara.page)).toMatchObject({ notices: 1, sounds: 1 });
+			});
+
+			test('should raise it for every participant when the message mentions the whole meeting, and none for the sender', async ({
+				browser
+			}) => {
+				const ana = await join(browser, accessUrl, 'ana', { alerts: true, chat: false });
+				const luis = await join(browser, accessUrl, 'luis', { alerts: true, chat: false });
+				const sara = await join(browser, accessUrl, 'sara', { alerts: true, chat: false });
+				await Promise.all([ana, luis, sara].map(({ page }) => waitForRemoteStream(page, 2)));
+				await toggleChatPanel(ana.page);
+
+				await sendMention(ana.page, '', 'meet', ' now');
+				await toggleChatPanel(ana.page, 'close');
+
+				await expect(mentionNotice(luis.page)).toBeVisible();
+				await expect(mentionNotice(sara.page)).toBeVisible();
+				await ana.page.waitForTimeout(1_000);
+				await expect(mentionNotice(ana.page)).toHaveCount(0);
+				await expect(mentionMark(ana.page)).toHaveCount(0);
+			});
+
+			test('should open the chat showing the message, and take the mark away, when the notice is used', async ({
+				browser
+			}) => {
+				const { ana, sara } = await joinWithSaraAway(browser);
+				await anaMentionsSara(ana);
+
+				await openMentionFromNotice(sara.page);
+
+				await expectChatMessageTexts(sara.page, [MENTIONING]);
+				await expect(mentionedMessage(sara.page, MENTIONING)).toHaveCount(1);
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+			});
+
+			test('should reply from the notice to that message, closing it and the mark and leaving the unread count', async ({
+				browser
+			}) => {
+				const { ana, luis, sara } = await joinWithSaraAway(browser);
+				await toggleChatPanel(ana.page);
+				await sendChatMessage(ana.page, 'one');
+				await sendChatMessage(ana.page, 'two');
+				await expectUnreadChatMessages(sara.page, 2);
+				await anaMentionsSara(ana);
+				await expectUnreadChatMessages(sara.page, 3);
+
+				await mentionNoticeReply(sara.page).fill('on it');
+				await mentionNoticeReply(sara.page).press('Enter');
+
+				for (const { page } of [ana, luis]) {
+					await expectChatMessageTexts(page, ['one', 'two', MENTIONING, 'on it']);
+					await expectQuoteOf(page, 'on it', 'ana', MENTIONING);
+				}
+
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+				await expectUnreadChatMessages(sara.page, 3);
+			});
+
+			test('should offer no field to reply to a participant who cannot write in the chat', async ({
+				browser
+			}) => {
+				const reader = await createRoomMember(roomId, {
+					name: 'sara',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatWrite: false }
+				});
+				const { ana, sara } = await joinWithSaraAway(browser, reader.accessUrl);
+
+				await anaMentionsSara(ana);
+
+				await expect(mentionNotice(sara.page)).toBeVisible();
+				await expect(mentionNoticeReply(sara.page)).toHaveCount(0);
+			});
+
+			test('should stay when a message that does not mention the participant arrives, with no other notice or sound', async ({
+				browser
+			}) => {
+				const { ana, luis, sara } = await joinWithSaraAway(browser);
+				await anaMentionsSara(ana);
+				await expect(mentionNotice(sara.page)).toBeVisible();
+				await toggleChatPanel(luis.page);
+
+				await sendChatMessage(luis.page, 'plain message');
+
+				await expectUnreadChatMessages(sara.page, 2);
+				await expect(mentionNotice(sara.page)).toHaveCount(1);
+				await expectNoChatMessageNotification(sara.page);
+				expect(await chatAlerts(sara.page)).toMatchObject({ notices: 1, sounds: 1 });
+			});
+
+			test('should stay when a system message arrives, which only counts', async ({ browser }) => {
+				const { ana, sara } = await joinWithSaraAway(browser);
+				await anaMentionsSara(ana);
+				await expect(mentionNotice(sara.page)).toBeVisible();
+
+				await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+
+				await expectUnreadChatMessages(sara.page, 2);
+				await expect(mentionNotice(sara.page)).toHaveCount(1);
+				await expect(systemMessageNotification(sara.page)).toHaveCount(0);
+				expect(await chatAlerts(sara.page)).toMatchObject({ notices: 1, sounds: 1 });
+			});
+
+			test('should be replaced by the notice of a newer mention', async ({ browser }) => {
+				const { ana, luis, sara } = await joinWithSaraAway(browser);
+				await anaMentionsSara(ana);
+				await expect(mentionNotice(sara.page).locator('.notification-title')).toHaveText('ana mentioned you');
+				await toggleChatPanel(luis.page);
+
+				await sendMention(luis.page, '', 'sa', ' and you?');
+
+				await expect(mentionNotice(sara.page)).toHaveCount(1);
+				await expect(mentionNotice(sara.page).locator('.notification-title')).toHaveText('luis mentioned you');
+				await expect(mentionNotice(sara.page).locator('.notification-message')).toHaveText('@sara and you?');
+			});
+
+			test('should close, with the mark, when the participant opens the chat from the toolbar', async ({
+				browser
+			}) => {
+				const { ana, sara } = await joinWithSaraAway(browser);
+				await anaMentionsSara(ana);
+				await expect(mentionNotice(sara.page)).toBeVisible();
+
+				await toggleChatPanel(sara.page);
+
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+			});
+
+			test('should close, with the mark and the count, when the message is deleted', async ({ browser }) => {
+				const { ana, sara } = await joinWithSaraAway(browser);
+				await toggleChatPanel(ana.page);
+				await sendMention(ana.page, '', 'sa', ` ${SENT}`);
+				await expectUnreadChatMessages(sara.page, 1);
+
+				await deleteMessage(ana.page, MENTIONING);
+
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+				await expectNoUnreadChatMessages(sara.page);
+			});
+		});
+
+		test.describe('With the chat panel open', () => {
+			test('should raise no notice and no sound for a mention, and show the message highlighted', async ({
+				browser
+			}) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const sara = await join(browser, accessUrl, 'sara', { alerts: true });
+				await waitForRemoteStream(ana.page, 1);
+
+				await sendMention(ana.page, '', 'sa', ' can you send the proposal?');
+
+				await expectChatMessageTexts(sara.page, ['@sara can you send the proposal?']);
+				await expect(mentionedMessage(sara.page, '@sara can you send the proposal?')).toHaveCount(1);
+				await expect(mentionNotice(sara.page)).toHaveCount(0);
+				await expect(mentionMark(sara.page)).toHaveCount(0);
+				expect(await chatAlerts(sara.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
+
+			test('should say in the new-messages button that the participant was mentioned, with the count of new messages', async ({
+				browser
+			}) => {
+				const joined = await joinParticipants(browser, {
+					roomId,
+					accessUrl,
+					participants: [
+						{ name: 'sara', headless: false },
+						{ name: 'luis', headless: true },
+						{ name: 'ana', headless: true }
+					]
+				});
+				const [saraPage, luisPage, anaPage] = ['sara', 'luis', 'ana'].map((name) => joined.byName[name]);
+
+				try {
+					await Promise.all([toggleChatPanel(saraPage), toggleChatPanel(luisPage), toggleChatPanel(anaPage)]);
+
+					for (let i = 0; i < 45; i++) await sendChatMessage(luisPage, `seed-message-${i}`);
+
+					await expectChatMessageCount(saraPage, 45);
+					await scrollChatToTop(saraPage);
+
+					await sendMention(anaPage, '', 'sa', ' look at this');
+
+					await expect(newChatMessagesButton(saraPage)).toContainText('You were mentioned · 1 new');
+					expect(await saraPage.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+
+					await newChatMessagesButton(saraPage).click();
+					await expectChatAtEnd(saraPage);
+					await scrollChatToTop(saraPage);
+
+					await sendChatMessage(luisPage, 'plain message');
+					await sendMention(anaPage, '', 'sa', ' and again');
+
+					await expect(newChatMessagesButton(saraPage)).toContainText('You were mentioned · 2 new');
+					expect(await saraPage.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+
+					await newChatMessagesButton(saraPage).click();
+					await expectChatAtEnd(saraPage);
+				} finally {
+					await joined.removeAllParticipants();
+				}
 			});
 		});
 	});

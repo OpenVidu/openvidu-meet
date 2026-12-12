@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "Message not available",
 			"QUOTE_EARLIER": "Earlier message",
 			"REACTED_YOU": "you",
-			"REACTION_COUNT": "{reaction}: {count}"
+			"REACTION_COUNT": "{reaction}: {count}",
+			"MENTION_SOMEONE": "Mention someone",
+			"MENTION_MEETING_HINT": "Notify everyone in the meeting",
+			"MENTION_JOINED_AT": "Joined at {time}",
+			"MENTION_LIST_HINT": "↑ ↓ to choose · Enter to insert",
+			"MENTIONED_YOU": "{name} mentioned you",
+			"MENTION_REPLY_PLACEHOLDER": "Reply to {name}",
+			"MENTION_MARK": "You were mentioned",
+			"NEW_MESSAGES_MENTIONED": "You were mentioned · {count} new"
 		},
 		"PARTICIPANTS": {
 			"TITLE": "Participants",

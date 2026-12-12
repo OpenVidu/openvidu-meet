@@ -139,8 +139,12 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	 * @ignore
 	 */
 	readonly room = signal<Room | null>(null);
-	/** The chat messages that arrived live while the chat was closed, deleted ones included. */
+	/** The messages of other participants that arrived live while the chat was closed, deleted ones included. */
 	private readonly arrivedWhileClosed = signal<readonly ChatMessage[]>([]);
+	/**
+	 * @ignore
+	 */
+	readonly hasUnreadMention = this.chatService.hasUnreadMention;
 	/**
 	 * @ignore
 	 */
@@ -353,7 +357,9 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 		this.isFirefoxBrowser.set(this.platformService.isFirefox());
 
 		this.chatService.newMessage$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((message) => {
-			if (!this.isChatOpened()) this.arrivedWhileClosed.update((arrived) => [...arrived, message]);
+			if (!message.isLocal && !this.isChatOpened()) {
+				this.arrivedWhileClosed.update((arrived) => [...arrived, message]);
+			}
 		});
 
 		// F11 is the only key the toolbar reacts to. Bound as a native listener (not a
