@@ -1,6 +1,7 @@
 import type {
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
+	MeetChatMessageReplyTo,
 	MeetParticipantType,
 	MeetReaction
 } from '@openvidu-meet/typings';
@@ -28,6 +29,12 @@ export const MAX_CHAT_EDIT_LENGTH = 4_000;
  * @internal
  */
 export const MAX_CHAT_DELETE_LENGTH = 1_000;
+
+/**
+ * Longest `messageId` or `participantIdentity` of a reply, in characters.
+ * @internal
+ */
+export const MAX_CHAT_REPLY_ID_LENGTH = 256;
 
 /**
  * The text a chat message is typed with: runs of spaces collapse into one.
@@ -60,6 +67,8 @@ export interface ChatMessage {
 	formerMember?: boolean;
 	/** The meeting a loaded message was sent in; absent for the current meeting's messages. */
 	meeting?: ChatMeeting;
+	/** The message this one replies to, as it was sent: the quote is resolved against the messages shown. */
+	replyTo?: MeetChatMessageReplyTo;
 	/** Set on a message the integrator sent through the REST API, which no participant wrote. */
 	system?: true;
 	/** Set on a notice the meeting adds among the messages, which has no sender and no text of its own. */

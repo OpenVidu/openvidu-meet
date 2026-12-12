@@ -451,6 +451,7 @@ export const expectActionsOffered = async (page: Page, text: string, reactions: 
 	await expect(bar).toBeVisible();
 	await expect(bar.locator('.more-button')).toBeVisible();
 	await expect(bar.locator('.react-button')).toHaveCount(reactions ? 1 : 0);
+	await expect(bar.locator('.reply-button')).toHaveCount(reactions ? 1 : 0);
 };
 
 /** Opens the menu of the message from its bar, which is shown while the pointer is over the message. */
@@ -486,6 +487,70 @@ export const expectReactionCount = async (page: Page, text: string, reaction: st
 export const expectNoReactions = async (page: Page, text: string): Promise<void> => {
 	await expect(chatRow(page, text)).toHaveCount(1);
 	await expect(chatRow(page, text).locator('.reaction-chip')).toHaveCount(0);
+};
+
+/**
+ * The row of the message whose own text is exactly this one, which a reply that quotes it is not: a quote is no
+ * part of the text of a message.
+ */
+export const messageRow = (page: Page, text: string) =>
+	page.locator('#chat-container ov-chat-message-actions').filter({
+		has: page.locator('.chat-message p', {
+			hasText: new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`)
+		})
+	});
+
+/** The banner the input shows while it replies to a message. */
+export const replyingBanner = (page: Page) => page.locator('#chat-reply-banner');
+
+/** The quote above the reply with this text. */
+export const replyQuote = (page: Page, replyText: string) => messageRow(page, replyText).locator('.reply-quote');
+
+/** Asserts the reply with this text quotes the original with this sender name and text. */
+export const expectQuoteOf = async (page: Page, replyText: string, name: string, text: string): Promise<void> => {
+	await expect(replyQuote(page, replyText).locator('.reply-quote-name')).toHaveText(name);
+	await expect(replyQuote(page, replyText).locator('.reply-quote-text')).toHaveText(text);
+};
+
+/** Asserts the quote above the reply with this text shows only this note, with no sender name and no text. */
+export const expectQuoteNote = async (page: Page, replyText: string, note: string): Promise<void> => {
+	await expect(replyQuote(page, replyText)).toHaveText(note);
+};
+
+/** Starts replying to the message with this text from its bar, which is shown while the pointer is over it. */
+export const startReplyingFromBar = async (page: Page, text: string): Promise<void> => {
+	await messageRow(page, text).hover();
+	await messageRow(page, text).locator('.actions .reply-button').click();
+	await expect(replyingBanner(page)).toBeVisible();
+};
+
+/** Starts replying to the message with this text from its menu. */
+export const startReplyingFromMenu = async (page: Page, text: string): Promise<void> => {
+	await messageRow(page, text).hover();
+	await messageRow(page, text).locator('.actions .more-button').click();
+	await page.locator('.mat-mdc-menu-panel .reply-action').click();
+	await expect(replyingBanner(page)).toBeVisible();
+};
+
+/** Chooses the action of the menu of the message whose own text is exactly this one. */
+const chooseFromMenuOf = async (page: Page, text: string, action: string): Promise<void> => {
+	await messageRow(page, text).hover();
+	await messageRow(page, text).locator('.actions .more-button').click();
+	await page.locator(`.mat-mdc-menu-panel .${action}`).click();
+};
+
+/** Edits the own message with this text to `newText`, from its menu and the input. */
+export const editMessageTo = async (page: Page, text: string, newText: string): Promise<void> => {
+	await chooseFromMenuOf(page, text, 'edit-action');
+	await chatInput(page).fill(newText);
+	await chatInput(page).press('Enter');
+};
+
+/** Deletes the message with this text from its menu, confirming the dialog. */
+export const deleteMessageWithText = async (page: Page, text: string): Promise<void> => {
+	await chooseFromMenuOf(page, text, 'delete-action');
+	await page.locator('mat-dialog-container .confirm-button').click();
+	await expect(page.locator('mat-dialog-container')).toHaveCount(0);
 };
 
 /** The chat input of the open panel. */

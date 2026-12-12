@@ -53,6 +53,7 @@ import {
 	deletedChatLines,
 	editFromChatPanel,
 	reactFromChatPanel,
+	replyFromChatPanel,
 	sendChatFromPanel,
 	broadcastStopAllCommand,
 	endMeetingCommand,
@@ -620,6 +621,33 @@ for (const integration of INTEGRATIONS) {
 				});
 
 				await observer.context.close();
+			});
+
+			test('should tell the host about a reply in a room that does not save its chat, naming the original', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				const aliceIdentity = await joinedParticipantIdentity(page);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+				await sendFromChatPanel(page, 'shall we meet on Monday?');
+				const questionId = await chatMessageId(page, 'shall we meet on Monday?');
+				await meetLocator(bob.page, 'webcomponent', '#chat-panel-btn').click();
+
+				await replyFromChatPanel(bob.page, 'webcomponent', 'shall we meet on Monday?', 'yes, at ten');
+
+				const received = chatMessageReceivedLocator(page, 'yes, at ten');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').replyTo).toEqual({
+					messageId: questionId,
+					participantIdentity: aliceIdentity
+				});
+
+				await bob.context.close();
 			});
 
 			test('should tell both hosts about a message of an encrypted meeting with its text', async ({

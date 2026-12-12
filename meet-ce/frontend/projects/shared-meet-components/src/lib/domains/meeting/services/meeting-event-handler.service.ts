@@ -740,7 +740,8 @@ export class MeetingEventHandlerService {
 		message,
 		sentAt,
 		identity,
-		system
+		system,
+		replyTo
 	}: ChatMessage): Promise<void> {
 		const room = this.meetingState.lkRoom();
 		const meetingStartDate = this.chatService.meetingStartDate();
@@ -775,7 +776,8 @@ export class MeetingEventHandlerService {
 				sendDate: sentAt,
 				meetingStartDate,
 				text: message,
-				participant
+				participant,
+				...(replyTo && { replyTo })
 			}
 		});
 	}
@@ -813,6 +815,7 @@ export class MeetingEventHandlerService {
 			event: EmbeddedEventName.CHAT_MESSAGE_UPDATED,
 			payload: {
 				...stored,
+				...(message.replyTo && { replyTo: message.replyTo }),
 				editDate: editedAt,
 				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
 			}

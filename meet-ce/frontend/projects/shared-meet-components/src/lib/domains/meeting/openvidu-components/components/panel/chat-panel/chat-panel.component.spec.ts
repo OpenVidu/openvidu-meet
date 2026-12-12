@@ -9,7 +9,7 @@ import { PanelType } from '../../../models/panel.model';
 import { ChatMessage } from '../../../models/chat.model';
 import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { DialogOptions } from '../../../../../../shared/models/notification.model';
-import { ChatService } from '../../../services/chat/chat.service';
+import { ChatService, ReplyQuote } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../services/panel/panel.service';
@@ -49,6 +49,8 @@ describe('ChatPanelComponent', () => {
 	let canDelete: boolean;
 	let deleteMessage: jasmine.Spy;
 	let showDialog: jasmine.Spy<(options: DialogOptions) => void>;
+	let hasEarlier: WritableSignal<boolean>;
+	let sendMessage: jasmine.Spy;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const container = () => element('.messages-container');
@@ -88,6 +90,8 @@ describe('ChatPanelComponent', () => {
 		canDelete = true;
 		deleteMessage = jasmine.createSpy('delete').and.resolveTo();
 		showDialog = jasmine.createSpy('showDialog');
+		hasEarlier = signal(false);
+		sendMessage = jasmine.createSpy('sendMessage').and.resolveTo();
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -137,7 +141,26 @@ describe('ChatPanelComponent', () => {
 						editedAtOf: ({ messageId }: ChatMessage) => edits()[messageId!]?.editedAt,
 						canEdit: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity === 'me' && !deletions()[messageId],
-						edit: editMessage
+						edit: editMessage,
+						sendMessage,
+						hasEarlierMessages: hasEarlier,
+						canReplyTo: ({ messageId, identity }: ChatMessage) =>
+							canWrite() && messageId !== undefined && identity !== undefined && !deletions()[messageId],
+						replyQuoteOf: (reply: ChatMessage): ReplyQuote | undefined => {
+							const { replyTo } = reply;
+
+							if (!replyTo || deletions()[reply.messageId!]) return undefined;
+
+							const original = messages().find(
+								({ messageId, identity }) =>
+									messageId === replyTo.messageId && identity === replyTo.participantIdentity
+							);
+
+							if (original)
+								return { state: deletions()[original.messageId!] ? 'deleted' : 'shown', original };
+
+							return hasEarlier() ? { state: 'earlier', name: 'Alice' } : { state: 'unavailable' };
+						}
 					}
 				},
 				{
@@ -959,7 +982,7 @@ describe('ChatPanelComponent', () => {
 
 				expect(input().value).toBe('one');
 				expect(element('#chat-editing-banner').textContent).toContain('PANEL.CHAT.EDITING');
-				expect(element('.editing-preview').textContent).toBe('one');
+				expect(element('.composer-banner-preview').textContent).toBe('one');
 				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.EDIT_HINT');
 				expect(element('.chat-message.editing')!.textContent!.trim()).toBe('one');
 			});
@@ -1029,7 +1052,7 @@ describe('ChatPanelComponent', () => {
 				await render();
 				await startEditing(messages()[1]);
 
-				element('.editing-close').click();
+				element('.composer-banner-close').click();
 				await render();
 
 				expect(editMessage).not.toHaveBeenCalled();
@@ -1184,6 +1207,383 @@ describe('ChatPanelComponent', () => {
 			});
 		});
 	});
+	describe('replying', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+		const alice = (text: string, messageId: string) => message(text, { messageId, identity: 'alice' });
+		const mine = (text: string, messageId: string, overrides: Partial<ChatMessage> = {}) =>
+			message(text, { isLocal: true, participantName: 'Me', identity: 'me', messageId, ...overrides });
+		const reply = (text: string, messageId: string, original: string, identity = 'alice') =>
+			mine(text, messageId, { replyTo: { messageId: original, participantIdentity: identity } });
+		const actions = (index: number) =>
+			fixture.debugElement.queryAll(By.directive(ChatMessageActionsComponent))[index];
+		const quote = (index = 0) => fixture.nativeElement.querySelectorAll('.reply-quote')[index] as HTMLButtonElement;
+
+		const key = async (type: 'keydown' | 'keypress', name: string) => {
+			const event = new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true });
+
+			input().dispatchEvent(event);
+
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+
+			await render();
+
+			return event;
+		};
+
+		const quoteParts = (index = 0) =>
+			[...quote(index).querySelectorAll('span')].map((span) => span.textContent!.trim());
+
+		const type = async (text: string) => {
+			fixture.componentInstance.message.set(text);
+			await render();
+		};
+
+		const startReplying = async (target: ChatMessage) => {
+			fixture.componentInstance.startReply(target);
+			await render();
+		};
+
+		beforeEach(() => {
+			messages.set([alice('shall we meet on Monday?', 'a1'), mine('one', 'o1')]);
+		});
+
+		describe('the reply bar', () => {
+			it('opens when the bar or the menu asks to reply, with the sender, the start of the text and a close button', async () => {
+				create();
+				await render();
+
+				actions(0).componentInstance.replyRequested.emit();
+				await render();
+
+				expect(element('#chat-reply-banner').textContent).toContain('PANEL.CHAT.REPLYING_TO Alice');
+				expect(element('.composer-banner-preview').textContent).toBe('shall we meet on Monday?');
+				expect(element('.composer-banner-close')).not.toBeNull();
+			});
+
+			it('names the participant when they reply to a message of their own', async () => {
+				create();
+				await render();
+
+				actions(1).componentInstance.replyRequested.emit();
+				await render();
+
+				expect(element('#chat-reply-banner').textContent).toContain('PANEL.CHAT.REPLYING_TO Me');
+				expect(element('.composer-banner-preview').textContent).toBe('one');
+			});
+
+			it('sends the message with the original it replies to, and closes', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+
+				await type('yes, at ten');
+				await key('keypress', 'Enter');
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('yes, at ten', {
+					messageId: 'a1',
+					participantIdentity: 'alice'
+				});
+				expect(element('#chat-reply-banner')).toBeNull();
+				expect(input().value).toBe('');
+			});
+
+			it('sends a message without a reply once cancelled with the close button', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+
+				element('.composer-banner-close').click();
+				await render();
+				await type('hello');
+				await key('keypress', 'Enter');
+
+				expect(element('#chat-reply-banner')).toBeNull();
+				expect(sendMessage).toHaveBeenCalledOnceWith('hello', undefined);
+			});
+
+			it('closes with Esc, keeping what was typed', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+				await type('yes');
+
+				const escape = await key('keydown', 'Escape');
+
+				expect(escape.defaultPrevented).toBeTrue();
+				expect(element('#chat-reply-banner')).toBeNull();
+				expect(input().value).toBe('yes');
+			});
+
+			it('goes to the message chosen last', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+
+				await startReplying(messages()[1]);
+
+				expect(element('.composer-banner-preview').textContent).toBe('one');
+			});
+
+			it('replaces the edit in progress, bringing the draft back', async () => {
+				create();
+				await render();
+				await type('draft');
+				fixture.componentInstance.startEdit(messages()[1]);
+				await render();
+
+				await startReplying(messages()[0]);
+
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(element('#chat-reply-banner')).not.toBeNull();
+				expect(input().value).toBe('draft');
+			});
+
+			it('is replaced by an edit', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+
+				fixture.componentInstance.startEdit(messages()[1]);
+				await render();
+
+				expect(element('#chat-reply-banner')).toBeNull();
+				expect(element('#chat-editing-banner')).not.toBeNull();
+			});
+
+			it('closes when the original is deleted meanwhile, and the input keeps its text', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+				await type('yes');
+
+				deletions.set({ a1: 'author' });
+				await render();
+
+				expect(element('#chat-reply-banner')).toBeNull();
+				expect(input().value).toBe('yes');
+			});
+
+			it('starts for no message that cannot be replied to', async () => {
+				messages.set([
+					message('maintenance', { messageId: 's1', system: true }),
+					alice('gone', 'a2'),
+					...messages()
+				]);
+				deletions.set({ a2: 'author' });
+				create();
+				await render();
+
+				await startReplying(messages()[0]);
+				await startReplying(messages()[1]);
+
+				expect(element('#chat-reply-banner')).toBeNull();
+			});
+
+			it('goes away with the input when the participant cannot write any more', async () => {
+				create();
+				await render();
+				await startReplying(messages()[0]);
+
+				canWrite.set(false);
+				await render();
+				canWrite.set(true);
+				await render();
+
+				expect(element('#chat-reply-banner')).toBeNull();
+			});
+
+			it('does not start from a double click on a message', async () => {
+				create();
+				await render();
+
+				element('.message .chat-message').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+				await render();
+
+				expect(element('#chat-reply-banner')).toBeNull();
+			});
+		});
+
+		describe('the quote above a reply', () => {
+			it('shows the name and the current text of the original, edits included', async () => {
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'a1')]);
+				create();
+				await render();
+
+				expect(quoteParts()).toEqual(['Alice', 'shall we meet on Monday?']);
+
+				edits.set({ a1: { text: 'shall we meet on Tuesday?', editedAt: at(17, 55) } });
+				await render();
+
+				expect(quote().textContent).toContain('shall we meet on Tuesday?');
+				expect(quote().textContent).not.toContain('Monday');
+			});
+
+			it('shows only the first line of an original of several lines', async () => {
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'a1')]);
+				edits.set({ a1: { text: 'shall we meet\non Monday?', editedAt: at(17, 55) } });
+				create();
+				await render();
+
+				expect(quoteParts()).toEqual(['Alice', 'shall we meet']);
+			});
+
+			it('says the original was deleted, showing none of its text', async () => {
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'a1')]);
+				deletions.set({ a1: 'author' });
+				create();
+				await render();
+
+				expect(quote().textContent).toContain('PANEL.CHAT.QUOTE_DELETED');
+				expect(quote().textContent).not.toContain('Monday');
+			});
+
+			it('names the sender and says it is an earlier message while the original is in history not loaded yet', async () => {
+				hasEarlier.set(true);
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'older')]);
+				create();
+				await render();
+
+				expect(quoteParts()).toEqual(['Alice', 'PANEL.CHAT.QUOTE_EARLIER']);
+				expect(quote().disabled).toBeFalse();
+			});
+
+			it('says the original is not available, with a quote that leads nowhere', async () => {
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'older')]);
+				create();
+				await render();
+
+				expect(quote().textContent).toContain('PANEL.CHAT.QUOTE_UNAVAILABLE');
+				expect(quote().disabled).toBeTrue();
+			});
+
+			it('shows no quote above a message that replies to nothing, nor above a deleted reply', async () => {
+				messages.update((shown) => [...shown, reply('yes, at ten', 'o2', 'a1')]);
+				deletions.set({ o2: 'author' });
+				create();
+				await render();
+
+				expect(quote()).toBeUndefined();
+			});
+		});
+
+		describe('going to the original', () => {
+			/** The list is given a height that overflows, as in the scrolling tests. */
+			let listStyle: HTMLStyleElement;
+
+			const page = (from: number, to: number) =>
+				Array.from({ length: to - from + 1 }, (_, i) => alice(`message-${from + i}`, `m${from + i}`));
+			const highlighted = () => fixture.nativeElement.querySelector('.highlighted') as HTMLElement | null;
+
+			const inView = (text: string) => {
+				const bubble = [...fixture.nativeElement.querySelectorAll('.chat-message')].find(
+					(el: HTMLElement) => el.textContent!.trim() === text
+				) as HTMLElement;
+				const { top, bottom } = bubble.getBoundingClientRect();
+				const list = container().getBoundingClientRect();
+
+				return top >= list.top && bottom <= list.bottom;
+			};
+
+			beforeEach(() => {
+				jasmine.clock().install();
+				listStyle = document.createElement('style');
+				listStyle.textContent =
+					'.messages-container { height: 200px !important; flex: none !important; display: block !important; overflow-anchor: none !important; }';
+				document.head.appendChild(listStyle);
+			});
+
+			afterEach(() => listStyle.remove());
+
+			it('scrolls to an original that is shown and highlights it for two seconds', async () => {
+				messages.set([...page(1, 30), reply('yes', 'o2', 'm5')]);
+				create();
+				await render();
+				expect(inView('message-5')).toBeFalse();
+
+				quote().click();
+				await render();
+
+				expect(inView('message-5')).toBeTrue();
+				expect(highlighted()!.textContent).toContain('message-5');
+
+				jasmine.clock().tick(2_000);
+				await render();
+
+				expect(highlighted()).toBeNull();
+			});
+
+			it('loads earlier pages until it shows the original, then scrolls to it and highlights it', async () => {
+				hasEarlier.set(true);
+				messages.set([...page(21, 50), reply('yes', 'o2', 'm2')]);
+				const pages = [page(11, 20), page(1, 10)];
+				loadEarlier.and.callFake(async () => {
+					messages.update((shown) => [...pages.shift()!, ...shown]);
+					hasEarlier.set(pages.length > 0);
+				});
+				create();
+				await render();
+
+				quote().click();
+				await render();
+				await render();
+
+				expect(loadEarlier).toHaveBeenCalledTimes(2);
+				expect(inView('message-2')).toBeTrue();
+				expect(highlighted()!.textContent).toContain('message-2');
+			});
+
+			it('stops when no earlier page is left, and the quote reads that the original is not available', async () => {
+				hasEarlier.set(true);
+				messages.set([...page(21, 50), reply('yes', 'o2', 'never-stored')]);
+				loadEarlier.and.callFake(async () => {
+					messages.update((shown) => [...page(1, 20), ...shown]);
+					hasEarlier.set(false);
+				});
+				create();
+				await render();
+
+				quote().click();
+				await render();
+				await render();
+
+				expect(loadEarlier).toHaveBeenCalledTimes(1);
+				expect(highlighted()).toBeNull();
+				expect(quote().textContent).toContain('PANEL.CHAT.QUOTE_UNAVAILABLE');
+			});
+
+			for (const [how, scroll] of [
+				['the wheel', () => new WheelEvent('wheel', { bubbles: true })],
+				['a drag of the scrollbar', () => new PointerEvent('pointerdown', { bubbles: true })],
+				['the keyboard', () => new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true })]
+			] as const) {
+				it(`stops looking when the participant scrolls meanwhile with ${how}`, async () => {
+					hasEarlier.set(true);
+					messages.set([...page(21, 50), reply('yes', 'o2', 'm2')]);
+
+					let arrive = () => {};
+
+					loadEarlier.and.callFake(async () => {
+						arrive = () => {
+							messages.update((shown) => [...page(1, 20), ...shown]);
+							hasEarlier.set(false);
+						};
+					});
+					create();
+					await render();
+					quote().click();
+					await render();
+
+					container().dispatchEvent(scroll());
+					arrive();
+					await render();
+					await render();
+
+					expect(highlighted()).toBeNull();
+				});
+			}
+		});
+	});
+
 	describe('deleting', () => {
 		const mine = (text: string, messageId: string) =>
 			message(text, { isLocal: true, participantName: 'Me', identity: 'me', messageId });

@@ -264,6 +264,23 @@ describe('ChatSaveRealtimeHandler', () => {
 			expect(livekitService.findRoom).toHaveBeenCalledTimes(1);
 		});
 
+		it('hands the reply of a message to the store as the client sent it', async () => {
+			const { connection } = await connectionOf();
+			const replyTo = { messageId: 'original-1', participantIdentity: 'bob' };
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, {
+				messageId: MESSAGE_ID,
+				text: 'yes',
+				replyTo
+			});
+
+			expect(chatMessageStore.store).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+				messageId: MESSAGE_ID,
+				text: 'yes',
+				replyTo
+			});
+		});
+
 		it('confirms nothing the store step leaves unconfirmed', async () => {
 			chatMessageStore.store.mockResolvedValue(false);
 			const { connection, sent } = await connectionOf();

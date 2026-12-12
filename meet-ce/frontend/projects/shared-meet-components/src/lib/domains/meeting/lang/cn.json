@@ -122,6 +122,13 @@
 			"DELETE_CANCEL": "取消",
 			"DELETED": "此消息已被删除",
 			"DELETED_BY_MODERATOR": "主持人已删除此消息",
+			"REPLY": "回复",
+			"REPLYING_TO": "回复 {name}",
+			"CANCEL_REPLY": "取消回复",
+			"GO_TO_ORIGINAL": "转到原消息",
+			"QUOTE_DELETED": "已删除的消息",
+			"QUOTE_UNAVAILABLE": "消息不可用",
+			"QUOTE_EARLIER": "较早的消息",
 			"REACTED_YOU": "你",
 			"REACTION_COUNT": "{reaction}：{count}"
 		},

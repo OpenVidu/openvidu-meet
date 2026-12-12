@@ -44,7 +44,15 @@
 	}
 
 	<div class="messages-area">
-		<div class="messages-container" #chatScroll (scroll)="onScroll()">
+		<div
+			class="messages-container"
+			#chatScroll
+			(scroll)="onScroll()"
+			(wheel)="stopSeeking()"
+			(touchmove)="stopSeeking()"
+			(pointerdown)="stopSeeking()"
+			(keydown)="stopSeeking()"
+		>
 			@if (loadingEarlier()) {
 				<p class="loading-earlier" role="status">
 					<mat-spinner [diameter]="16" />
@@ -90,7 +98,9 @@
 					<ov-chat-message-actions
 						[message]="data"
 						[tabStop]="data === tabStop()"
+						[class.highlighted]="data === highlighted()"
 						(focused)="focusedMessage.set(data)"
+						(replyRequested)="startReply(data)"
 						(editRequested)="startEdit(data)"
 						(deleteRequested)="confirmDelete(data)"
 					>
@@ -139,6 +149,45 @@
 										<span>{{ deletedTextKey | translate }}</span>
 									</div>
 								} @else {
+									@if (quoteOf(data); as quote) {
+										<button
+											type="button"
+											class="reply-quote"
+											[disabled]="quote.state === 'unavailable'"
+											[attr.tabindex]="data === tabStop() ? null : -1"
+											[attr.aria-label]="'PANEL.CHAT.GO_TO_ORIGINAL' | translate"
+											(click)="goToOriginal(data)"
+										>
+											@switch (quote.state) {
+												@case ('shown') {
+													<span class="reply-quote-name">{{
+														quote.original.participantName
+													}}</span>
+													<span class="reply-quote-text">{{
+														firstLineOf(quote.original)
+													}}</span>
+												}
+												@case ('earlier') {
+													@if (quote.name) {
+														<span class="reply-quote-name">{{ quote.name }}</span>
+													}
+													<span class="reply-quote-note">{{
+														'PANEL.CHAT.QUOTE_EARLIER' | translate
+													}}</span>
+												}
+												@case ('deleted') {
+													<span class="reply-quote-note">{{
+														'PANEL.CHAT.QUOTE_DELETED' | translate
+													}}</span>
+												}
+												@default {
+													<span class="reply-quote-note">{{
+														'PANEL.CHAT.QUOTE_UNAVAILABLE' | translate
+													}}</span>
+												}
+											}
+										</button>
+									}
 									<div class="chat-message" [class.editing]="data === editing()">
 										<p [innerHTML]="textOf(data) | linkify"></p>
 									</div>
@@ -183,25 +232,33 @@
 
 	@if (canWrite()) {
 		<div class="composer">
-			@if (editing(); as target) {
-				<div class="editing-banner" id="chat-editing-banner">
-					<mat-icon class="material-symbols-outlined">edit</mat-icon>
-					<div class="editing-text">
-						<span class="editing-title">{{ 'PANEL.CHAT.EDITING' | translate }}</span>
-						<span class="editing-preview">{{ textOf(target) }}</span>
+			@let target = editing() ?? replyingTo();
+			@if (target) {
+				<div class="composer-banner" [attr.id]="editing() ? 'chat-editing-banner' : 'chat-reply-banner'">
+					<mat-icon class="material-symbols-outlined">{{ editing() ? 'edit' : 'reply' }}</mat-icon>
+					<div class="composer-banner-text">
+						<span class="composer-banner-title">{{
+							(editing() ? 'PANEL.CHAT.EDITING' : 'PANEL.CHAT.REPLYING_TO')
+								| translate: { name: target.participantName }
+						}}</span>
+						<span class="composer-banner-preview">{{ textOf(target) }}</span>
 					</div>
 					<button
 						mat-icon-button
-						class="editing-close"
-						(click)="endEdit()"
-						matTooltip="{{ 'PANEL.CHAT.CANCEL_EDIT' | translate }}"
-						[attr.aria-label]="'PANEL.CHAT.CANCEL_EDIT' | translate"
+						class="composer-banner-close"
+						(click)="editing() ? endEdit() : cancelReply()"
+						matTooltip="{{
+							(editing() ? 'PANEL.CHAT.CANCEL_EDIT' : 'PANEL.CHAT.CANCEL_REPLY') | translate
+						}}"
+						[attr.aria-label]="
+							(editing() ? 'PANEL.CHAT.CANCEL_EDIT' : 'PANEL.CHAT.CANCEL_REPLY') | translate
+						"
 					>
 						<mat-icon>close</mat-icon>
 					</button>
 				</div>
 			}
-			<div class="input-container" [class.editing]="editing()">
+			<div class="input-container" [class.has-banner]="target">
 				<textarea
 					#chatInput
 					[attr.maxlength]="maxMessageLength"

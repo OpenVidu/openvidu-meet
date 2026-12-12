@@ -122,6 +122,13 @@
 			"DELETE_CANCEL": "キャンセル",
 			"DELETED": "このメッセージは削除されました",
 			"DELETED_BY_MODERATOR": "モデレーターがこのメッセージを削除しました",
+			"REPLY": "返信",
+			"REPLYING_TO": "{name}に返信中",
+			"CANCEL_REPLY": "返信をキャンセル",
+			"GO_TO_ORIGINAL": "元のメッセージへ移動",
+			"QUOTE_DELETED": "削除されたメッセージ",
+			"QUOTE_UNAVAILABLE": "メッセージを表示できません",
+			"QUOTE_EARLIER": "以前のメッセージ",
 			"REACTED_YOU": "あなた",
 			"REACTION_COUNT": "{reaction}：{count}"
 		},

@@ -136,9 +136,10 @@ export enum EmbeddedCommandName {
 	 */
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
-	 * Sends a chat message to the whole meeting as the local participant. Rejected when the text is
-	 * blank or longer than 500 characters, when the room's chat is disabled, or when the participant
-	 * does not also hold `chatRead`.
+	 * Sends a chat message to the whole meeting as the local participant, as a reply to the message
+	 * `replyTo` names when it is given. Rejected when the text is blank or longer than 500 characters,
+	 * when the room's chat is disabled, when the participant does not also hold `chatRead`, or when
+	 * `replyTo` names no message the chat shows, one two shown messages share, a system or a deleted one.
 	 * @permission chatWrite
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
@@ -315,10 +316,11 @@ export interface EmbeddedCommandPayloads {
 	[EmbeddedCommandName.BROADCAST_STOP_ALL]: void;
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
-	 * `text` is trimmed and holds 1 to 500 characters.
+	 * `text` is trimmed and holds 1 to 500 characters, and, to send it as a reply, `replyTo` with the
+	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it).
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
-		message: { text: string };
+		message: { text: string; replyTo?: { messageId: string } };
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the

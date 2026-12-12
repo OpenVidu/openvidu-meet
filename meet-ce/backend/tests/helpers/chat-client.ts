@@ -110,7 +110,7 @@ export class SavingConnection {
 interface SendOptions {
 	messageId?: string;
 	/** Extra fields of the copy sent on the saving connection. */
-	attributes?: Record<string, string>;
+	attributes?: Record<string, unknown>;
 }
 
 interface EditOptions {

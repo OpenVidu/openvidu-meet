@@ -38,6 +38,15 @@ import {
 	deleteDialog,
 	deleteFromMenu,
 	deleteMessage,
+	deleteMessageWithText,
+	editMessageTo,
+	expectQuoteNote,
+	expectQuoteOf,
+	messageRow,
+	replyQuote,
+	replyingBanner,
+	startReplyingFromBar,
+	startReplyingFromMenu,
 	deletedRows,
 	expectDeletedLines,
 	expectActionsOffered,
@@ -1588,7 +1597,7 @@ test.describe('Chat E2E Tests', () => {
 		};
 
 		test.describe('Actions on a message', () => {
-			test('should show the bar of another participant message under the pointer, with the reactions and a menu that offers Copy', async ({
+			test('should show the bar of another participant message under the pointer, with Reply, the reactions and a menu that offers Reply and Copy', async ({
 				browser
 			}) => {
 				const speakers = await createSpeakerRoom();
@@ -1600,8 +1609,7 @@ test.describe('Chat E2E Tests', () => {
 				await expectActionsOffered(bob.page, 'ready?', true);
 
 				await chatActionBar(bob.page, 'ready?').locator('.more-button').click();
-				await expect(chatMenuItems(bob.page)).toHaveCount(1);
-				await expect(chatMenuItems(bob.page).first()).toContainText('Copy');
+				await expect(chatMenuItems(bob.page)).toHaveText([/Reply/, /Copy/]);
 			});
 
 			test('should copy the text of a message to the clipboard from its menu', async ({ browser }) => {
@@ -1612,7 +1620,7 @@ test.describe('Chat E2E Tests', () => {
 				await expectChatMessageTexts(alice.page, ['see you at 5']);
 
 				await openMessageMenu(alice.page, 'see you at 5');
-				await chatMenuItems(alice.page).first().click();
+				await chatMenuItems(alice.page).filter({ hasText: 'Copy' }).click();
 
 				await expect.poll(() => readClipboard(alice.page)).toBe('see you at 5');
 			});
@@ -1721,6 +1729,8 @@ test.describe('Chat E2E Tests', () => {
 				await expect(chatRow(alice.page, 'second')).toHaveAttribute('tabindex', '-1');
 
 				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'first').locator('.reply-button')).toBeFocused();
+				await alice.page.keyboard.press('Tab');
 				await expect(chatActionBar(alice.page, 'first').locator('.react-button')).toBeFocused();
 				await alice.page.keyboard.press('Tab');
 				await expect(chatActionBar(alice.page, 'first').locator('.more-button')).toBeFocused();
@@ -1746,11 +1756,15 @@ test.describe('Chat E2E Tests', () => {
 				await expect(chatActionBar(alice.page, 'see you at 5')).toBeVisible();
 
 				await alice.page.keyboard.press('Tab');
+				await expect(chatActionBar(alice.page, 'see you at 5').locator('.reply-button')).toBeFocused();
+				await alice.page.keyboard.press('Tab');
 				await expect(chatActionBar(alice.page, 'see you at 5').locator('.react-button')).toBeFocused();
 				await alice.page.keyboard.press('Tab');
 				await expect(chatActionBar(alice.page, 'see you at 5').locator('.more-button')).toBeFocused();
 				await alice.page.keyboard.press('Enter');
 				await expect(chatMenuItems(alice.page).first()).toBeFocused();
+				await alice.page.keyboard.press('ArrowDown');
+				await expect(chatMenuItems(alice.page).filter({ hasText: 'Copy' })).toBeFocused();
 				await alice.page.keyboard.press('Enter');
 
 				await expect.poll(() => readClipboard(alice.page)).toBe('see you at 5');
@@ -1992,7 +2006,7 @@ test.describe('Chat E2E Tests', () => {
 				const { alice } = await joinPairWithMessage(browser);
 
 				await startEditingFromMenu(alice.page, 'ready?');
-				await editingBanner(alice.page).locator('.editing-close').click();
+				await editingBanner(alice.page).locator('.composer-banner-close').click();
 
 				await expect(editingBanner(alice.page)).toHaveCount(0);
 				await expect(chatInput(alice.page)).toHaveValue('');
@@ -2039,17 +2053,17 @@ test.describe('Chat E2E Tests', () => {
 				await expectNotEdited(bob.page, 'ready?');
 			});
 
-			test('should offer Edit, Copy and Delete on a message of the participant, and no Edit on the one of another', async ({
+			test('should offer Reply, Edit, Copy and Delete on a message of the participant, and no Edit on the one of another', async ({
 				browser
 			}) => {
 				const { alice, bob } = await joinPairWithMessage(browser);
 
 				await openMessageMenu(alice.page, 'ready?');
-				await expect(chatMenuItems(alice.page)).toHaveText([/Edit/, /Copy/, /Delete/]);
+				await expect(chatMenuItems(alice.page)).toHaveText([/Reply/, /Edit/, /Copy/, /Delete/]);
 				await alice.page.keyboard.press('Escape');
 
 				await openMessageMenu(bob.page, 'ready?');
-				await expect(chatMenuItems(bob.page)).toHaveText([/Copy/, /Delete/]);
+				await expect(chatMenuItems(bob.page)).toHaveText([/Reply/, /Copy/, /Delete/]);
 			});
 
 			test('should keep the reactions of a message when it is edited', async ({ browser }) => {
@@ -2225,8 +2239,7 @@ test.describe('Chat E2E Tests', () => {
 				await expectChatMessageTexts(again.page, ['hello']);
 				await openMessageMenu(again.page, 'hello');
 
-				await expect(chatMenuItems(again.page)).toHaveCount(1);
-				await expect(chatMenuItems(again.page).first()).toContainText('Copy');
+				await expect(chatMenuItems(again.page)).toHaveText([/Reply/, /Copy/]);
 				await again.page.keyboard.press('Escape');
 				await chatInput(again.page).focus();
 				await chatInput(again.page).press('ArrowUp');
@@ -2248,8 +2261,7 @@ test.describe('Chat E2E Tests', () => {
 				await expectOwnChatMessageAt(alice.page, 0);
 
 				await openMessageMenu(alice.page, 'ready?');
-				await expect(chatMenuItems(alice.page)).toHaveCount(1);
-				await expect(chatMenuItems(alice.page).first()).toContainText('Copy');
+				await expect(chatMenuItems(alice.page)).toHaveText([/Reply/, /Copy/]);
 				await alice.page.keyboard.press('Escape');
 				await chatInput(alice.page).focus();
 				await chatInput(alice.page).press('ArrowUp');
@@ -2592,11 +2604,11 @@ test.describe('Chat E2E Tests', () => {
 				const { alice, bob } = await joinPairWithMessage(browser, speakers.accessUrl);
 
 				await openMessageMenu(bob.page, 'ready?');
-				await expect(chatMenuItems(bob.page)).toHaveText([/Copy/]);
+				await expect(chatMenuItems(bob.page)).toHaveText([/Reply/, /Copy/]);
 				await bob.page.keyboard.press('Escape');
 
 				await openMessageMenu(alice.page, 'ready?');
-				await expect(chatMenuItems(alice.page)).toHaveText([/Edit/, /Copy/, /Delete/]);
+				await expect(chatMenuItems(alice.page)).toHaveText([/Reply/, /Edit/, /Copy/, /Delete/]);
 			});
 
 			test('should offer only Copy to a participant with chatAdmin and chatWrite off', async ({ browser }) => {
@@ -2754,7 +2766,7 @@ test.describe('Chat E2E Tests', () => {
 				await sendChatMessage(alice.page, 'ready?');
 				await expectChatMessageTexts(sam.page, ['ready?']);
 				await openMessageMenu(sam.page, 'ready?');
-				await expect(chatMenuItems(sam.page)).toHaveText([/Copy/]);
+				await expect(chatMenuItems(sam.page)).toHaveText([/Reply/, /Copy/]);
 				await sam.page.keyboard.press('Escape');
 
 				await updateRoomMemberPermissions(roomId, member.memberId, { customPermissions: { chatAdmin: true } });
@@ -2763,7 +2775,9 @@ test.describe('Chat E2E Tests', () => {
 					await openMessageMenu(sam.page, 'ready?');
 
 					try {
-						await expect(chatMenuItems(sam.page)).toHaveText([/Copy/, /Delete/], { timeout: 1_000 });
+						await expect(chatMenuItems(sam.page)).toHaveText([/Reply/, /Copy/, /Delete/], {
+							timeout: 1_000
+						});
 					} catch (error) {
 						await sam.page.keyboard.press('Escape');
 						await expect(chatMenuItems(sam.page)).toHaveCount(0);
@@ -2988,6 +3002,274 @@ test.describe('Chat E2E Tests', () => {
 
 				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
 				expect(await chatAlerts(carol.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
+		});
+
+		test.describe('Replying to a message', () => {
+			const QUESTION = 'shall we meet on Monday?';
+
+			/** Alice and Bob in the meeting, Alice having sent the question, which both show. */
+			const joinPairAsking = async (browser: Browser, url = accessUrl) => {
+				const alice = await join(browser, url, 'alice');
+				const bob = await join(browser, url, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, QUESTION);
+				await expectChatMessageTexts(bob.page, [QUESTION]);
+
+				return { alice, bob };
+			};
+
+			const replyFromBar = async (page: Page, original: string, text: string) => {
+				await startReplyingFromBar(page, original);
+				await submitInputWithEnter(page, text);
+			};
+
+			/** Sends `texts` one by one from `participant` and waits until the server holds all of `stored`. */
+			const sendAndWaitStored = async (participant: Joined, texts: string[], stored: string[]) => {
+				for (const text of texts) await sendChatMessage(participant.page, text);
+
+				await waitForChatStored(roomId, participant.roomMemberToken, stored);
+			};
+
+			test('should show every participant the reply with a quote of the message it answers, and close "Replying to" once sent', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+
+				await startReplyingFromBar(bob.page, QUESTION);
+				await expect(replyingBanner(bob.page)).toContainText('Replying to alice');
+				await expect(replyingBanner(bob.page)).toContainText(QUESTION);
+				await submitInputWithEnter(bob.page, 'yes, at ten');
+
+				for (const { page } of [alice, bob]) {
+					await expectChatMessageTexts(page, [QUESTION, 'yes, at ten']);
+					await expectQuoteOf(page, 'yes, at ten', 'alice', QUESTION);
+				}
+
+				await expect(replyingBanner(bob.page)).toHaveCount(0);
+				await expect(chatInput(bob.page)).toHaveValue('');
+			});
+
+			test('should reply to a message of the participant from its menu', async ({ browser }) => {
+				const { bob } = await joinPairAsking(browser);
+				await sendChatMessage(bob.page, 'my note');
+				await expectChatMessageTexts(bob.page, [QUESTION, 'my note']);
+
+				await startReplyingFromMenu(bob.page, 'my note');
+
+				await expect(replyingBanner(bob.page)).toContainText('Replying to bob');
+				await expect(replyingBanner(bob.page)).toContainText('my note');
+			});
+
+			test('should send a message with no quote once the reply is cancelled with its close button or Escape', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+
+				await startReplyingFromBar(bob.page, QUESTION);
+				await replyingBanner(bob.page).locator('.composer-banner-close').click();
+				await expect(replyingBanner(bob.page)).toHaveCount(0);
+
+				await startReplyingFromBar(bob.page, QUESTION);
+				await chatInput(bob.page).press('Escape');
+				await expect(replyingBanner(bob.page)).toHaveCount(0);
+
+				await submitInputWithEnter(bob.page, 'hello');
+
+				for (const { page } of [alice, bob]) {
+					await expectChatMessageTexts(page, [QUESTION, 'hello']);
+					await expect(page.locator('#chat-container .reply-quote')).toHaveCount(0);
+				}
+			});
+
+			test('should select a word on a double click and start no reply', async ({ browser }) => {
+				const { bob } = await joinPairAsking(browser);
+
+				await messageRow(bob.page, QUESTION)
+					.locator('.chat-message p')
+					.dblclick({ position: { x: 8, y: 8 } });
+
+				expect(await bob.page.evaluate(() => getSelection()?.toString().trim())).toBe('shall');
+				await expect(replyingBanner(bob.page)).toHaveCount(0);
+			});
+
+			test('should raise for the sender of the original only the notice of the new message, as for any message', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice', { alerts: true });
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, QUESTION);
+				await expectChatMessageTexts(bob.page, [QUESTION]);
+				await toggleChatPanel(alice.page, 'close');
+				const before = await chatAlerts(alice.page);
+				const expected = { notices: before.notices + 1, sounds: before.sounds + 1 };
+
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+
+				await expectChatMessageNotification(alice.page);
+				await expect.poll(() => chatAlerts(alice.page)).toMatchObject(expected);
+				await alice.page.waitForTimeout(1_000);
+				expect(await chatAlerts(alice.page)).toMatchObject(expected);
+			});
+
+			test('should show the reply with its quote in a room that does not save its chat', async ({ browser }) => {
+				const unsaved = await createUnsavedRoom();
+				const { alice, bob } = await joinPairAsking(browser, unsaved.accessUrl);
+
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+
+				for (const { page } of [alice, bob]) await expectQuoteOf(page, 'yes, at ten', 'alice', QUESTION);
+			});
+
+			test('should close "Replying to" and keep the text of the input when the original is deleted meanwhile', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+
+				await startReplyingFromBar(bob.page, QUESTION);
+				await chatInput(bob.page).fill('yes');
+				await deleteMessageWithText(alice.page, QUESTION);
+
+				await expect(replyingBanner(bob.page)).toHaveCount(0);
+				await expect(chatInput(bob.page)).toHaveValue('yes');
+			});
+
+			test('should show the current text of the original in the quote when its sender edits it', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+				await sendChatMessage(alice.page, 'see you at 5');
+				await expectChatMessageTexts(bob.page, [QUESTION, 'see you at 5']);
+				await replyFromBar(bob.page, 'see you at 5', 'ok');
+				await expectQuoteOf(bob.page, 'ok', 'alice', 'see you at 5');
+
+				await editMessageTo(alice.page, 'see you at 5', 'see you at 6');
+
+				await expectQuoteOf(bob.page, 'ok', 'alice', 'see you at 6');
+				await expectQuoteOf(alice.page, 'ok', 'alice', 'see you at 6');
+			});
+
+			test('should read "Deleted message" in the quote, with no text of the original, once it is deleted', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+				await expectQuoteOf(alice.page, 'yes, at ten', 'alice', QUESTION);
+
+				await deleteMessageWithText(alice.page, QUESTION);
+
+				for (const { page } of [alice, bob]) await expectQuoteNote(page, 'yes, at ten', 'Deleted message');
+			});
+
+			test('should read "Message not available" in the quote of a reply whose original was sent before the participant joined a room that does not save its chat', async ({
+				browser
+			}) => {
+				const unsaved = await createUnsavedRoom();
+				const { bob } = await joinPairAsking(browser, unsaved.accessUrl);
+				const carol = await join(browser, unsaved.accessUrl, 'carol');
+				await waitForRemoteStream(carol.page, 2);
+
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+
+				await expectChatMessageTexts(carol.page, ['yes, at ten']);
+				await expectQuoteNote(carol.page, 'yes, at ten', 'Message not available');
+				await expect(replyQuote(carol.page, 'yes, at ten')).toBeDisabled();
+			});
+
+			test('should show the sender and "Earlier message" in the quote of a reply whose original is in history not loaded yet', async ({
+				browser
+			}) => {
+				test.setTimeout(180_000);
+				const texts = Array.from({ length: 30 }, (_, i) => `message-${i + 1}`);
+				const alice = await join(browser, accessUrl, 'alice');
+				const dave = await join(browser, accessUrl, 'dave');
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 2), waitForRemoteStream(bob.page, 2)]);
+				await sendAndWaitStored(alice, texts.slice(0, 15), texts.slice(0, 15));
+				await sendAndWaitStored(dave, texts.slice(15), texts);
+				await replyFromBar(bob.page, 'message-2', 'answer');
+				await waitForChatStored(roomId, bob.roomMemberToken, [...texts, 'answer']);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectChatMessageTexts(carol.page, [...texts.slice(11), 'answer']);
+				await expect(replyQuote(carol.page, 'answer').locator('.reply-quote-name')).toHaveText('alice');
+				await expect(replyQuote(carol.page, 'answer').locator('.reply-quote-note')).toHaveText(
+					'Earlier message'
+				);
+			});
+
+			test('should scroll to the original and highlight it for a moment when the quote is used', async ({
+				browser
+			}) => {
+				const { bob } = await joinPairAsking(browser);
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+
+				for (let i = 0; i < 25; i++) await sendChatSystemMessage(roomId, `filler-${i}`);
+
+				await expect(bob.page.locator('.system-message')).toHaveCount(25);
+				await expect(messageRow(bob.page, QUESTION)).not.toBeInViewport();
+
+				await replyQuote(bob.page, 'yes, at ten').click();
+
+				await expect(messageRow(bob.page, QUESTION)).toBeInViewport();
+				await expect(messageRow(bob.page, QUESTION)).toHaveClass(/highlighted/);
+				await expect(messageRow(bob.page, QUESTION)).not.toHaveClass(/highlighted/);
+			});
+
+			test('should load earlier messages until the original of a reply is shown, scroll to it and highlight it', async ({
+				browser
+			}) => {
+				test.setTimeout(300_000);
+				const texts = Array.from({ length: 50 }, (_, i) => `message-${i + 1}`);
+				const alice = await join(browser, accessUrl, 'alice');
+				const dave = await join(browser, accessUrl, 'dave');
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 2), waitForRemoteStream(bob.page, 2)]);
+				await sendAndWaitStored(alice, texts.slice(0, 17), texts.slice(0, 17));
+				await sendAndWaitStored(dave, texts.slice(17, 34), texts.slice(0, 34));
+				await sendAndWaitStored(bob, texts.slice(34), texts);
+				await replyFromBar(bob.page, 'message-2', 'answer');
+				await waitForChatStored(roomId, bob.roomMemberToken, [...texts, 'answer']);
+
+				const carol = await join(browser, accessUrl, 'carol');
+				await expectChatMessageTexts(carol.page, [...texts.slice(31), 'answer']);
+				await expect(messageRow(carol.page, 'message-2')).toHaveCount(0);
+
+				await replyQuote(carol.page, 'answer').click();
+
+				await expect(messageRow(carol.page, 'message-2')).toBeInViewport();
+				await expect(messageRow(carol.page, 'message-2')).toHaveClass(/highlighted/);
+			});
+
+			test('should show a participant who joins after a reply the reply with its quote', async ({ browser }) => {
+				const { alice, bob } = await joinPairAsking(browser);
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+				await waitForChatStored(roomId, alice.roomMemberToken, [QUESTION, 'yes, at ten']);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectChatMessageTexts(carol.page, [QUESTION, 'yes, at ten']);
+				await expectQuoteOf(carol.page, 'yes, at ten', 'alice', QUESTION);
+			});
+
+			test('should show a deleted reply, to those who were there and to those who join, as the deleted line with no quote', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairAsking(browser);
+				await replyFromBar(bob.page, QUESTION, 'yes, at ten');
+				await waitForChatStored(roomId, alice.roomMemberToken, [QUESTION, 'yes, at ten']);
+
+				await deleteMessageWithText(bob.page, 'yes, at ten');
+
+				await expectDeletedLines(alice.page, [DELETED_BY_AUTHOR]);
+				await expect(alice.page.locator('#chat-container .reply-quote')).toHaveCount(0);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
+				await expect(carol.page.locator('#chat-container .reply-quote')).toHaveCount(0);
 			});
 		});
 	});

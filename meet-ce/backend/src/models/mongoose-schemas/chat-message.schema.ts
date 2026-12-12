@@ -111,6 +111,16 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 				required: false
 			}
 		},
+		replyTo: {
+			messageId: {
+				type: String,
+				required: false
+			},
+			participantIdentity: {
+				type: String,
+				required: false
+			}
+		},
 		meetingStartDate: {
 			type: Number,
 			required: true

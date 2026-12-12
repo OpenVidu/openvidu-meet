@@ -296,8 +296,56 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	cursor: default;
 }
 
-.chat-message.editing {
+.chat-message.editing,
+.highlighted .chat-message,
+.highlighted .deleted-message {
 	box-shadow: 0 0 0 2px var(--ov-accent-action-color);
+}
+
+.reply-quote {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1px;
+	box-sizing: border-box;
+	max-width: 100%;
+	padding: 6px 10px;
+	border: 0;
+	border-radius: var(--ov-surface-radius);
+	background-color: $subtle-surface;
+	box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ov-text-surface-color) 40%, var(--ov-surface-color));
+	color: var(--ov-text-secondary-color);
+	font-family: inherit;
+	font-size: 13px;
+	line-height: 18px;
+	text-align: left;
+	cursor: pointer;
+
+	&:disabled {
+		cursor: default;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+}
+
+.reply-quote-name {
+	color: $accent-text;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.reply-quote-text,
+.reply-quote-note {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.reply-quote-note {
+	font-style: italic;
 }
 
 .reactions {
@@ -377,7 +425,7 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	color: var(--ov-text-surface-color);
 }
 
-.editing-banner {
+.composer-banner {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -397,31 +445,31 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	}
 }
 
-.editing-text {
+.composer-banner-text {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
 	min-width: 0;
 }
 
-.editing-title {
+.composer-banner-title {
 	color: $accent-text;
 	font-weight: 500;
 }
 
-.editing-preview {
+.composer-banner-preview {
 	overflow: hidden;
 	color: var(--ov-text-secondary-color);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.editing-close {
+.composer-banner-close {
 	--mat-icon-button-state-layer-size: 36px;
 	flex-shrink: 0;
 }
 
-.input-container.editing textarea {
+.input-container.has-banner textarea {
 	box-shadow: inset 0 0 0 1.5px var(--ov-accent-action-color);
 }
 
