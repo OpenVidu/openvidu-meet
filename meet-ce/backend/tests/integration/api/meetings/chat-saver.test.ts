@@ -979,6 +979,115 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
+		describe('replies', () => {
+			const webhookOfMessage = async (roomId: string, messageId: string, event: MeetWebhookEventType) => {
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) =>
+						body.event === event &&
+						(body.data as MeetChatMessage).roomId === roomId &&
+						(body.data as MeetChatMessage).messageId === messageId,
+					1
+				);
+				return webhooksOf(roomId, event).find(
+					({ body }) => (body.data as MeetChatMessage).messageId === messageId
+				)!.body.data as MeetChatMessage;
+			};
+
+			it('sends one chatMessageReceived webhook whose replyTo names the original, and holds no copy of its text', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const replyTo = { messageId, participantIdentity: alice.client.identity };
+
+				const replyId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
+
+				const data = await webhookOfMessage(roomId, replyId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
+				expect(data).toEqual({
+					roomId,
+					meetingId: (await livekitService.getRoom(roomId)).sid,
+					meetingStartDate: expect.any(Number),
+					messageId: replyId,
+					channel: 'all',
+					sendDate: expect.any(Number),
+					text: 'yes, at ten',
+					participant: {
+						participantIdentity: bob.client.identity,
+						participantName: 'Bob',
+						type: MeetParticipantType.ANONYMOUS
+					},
+					replyTo
+				});
+				expect(JSON.stringify(data)).not.toContain('ready?');
+				expect(
+					chatWebhooksOf(roomId).filter(({ body }) => (body.data as MeetChatMessage).messageId === replyId)
+				).toHaveLength(1);
+			});
+
+			it('serves the reply with its replyTo, next to its original, to whoever joins later', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+				const replyTo = { messageId, participantIdentity: alice.client.identity };
+				const replyId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
+
+				const carol = await joinMeeting(room, 'Carol');
+
+				const history = await historyOf(roomId, carol.token);
+				expect(history.find((message) => message.messageId === replyId)).toMatchObject({
+					text: 'yes, at ten',
+					replyTo
+				});
+				expect(history.find((message) => message.messageId === messageId)).not.toHaveProperty('replyTo');
+			});
+
+			it('stores the reply of a message that was never stored, and serves it for the quote to read it as not available', async () => {
+				const { room, roomId, bob } = await startConversation();
+				const replyTo = { messageId: randomUUID(), participantIdentity: 'alice-left' };
+				const replyId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
+
+				const carol = await joinMeeting(room, 'Carol');
+
+				const history = await historyOf(roomId, carol.token);
+				expect(history.map(({ messageId }) => messageId)).not.toContain(replyTo.messageId);
+				expect(history.find((message) => message.messageId === replyId)).toMatchObject({ replyTo });
+			});
+
+			it.each([
+				['an id of 257 characters', { messageId: 'm'.repeat(257), participantIdentity: 'alice' }],
+				['no identity', { messageId: 'original-1' }],
+				['a reply that is not an object', 'original-1']
+			])(
+				'stores a message whose replyTo holds %s without it, and sends its webhook without it',
+				async (_, replyTo) => {
+					const { roomId, bob } = await startConversation();
+
+					const messageId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
+
+					const data = await webhookOfMessage(roomId, messageId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
+					expect(data).toMatchObject({ text: 'yes, at ten' });
+					expect(data).not.toHaveProperty('replyTo');
+					const document = (await stored(roomId)).find((message) => message.messageId === messageId);
+					expect(document).not.toHaveProperty('replyTo');
+				}
+			);
+
+			it('drops the replyTo of a reply that is deleted, from the webhook, the history and the stored message', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+				const replyTo = { messageId, participantIdentity: alice.client.identity };
+				const replyId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
+				await webhookOfMessage(roomId, replyId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED);
+
+				await bob.client.deleteUntilConfirmed(bob.client.identity, replyId);
+
+				const data = await webhookOfMessage(roomId, replyId, MeetWebhookEventType.CHAT_MESSAGE_DELETED);
+				expect(data).toMatchObject({ messageId: replyId, text: '' });
+				expect(data).not.toHaveProperty('replyTo');
+				const document = (await stored(roomId)).find((message) => message.messageId === replyId);
+				expect(document).not.toHaveProperty('replyTo');
+				const carol = await joinMeeting(room, 'Carol');
+				const line = (await historyOf(roomId, carol.token)).find((message) => message.messageId === replyId);
+				expect(line).toMatchObject({ text: '', deletedBy: { participantIdentity: bob.client.identity } });
+				expect(line).not.toHaveProperty('replyTo');
+			});
+		});
+
 		const addGuest = async (roomId: string, customPermissions = {}) => {
 			const response = await createRoomMember(roomId, {
 				name: 'Guest',

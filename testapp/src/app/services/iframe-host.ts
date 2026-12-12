@@ -143,7 +143,7 @@ export class IframeHostService {
 		this.post({ command: EmbeddedCommandName.PARTICIPANT_SEND_REACTION, payload: { reaction } });
 	}
 
-	chatSendMessage(message: { text: string }): void {
+	chatSendMessage(message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']): void {
 		this.post({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
 	}
 

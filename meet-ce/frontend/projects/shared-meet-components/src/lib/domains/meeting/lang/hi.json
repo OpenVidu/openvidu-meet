@@ -122,6 +122,13 @@
 			"DELETE_CANCEL": "रद्द करें",
 			"DELETED": "यह संदेश हटा दिया गया",
 			"DELETED_BY_MODERATOR": "मॉडरेटर ने यह संदेश हटा दिया",
+			"REPLY": "जवाब दें",
+			"REPLYING_TO": "{name} को जवाब दे रहे हैं",
+			"CANCEL_REPLY": "जवाब रद्द करें",
+			"GO_TO_ORIGINAL": "मूल संदेश पर जाएँ",
+			"QUOTE_DELETED": "हटाया गया संदेश",
+			"QUOTE_UNAVAILABLE": "संदेश उपलब्ध नहीं है",
+			"QUOTE_EARLIER": "पहले का संदेश",
 			"REACTED_YOU": "आप",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

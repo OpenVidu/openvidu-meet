@@ -56,7 +56,7 @@ properties:
         example: 1620000600000
         description: >
             Timestamp of the deletion (milliseconds since epoch): when the server stored it. Absent while the message
-            is not deleted; a deleted message has an empty `text`, no `reactions` and no `editDate`, and a message of a
+            is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate` and no `replyTo`, and a message of a
             room that saves its chat carries it in the chat history. The
             [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports each deletion.
     deletedBy:
@@ -83,6 +83,29 @@ properties:
                     - anonymous
                 example: user
                 description: How the participant who deleted the message joined the meeting.
+    replyTo:
+        type: object
+        description: >
+            The message this one replies to. Absent when the message replies to none, and once it is deleted. It names
+            the original and never copies its text: the original may have been edited or deleted since, or never
+            stored. A message of a room that saves its chat carries it in the chat history and in the
+            [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) and
+            [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhooks. Only a participant's reply carries
+            it: the `chatSendMessage` operation sends none.
+        required:
+            - messageId
+            - participantIdentity
+        properties:
+            messageId:
+                type: string
+                example: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                description: '`messageId` of the original message.'
+            participantIdentity:
+                type: string
+                example: 'bob_jones'
+                description: >
+                    Identity of the participant who sent the original message: a `messageId` is unique per sender
+                    only.
     meetingStartDate:
         type: integer
         format: int64

@@ -353,6 +353,9 @@ chatMessageReceived:
                                 participantIdentity: 'alice_smith'
                                 participantName: 'Alice Smith'
                                 type: user
+                            replyTo:
+                                messageId: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                                participantIdentity: 'bob_jones'
         responses:
             '200':
                 $ref: ./responses/success/webhook-success.yaml
@@ -453,6 +456,9 @@ chatMessageUpdated:
                                 participantIdentity: 'alice_smith'
                                 participantName: 'Alice Smith'
                                 type: user
+                            replyTo:
+                                messageId: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                                participantIdentity: 'bob_jones'
         responses:
             '200':
                 $ref: ./responses/success/webhook-success.yaml
@@ -463,8 +469,8 @@ chatMessageDeleted:
         description: |
             Triggered at most once for every deletion of a chat message the server stores: the participant who sent
             the message, or one holding `chatAdmin`, deletes it. It carries the message as stored after the
-            deletion: its `text` is empty, it has a `deleteDate` and a `deletedBy` and neither `reactions` nor
-            `editDate`. It is not sent again when a participant's browser sends the same deletion again, and a
+            deletion: its `text` is empty, it has a `deleteDate` and a `deletedBy` and neither `reactions`,
+            `editDate` nor `replyTo`. It is not sent again when a participant's browser sends the same deletion again, and a
             deletion sends no `chatMessageReactionsChanged` or `chatMessageUpdated` webhook.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the

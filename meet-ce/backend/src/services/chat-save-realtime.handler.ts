@@ -1,4 +1,4 @@
-import type { MeetChatMessageParticipant } from '@openvidu-meet/typings';
+import type { MeetChatMessageParticipant, MeetChatSaveRequest } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetChatSaveMessageType,
@@ -122,11 +122,20 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		data: unknown
 	): (() => Promise<void>) | undefined {
 		const { meeting, participant } = connection.context;
-		const { changeId, messageId, text, sender, reaction, remove } = (data ?? {}) as Record<string, unknown>;
+		const { changeId, messageId, text, sender, reaction, remove, replyTo } = (data ?? {}) as Record<
+			string,
+			unknown
+		>;
 
 		if (type === SAVE_MESSAGE && typeof messageId === 'string' && typeof text === 'string') {
 			return async () => {
-				if (await this.chatMessageStore.store(meeting, participant, { messageId, text })) {
+				if (
+					await this.chatMessageStore.store(meeting, participant, {
+						messageId,
+						text,
+						replyTo: replyTo as MeetChatSaveRequest['replyTo']
+					})
+				) {
 					connection.send(MeetChatSaveMessageType.SAVED, { messageId });
 				}
 			};

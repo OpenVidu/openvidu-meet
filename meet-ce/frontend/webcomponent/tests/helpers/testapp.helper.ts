@@ -474,10 +474,11 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 		.click();
 };
 
-/** Fills the text and clicks the testapp's `chatSendMessage()` button. */
-export const chatSendMessageCommand = async (page: Page, text: string): Promise<void> => {
+/** Fills the text and, when given, the message to reply to, and clicks the testapp's `chatSendMessage()` button. */
+export const chatSendMessageCommand = async (page: Page, text: string, replyToMessageId = ''): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
+	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
@@ -543,6 +544,28 @@ export const editFromChatPanel = async (
 	await input.fill(newText);
 	await input.press('Enter');
 };
+
+/** Replies to the message of the open chat panel that says `text` from its bar, with `replyText`. */
+export const replyFromChatPanel = async (
+	page: Page,
+	integration: Integration,
+	text: string,
+	replyText: string
+): Promise<void> => {
+	const row = chatPanelRow(page, integration, text);
+
+	await row.hover();
+	await row.locator('.reply-button').click();
+
+	const input = meetLocator(page, integration, '#chat-input');
+
+	await input.fill(replyText);
+	await input.press('Enter');
+};
+
+/** The quote above the reply of the open chat panel that says `replyText`, which its original does not say. */
+export const chatReplyQuote = (page: Page, integration: Integration, replyText: string): Locator =>
+	chatPanelRow(page, integration, replyText).locator('.reply-quote');
 
 /** Deletes the message of the open chat panel that says `text` from its menu, confirming the dialog. */
 export const deleteFromChatPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
