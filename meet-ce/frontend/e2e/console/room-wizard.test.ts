@@ -26,11 +26,11 @@ import {
  * Verifies that role permissions which only make sense when a room feature is enabled become
  * disabled (and cannot be toggled on) in the "Room Access" step when that feature is turned off in
  * the "Meeting" step — and are restored when the feature is turned back on ("keep as-is"):
- *   - Chat feature off        -> chatRead / chatWrite disabled for both roles.
+ *   - Chat feature off        -> chatRead / chatWrite / chatAdmin disabled for both roles.
  *   - Virtual background off  -> mediaChangeVirtualBackground disabled for both roles.
  * A permission that only takes effect with another one is disabled likewise while its role lacks that
- * other one (chatWrite / chatRead, mediaChangeVirtualBackground / mediaPublishVideo, broadcastEdit /
- * broadcastControl).
+ * other ones (chatWrite / chatRead, chatAdmin / chatRead and chatWrite, mediaChangeVirtualBackground /
+ * mediaPublishVideo, broadcastEdit / broadcastControl).
  *
  * The wizard's step order is Room Details -> Meeting -> Recording -> Broadcast -> Room Access, so these
  * specs set a toggle in Meeting, then jump forward to Room Access to assert on the role-permission
@@ -148,8 +148,33 @@ test.describe('Room wizard E2E Tests', () => {
 		for (const role of ROLES) {
 			await expect(permissionSwitch(page, role, 'chatRead')).toBeEnabled();
 			await expect(permissionSwitch(page, role, 'chatWrite')).toBeEnabled();
+			await expect(permissionSwitch(page, role, 'chatAdmin')).toBeEnabled();
 			await expect(permissionSwitch(page, role, 'mediaChangeVirtualBackground')).toBeEnabled();
 		}
+	});
+
+	test('chatAdmin defaults: on for the moderator role and off for the speaker role', async ({ page }) => {
+		await openWizardAtMeeting(page);
+		await gotoRoomAccess(page);
+
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
+		await expect(permissionSwitch(page, 'speaker', 'chatAdmin')).toHaveAttribute('aria-checked', 'false');
+	});
+
+	test('chatAdmin sits in the Chat group right after chatWrite, labelled as deleting others messages', async ({
+		page
+	}) => {
+		await openWizardAtMeeting(page);
+		await gotoRoomAccess(page);
+		await openRolePermissions(page, 'moderator');
+
+		const chatGroupKeys = page
+			.locator('#moderator-permissions-panel .permission-group', { hasText: 'Chat' })
+			.locator('.permission-row');
+
+		await expect(chatGroupKeys).toHaveCount(3);
+		await expect(chatGroupKeys.nth(2)).toHaveAttribute('id', 'moderator-permission-chatAdmin');
+		await expect(chatGroupKeys.nth(2)).toContainText("Delete others' messages");
 	});
 
 	test('chat disabled: chat role permissions are disabled and cannot be enabled', async ({ page }) => {
@@ -160,9 +185,23 @@ test.describe('Room wizard E2E Tests', () => {
 		for (const role of ROLES) {
 			await expect(permissionSwitch(page, role, 'chatRead')).toBeDisabled();
 			await expect(permissionSwitch(page, role, 'chatWrite')).toBeDisabled();
+			await expect(permissionSwitch(page, role, 'chatAdmin')).toBeDisabled();
 			// Unrelated features stay interactive.
 			await expect(permissionSwitch(page, role, 'mediaChangeVirtualBackground')).toBeEnabled();
 		}
+	});
+
+	test('chat turned off and on again: chatAdmin keeps the value each role had', async ({ page }) => {
+		await openWizardAtMeeting(page);
+		await setFeature(page, 'room-feature-chat', false);
+		await gotoRoomAccess(page);
+		await gotoMeeting(page);
+		await setFeature(page, 'room-feature-chat', true);
+		await gotoRoomAccess(page);
+
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeEnabled();
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
+		await expect(permissionSwitch(page, 'speaker', 'chatAdmin')).toHaveAttribute('aria-checked', 'false');
 	});
 
 	test('virtual background disabled: its role permission is disabled', async ({ page }) => {
@@ -175,7 +214,31 @@ test.describe('Room wizard E2E Tests', () => {
 			// Chat stays interactive.
 			await expect(permissionSwitch(page, role, 'chatRead')).toBeEnabled();
 			await expect(permissionSwitch(page, role, 'chatWrite')).toBeEnabled();
+			await expect(permissionSwitch(page, role, 'chatAdmin')).toBeEnabled();
 		}
+	});
+
+	test('chatAdmin needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
+		page
+	}) => {
+		await openWizardAtMeeting(page);
+		await gotoRoomAccess(page);
+		await openRolePermissions(page, 'moderator');
+
+		await setPermission(page, 'moderator', 'chatWrite', false);
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeDisabled();
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
+
+		await setPermission(page, 'moderator', 'chatWrite', true);
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeEnabled();
+
+		await setPermission(page, 'moderator', 'chatRead', false);
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeDisabled();
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
+
+		await setPermission(page, 'moderator', 'chatRead', true);
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeEnabled();
+		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
 	});
 
 	test('dependent permissions: writing in the chat follows reading it, the virtual background follows the camera', async ({

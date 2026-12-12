@@ -69,7 +69,12 @@ export enum MeetWebhookEventType {
 	 * Emitted when the edit of a saved chat message is stored, carrying the message as stored; sent at most once per
 	 * edit and only in rooms that save their chat
 	 */
-	CHAT_MESSAGE_UPDATED = 'chatMessageUpdated'
+	CHAT_MESSAGE_UPDATED = 'chatMessageUpdated',
+	/**
+	 * Emitted when the deletion of a saved chat message is stored, carrying the emptied message and who deleted it;
+	 * sent at most once per deletion and only in rooms that save their chat
+	 */
+	CHAT_MESSAGE_DELETED = 'chatMessageDeleted'
 }
 
 /**

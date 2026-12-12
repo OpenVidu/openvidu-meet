@@ -59,6 +59,7 @@ describe('IframeBridgeService', () => {
 			'chatSendMessage',
 			'chatReactToMessage',
 			'chatEditMessage',
+			'chatDeleteMessage',
 			'broadcastStart',
 			'broadcastStop',
 			'broadcastStopAll',
@@ -85,6 +86,7 @@ describe('IframeBridgeService', () => {
 		commandService.chatSendMessage.and.resolveTo();
 		commandService.chatReactToMessage.and.resolveTo();
 		commandService.chatEditMessage.and.resolveTo();
+		commandService.chatDeleteMessage.and.resolveTo();
 		commandService.broadcastStart.and.resolveTo();
 		commandService.broadcastStop.and.resolveTo();
 		commandService.broadcastStopAll.and.resolveTo();
@@ -688,6 +690,25 @@ describe('IframeBridgeService', () => {
 			postFromHost({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE, payload: { messageId: 'm1' } });
 
 			expect(commandService.chatEditMessage).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('chat delete command', () => {
+		it('forwards CHAT_DELETE_MESSAGE with its message id', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE, payload: { messageId: 'm1' } });
+
+			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({ messageId: 'm1' });
+		});
+
+		it('ignores CHAT_DELETE_MESSAGE without a message id', () => {
+			startBridge();
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE });
+			postFromHost({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE, payload: {} });
+
+			expect(commandService.chatDeleteMessage).not.toHaveBeenCalled();
 		});
 	});
 

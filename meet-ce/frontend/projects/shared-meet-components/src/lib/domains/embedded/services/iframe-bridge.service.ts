@@ -335,6 +335,20 @@ export class IframeBridgeService {
 				break;
 			}
 
+			case EmbeddedCommandName.CHAT_DELETE_MESSAGE: {
+				const { messageId } = (('payload' in message ? message.payload : undefined) ?? {}) as Partial<
+					EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
+				>;
+
+				if (!messageId) {
+					this.log.e('chatDeleteMessage command received without a messageId');
+					return;
+				}
+
+				await commandService.chatDeleteMessage({ messageId });
+				break;
+			}
+
 			case EmbeddedCommandName.BROADCAST_START: {
 				const payload = 'payload' in message ? message.payload : undefined;
 				const destinationIds = payload && 'destinationIds' in payload ? payload.destinationIds : undefined;

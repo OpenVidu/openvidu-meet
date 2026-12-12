@@ -1,4 +1,10 @@
-import type { MeetChatMessage, MeetChatMessageReaction, MeetReaction, SortAndPagination } from '@openvidu-meet/typings';
+import type {
+	MeetChatMessage,
+	MeetChatMessageParticipant,
+	MeetChatMessageReaction,
+	MeetReaction,
+	SortAndPagination
+} from '@openvidu-meet/typings';
 import { SortOrder } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import type { mongo } from 'mongoose';
@@ -194,6 +200,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					roomId,
 					'participant.participantIdentity': sender,
 					messageId,
+					deleteDate: { $exists: false },
 					reactionEntries: remove ? reacted : { $not: reacted }
 				},
 				remove
@@ -219,8 +226,45 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	): Promise<MeetChatMessage | undefined> {
 		const stored = await this.model
 			.findOneAndUpdate(
-				{ roomId, 'participant.participantIdentity': sender, messageId, text: { $ne: text } },
+				{
+					roomId,
+					'participant.participantIdentity': sender,
+					messageId,
+					deleteDate: { $exists: false },
+					text: { $ne: text }
+				},
 				[{ $set: { text: { $literal: text }, editDate: { $toLong: '$$NOW' } } }],
+				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
+			)
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * Empties a stored message, drops its reactions and edit mark and records MongoDB's time as its `deleteDate` and
+	 * who deleted it, in one atomic update whose filter an already deleted message does not match.
+	 *
+	 * @returns The message after the deletion, undefined when it does not exist or was already deleted
+	 * @throws Any failure to write
+	 */
+	async markDeleted(
+		{ roomId, sender, messageId }: ChatMessageKey,
+		deletedBy: MeetChatMessageParticipant
+	): Promise<MeetChatMessage | undefined> {
+		const stored = await this.model
+			.findOneAndUpdate(
+				{ roomId, 'participant.participantIdentity': sender, messageId, deleteDate: { $exists: false } },
+				[
+					{
+						$set: {
+							text: '',
+							deleteDate: { $toLong: '$$NOW' },
+							deletedBy: { $literal: deletedBy }
+						}
+					},
+					{ $unset: ['reactionEntries', 'editDate'] }
+				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();

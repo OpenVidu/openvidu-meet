@@ -17,6 +17,7 @@ import { createRtmpSink, deleteRtmpSinks } from '../helpers/broadcast-sink.helpe
 import {
 	createRoom,
 	decideOnWaitingParticipants,
+	sendChatSystemMessage,
 	deleteRooms,
 	getWaitingParticipants,
 	getRecording,
@@ -32,7 +33,9 @@ import {
 	askToJoin,
 	broadcastStartCommand,
 	chatMessageId,
+	chatDeleteMessageCommand,
 	chatEditMessageCommand,
+	chatMessageDeletedLocator,
 	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
 	chatMessageUpdatedLocator,
@@ -1053,6 +1056,216 @@ for (const integration of INTEGRATIONS) {
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
 
 				await moderator.context.close();
+			});
+		});
+
+		test.describe('CHAT_DELETE_MESSAGE Command', () => {
+			const joinParticipant = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const participantPage = await context.newPage();
+				await openMeeting(participantPage, room, options);
+				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: participantPage, context };
+			};
+
+			const collectWarnings = (page: Page): string[] => {
+				const warnings: string[] = [];
+				page.on('console', (message) => {
+					if (message.type() === 'warning') warnings.push(message.text());
+				});
+				return warnings;
+			};
+
+			const warningsAbout = (warnings: string[], command = 'chatDeleteMessage') =>
+				warnings.filter((warning) => warning.includes(command));
+
+			const deletedLine = (page: Page, panelIntegration: typeof integration) =>
+				meetLocator(page, panelIntegration, '.deleted-message span');
+
+			/** The host, who sent `ready?`, and a participant who reads it. */
+			const hostWithOwnMessage = async (
+				page: Page,
+				browser: Browser,
+				options: { room?: string; role?: 'moderator' | 'speaker' } = {}
+			) => {
+				const room = options.room ?? roomId;
+				await openMeeting(page, room, { integration, role: options.role ?? 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, room, { role: 'speaker', name: 'Reader' });
+				await chatSendMessageCommand(page, 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'ready?')).toBeVisible({ timeout: 15_000 });
+
+				return { reader, messageId };
+			};
+
+			test("should delete the host's own message for everyone and tell the host", async ({ page, browser }) => {
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+
+				await chatDeleteMessageCommand(page, messageId);
+
+				await expect(deletedLine(reader.page, 'webcomponent')).toHaveText('This message was deleted', {
+					timeout: 15_000
+				});
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await reader.context.close();
+			});
+
+			test("should delete another participant's message when the host holds chatAdmin, shown as deleted by a moderator", async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await sendChatFromPanel(reader.page, 'webcomponent', 'spam');
+				const messageId = await chatMessageId(page, 'spam');
+
+				await chatDeleteMessageCommand(page, messageId);
+
+				await expect(deletedLine(reader.page, 'webcomponent')).toHaveText('A moderator deleted this message', {
+					timeout: 15_000
+				});
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await reader.context.close();
+			});
+
+			test("should reject another participant's message without chatAdmin, with a console warning, deleting nothing", async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				await openMeeting(page, roomId, { integration, role: 'speaker', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Moderator' });
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+
+				await chatDeleteMessageCommand(page, messageId);
+
+				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+				await expect(chatPanelRow(moderator.page, 'webcomponent', 'ready?')).toBeVisible();
+				await expect(deletedLine(moderator.page, 'webcomponent')).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+
+			test('should do nothing, and warn of nothing, when the message is deleted already', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+
+				await chatDeleteMessageCommand(page, messageId);
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				await chatDeleteMessageCommand(page, messageId);
+				await chatSendMessageCommand(page, 'control message');
+				await expect(chatMessageReceivedLocator(page, 'control message')).toHaveCount(1, { timeout: 15_000 });
+
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1);
+				expect(warningsAbout(warnings)).toEqual([]);
+
+				await reader.context.close();
+			});
+
+			test('should reject a message the chat does not show and a system message, with a console warning', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+				const system = await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+				await expect(meetLocator(page, integration, '.system-message')).toHaveCount(1, { timeout: 15_000 });
+
+				await chatDeleteMessageCommand(page, 'not-a-message');
+				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+
+				await chatDeleteMessageCommand(page, system.messageId);
+				await expect.poll(() => warningsAbout(warnings).length).toBe(2);
+
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toHaveCount(0);
+				await chatDeleteMessageCommand(page, messageId);
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await reader.context.close();
+			});
+
+			test('should reject the command of a participant without chatRead, with a console warning', async ({
+				page
+			}) => {
+				const { roomId: noReadRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatRead: false, chatWrite: true } } }
+				});
+				createdRoomIds.push(noReadRoomId);
+				const warnings = collectWarnings(page);
+				await openMeeting(page, noReadRoomId, { integration, role: 'speaker', name: 'No reader' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+
+				await chatDeleteMessageCommand(page, 'any-message');
+
+				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toHaveCount(0);
+			});
+
+			test('should reject the command of a participant without chatWrite, changing nothing', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: readOnlyRoomId } = await createRoom({
+					roles: { speaker: { permissions: { chatWrite: false } } }
+				});
+				createdRoomIds.push(readOnlyRoomId);
+				await openMeeting(page, readOnlyRoomId, { integration, role: 'speaker', name: 'Read only' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, readOnlyRoomId, {
+					role: 'moderator',
+					name: 'Moderator'
+				});
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+
+				await chatDeleteMessageCommand(page, messageId);
+				await sendChatFromPanel(moderator.page, 'webcomponent', 'control message');
+				await expect(chatMessageReceivedLocator(page, 'control message')).toHaveCount(1, { timeout: 15_000 });
+
+				await expect(chatPanelRow(moderator.page, 'webcomponent', 'ready?')).toBeVisible();
+				await expect(deletedLine(moderator.page, 'webcomponent')).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_DELETED)).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+
+			test('should make chatReactToMessage and chatEditMessage reject the deleted message, with a console warning', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+				await chatDeleteMessageCommand(page, messageId);
+				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+
+				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await expect.poll(() => warningsAbout(warnings, 'chatReactToMessage').length).toBe(1);
+
+				await chatEditMessageCommand(page, messageId, 'see you at 6');
+				await expect.poll(() => warningsAbout(warnings, 'chatEditMessage').length).toBe(1);
+
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)).toHaveCount(0);
+				await expect(deletedLine(reader.page, 'webcomponent')).toHaveCount(1);
+
+				await reader.context.close();
 			});
 		});
 

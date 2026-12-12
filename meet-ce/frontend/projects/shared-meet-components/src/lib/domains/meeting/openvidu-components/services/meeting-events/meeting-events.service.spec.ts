@@ -9,7 +9,12 @@ import {
 } from '@openvidu-meet/typings';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { MeetStorageService } from '../../../../../shared/services/storage.service';
-import { MAX_CHAT_EDIT_LENGTH, MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
+import {
+	MAX_CHAT_DELETE_LENGTH,
+	MAX_CHAT_EDIT_LENGTH,
+	MAX_CHAT_MESSAGE_LENGTH,
+	MAX_CHAT_REACTION_LENGTH
+} from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import { ParticipantModel } from '../../models/participant.model';
 import { ConnectionQuality, Encryption_Type, RemoteParticipant, Room, RoomEvent, Track } from '../../services/livekit';
@@ -31,6 +36,7 @@ const chatServiceSpy = () =>
 		'addRemoteMessage',
 		'addRemoteReaction',
 		'addRemoteEdit',
+		'addRemoteDelete',
 		'addSystemMessage',
 		'forwardUnconfirmedTo',
 		'connectionLost',
@@ -61,6 +67,7 @@ describe('MeetingEventsService', () => {
 	let onChat: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 	let onReaction: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 	let onEdit: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
+	let onDelete: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 
 	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', type: MeetParticipantType.USER };
 
@@ -132,6 +139,8 @@ describe('MeetingEventsService', () => {
 				if (topic === DataTopic.CHAT_REACTION) onReaction = handler;
 
 				if (topic === DataTopic.CHAT_EDIT) onEdit = handler;
+
+				if (topic === DataTopic.CHAT_DELETE) onDelete = handler;
 			}
 		};
 		service.bindRoom(room as never, {
@@ -407,6 +416,56 @@ describe('MeetingEventsService', () => {
 
 				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
 				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('deletions', () => {
+			const body = JSON.stringify({ messageId: 'm1', sender: 'alice' });
+
+			it('delivers a deletion from a participant of the meeting, parsed, with who sent it', async () => {
+				await onDelete(stream(body.slice(0, 10), body.slice(10)), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(
+					JSON.parse(body),
+					storedParticipant,
+					false
+				);
+			});
+
+			it('delivers it as forwarded when the sender marked it so', async () => {
+				await onDelete(streamWith({ 'meet.forwarded': 'true' }, body), {
+					identity: storedParticipant.identity
+				});
+
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, true);
+			});
+
+			it('delivers text that is not JSON for the chat to drop', async () => {
+				await onDelete(stream('m1'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(null, storedParticipant, false);
+			});
+
+			it('discards a deletion from a participant that is not in the roster', async () => {
+				await onDelete(stream(body), { identity: 'unknown' });
+
+				expect(chatService.addRemoteDelete).not.toHaveBeenCalled();
+			});
+
+			it('discards a deletion longer than one can be', async () => {
+				await onDelete(stream('a'.repeat(MAX_CHAT_DELETE_LENGTH), 'a'), {
+					identity: storedParticipant.identity
+				});
+
+				expect(chatService.addRemoteDelete).not.toHaveBeenCalled();
+			});
+
+			it('does not deliver it as a chat message, a reaction or an edit', async () => {
+				await onDelete(stream(body), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
+				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
 			});
 		});
 	});

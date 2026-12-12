@@ -152,6 +152,7 @@ content:
                                       mediaShareScreen: true
                                       chatRead: true
                                       chatWrite: true
+                                      chatAdmin: true
                                       mediaChangeVirtualBackground: true
                               speaker:
                                   permissions:
@@ -178,6 +179,7 @@ content:
                                       mediaShareScreen: true
                                       chatRead: true
                                       chatWrite: true
+                                      chatAdmin: false
                                       mediaChangeVirtualBackground: true
                           access:
                               anonymous:
@@ -261,6 +263,7 @@ content:
                                       mediaShareScreen: true
                                       chatRead: true
                                       chatWrite: true
+                                      chatAdmin: true
                                       mediaChangeVirtualBackground: true
                               speaker:
                                   permissions:
@@ -287,6 +290,7 @@ content:
                                       mediaShareScreen: false
                                       chatRead: true
                                       chatWrite: true
+                                      chatAdmin: false
                                       mediaChangeVirtualBackground: true
                           access:
                               anonymous:

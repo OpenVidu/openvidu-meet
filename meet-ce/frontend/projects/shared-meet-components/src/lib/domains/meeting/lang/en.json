@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ edits your last message",
 			"EDITED": "edited",
 			"EDITED_AT": "Edited at {time}",
+			"DELETE": "Delete",
+			"DELETE_TITLE": "Delete this message?",
+			"DELETE_BODY": "This cannot be undone.",
+			"DELETE_CANCEL": "Cancel",
+			"DELETED": "This message was deleted",
+			"DELETED_BY_MODERATOR": "A moderator deleted this message",
 			"REACTED_YOU": "you",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

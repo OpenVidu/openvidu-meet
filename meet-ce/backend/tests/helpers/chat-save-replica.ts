@@ -71,7 +71,7 @@ export class ChatSaveReplica extends WebSocketReplica {
 				save ? ({ save } as ChatMessageRepository) : repository,
 				webhookDispatcher
 			),
-			new ChatChangeStoreService(logger, repository, webhookDispatcher),
+			new ChatChangeStoreService(logger, repository, webhookDispatcher, container.get(LiveKitService)),
 			logger,
 			limiter
 		);

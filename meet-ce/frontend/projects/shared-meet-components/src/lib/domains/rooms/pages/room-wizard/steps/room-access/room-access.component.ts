@@ -44,7 +44,7 @@ const FEATURE_DEPENDENT_PERMISSIONS: {
 	isEnabled: (config: MeetRoomConfigOptions | undefined) => boolean;
 }[] = [
 	{
-		permissionKeys: ['chatRead', 'chatWrite'],
+		permissionKeys: ['chatRead', 'chatWrite', 'chatAdmin'],
 		isEnabled: (config) => config?.chat?.enabled ?? false
 	},
 	{

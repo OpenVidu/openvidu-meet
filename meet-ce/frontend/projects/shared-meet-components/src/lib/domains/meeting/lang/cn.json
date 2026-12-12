@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "按 ↑ 编辑你的上一条消息",
 			"EDITED": "已编辑",
 			"EDITED_AT": "编辑于 {time}",
+			"DELETE": "删除",
+			"DELETE_TITLE": "删除此消息？",
+			"DELETE_BODY": "此操作无法撤销。",
+			"DELETE_CANCEL": "取消",
+			"DELETED": "此消息已被删除",
+			"DELETED_BY_MODERATOR": "主持人已删除此消息",
 			"REACTED_YOU": "你",
 			"REACTION_COUNT": "{reaction}：{count}"
 		},

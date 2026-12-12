@@ -6,6 +6,7 @@ import {
 	handRaiseDateOf,
 	LeftEventReason,
 	MeetBroadcastInfo,
+	MeetChatMessage,
 	MeetChatMessageReaction,
 	MeetBroadcastUpdatedPayload,
 	MeetEventOrigin,
@@ -64,6 +65,7 @@ import {
 	settleBroadcast
 } from '../openvidu-components';
 import {
+	ChatMessageDeleted,
 	ChatMessageEdited,
 	ChatReactionsChanged,
 	ChatService
@@ -180,6 +182,10 @@ export class MeetingEventHandlerService {
 		this.chatService.messageEdited$
 			.pipe(takeUntilDestroyed())
 			.subscribe((edited) => void this.emitChatMessageUpdated(edited));
+
+		this.chatService.messageDeleted$
+			.pipe(takeUntilDestroyed())
+			.subscribe((deleted) => void this.emitChatMessageDeleted(deleted));
 
 		this.localMedia.notSent$.pipe(takeUntilDestroyed()).subscribe((kinds) => {
 			if (kinds.includes(Track.Kind.Audio)) {
@@ -796,11 +802,41 @@ export class MeetingEventHandlerService {
 	}
 
 	/**
-	 * Tells the host a chat message was edited (embedded modes only). The message is built from what the chat
-	 * holds of it, not from the participant, who may have left, nor from the current meeting, which a message of an
-	 * earlier one is not part of.
+	 * Tells the host a chat message was edited (embedded modes only).
 	 */
 	private async emitChatMessageUpdated({ message, text, editedAt, reactions }: ChatMessageEdited): Promise<void> {
+		const stored = await this.storedChatMessageOf(message, text);
+
+		if (!stored) return;
+
+		this.eventBus.emit({
+			event: EmbeddedEventName.CHAT_MESSAGE_UPDATED,
+			payload: {
+				...stored,
+				editDate: editedAt,
+				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
+			}
+		});
+	}
+
+	/** Tells the host a chat message was deleted (embedded modes only). */
+	private async emitChatMessageDeleted({ message, deletion }: ChatMessageDeleted): Promise<void> {
+		const stored = await this.storedChatMessageOf(message, '');
+
+		if (!stored) return;
+
+		this.eventBus.emit({
+			event: EmbeddedEventName.CHAT_MESSAGE_DELETED,
+			payload: { ...stored, deleteDate: deletion.deletedAt, deletedBy: deletion.deletedBy }
+		});
+	}
+
+	/**
+	 * A chat message as the host gets it, with the `text` given (embedded modes only; `undefined` elsewhere). It is
+	 * built from what the chat holds of the message, not from the participant, who may have left, nor from the
+	 * current meeting, which a message of an earlier one is not part of.
+	 */
+	private async storedChatMessageOf(message: ChatMessage, text: string): Promise<MeetChatMessage | undefined> {
 		const room = this.meetingState.lkRoom();
 		const meetingStartDate = message.meeting?.startDate ?? this.chatService.meetingStartDate();
 
@@ -810,28 +846,23 @@ export class MeetingEventHandlerService {
 			!message.messageId ||
 			meetingStartDate === undefined
 		) {
-			return;
+			return undefined;
 		}
 
-		this.eventBus.emit({
-			event: EmbeddedEventName.CHAT_MESSAGE_UPDATED,
-			payload: {
-				messageId: message.messageId,
-				roomId: this.meetingContext.roomId() ?? '',
-				meetingId: message.meeting?.id ?? (await room.getSid()),
-				channel: 'all',
-				sendDate: message.sentAt,
-				editDate: editedAt,
-				meetingStartDate,
-				text,
-				participant: {
-					participantIdentity: message.identity,
-					...(message.participantName && { participantName: message.participantName }),
-					type: message.type ?? MeetParticipantType.ANONYMOUS
-				},
-				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
+		return {
+			messageId: message.messageId,
+			roomId: this.meetingContext.roomId() ?? '',
+			meetingId: message.meeting?.id ?? (await room.getSid()),
+			channel: 'all',
+			sendDate: message.sentAt,
+			meetingStartDate,
+			text,
+			participant: {
+				participantIdentity: message.identity,
+				...(message.participantName && { participantName: message.participantName }),
+				type: message.type ?? MeetParticipantType.ANONYMOUS
 			}
-		});
+		};
 	}
 
 	private syncLocalRole(participant: LocalParticipant): void {

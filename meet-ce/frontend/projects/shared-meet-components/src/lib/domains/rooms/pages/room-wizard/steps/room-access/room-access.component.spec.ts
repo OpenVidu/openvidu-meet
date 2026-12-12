@@ -175,6 +175,56 @@ describe('RoomAccessComponent (locked room)', () => {
 		);
 	});
 
+	it('offers each role the chatAdmin toggle, on for the moderator and off for the speaker', async () => {
+		await render();
+
+		expect(permissionSwitch('moderator', 'chatAdmin')!.getAttribute('aria-checked')).toBe('true');
+		expect(permissionSwitch('speaker', 'chatAdmin')!.getAttribute('aria-checked')).toBe('false');
+		expect(element().querySelector('#moderator-permission-chatAdmin')!.textContent).toContain(
+			'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatAdmin.LABEL'
+		);
+	});
+
+	it('disables the chatAdmin toggle of a role whose chatWrite is switched off, keeping its value', async () => {
+		await render();
+
+		permissionSwitch('moderator', 'chatWrite')!.click();
+		await settle();
+
+		expect(permissionSwitch('moderator', 'chatAdmin')!.disabled).toBeTrue();
+		expect(permissionSwitch('moderator', 'chatAdmin')!.getAttribute('aria-checked')).toBe('true');
+		expect(permissionSwitch('speaker', 'chatAdmin')!.disabled).toBeFalse();
+
+		permissionSwitch('moderator', 'chatWrite')!.click();
+		await settle();
+
+		expect(permissionSwitch('moderator', 'chatAdmin')!.disabled).toBeFalse();
+	});
+
+	it('disables the chatAdmin toggle of a role whose chatRead is switched off', async () => {
+		await render();
+
+		permissionSwitch('moderator', 'chatRead')!.click();
+		await settle();
+
+		expect(permissionSwitch('moderator', 'chatAdmin')!.disabled).toBeTrue();
+	});
+
+	it('disables the chat toggles of both roles while chat is off in the Meeting step, keeping their values', async () => {
+		wizardService.initializeWizard(false);
+		wizardService.updateStepData({ config: { chat: { enabled: false } } });
+		fixture = TestBed.createComponent(RoomAccessComponent);
+		await settle();
+
+		for (const role of ['moderator', 'speaker'] as const) {
+			for (const key of ['chatRead', 'chatWrite', 'chatAdmin']) {
+				expect(permissionSwitch(role, key)!.disabled).withContext(`${role} ${key}`).toBeTrue();
+			}
+		}
+
+		expect(permissionSwitch('moderator', 'chatAdmin')!.getAttribute('aria-checked')).toBe('true');
+	});
+
 	it('keeps the locked room permissions usable whether the room is locked or not', async () => {
 		await render();
 

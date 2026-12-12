@@ -193,6 +193,11 @@
 				transform: translateY(0);
 			}
 
+			&.destructive {
+				background: var(--ov-meet-color-error) !important;
+				border-color: var(--ov-meet-color-error) !important;
+			}
+
 			// Force state - changes to warning color
 			&.force {
 				background: var(--ov-meet-color-warning) !important;

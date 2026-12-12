@@ -20,6 +20,8 @@ export enum MeetChatSaveMessageType {
 	REACT = 'chat.react',
 	/** The client asks the server to store an edit of one of its messages. Its data is a {@link MeetChatEditChange} */
 	EDIT = 'chat.edit',
+	/** The client asks the server to store the deletion of a message. Its data is a {@link MeetChatDeleteChange} */
+	DELETE = 'chat.delete',
 	/**
 	 * The server has not stored the message a change names: the client sends the change again later. Its data is a
 	 * {@link MeetChatChangeMissing}
@@ -69,6 +71,20 @@ export interface MeetChatEditChange {
 }
 
 /**
+ * A participant deletes a chat message, one of their own or, holding `chatAdmin`, another participant's: the data of
+ * a {@link MeetChatSaveMessageType.DELETE} message, and the body of a deletion text stream between browsers (without
+ * `changeId`). Internal.
+ */
+export interface MeetChatDeleteChange {
+	/** Identifier the deleting client gave the deletion (a UUID), kept across resends. Only on the saving connection */
+	changeId?: string;
+	/** `messageId` of the deleted message */
+	messageId: string;
+	/** Identity of the participant who sent the deleted message: a `messageId` is unique per sender only */
+	sender: string;
+}
+
+/**
  * Data of a {@link MeetChatSaveMessageType.SAVED} message: the message, or the change, the client no longer has to
  * send. Internal.
  */
@@ -78,7 +94,7 @@ export type MeetChatSaveConfirmation = { messageId: string } | { changeId: strin
  * Data of a {@link MeetChatSaveMessageType.MISSING} message. Internal.
  */
 export interface MeetChatChangeMissing {
-	/** Identifier of the change (a reaction change or an edit) whose message the server has not stored */
+	/** Identifier of the change (a reaction change, an edit or a deletion) whose message the server has not stored */
 	changeId: string;
 }
 

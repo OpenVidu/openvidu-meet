@@ -733,6 +733,252 @@ describe('Chat saver Tests', () => {
 			});
 		});
 
+		describe('deletions', () => {
+			const deletedWebhooksOf = (roomId: string) => webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_DELETED);
+			const joinModerator = (room: RoomData, name = 'Mia') =>
+				joinMeeting(room, name, { secret: room.moderatorSecret });
+
+			/** Deletes as its author, once the server stored it and sent its webhook: whatever was refused before is settled. */
+			const deleteAndWaitForWebhook = async (
+				roomId: string,
+				{ client }: Awaited<ReturnType<typeof joinMeeting>>,
+				messageId: string
+			) => {
+				await client.deleteUntilConfirmed(client.identity, messageId);
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) =>
+						body.event === MeetWebhookEventType.CHAT_MESSAGE_DELETED &&
+						(body.data as MeetChatMessage).roomId === roomId &&
+						(body.data as MeetChatMessage).messageId === messageId,
+					1
+				);
+			};
+
+			it('serves the message deleted, without its text, reactions and edit mark, to whoever joins later', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+
+				await alice.client.deleteUntilConfirmed(alice.client.identity, messageId);
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				const alicePart = {
+					participantIdentity: alice.client.identity,
+					participantName: 'Alice',
+					type: MeetParticipantType.ANONYMOUS
+				};
+				expect(message).toMatchObject({ messageId, text: '', participant: alicePart, deletedBy: alicePart });
+				expect(message.deleteDate).toBeGreaterThanOrEqual(message.sendDate);
+				expect(message).not.toHaveProperty('reactions');
+				expect(message).not.toHaveProperty('editDate');
+				const [document] = await stored(roomId);
+				expect(document).not.toHaveProperty('reactionEntries');
+			});
+
+			it("stores the deletion of a message of someone who left, an earlier meeting's included, as the moderator, and serves it deleted", async () => {
+				const room = await savingRoom({
+					chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS }
+				});
+				const { roomId } = room.room;
+				const moderator = await joinModerator(room);
+				const earlier = randomUUID();
+				await chatMessageRepository.save({
+					roomId,
+					meetingId: 'RM_earlier',
+					meetingStartDate: 1,
+					messageId: earlier,
+					channel: 'all',
+					text: 'spam',
+					participant: {
+						participantIdentity: 'mallory-left',
+						participantName: 'Mallory',
+						type: MeetParticipantType.ANONYMOUS
+					}
+				});
+
+				await moderator.client.deleteUntilConfirmed('mallory-left', earlier);
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				expect(message).toMatchObject({
+					messageId: earlier,
+					meetingId: 'RM_earlier',
+					text: '',
+					participant: { participantIdentity: 'mallory-left', participantName: 'Mallory' },
+					deletedBy: {
+						participantIdentity: moderator.client.identity,
+						participantName: 'Mia',
+						type: MeetParticipantType.ANONYMOUS
+					}
+				});
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_DELETED, {
+					roomId
+				});
+				expect(webhook.body.data).toMatchObject({ meetingId: 'RM_earlier', messageId: earlier });
+			});
+
+			it('stores no deletion of another sender message by a participant without chatAdmin, and sends no webhook', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+
+				await bob.client.deleteUntilConfirmed(alice.client.identity, messageId);
+
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('ready?');
+				expect(message).not.toHaveProperty('deleteDate');
+				await deleteAndWaitForWebhook(roomId, alice, messageId);
+				expect(deletedWebhooksOf(roomId)).toHaveLength(1);
+				expect(deletedWebhooksOf(roomId)[0].body.data).toMatchObject({
+					deletedBy: { participantIdentity: alice.client.identity }
+				});
+			});
+
+			it('stores no deletion of a system message, and sends no webhook', async () => {
+				const { room, roomId, alice, messageId } = await startConversation();
+				const moderator = await joinModerator(room);
+				const system = await sendChatSystemMessage(roomId, { text: 'The session ends in 5 minutes' });
+				expect(system.status).toBe(201);
+
+				const changeId = moderator.client.delete('', system.body.messageId);
+				await pollUntil(async () => moderator.client.saving!.missing.includes(changeId), {
+					errorMessage: 'The server did not answer that the message is not stored'
+				});
+
+				const systemMessage = (await stored(roomId)).find(({ messageId: id }) => id === system.body.messageId);
+				expect(systemMessage?.text).toBe('The session ends in 5 minutes');
+				expect(systemMessage).not.toHaveProperty('deleteDate');
+				await deleteAndWaitForWebhook(roomId, alice, messageId);
+				expect(deletedWebhooksOf(roomId)).toHaveLength(1);
+			});
+
+			it('stores no edit and no reaction on a deleted message, and sends no webhook for them', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				await alice.client.deleteUntilConfirmed(alice.client.identity, messageId);
+
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6');
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('');
+				expect(message).not.toHaveProperty('editDate');
+				expect(message).not.toHaveProperty('reactionEntries');
+				const other = await alice.client.sendUntilConfirmed('another');
+				await alice.client.editUntilConfirmed(other, 'another one');
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, { roomId });
+				expect(
+					webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED).map(
+						({ body }) => (body.data as MeetChatMessage).messageId
+					)
+				).toEqual([other]);
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED)).toEqual([]);
+			});
+
+			it('sends one webhook with the message emptied and who deleted it, and none for the reactions and the edit it drops', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, {
+					roomId
+				});
+
+				await deleteAndWaitForWebhook(roomId, alice, messageId);
+
+				const [message] = await stored(roomId);
+				expect(deletedWebhooksOf(roomId).map(({ body }) => body.data)).toEqual([
+					{
+						roomId,
+						meetingId: (await livekitService.getRoom(roomId)).sid,
+						meetingStartDate: expect.any(Number),
+						messageId,
+						channel: 'all',
+						sendDate: message.sendDate,
+						deleteDate: message.deleteDate,
+						text: '',
+						participant: {
+							participantIdentity: alice.client.identity,
+							participantName: 'Alice',
+							type: MeetParticipantType.ANONYMOUS
+						},
+						deletedBy: {
+							participantIdentity: alice.client.identity,
+							participantName: 'Alice',
+							type: MeetParticipantType.ANONYMOUS
+						}
+					}
+				]);
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED)).toHaveLength(1);
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED)).toEqual([]);
+			});
+
+			it('sends no second webhook for a deletion sent again, nor for one of a message already deleted', async () => {
+				const { room, roomId, alice, messageId } = await startConversation();
+				const moderator = await joinModerator(room);
+				const other = await alice.client.sendUntilConfirmed('another');
+
+				const changeId = await alice.client.deleteUntilConfirmed(alice.client.identity, messageId);
+				await alice.client.deleteUntilConfirmed(alice.client.identity, messageId, { changeId });
+				await alice.client.deleteUntilConfirmed(alice.client.identity, messageId);
+				await moderator.client.deleteUntilConfirmed(alice.client.identity, messageId);
+				await deleteAndWaitForWebhook(roomId, alice, other);
+
+				expect(deletedWebhooksOf(roomId).map(({ body }) => (body.data as MeetChatMessage).messageId)).toEqual([
+					messageId,
+					other
+				]);
+			});
+
+			it('stores, as the winner, one deletion of what an author edits and a moderator deletes at once through connections on different replicas', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const [a, b] = [await startSaveReplica(), await startSaveReplica()];
+				const alice = await joinMeeting(room, 'Alice', { saving: false });
+				const moderator = await joinModerator(room);
+				await alice.client.openSaving(a);
+				await moderator.client.openSaving(b);
+				const rounds = 5;
+
+				for (let round = 0; round < rounds; round++) {
+					const messageId = await alice.client.sendUntilConfirmed(`before ${round}`);
+
+					await Promise.all([
+						alice.client.editUntilConfirmed(messageId, `after ${round}`),
+						moderator.client.deleteUntilConfirmed(alice.client.identity, messageId)
+					]);
+				}
+
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) =>
+						body.event === MeetWebhookEventType.CHAT_MESSAGE_DELETED &&
+						(body.data as MeetChatMessage).roomId === roomId,
+					rounds
+				);
+				const messages = await stored(roomId);
+				expect(messages).toHaveLength(rounds);
+				for (const message of messages) {
+					expect(message.text).toBe('');
+					expect(message.deleteDate).toBeDefined();
+				}
+				const deletedIds = deletedWebhooksOf(roomId).map(
+					({ body }) => (body.data as MeetChatMessage).messageId
+				);
+				expect(new Set(deletedIds).size).toBe(rounds);
+				const updatedIds = webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED).map(
+					({ body }) => (body.data as MeetChatMessage).messageId
+				);
+				expect(new Set(updatedIds).size).toBe(updatedIds.length);
+			});
+
+			it('refuses the saving connection a deletion would need in a room that does not save its chat, so no deletion sends a webhook there', async () => {
+				const unsaved = await savingRoom({ chat: { enabled: true, persist: false } });
+				const { client } = await joinMeeting(unsaved, 'Bob');
+				await waitForMeetingToStart(unsaved.room.roomId);
+
+				expect(await refused(savingReplica(), client.jwt)).toEqual(FORBIDDEN_WITHOUT_MESSAGES);
+				expect(deletedWebhooksOf(unsaved.room.roomId)).toEqual([]);
+			});
+		});
+
 		const addGuest = async (roomId: string, customPermissions = {}) => {
 			const response = await createRoomMember(roomId, {
 				name: 'Guest',
@@ -1807,6 +2053,94 @@ describe('Chat saver Tests', () => {
 						{ reaction: 'thumbs_up', participantIdentity: 'bob', participantName: 'Bob' }
 					]);
 				}
+			});
+		});
+
+		describe('deletions', () => {
+			const deletedOf = async (roomId: string) =>
+				(await stored(roomId)).filter(({ deleteDate }) => deleteDate !== undefined).map(({ text }) => text);
+
+			it("stores a deletion of another participant's message while the media server lists the participant holding chatAdmin, and none once it lists them without", async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const second = await sendAndWait(alice, 'second');
+				await bob.deleteUntilConfirmed('alice', messageId);
+				expect((await stored(roomId)).map(({ deleteDate }) => deleteDate !== undefined)).toEqual([true, false]);
+
+				const participant = (await livekitService.findParticipant(roomId, 'bob'))!;
+				const { permissions: granted, ...metadata } = JSON.parse(participant.metadata);
+				await livekitService.updateParticipant(roomId, 'bob', {
+					metadata: JSON.stringify({ ...metadata, permissions: { ...granted, chatAdmin: false } })
+				});
+				await bob.deleteUntilConfirmed('alice', second);
+
+				expect((await stored(roomId)).map(({ deleteDate }) => deleteDate !== undefined)).toEqual([true, false]);
+			});
+
+			it.each([
+				['its author', 'alice'],
+				['a moderator', 'bob']
+			])(
+				'answers a deletion by %s of a message not stored yet that it is missing, and stores it once the message is stored and the deletion is sent again',
+				async (_, deleter) => {
+					const roomId = await startMeeting();
+					const storage = { down: true };
+					const attempts: string[] = [];
+					await startSaving(roomId, async (message) => {
+						attempts.push(message.messageId);
+
+						if (storage.down) throw new Error('MongoDB is down');
+
+						await chatMessageRepository.save(message);
+					});
+					const alice = await joinAs(roomId, 'alice', 'Alice');
+					const bob = await joinAs(roomId, 'bob', 'Bob');
+					const client = deleter === 'alice' ? alice : bob;
+					const messageId = randomUUID();
+
+					await pollUntil(
+						async () => {
+							await alice.send('spam', { messageId });
+							await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+							return attempts.includes(messageId);
+						},
+						{ errorMessage: 'The server did not try to store it' }
+					);
+					const changeId = client.delete('alice', messageId);
+					await answeredMissing(client, changeId);
+					expect(client.confirmed).not.toContain(changeId);
+					expect(await stored(roomId)).toEqual([]);
+
+					storage.down = false;
+					await sendAndWait(alice, 'spam', { messageId });
+					await client.deleteUntilConfirmed('alice', messageId, { changeId });
+
+					expect(await deletedOf(roomId)).toEqual(['']);
+				}
+			);
+
+			it('stores no deletion asked over the limit, which spends the same tokens as a message, until it is sent again within it', async () => {
+				const limiter = new TestChatSaveLimiter();
+				const { roomId } = await startConversation(limiter);
+				const mallory = await joinAs(roomId, 'mallory', 'Mallory');
+				const own = await sendAndWait(mallory, 'mine');
+				const asked = limiter.asked;
+
+				for (let sent = 0; sent < 100; sent++) await mallory.send(`flood ${sent}`);
+				await pollUntil(async () => limiter.asked >= asked + 100, {
+					errorMessage: 'The server was not asked to save the flood'
+				});
+				const changeId = mallory.delete('mallory', own);
+				await pollUntil(async () => limiter.asked >= asked + 101, {
+					errorMessage: 'The server was not asked to save the deletion'
+				});
+
+				expect(mallory.confirmed).not.toContain(changeId);
+				expect(await deletedOf(roomId)).toEqual([]);
+
+				limiter.time += 1000;
+				await mallory.deleteUntilConfirmed('mallory', own, { changeId });
+
+				expect(await deletedOf(roomId)).toEqual(['']);
 			});
 		});
 

@@ -21,6 +21,8 @@ describe('ChatMessageActionsComponent', () => {
 	let fixture: ComponentFixture<ChatMessageActionsComponent>;
 	let canReact: boolean;
 	let canEdit: boolean;
+	let canDelete: boolean;
+	let deletedTextKey: string | undefined;
 	let editedText: string | undefined;
 	let mine: Set<MeetReaction>;
 	let toggleReaction: jasmine.Spy;
@@ -47,6 +49,8 @@ describe('ChatMessageActionsComponent', () => {
 	beforeEach(() => {
 		canReact = true;
 		canEdit = false;
+		canDelete = false;
+		deletedTextKey = undefined;
 		editedText = undefined;
 		mine = new Set();
 		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
@@ -65,6 +69,9 @@ describe('ChatMessageActionsComponent', () => {
 					useValue: {
 						canReactTo: () => canReact,
 						canEdit: () => canEdit,
+						canDelete: () => canDelete,
+						isDeleted: () => deletedTextKey !== undefined,
+						deletionTextKeyOf: () => deletedTextKey,
 						textOf: ({ message: text }: ChatMessage) => editedText ?? text,
 						hasReacted: (_: ChatMessage, reaction: MeetReaction) => mine.has(reaction),
 						toggleReaction
@@ -360,7 +367,8 @@ describe('ChatMessageActionsComponent', () => {
 	describe('the menu', () => {
 		const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
 
-		const labels = () => menuItems().map((item) => item.textContent!.replace(/content_copy|edit/, '').trim());
+		const labels = () =>
+			menuItems().map((item) => item.textContent!.replace(/content_copy|edit|delete/, '').trim());
 
 		it('offers Copy and nothing else when the participant cannot edit the message', async () => {
 			await create();
@@ -417,6 +425,51 @@ describe('ChatMessageActionsComponent', () => {
 			expect(copy).toHaveBeenCalledOnceWith('see you at 5');
 		});
 
+		it('offers Delete last, on a message the participant can delete', async () => {
+			canEdit = true;
+			canDelete = true;
+			await create(message({ isLocal: true, identity: 'me' }));
+
+			element('.more-button').click();
+			await render();
+
+			expect(labels()).toEqual(['PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
+		});
+
+		it("offers Delete on another participant's message to a participant who can delete it", async () => {
+			canDelete = true;
+			await create();
+
+			element('.more-button').click();
+			await render();
+
+			expect(labels()).toEqual(['PANEL.CHAT.COPY', 'PANEL.CHAT.DELETE']);
+		});
+
+		it('asks to delete the message, without deleting it, when Delete is chosen', async () => {
+			canDelete = true;
+			await create();
+			const requested = jasmine.createSpy('deleteRequested');
+			fixture.componentInstance.deleteRequested.subscribe(requested);
+			element('.more-button').click();
+			await render();
+
+			menuItems()[1].click();
+
+			expect(requested).toHaveBeenCalledTimes(1);
+			expect(copy).not.toHaveBeenCalled();
+		});
+
+		it('offers Delete on no system message', async () => {
+			canReact = false;
+			await create(message({ identity: undefined, system: true }));
+
+			element('.more-button').click();
+			await render();
+
+			expect(labels()).toEqual(['PANEL.CHAT.COPY']);
+		});
+
 		it('offers Copy on a message of the system too', async () => {
 			canReact = false;
 			await create(message({ identity: undefined, system: true, message: 'The meeting ends soon' }));
@@ -425,6 +478,48 @@ describe('ChatMessageActionsComponent', () => {
 			menuItems()[0].click();
 
 			expect(copy).toHaveBeenCalledOnceWith('The meeting ends soon');
+		});
+	});
+
+	describe('a deleted message', () => {
+		beforeEach(() => {
+			deletedTextKey = 'PANEL.CHAT.DELETED';
+		});
+
+		it('offers no bar, no reactions and no menu', async () => {
+			await create();
+
+			expect(element('.actions')).toBeNull();
+			expect(element('.react-button')).toBeNull();
+			expect(element('.more-button')).toBeNull();
+		});
+
+		it('offers no reactions picker even when it was open as the message was deleted', async () => {
+			deletedTextKey = undefined;
+			await create();
+			element('.react-button').click();
+			await render();
+			expect(element('.picker')).not.toBeNull();
+
+			deletedTextKey = 'PANEL.CHAT.DELETED';
+			fixture.componentRef.setInput('message', message({ messageId: 'm1', message: '' }));
+			await render();
+
+			expect(element('.picker')).toBeNull();
+		});
+
+		it('names the message after the deletion text for the keyboard, not the text it had', async () => {
+			await create();
+
+			expect(host().getAttribute('aria-label')).toBe('Alice: PANEL.CHAT.DELETED');
+		});
+
+		it('stays a stop of the list for the arrow keys', async () => {
+			await create();
+			fixture.componentRef.setInput('tabStop', true);
+			await render();
+
+			expect(host().getAttribute('tabindex')).toBe('0');
 		});
 	});
 

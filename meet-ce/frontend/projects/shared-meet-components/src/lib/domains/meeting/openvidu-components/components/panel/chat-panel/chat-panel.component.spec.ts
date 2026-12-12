@@ -7,6 +7,8 @@ import { TranslateService } from '../../../../../../shared/services/i18n/transla
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
 import { ChatMessage } from '../../../models/chat.model';
+import { DialogService } from '../../../../../../shared/services/dialog.service';
+import { DialogOptions } from '../../../../../../shared/models/notification.model';
 import { ChatService } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
@@ -43,6 +45,10 @@ describe('ChatPanelComponent', () => {
 	let toggleReaction: jasmine.Spy;
 	let edits: WritableSignal<Record<string, { text: string; editedAt: number }>>;
 	let editMessage: jasmine.Spy;
+	let deletions: WritableSignal<Record<string, 'author' | 'moderator'>>;
+	let canDelete: boolean;
+	let deleteMessage: jasmine.Spy;
+	let showDialog: jasmine.Spy<(options: DialogOptions) => void>;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const container = () => element('.messages-container');
@@ -78,6 +84,10 @@ describe('ChatPanelComponent', () => {
 		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
 		edits = signal({});
 		editMessage = jasmine.createSpy('edit').and.resolveTo();
+		deletions = signal({});
+		canDelete = true;
+		deleteMessage = jasmine.createSpy('delete').and.resolveTo();
+		showDialog = jasmine.createSpy('showDialog');
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -109,12 +119,24 @@ describe('ChatPanelComponent', () => {
 									entry.participants.some(({ participantIdentity }) => participantIdentity === 'me')
 							),
 						canReactTo: ({ messageId, identity }: ChatMessage) =>
-							canWrite() && messageId !== undefined && identity !== undefined,
+							canWrite() && messageId !== undefined && identity !== undefined && !deletions()[messageId],
+						isDeleted: ({ messageId }: ChatMessage) => deletions()[messageId!] !== undefined,
+						deletionTextKeyOf: ({ messageId }: ChatMessage) => {
+							const by = deletions()[messageId!];
+
+							return by === undefined
+								? undefined
+								: by === 'author'
+									? 'PANEL.CHAT.DELETED'
+									: 'PANEL.CHAT.DELETED_BY_MODERATOR';
+						},
+						canDelete: ({ messageId }: ChatMessage) => canDelete && !deletions()[messageId!],
+						delete: deleteMessage,
 						toggleReaction,
 						textOf: ({ messageId, message: text }: ChatMessage) => edits()[messageId!]?.text ?? text,
 						editedAtOf: ({ messageId }: ChatMessage) => edits()[messageId!]?.editedAt,
 						canEdit: ({ messageId, identity }: ChatMessage) =>
-							canWrite() && messageId !== undefined && identity === 'me',
+							canWrite() && messageId !== undefined && identity === 'me' && !deletions()[messageId],
 						edit: editMessage
 					}
 				},
@@ -137,6 +159,7 @@ describe('ChatPanelComponent', () => {
 						getMyIdentity: () => 'me'
 					}
 				},
+				{ provide: DialogService, useValue: { showDialog } },
 				{ provide: MeetingUiConfigService, useValue: { chatInputEnabledSignal: canWrite } }
 			]
 		});
@@ -595,6 +618,18 @@ describe('ChatPanelComponent', () => {
 
 			expect(container().scrollTop).toBe(0);
 			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
+		});
+
+		it('does not count a message that is deleted before the participant reads it', async () => {
+			container().scrollTop = 0;
+			messages.update((shown) => [...shown, message('message-31', { messageId: 'n1', identity: 'alice' })]);
+			await render();
+			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
+
+			deletions.set({ n1: 'author' });
+			await render();
+
+			expect(newMessagesButton()).toBeNull();
 		});
 
 		it('stays where the participant scrolled right after the panel opened', () => {
@@ -1147,6 +1182,121 @@ describe('ChatPanelComponent', () => {
 				await render();
 				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
 			});
+		});
+	});
+	describe('deleting', () => {
+		const mine = (text: string, messageId: string) =>
+			message(text, { isLocal: true, participantName: 'Me', identity: 'me', messageId });
+		const actions = (index: number) =>
+			fixture.debugElement.queryAll(By.directive(ChatMessageActionsComponent))[index];
+
+		beforeEach(() => {
+			messages.set([
+				message('hi from alice', { messageId: 'a1', identity: 'alice' }),
+				mine('one', 'o1'),
+				message('', { messageId: 'a2', identity: 'alice' })
+			]);
+		});
+
+		it('asks for confirmation, in a destructive dialog, when the menu asks to delete, and deletes nothing yet', async () => {
+			create();
+			await render();
+
+			actions(1).componentInstance.deleteRequested.emit();
+
+			expect(showDialog).toHaveBeenCalledTimes(1);
+			expect(showDialog.calls.mostRecent().args[0]).toEqual(
+				jasmine.objectContaining({
+					title: 'PANEL.CHAT.DELETE_TITLE',
+					message: 'PANEL.CHAT.DELETE_BODY',
+					confirmText: 'PANEL.CHAT.DELETE',
+					cancelText: 'PANEL.CHAT.DELETE_CANCEL',
+					destructive: true
+				})
+			);
+			expect(deleteMessage).not.toHaveBeenCalled();
+		});
+
+		it('deletes the message once the dialog is confirmed', async () => {
+			create();
+			await render();
+			actions(1).componentInstance.deleteRequested.emit();
+
+			showDialog.calls.mostRecent().args[0].confirmCallback!();
+
+			expect(deleteMessage).toHaveBeenCalledOnceWith(messages()[1]);
+		});
+
+		it('deletes nothing when the dialog is cancelled', async () => {
+			create();
+			await render();
+			actions(1).componentInstance.deleteRequested.emit();
+
+			const { cancelCallback } = showDialog.calls.mostRecent().args[0];
+			cancelCallback?.();
+
+			expect(deleteMessage).not.toHaveBeenCalled();
+		});
+
+		it('shows a message its sender deleted as a line that says so, in place of the text and the reactions', async () => {
+			deletions.set({ o1: 'author' });
+			reactions.set({
+				o1: [{ reaction: MeetReaction.THUMBS_UP, participants: [{ participantIdentity: 'bob' }] }]
+			});
+			create();
+			await render();
+			const row = fixture.nativeElement.querySelectorAll('.message')[1] as HTMLElement;
+
+			expect(row.querySelector('.deleted-message')!.textContent).toContain('PANEL.CHAT.DELETED');
+			expect(row.querySelector('.deleted-message')!.textContent).not.toContain('MODERATOR');
+			expect(row.querySelector('.chat-message')).toBeNull();
+			expect(row.querySelector('.reactions')).toBeNull();
+			expect(row.querySelector('.participant-name-container p')!.textContent).toContain('PANEL.CHAT.YOU');
+		});
+
+		it('says a moderator deleted a message that a moderator deleted', async () => {
+			deletions.set({ a2: 'moderator' });
+			create();
+			await render();
+
+			expect(element('.deleted-message').textContent).toContain('PANEL.CHAT.DELETED_BY_MODERATOR');
+		});
+
+		it('offers no actions on a deleted message', async () => {
+			deletions.set({ o1: 'author' });
+			create();
+			await render();
+
+			expect(actions(1).nativeElement.querySelector('.actions')).toBeNull();
+			expect(actions(0).nativeElement.querySelector('.actions')).not.toBeNull();
+		});
+
+		it('keeps the line where the message was, with the sender and the time', async () => {
+			deletions.set({ a2: 'moderator' });
+			create();
+			await render();
+			const rows = [...fixture.nativeElement.querySelectorAll('.message')] as HTMLElement[];
+
+			expect(rows.length).toBe(3);
+			expect(
+				rows[2].querySelector('.participant-name-container p')!.textContent!.replace(/\s+/g, ' ').trim()
+			).toBe('Alice \u00b7 17:40');
+		});
+
+		it('closes the edit of a message that is deleted while it is being edited, bringing the draft back', async () => {
+			create();
+			await render();
+			fixture.componentInstance.message.set('draft');
+			fixture.componentInstance.startEdit(messages()[1]);
+			await render();
+			expect(element('#chat-editing-banner')).not.toBeNull();
+
+			deletions.set({ o1: 'moderator' });
+			await render();
+
+			expect(element('#chat-editing-banner')).toBeNull();
+			expect(fixture.componentInstance.message()).toBe('draft');
+			expect(editMessage).not.toHaveBeenCalled();
 		});
 	});
 });

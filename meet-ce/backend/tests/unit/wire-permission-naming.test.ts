@@ -34,6 +34,7 @@ const moderatorPermissions: MeetRoomMemberPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: true,
 	mediaChangeVirtualBackground: true
 };
 

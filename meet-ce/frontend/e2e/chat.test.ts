@@ -32,6 +32,14 @@ import {
 	startEditingFromMenu,
 	submitInputWithEnter,
 	chatRow,
+	confirmDeletion,
+	DELETED_BY_AUTHOR,
+	DELETED_BY_MODERATOR,
+	deleteDialog,
+	deleteFromMenu,
+	deleteMessage,
+	deletedRows,
+	expectDeletedLines,
 	expectActionsOffered,
 	expectNoReactions,
 	expectReactionCount,
@@ -1296,6 +1304,29 @@ test.describe('Chat E2E Tests', () => {
 				expect([aliceConnections(), bobConnections()]).toEqual([1, 0]);
 			});
 
+			test('should open the saving connection at the first deletion of a moderator who has sent nothing, and store it', async ({
+				browser
+			}) => {
+				let bobConnections!: () => number;
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob', {
+					before: async (page) => void (bobConnections = await routeSavingConnections(page))
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+				await sendChatMessage(alice.page, 'spam');
+				await expectChatMessageTexts(bob.page, ['spam']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['spam']);
+				expect(bobConnections()).toBe(0);
+
+				await deleteMessage(bob.page, 'spam');
+
+				await expect.poll(() => bobConnections()).toBe(1);
+				await expect
+					.poll(async () => (await getChatHistory(roomId, await bob.roomMemberToken())).map((m) => m.text))
+					.toEqual(['']);
+			});
+
 			test('should open the saving connection at the first reaction of a participant who has sent nothing', async ({
 				browser
 			}) => {
@@ -1506,6 +1537,13 @@ test.describe('Chat E2E Tests', () => {
 			return { page, roomMemberToken, liveKit };
 		};
 
+		/** A room whose anonymous participants hold chatRead and chatWrite but not chatAdmin. */
+		const createSpeakerRoom = async () => {
+			const { room, accessUrl: url } = await createRoomAndGetAnonymousAccessUrl({}, 'speaker');
+			createdRoomIds.push(room.roomId);
+			return { roomId: room.roomId, accessUrl: url, moderatorUrl: room.access.anonymous.moderator.url };
+		};
+
 		/** Alice and Bob in the meeting, Alice having sent `ready?`, which both show. */
 		const joinPairWithMessage = async (
 			browser: Browser,
@@ -1553,7 +1591,8 @@ test.describe('Chat E2E Tests', () => {
 			test('should show the bar of another participant message under the pointer, with the reactions and a menu that offers Copy', async ({
 				browser
 			}) => {
-				const { bob } = await joinPairWithMessage(browser);
+				const speakers = await createSpeakerRoom();
+				const { bob } = await joinPairWithMessage(browser, speakers.accessUrl);
 
 				await expect(chatActionBar(bob.page, 'ready?')).toBeHidden();
 
@@ -2000,20 +2039,17 @@ test.describe('Chat E2E Tests', () => {
 				await expectNotEdited(bob.page, 'ready?');
 			});
 
-			test('should offer Edit before Copy on a message of the participant, and not on the one of another', async ({
+			test('should offer Edit, Copy and Delete on a message of the participant, and no Edit on the one of another', async ({
 				browser
 			}) => {
 				const { alice, bob } = await joinPairWithMessage(browser);
 
 				await openMessageMenu(alice.page, 'ready?');
-				await expect(chatMenuItems(alice.page)).toHaveCount(2);
-				await expect(chatMenuItems(alice.page).first()).toContainText('Edit');
-				await expect(chatMenuItems(alice.page).last()).toContainText('Copy');
+				await expect(chatMenuItems(alice.page)).toHaveText([/Edit/, /Copy/, /Delete/]);
 				await alice.page.keyboard.press('Escape');
 
 				await openMessageMenu(bob.page, 'ready?');
-				await expect(chatMenuItems(bob.page)).toHaveCount(1);
-				await expect(chatMenuItems(bob.page).first()).toContainText('Copy');
+				await expect(chatMenuItems(bob.page)).toHaveText([/Copy/, /Delete/]);
 			});
 
 			test('should keep the reactions of a message when it is edited', async ({ browser }) => {
@@ -2176,15 +2212,16 @@ test.describe('Chat E2E Tests', () => {
 			test('should offer no edit and open none with the up arrow on a message of an anonymous participant who joined again from another browser', async ({
 				browser
 			}) => {
-				const dave = await join(browser, accessUrl, 'dave');
-				const bob = await join(browser, accessUrl, 'bob');
+				const speakers = await createSpeakerRoom();
+				const dave = await join(browser, speakers.accessUrl, 'dave');
+				const bob = await join(browser, speakers.accessUrl, 'bob');
 				await Promise.all([waitForRemoteStream(dave.page, 1), waitForRemoteStream(bob.page, 1)]);
 				await sendChatMessage(dave.page, 'hello');
 				await expectChatMessageTexts(bob.page, ['hello']);
-				await waitForChatStored(roomId, bob.roomMemberToken, ['hello']);
+				await waitForChatStored(speakers.roomId, bob.roomMemberToken, ['hello']);
 				await dave.page.close();
 
-				const again = await join(browser, accessUrl, 'dave');
+				const again = await join(browser, speakers.accessUrl, 'dave');
 				await expectChatMessageTexts(again.page, ['hello']);
 				await openMessageMenu(again.page, 'hello');
 
@@ -2199,11 +2236,12 @@ test.describe('Chat E2E Tests', () => {
 			test('should offer no edit and open none with the up arrow on the messages of an anonymous participant who reloaded the page', async ({
 				browser
 			}) => {
-				const { alice, bob } = await joinPairWithMessage(browser);
-				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				const speakers = await createSpeakerRoom();
+				const { alice, bob } = await joinPairWithMessage(browser, speakers.accessUrl);
+				await waitForChatStored(speakers.roomId, alice.roomMemberToken, ['ready?']);
 
 				const loaded = waitForChatHistoryResponse(alice.page);
-				await reopenPrejoin(alice.page, accessUrl);
+				await reopenPrejoin(alice.page, speakers.accessUrl);
 				await clickJoinMeeting(alice.page);
 				await loaded;
 				await toggleChatPanel(alice.page);
@@ -2496,6 +2534,459 @@ test.describe('Chat E2E Tests', () => {
 				await reloaded;
 
 				await expectReactionCount(carol.page, 'ready?', 'thumbs_up', 1);
+				expect(await chatAlerts(carol.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
+		});
+
+		test.describe('Deleting a message', () => {
+			test('should show a message its author deletes as a line that says so, for everyone, keeping its place and its sender', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await sendChatMessage(bob.page, 'second');
+				await expectChatMessageTexts(alice.page, ['ready?', 'second']);
+
+				await deleteFromMenu(alice.page, 'ready?');
+				await expect(deleteDialog(alice.page)).toContainText('This cannot be undone.');
+				await confirmDeletion(alice.page);
+
+				for (const { page } of [alice, bob]) {
+					await expectDeletedLines(page, [DELETED_BY_AUTHOR]);
+					await expectChatMessageTexts(page, ['second']);
+					await expect(page.locator('#chat-container .message').first()).toContainText(/alice|You/);
+				}
+			});
+
+			test('should delete nothing when the dialog is cancelled', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await deleteFromMenu(alice.page, 'ready?');
+				await deleteDialog(alice.page).locator('.cancel-button').click();
+
+				await expect(deleteDialog(alice.page)).toHaveCount(0);
+				await alice.page.waitForTimeout(1_000);
+				await expectChatMessageTexts(alice.page, ['ready?']);
+				await expectChatMessageTexts(bob.page, ['ready?']);
+				await expect(deletedRows(bob.page)).toHaveCount(0);
+			});
+
+			test('should let a moderator delete the message of another participant, shown as deleted by a moderator', async ({
+				browser
+			}) => {
+				const speakers = await createSpeakerRoom();
+				const mallory = await join(browser, speakers.accessUrl, 'mallory');
+				const moderator = await join(browser, speakers.moderatorUrl, 'moderator');
+				await Promise.all([waitForRemoteStream(mallory.page, 1), waitForRemoteStream(moderator.page, 1)]);
+				await sendChatMessage(mallory.page, 'spam');
+				await expectChatMessageTexts(moderator.page, ['spam']);
+
+				await deleteMessage(moderator.page, 'spam');
+
+				await expectDeletedLines(moderator.page, [DELETED_BY_MODERATOR]);
+				await expectDeletedLines(mallory.page, [DELETED_BY_MODERATOR]);
+				await expect(mallory.page.locator('#chat-container')).not.toContainText('spam');
+			});
+
+			test('should offer a speaker Delete only on their own messages', async ({ browser }) => {
+				const speakers = await createSpeakerRoom();
+				const { alice, bob } = await joinPairWithMessage(browser, speakers.accessUrl);
+
+				await openMessageMenu(bob.page, 'ready?');
+				await expect(chatMenuItems(bob.page)).toHaveText([/Copy/]);
+				await bob.page.keyboard.press('Escape');
+
+				await openMessageMenu(alice.page, 'ready?');
+				await expect(chatMenuItems(alice.page)).toHaveText([/Edit/, /Copy/, /Delete/]);
+			});
+
+			test('should offer only Copy to a participant with chatAdmin and chatWrite off', async ({ browser }) => {
+				const member = await createRoomMember(roomId, {
+					name: 'reader',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatWrite: false, chatAdmin: true }
+				});
+				const alice = await join(browser, accessUrl, 'alice');
+				const reader = await join(browser, member.accessUrl, 'reader');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(reader.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(reader.page, ['ready?']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+
+				await openMessageMenu(reader.page, 'ready?');
+				await expect(chatMenuItems(reader.page)).toHaveText([/Copy/]);
+			});
+
+			test('should delete a message whose sender left the meeting, shown as deleted by a moderator', async ({
+				browser
+			}) => {
+				const speakers = await createSpeakerRoom();
+				const diego = await join(browser, speakers.accessUrl, 'diego');
+				const moderator = await join(browser, speakers.moderatorUrl, 'moderator');
+				const carol = await join(browser, speakers.accessUrl, 'carol');
+				await Promise.all([waitForRemoteStream(diego.page, 2), waitForRemoteStream(moderator.page, 2)]);
+				await sendChatMessage(diego.page, 'figures soon');
+				await expectChatMessageTexts(carol.page, ['figures soon']);
+				await waitForChatStored(speakers.roomId, moderator.roomMemberToken, ['figures soon']);
+				await leaveMeeting(diego.page);
+
+				await deleteMessage(moderator.page, 'figures soon');
+
+				await expectDeletedLines(carol.page, [DELETED_BY_MODERATOR]);
+				await expectDeletedLines(moderator.page, [DELETED_BY_MODERATOR]);
+			});
+
+			test('should let a member delete a message of an earlier meeting, and show it deleted to who joins after', async ({
+				browser
+			}) => {
+				const { room, accessUrl: roomUrl } = await createRoomAndGetAnonymousAccessUrl({
+					config: { chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS } }
+				});
+				createdRoomIds.push(room.roomId);
+				const member = await createRoomMember(room.roomId, {
+					name: 'bob',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const first = await join(browser, member.accessUrl, 'bob');
+				await sendChatMessage(first.page, 'old figures');
+				await waitForChatStored(room.roomId, first.roomMemberToken, ['old figures']);
+				await endMeeting(room.roomId);
+				await waitForNoActiveMeeting(room.roomId);
+
+				const again = await join(browser, member.accessUrl, 'bob');
+				await expectChatMessageTexts(again.page, ['old figures']);
+				await deleteMessage(again.page, 'old figures');
+				await expectDeletedLines(again.page, [DELETED_BY_AUTHOR]);
+
+				const carol = await join(browser, roomUrl, 'carol');
+				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
+			});
+
+			test('should show a participant who joins later the stored deletion, labelled with its sender', async ({
+				browser
+			}) => {
+				const { alice } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await deleteMessage(alice.page, 'ready?');
+				await expectDeletedLines(alice.page, [DELETED_BY_AUTHOR]);
+				await expect
+					.poll(async () => (await getChatHistory(roomId, await alice.roomMemberToken()))[0].text)
+					.toBe('');
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
+				await expect(deletedRows(carol.page).locator('.participant-name-container p')).toContainText('alice');
+				await expect(carol.page.locator('#chat-container')).not.toContainText('ready?');
+			});
+
+			test('should show a moderator deletion of an earlier meeting as such to who joins the next one', async ({
+				browser
+			}) => {
+				const { room, accessUrl: moderatorUrl } = await createRoomAndGetAnonymousAccessUrl({
+					config: { chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS } }
+				});
+				createdRoomIds.push(room.roomId);
+				const mallory = await createRoomMember(room.roomId, {
+					name: 'mallory',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const malloryJoined = await join(browser, mallory.accessUrl, 'mallory');
+				const moderator = await join(browser, moderatorUrl, 'moderator');
+				await waitForRemoteStream(moderator.page, 1);
+				await sendChatMessage(malloryJoined.page, 'spam');
+				await expectChatMessageTexts(moderator.page, ['spam']);
+				await waitForChatStored(room.roomId, moderator.roomMemberToken, ['spam']);
+				await deleteMessage(moderator.page, 'spam');
+				await expect
+					.poll(async () => (await getChatHistory(room.roomId, await moderator.roomMemberToken()))[0].text)
+					.toBe('');
+				await endMeeting(room.roomId);
+				await waitForNoActiveMeeting(room.roomId);
+
+				const next = await join(browser, moderatorUrl, 'carol');
+
+				await expectDeletedLines(next.page, [DELETED_BY_MODERATOR]);
+				await expect(deletedRows(next.page).locator('.participant-name-container p')).toContainText('mallory');
+			});
+
+			test('should leave the message as it was when a modified client deletes one of another participant', async ({
+				browser
+			}) => {
+				const speakers = await createSpeakerRoom();
+				const alice = await join(browser, speakers.accessUrl, 'alice');
+				const mallory = await join(browser, speakers.accessUrl, 'mallory');
+				const carolPage = await browser.newPage();
+				pages.push(carolPage);
+				await recordDataChannelMessages(carolPage);
+				await openMeeting(carolPage, speakers.accessUrl, { name: 'carol' });
+				await toggleChatPanel(carolPage);
+				await waitForRemoteStream(carolPage, 2);
+				await sendChatMessage(alice.page, 'hello');
+				await waitForChatStored(speakers.roomId, alice.roomMemberToken, ['hello']);
+				await expectChatMessageTexts(carolPage, ['hello']);
+				const [{ messageId, participant }] = await getChatHistory(
+					speakers.roomId,
+					await alice.roomMemberToken()
+				);
+				const deleteStreams = async () =>
+					((await receivedDataChannelText(carolPage)).match(/chat-delete/g) ?? []).length;
+
+				await sendFromModifiedClient(
+					browser,
+					await mallory.liveKit(),
+					'chat-delete',
+					JSON.stringify({ messageId, sender: participant.participantIdentity })
+				);
+
+				await expect.poll(deleteStreams).toBe(1);
+				await carolPage.waitForTimeout(1_000);
+				await expectChatMessageTexts(carolPage, ['hello']);
+				await expectChatMessageTexts(alice.page, ['hello']);
+			});
+
+			test('should offer Delete on another participant message once the member is granted chatAdmin, without rejoining', async ({
+				browser
+			}) => {
+				const member = await createRoomMember(roomId, { name: 'sam', baseRole: MeetRoomMemberRole.SPEAKER });
+				const alice = await join(browser, accessUrl, 'alice');
+				const sam = await join(browser, member.accessUrl, 'sam');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(sam.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(sam.page, ['ready?']);
+				await openMessageMenu(sam.page, 'ready?');
+				await expect(chatMenuItems(sam.page)).toHaveText([/Copy/]);
+				await sam.page.keyboard.press('Escape');
+
+				await updateRoomMemberPermissions(roomId, member.memberId, { customPermissions: { chatAdmin: true } });
+
+				await expect(async () => {
+					await openMessageMenu(sam.page, 'ready?');
+
+					try {
+						await expect(chatMenuItems(sam.page)).toHaveText([/Copy/, /Delete/], { timeout: 1_000 });
+					} catch (error) {
+						await sam.page.keyboard.press('Escape');
+						await expect(chatMenuItems(sam.page)).toHaveCount(0);
+						throw error;
+					}
+				}).toPass({ timeout: 30_000 });
+			});
+
+			test('should deliver the deletion in an encrypted meeting only to the participants with the same key', async ({
+				browser
+			}) => {
+				const e2eeKey = 'deletes-key';
+				const encrypted = await createRoomAndGetAnonymousAccessUrl({ config: { e2ee: { enabled: true } } });
+				createdRoomIds.push(encrypted.room.roomId);
+				const carolPage = await browser.newPage();
+				pages.push(carolPage);
+				await recordDataChannelMessages(carolPage);
+				const { alice, bob } = await joinPairWithMessage(browser, encrypted.accessUrl, { e2eeKey });
+				await openMeeting(carolPage, encrypted.accessUrl, { name: 'carol', e2eeKey: 'another-key' });
+				await toggleChatPanel(carolPage);
+				const receivedBefore = await receivedDataChannelMessageCount(carolPage);
+
+				await deleteMessage(alice.page, 'ready?');
+
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+				await expect.poll(() => receivedDataChannelMessageCount(carolPage)).toBeGreaterThan(receivedBefore);
+				await expect(deletedRows(carolPage)).toHaveCount(0);
+			});
+
+			test('should drop the reactions of a message when it is deleted', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+
+				await deleteMessage(alice.page, 'ready?');
+
+				for (const { page } of [alice, bob]) {
+					await expectDeletedLines(page, [DELETED_BY_AUTHOR]);
+					await expect(page.locator('#chat-container .reaction-chip')).toHaveCount(0);
+				}
+			});
+
+			test('should offer no actions on a deleted message, to the pointer, a long press or the keyboard', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await deleteMessage(alice.page, 'ready?');
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+
+				await deletedRows(bob.page).hover();
+				await expect(bob.page.locator('#chat-container .actions')).toHaveCount(0);
+
+				await deletedRows(bob.page).dispatchEvent('pointerdown', { pointerType: 'touch' });
+				await bob.page.waitForTimeout(800);
+				await expect(bob.page.locator('#chat-container .actions')).toHaveCount(0);
+
+				await chatInput(bob.page).focus();
+				await bob.page.keyboard.press('Shift+Tab');
+				await expect(deletedRows(bob.page)).toBeFocused();
+				await expect(bob.page.locator('#chat-container .actions')).toHaveCount(0);
+			});
+
+			test('should close the notice of an unread message that is deleted and take it off the unread count', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob', { chat: false });
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await toggleChatPanel(alice.page);
+				await sendChatMessage(alice.page, 'first');
+				await sendChatMessage(alice.page, 'second');
+				await expectUnreadChatMessages(bob.page, 2);
+				await expectChatMessageNotification(bob.page);
+
+				await deleteMessage(alice.page, 'second');
+
+				await expectUnreadChatMessages(bob.page, 1);
+				await expectNoChatMessageNotification(bob.page);
+			});
+
+			test('should lower the count of the new-messages button, without moving the list, when one of them is deleted', async ({
+				browser
+			}) => {
+				const sender = await join(browser, accessUrl, 'sender');
+				const receiver = await join(browser, accessUrl, 'receiver');
+				await Promise.all([waitForRemoteStream(sender.page, 1), waitForRemoteStream(receiver.page, 1)]);
+
+				for (let i = 0; i < 45; i++) await sendChatMessage(sender.page, `seed-message-${i}`);
+
+				await expectChatMessageCount(receiver.page, 45);
+				await scrollChatToTop(receiver.page);
+				await sendChatMessage(sender.page, 'newest-message-1');
+				await sendChatMessage(sender.page, 'newest-message-2');
+				await expect(newChatMessagesButton(receiver.page)).toHaveText(/2 new messages/);
+
+				await deleteMessage(sender.page, 'newest-message-1');
+
+				await expect(newChatMessagesButton(receiver.page)).toHaveText(/^\s*1 new message\s/);
+				expect(await receiver.page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+			});
+
+			test('should show a deleted message in a room that does not save its chat, and keep the text for who was away meanwhile', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const unsaved = await createUnsavedRoom();
+				const carol = await join(browser, unsaved.accessUrl, 'carol');
+				const alice = await join(browser, unsaved.accessUrl, 'alice');
+				const bob = await join(browser, unsaved.accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 2), waitForRemoteStream(carol.page, 2)]);
+				await sendChatMessage(alice.page, 'wrong room');
+				await expectChatMessageTexts(carol.page, ['wrong room']);
+				await sendChatMessage(alice.page, 'other');
+				await expectChatMessageTexts(bob.page, ['wrong room', 'other']);
+
+				const outage = await cutNetwork(carol.page);
+				await outage.clientResuming;
+				await deleteMessage(alice.page, 'wrong room');
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+				expect(await outage.restore()).toBeDefined();
+
+				await expectChatMessageTexts(carol.page, ['wrong room', 'other']);
+				await expect(deletedRows(carol.page)).toHaveCount(0);
+			});
+
+			test('should close the edit of a message a moderator deletes, bringing the draft back', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await chatInput(alice.page).fill('hello');
+				await startEditingFromMenu(alice.page, 'ready?');
+
+				await deleteMessage(bob.page, 'ready?');
+
+				await expectDeletedLines(alice.page, [DELETED_BY_MODERATOR]);
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('hello');
+			});
+
+			test('should drop a reaction that reaches a participant after the deletion', async ({ browser }) => {
+				const speakers = await createSpeakerRoom();
+				const { alice, bob } = await joinPairWithMessage(browser, speakers.accessUrl);
+				const carol = await join(browser, speakers.accessUrl, 'carol');
+				await waitForChatStored(speakers.roomId, alice.roomMemberToken, ['ready?']);
+				const [{ messageId, participant }] = await getChatHistory(
+					speakers.roomId,
+					await alice.roomMemberToken()
+				);
+				await deleteMessage(alice.page, 'ready?');
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+
+				await sendFromModifiedClient(
+					browser,
+					await carol.liveKit(),
+					'chat-reaction',
+					JSON.stringify({
+						messageId,
+						sender: participant.participantIdentity,
+						reaction: 'thumbs_up',
+						remove: false
+					})
+				);
+				await bob.page.waitForTimeout(1_000);
+
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+				await expect(bob.page.locator('#chat-container .reaction-chip')).toHaveCount(0);
+			});
+
+			test('should show a deleted message with no reaction to a participant whose own reaction was not confirmed when their connection came back', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob', {
+					before: (page) =>
+						page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+							const server = connection.connectToServer();
+
+							connection.onMessage((message) => {
+								if (typeof message === 'string' && message.includes('chat.react')) return;
+
+								server.send(message);
+							});
+						})
+				});
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+
+				await deleteMessage(alice.page, 'ready?');
+				const outage = await cutNetwork(bob.page);
+				await outage.clientResuming;
+				await outage.restore();
+
+				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
+				await expect(bob.page.locator('#chat-container .reaction-chip')).toHaveCount(0);
+			});
+
+			test('should show a participant whose connection was lost the deletion made meanwhile, with no notice', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const carol = await join(browser, accessUrl, 'carol', { alerts: true });
+				const alice = await join(browser, accessUrl, 'alice');
+				await Promise.all([waitForRemoteStream(carol.page, 1), waitForRemoteStream(alice.page, 1)]);
+				await sendChatMessage(alice.page, 'wrong room');
+				await expectChatMessageTexts(carol.page, ['wrong room']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['wrong room']);
+
+				const outage = await cutNetwork(carol.page);
+				await outage.clientResuming;
+				await deleteMessage(alice.page, 'wrong room');
+				await expect
+					.poll(async () => (await getChatHistory(roomId, await alice.roomMemberToken()))[0].text)
+					.toBe('');
+
+				const reloaded = waitForChatHistoryResponse(carol.page);
+				expect(await outage.restore()).toBe('reconnect');
+				await reloaded;
+
+				await expectDeletedLines(carol.page, [DELETED_BY_AUTHOR]);
 				expect(await chatAlerts(carol.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
 			});
 		});

@@ -436,6 +436,13 @@ export class ParticipantModel {
 	}
 
 	/**
+	 * Whether the participant holds `chatAdmin` and `chatRead`, as the server last wrote it in their metadata.
+	 */
+	get canAdminChat(): boolean {
+		return canAdminChatOf(this.participant.metadata);
+	}
+
+	/**
 	 * How the participant joined, as the server wrote it in their metadata.
 	 */
 	get type(): MeetParticipantType | undefined {
@@ -796,6 +803,16 @@ export const parseParticipantMetadata = (metadata: unknown): MeetRoomMemberToken
  */
 export const canReadChatOf = (metadata: unknown): boolean =>
 	parseParticipantMetadata(metadata)?.permissions?.chatRead === true;
+
+/**
+ * Whether participant metadata, as {@link parseParticipantMetadata} reads it, grants `chatAdmin`, which takes
+ * effect only with `chatRead`.
+ */
+export const canAdminChatOf = (metadata: unknown): boolean => {
+	const permissions = parseParticipantMetadata(metadata)?.permissions;
+
+	return permissions?.chatAdmin === true && permissions.chatRead === true;
+};
 
 /**
  * The participants with a raised hand, in the order they raised it. Ties are broken by identity, so

@@ -114,3 +114,8 @@ $accent-surface: color-mix(in srgb, var(--ov-accent-action-color) 16%, var(--ov-
 		outline: none;
 	}
 }
+
+.delete-action,
+.delete-action mat-icon {
+	color: var(--ov-error-color) !important;
+}
