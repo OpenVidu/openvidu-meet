@@ -183,6 +183,27 @@ describe('Permission naming', () => {
 			}
 		});
 
+		it('should serve the permissions born after the rename under their current names only, chatAdmin included', async () => {
+			const response = await rawGetRoom(roomId);
+
+			for (const role of ['moderator', 'speaker'] as const) {
+				const permissions = response.body.roles[role].permissions;
+
+				for (const key of ['meetingRead', 'participantLowerHand', 'chatAdmin']) {
+					expect(typeof permissions[key]).toBe('boolean');
+				}
+
+				expect(
+					Object.keys(permissions)
+						.filter((key) => key.startsWith('can'))
+						.sort()
+				).toEqual([...DEPRECATED_KEYS].sort());
+			}
+
+			expect(response.body.roles.moderator.permissions.chatAdmin).toBe(true);
+			expect(response.body.roles.speaker.permissions.chatAdmin).toBe(false);
+		});
+
 		it('should serialize member permissions with both key sets too', async () => {
 			const createResponse = await request(app)
 				.post(`${roomsPath()}/${roomId}/members`)

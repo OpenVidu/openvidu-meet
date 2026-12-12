@@ -457,6 +457,65 @@ chatMessageUpdated:
             '200':
                 $ref: ./responses/success/webhook-success.yaml
 
+chatMessageDeleted:
+    post:
+        summary: Chat message deleted
+        description: |
+            Triggered at most once for every deletion of a chat message the server stores: the participant who sent
+            the message, or one holding `chatAdmin`, deletes it. It carries the message as stored after the
+            deletion: its `text` is empty, it has a `deleteDate` and a `deletedBy` and neither `reactions` nor
+            `editDate`. It is not sent again when a participant's browser sends the same deletion again, and a
+            deletion sends no `chatMessageReactionsChanged` or `chatMessageUpdated` webhook.
+
+            > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
+            > meeting started) stores deletions, so a room that does not save sends no webhook. Two changes of one
+            > message stored at once by two replicas of Meet (a deletion and an edit or a reaction) may be delivered
+            > in either order, and the message stays deleted. The delivery is not retried if the server stops
+            > between storing the deletion and sending it.
+            >
+            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, of the meeting the message
+            > was sent in. `messageId` ties it to the `chatMessageDeleted` embedded event.
+        operationId: chatMessageDeletedWebhook
+        parameters:
+            - $ref: ./parameters/x-timestamp.yaml
+            - $ref: ./parameters/x-signature.yaml
+        requestBody:
+            required: true
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        allOf:
+                            - $ref: ./schemas/webhook-base-event.yaml
+                            - properties:
+                                  event:
+                                      example: chatMessageDeleted
+                                  data:
+                                      $ref: ../meetings/schemas/meet-chat-message.yaml
+                    example:
+                        creationDate: 1620000600000
+                        event: chatMessageDeleted
+                        data:
+                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            roomId: 'room-123'
+                            meetingId: 'RM_a1B2c3D4e5F6'
+                            channel: all
+                            sendDate: 1620000060000
+                            deleteDate: 1620000600000
+                            meetingStartDate: 1619999000000
+                            text: ''
+                            participant:
+                                participantIdentity: 'alice_smith'
+                                participantName: 'Alice Smith'
+                                type: user
+                            deletedBy:
+                                participantIdentity: 'moderator_1'
+                                participantName: 'Mia Moderator'
+                                type: user
+        responses:
+            '200':
+                $ref: ./responses/success/webhook-success.yaml
+
 meetingStarted:
     post:
         summary: Meeting started

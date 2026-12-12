@@ -1,11 +1,13 @@
 import { ElementRef, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
 import { DialogService } from '../../../../../shared/services/dialog.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
 import { WaitingParticipantsAdminService } from '../../../waiting-participants/waiting-participants-admin.service';
 import { BroadcastStateService } from '../../services/broadcast/broadcast-state.service';
 import { ChatService } from '../../services/chat/chat.service';
+import { ChatMessage } from '../../models/chat.model';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
 import { DeviceService } from '../../services/device/device.service';
 import { DocumentService } from '../../services/document/document.service';
@@ -64,7 +66,9 @@ describe('ToolbarComponent when the connection is lost', () => {
 	let reconnecting: ReturnType<typeof signal<boolean>>;
 	let panelOpen: ReturnType<typeof signal<{ isOpened: boolean }>>;
 	let closePanel: jasmine.Spy;
-	let newChatMessages: ReturnType<typeof signal<number>>;
+	let newChatMessages: Subject<ChatMessage>;
+	let deletedChatMessages: ReturnType<typeof signal<ChatMessage[]>>;
+	let chatOpen: ReturnType<typeof signal<boolean>>;
 	let toolbar: ToolbarComponent;
 
 	/** A service whose members the toolbar reads at construction but this spec does not care about. */
@@ -75,20 +79,28 @@ describe('ToolbarComponent when the connection is lost', () => {
 		reconnecting = signal(false);
 		panelOpen = signal({ isOpened: false });
 		closePanel = jasmine.createSpy('closePanel');
-		newChatMessages = signal(0);
+		newChatMessages = new Subject<ChatMessage>();
+		deletedChatMessages = signal([]);
+		chatOpen = signal(false);
 
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: ElementRef, useValue: new ElementRef(document.createElement('div')) },
 				{ provide: DocumentService, useValue: stubOf() },
-				{ provide: ChatService, useValue: stubOf({ newMessageCount: newChatMessages }) },
+				{
+					provide: ChatService,
+					useValue: stubOf({
+						newMessage$: newChatMessages,
+						isDeleted: (message: ChatMessage) => deletedChatMessages().includes(message)
+					})
+				},
 				{
 					provide: PanelService,
 					useValue: stubOf({
 						panelOpened: signal({ isOpened: false }),
 						isPanelOpened: () => panelOpen().isOpened,
-						isChatPanelOpened: () => false,
+						isChatPanelOpened: () => chatOpen(),
 						closePanel
 					})
 				},
@@ -116,14 +128,46 @@ describe('ToolbarComponent when the connection is lost', () => {
 		toolbar = TestBed.runInInjectionContext(() => new ToolbarComponent());
 	});
 
+	const chatMessage = (messageId: string): ChatMessage => ({
+		isLocal: false,
+		participantName: 'alice',
+		message: 'hello',
+		sentAt: 0,
+		messageId,
+		identity: 'alice'
+	});
+
 	it('counts as unread the chat messages that arrive live while the chat is closed, and no other', () => {
 		TestBed.tick();
 		expect(toolbar.unreadMessages()).toBe(0);
 
-		newChatMessages.set(2);
+		newChatMessages.next(chatMessage('one'));
+		newChatMessages.next(chatMessage('two'));
 		TestBed.tick();
 
 		expect(toolbar.unreadMessages()).toBe(2);
+	});
+
+	it('takes a message off the unread count when it is deleted', () => {
+		const [first, second] = [chatMessage('one'), chatMessage('two')];
+
+		newChatMessages.next(first);
+		newChatMessages.next(second);
+		deletedChatMessages.set([first]);
+		TestBed.tick();
+
+		expect(toolbar.unreadMessages()).toBe(1);
+	});
+
+	it('counts nothing while the chat is open, and forgets what arrived before it was opened', () => {
+		newChatMessages.next(chatMessage('one'));
+		chatOpen.set(true);
+		TestBed.tick();
+
+		newChatMessages.next(chatMessage('two'));
+		TestBed.tick();
+
+		expect(toolbar.unreadMessages()).toBe(0);
 	});
 
 	it('closes the panel that is open', () => {

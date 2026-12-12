@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ で直前のメッセージを編集",
 			"EDITED": "編集済み",
 			"EDITED_AT": "{time} に編集",
+			"DELETE": "削除",
+			"DELETE_TITLE": "このメッセージを削除しますか？",
+			"DELETE_BODY": "この操作は元に戻せません。",
+			"DELETE_CANCEL": "キャンセル",
+			"DELETED": "このメッセージは削除されました",
+			"DELETED_BY_MODERATOR": "モデレーターがこのメッセージを削除しました",
 			"REACTED_YOU": "あなた",
 			"REACTION_COUNT": "{reaction}：{count}"
 		},

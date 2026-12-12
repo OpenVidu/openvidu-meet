@@ -50,6 +50,39 @@ properties:
             the message was never edited; a message of a room that saves its chat carries it in the chat history, and
             the [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhook reports each edit. The earlier
             text is not kept.
+    deleteDate:
+        type: integer
+        format: int64
+        example: 1620000600000
+        description: >
+            Timestamp of the deletion (milliseconds since epoch): when the server stored it. Absent while the message
+            is not deleted; a deleted message has an empty `text`, no `reactions` and no `editDate`, and a message of a
+            room that saves its chat carries it in the chat history. The
+            [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports each deletion.
+    deletedBy:
+        type: object
+        description: >
+            Who deleted the message: its sender, or a participant holding `chatAdmin`. Present only when the message is
+            deleted; its `participantIdentity` is the sender's when the sender deleted it.
+        required:
+            - type
+        properties:
+            participantIdentity:
+                type: string
+                example: 'moderator_1'
+                description: Identity the participant who deleted the message had in the meeting.
+            participantName:
+                type: string
+                example: 'Mia Moderator'
+                description: Display name the participant who deleted the message had when they deleted it.
+            type:
+                type: string
+                enum:
+                    - user
+                    - identified_guest
+                    - anonymous
+                example: user
+                description: How the participant who deleted the message joined the meeting.
     meetingStartDate:
         type: integer
         format: int64
@@ -58,7 +91,7 @@ properties:
     text:
         type: string
         example: 'Hello everyone'
-        description: Text of the message.
+        description: Text of the message. Empty once the message is deleted.
     participant:
         type: object
         description: Who sent the message.

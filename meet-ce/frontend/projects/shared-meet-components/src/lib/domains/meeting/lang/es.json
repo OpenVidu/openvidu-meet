@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ edita tu último mensaje",
 			"EDITED": "editado",
 			"EDITED_AT": "Editado a las {time}",
+			"DELETE": "Borrar",
+			"DELETE_TITLE": "¿Borrar este mensaje?",
+			"DELETE_BODY": "No se puede deshacer.",
+			"DELETE_CANCEL": "Cancelar",
+			"DELETED": "Este mensaje se ha borrado",
+			"DELETED_BY_MODERATOR": "Un moderador ha borrado este mensaje",
 			"REACTED_YOU": "tú",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

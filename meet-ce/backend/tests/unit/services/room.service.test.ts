@@ -4,9 +4,11 @@ import type {
 	MeetRoomAccess,
 	MeetRoomAccessConfig,
 	MeetRoomConfig,
+	MeetRoomOptions,
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
 import {
+	MEET_PERMISSION_KEYS,
 	MeetingEndAction,
 	MeetRoomDeletionErrorCode,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -204,6 +206,52 @@ describe('RoomService.updateMeetRoomAccess (lock)', () => {
 		await roomService.updateMeetRoomAccess('room-1', { lock: { enabled: true } });
 
 		expect(updateIdleRoomAccess).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('RoomService.createMeetRoom (default roles)', () => {
+	const createWithRoles = async (roles?: MeetRoomOptions['roles']) => {
+		const create = jest.fn(async (room: MeetRoom) => room);
+		const requestSessionService = {
+			getAuthenticatedUser: () => ({ userId: 'owner-1' })
+		} as unknown as RequestSessionService;
+		const roomService = new RoomService(
+			{ info: () => {} } as unknown as LoggerService,
+			{ create } as unknown as RoomRepository,
+			{} as never,
+			{} as never,
+			{} as never,
+			requestSessionService,
+			{} as never,
+			{} as never
+		);
+
+		return (
+			await roomService.createMeetRoom({
+				roomName: 'room',
+				roles,
+				config: { broadcast: { enabled: false, destinations: [] } }
+			} as unknown as MeetRoomOptions)
+		).roles;
+	};
+
+	it('grants every permission to the moderator role, chatAdmin included, and chatAdmin to no other role', async () => {
+		const roles = await createWithRoles();
+
+		expect(Object.keys(roles.moderator.permissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+		expect(Object.values(roles.moderator.permissions).every(Boolean)).toBe(true);
+		expect(roles.speaker.permissions.chatAdmin).toBe(false);
+		expect(Object.keys(roles.speaker.permissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+	});
+
+	it('lets a request override chatAdmin in a role', async () => {
+		const roles = await createWithRoles({
+			moderator: { permissions: { chatAdmin: false } },
+			speaker: { permissions: { chatAdmin: true } }
+		});
+
+		expect(roles.moderator.permissions.chatAdmin).toBe(false);
+		expect(roles.speaker.permissions.chatAdmin).toBe(true);
 	});
 });
 

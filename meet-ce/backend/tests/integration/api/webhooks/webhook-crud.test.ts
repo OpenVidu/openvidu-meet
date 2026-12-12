@@ -141,15 +141,15 @@ describe('Webhooks API Tests (CRUD)', () => {
 			const response = await createWebhook({ url: 'https://example.com/hook', events });
 			const chatOnly = await createWebhook({
 				url: 'https://example.com/hook',
-				events: [MeetWebhookEventType.CHAT_MESSAGE_UPDATED]
+				events: [MeetWebhookEventType.CHAT_MESSAGE_DELETED]
 			});
 			const testEvent = await createWebhook({ url: 'https://example.com/hook', events: ['testEvent'] as never });
 
-			expect(events).toHaveLength(17);
+			expect(events).toHaveLength(18);
 			expect(response.status).toBe(201);
 			expect((response.body as MeetWebhook).events).toEqual(events);
 			expect(chatOnly.status).toBe(201);
-			expect((chatOnly.body as MeetWebhook).events).toEqual(['chatMessageUpdated']);
+			expect((chatOnly.body as MeetWebhook).events).toEqual(['chatMessageDeleted']);
 			expectValidationError(testEvent, 'events.0', 'Invalid enum value');
 		});
 

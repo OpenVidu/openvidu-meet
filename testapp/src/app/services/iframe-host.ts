@@ -155,6 +155,10 @@ export class IframeHostService {
 		this.post({ command: EmbeddedCommandName.CHAT_EDIT_MESSAGE, payload: options });
 	}
 
+	chatDeleteMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>): void {
+		this.post({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE, payload: options });
+	}
+
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void {
 		this.post({ command: EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, payload: options });
 	}

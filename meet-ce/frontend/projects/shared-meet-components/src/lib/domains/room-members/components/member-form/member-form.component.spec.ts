@@ -81,6 +81,73 @@ describe('MemberFormComponent (locked room permissions)', () => {
 	});
 });
 
+describe('MemberFormComponent (chat permissions)', () => {
+	let fixture: ComponentFixture<MemberFormComponent>;
+
+	const element = (): HTMLElement => fixture.nativeElement;
+
+	const toggle = (key: string): HTMLButtonElement =>
+		element().querySelector(`#member-permission-${key} button[role="switch"]`)!;
+
+	const settle = async (): Promise<void> => {
+		await fixture.whenStable();
+		fixture.detectChanges();
+	};
+
+	beforeEach(async () => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				{ provide: UserService, useValue: {} },
+				{
+					provide: TranslateService,
+					useValue: { translationsLoaded: () => true, translate: (key: string) => key }
+				}
+			]
+		});
+
+		fixture = TestBed.createComponent(MemberFormComponent);
+		fixture.componentRef.setInput('roomRoles', {
+			moderator: { permissions: permissions(() => true) },
+			speaker: { permissions: permissions((key) => key !== 'chatAdmin') }
+		});
+		fixture.componentRef.setInput('roomOwner', 'admin');
+		fixture.detectChanges();
+		await fixture.whenStable();
+	});
+
+	it('groups chatRead, chatWrite and chatAdmin under the Chat group, chatAdmin off for a speaker', () => {
+		const group = Array.from(element().querySelectorAll('.permission-group')).find((candidate) =>
+			candidate.querySelector('.permission-group-label')?.textContent?.includes('GROUPS.CHAT')
+		);
+
+		expect(Array.from(group!.querySelectorAll('.permission-row')).map((row) => row.id)).toEqual([
+			'member-permission-chatRead',
+			'member-permission-chatWrite',
+			'member-permission-chatAdmin'
+		]);
+		expect(toggle('chatAdmin').getAttribute('aria-checked')).toBe('false');
+	});
+
+	it('disables chatAdmin while chatWrite is off, keeping its value, and while chatRead is off', async () => {
+		fixture.componentInstance.form.controls.role.setValue(MeetRoomMemberRole.MODERATOR);
+		await settle();
+		expect(toggle('chatAdmin').disabled).toBeFalse();
+
+		toggle('chatWrite').click();
+		await settle();
+
+		expect(toggle('chatAdmin').disabled).toBeTrue();
+		expect(toggle('chatAdmin').getAttribute('aria-checked')).toBe('true');
+
+		toggle('chatWrite').click();
+		toggle('chatRead').click();
+		await settle();
+
+		expect(toggle('chatAdmin').disabled).toBeTrue();
+	});
+});
+
 describe('MemberFormComponent (who can be picked and what an edit keeps)', () => {
 	let fixture: ComponentFixture<MemberFormComponent>;
 

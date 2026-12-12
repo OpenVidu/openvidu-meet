@@ -61,6 +61,8 @@ export class MeetCommandsService {
 	readonly chatEditMessageId = signal('');
 	/** New text `chatEditMessage()` gives the message. */
 	readonly chatEditText = signal('');
+	/** Message `chatDeleteMessage()` deletes, by its `messageId`. */
+	readonly chatDeleteMessageId = signal('');
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -342,6 +344,18 @@ export class MeetCommandsService {
 			(element) => element.chatEditMessage(options)
 		);
 		this.log.command('chatEditMessage', `(${JSON.stringify(options)})`);
+	}
+
+	chatDeleteMessage(): void {
+		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE> = {
+			messageId: this.chatDeleteMessageId()
+		};
+
+		this.dispatch(
+			() => this.iframeHost.chatDeleteMessage(options),
+			(element) => element.chatDeleteMessage(options)
+		);
+		this.log.command('chatDeleteMessage', `(${JSON.stringify(options)})`);
 	}
 
 	// ── Live broadcast ──────────────────────────────────────────────────────

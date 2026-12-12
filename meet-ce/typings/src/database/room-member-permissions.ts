@@ -159,6 +159,17 @@ export interface MeetRoomMemberPermissions {
 	 */
 	chatWrite: boolean;
 	/**
+	 * Can delete other participants' chat messages. Only effective together with `chatRead` and
+	 * `chatWrite`: deleting is part of writing in the chat. Deleting one's own messages needs only those two.
+	 *
+	 * Introduced after the rename, so it has no deprecated `can*` spelling (see
+	 * {@link MEET_UNALIASED_PERMISSION_KEYS}). A request that omits it leaves it at whatever the role or the
+	 * member already had. Only a set completed from scratch, such as a token issued before it existed, starts
+	 * it at `false` (see {@link UNALIASED_PERMISSION_DEFAULTS}). Rooms and members stored before it existed
+	 * get it with the moderator role.
+	 */
+	chatAdmin: boolean;
+	/**
 	 * Can change the virtual background. Only effective together with `mediaPublishVideo`: the background
 	 * applies to the camera, so the meeting offers no background effects without it.
 	 */
@@ -315,6 +326,7 @@ export const MEET_PERMISSION_ALIASES = {
  * - `broadcastControl`, `broadcastEdit` ← `false`: streaming
  *   a meeting to the outside is a new power that no deployment decided on before 3.10.0. Deliberately
  *   not derived from `recordingControl`: keeping a copy and publishing live are different powers.
+ * - `chatAdmin` ← `false`: deleting what others wrote is a moderation capability nothing hands out unasked.
  */
 const UNALIASED_PERMISSION_DEFAULTS = {
 	meetingRead: 'meetingJoin',
@@ -324,7 +336,8 @@ const UNALIASED_PERMISSION_DEFAULTS = {
 	accessBypassLock: false,
 	waitingParticipantAdmin: false,
 	broadcastControl: false,
-	broadcastEdit: false
+	broadcastEdit: false,
+	chatAdmin: false
 } as const satisfies Readonly<
 	Partial<Record<keyof MeetRoomMemberPermissions, keyof MeetRoomMemberPermissions | boolean>>
 >;

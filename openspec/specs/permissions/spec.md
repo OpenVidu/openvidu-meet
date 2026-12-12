@@ -10,7 +10,7 @@ Surfaces: the `MeetPermissions` schema (`meet-ce/backend/openapi/rooms/schemas/m
 
 ### Requirement: Permission keys
 
-Meet SHALL express what a principal may do in a room with exactly the twenty-four boolean permissions listed by the following requirements, each a flat key of every permission object: room role sets, member overrides and effective permissions, and room member tokens. A request SHALL fail with `422` when a permission carries a value that is not a boolean, and SHALL ignore any key that is not a permission.
+Meet SHALL express what a principal may do in a room with exactly the twenty-five boolean permissions listed by the following requirements, each a flat key of every permission object: room role sets, member overrides and effective permissions, and room member tokens. A request SHALL fail with `422` when a permission carries a value that is not a boolean, and SHALL ignore any key that is not a permission.
 
 #### Scenario: Unknown key ignored
 
@@ -86,10 +86,11 @@ Meet SHALL gate the participant's own media with four permissions, whose behavio
 
 ### Requirement: Chat and room permissions
 
-Meet SHALL gate the chat and the room's access links with three permissions:
+Meet SHALL gate the chat and the room's access links with four permissions:
 
 - `chatRead`: see the chat (`meeting-chat`).
 - `chatWrite`: send chat messages (`meeting-chat`), which also needs `chatRead`.
+- `chatAdmin`: delete other participants' chat messages (`meeting-chat`), which also needs `chatRead` and `chatWrite`.
 - `roomShareAccessLinks`: see and share the room's anonymous access links (`room-access`).
 
 #### Scenario: Access links hidden
@@ -104,21 +105,29 @@ Meet SHALL gate the chat and the room's access links with three permissions:
 - **WHEN** they join a meeting with chat enabled
 - **THEN** they can neither see nor send chat messages
 
+#### Scenario: Deleting without writing
+
+- **GIVEN** a member whose effective permissions grant `chatRead` and `chatAdmin` and deny `chatWrite`
+- **WHEN** they join a meeting with chat enabled
+- **THEN** they see the chat and can delete no message
+
 ### Requirement: Moderator role defaults
-A room created without permissions for its moderator role SHALL grant that role all twenty-four permissions. How the permissions given at creation combine with these defaults is specified in `room-access`.
+
+A room created without permissions for its moderator role SHALL grant that role all twenty-five permissions. How the permissions given at creation combine with these defaults is specified in `room-access`.
 
 #### Scenario: Default moderator
+
 - **WHEN** a client creates a room without `roles`
-- **THEN** the moderator role grants every permission, `broadcastControl`, `broadcastEdit`, `accessBypassLock` and `waitingParticipantAdmin` included
+- **THEN** the moderator role grants every permission, `broadcastControl`, `broadcastEdit`, `accessBypassLock`, `waitingParticipantAdmin` and `chatAdmin` included
 
 ### Requirement: Speaker role defaults
 
-A room created without permissions for its speaker role SHALL grant that role `recordingList`, `recordingPlay`, `recordingDownload`, `meetingJoin`, `meetingRead`, `participantSendReaction`, `mediaPublishAudio`, `mediaPublishVideo`, `mediaShareScreen`, `mediaChangeVirtualBackground`, `chatRead` and `chatWrite`, and deny the other twelve.
+A room created without permissions for its speaker role SHALL grant that role `recordingList`, `recordingPlay`, `recordingDownload`, `meetingJoin`, `meetingRead`, `participantSendReaction`, `mediaPublishAudio`, `mediaPublishVideo`, `mediaShareScreen`, `mediaChangeVirtualBackground`, `chatRead` and `chatWrite`, and deny the other thirteen.
 
 #### Scenario: Default speaker
 
 - **WHEN** a client creates a room without `roles`
-- **THEN** the speaker role denies `recordingControl`, `recordingDelete`, `broadcastControl`, `broadcastEdit`, `roomShareAccessLinks`, `participantPromote`, `participantKick`, `participantMute`, `participantLowerHand`, `accessBypassLock`, `waitingParticipantAdmin` and `meetingEnd`, and grants every other permission
+- **THEN** the speaker role denies `recordingControl`, `recordingDelete`, `broadcastControl`, `broadcastEdit`, `roomShareAccessLinks`, `participantPromote`, `participantKick`, `participantMute`, `participantLowerHand`, `accessBypassLock`, `waitingParticipantAdmin`, `meetingEnd` and `chatAdmin`, and grants every other permission
 
 ### Requirement: Independent permissions
 
@@ -141,7 +150,7 @@ When a room member token, or a room or member stored before a permission existed
 
 - `meetingRead` takes the value of `meetingJoin`.
 - `participantMute`, `broadcastControl` and `broadcastEdit` are denied.
-- `participantLowerHand`, `accessBypassLock` and `waitingParticipantAdmin` are denied in a token, and granted to the moderator role and to members with the moderator role.
+- `participantLowerHand`, `accessBypassLock`, `waitingParticipantAdmin` and `chatAdmin` are denied in a token, and granted to the moderator role and to members with the moderator role.
 - `participantSendReaction` is granted.
 
 #### Scenario: Room from before 3.9.0
@@ -149,7 +158,7 @@ When a room member token, or a room or member stored before a permission existed
 - **GIVEN** a room created before 3.9.0 with default roles
 - **WHEN** the deployment is upgraded and a manager reads the room's roles
 - **THEN** both roles grant `meetingRead` and `participantSendReaction` and deny `participantMute`
-- **AND** only the moderator role grants `participantLowerHand`, `accessBypassLock` and `waitingParticipantAdmin`
+- **AND** only the moderator role grants `participantLowerHand`, `accessBypassLock`, `waitingParticipantAdmin` and `chatAdmin`
 
 #### Scenario: Room from 3.9.0
 
@@ -164,6 +173,12 @@ When a room member token, or a room or member stored before a permission existed
 - **WHEN** the deployment is upgraded to 3.10.0
 - **THEN** the moderator role grants `accessBypassLock` and `waitingParticipantAdmin` and the speaker role denies both
 
+#### Scenario: Chat administration in a room from 3.10.0
+
+- **GIVEN** a room created by 3.10.0, whose speaker role a manager changed to grant `participantKick`
+- **WHEN** the deployment is upgraded to 3.11.0 and a manager reads the room's roles
+- **THEN** the moderator role grants `chatAdmin`, the speaker role denies it and still grants `participantKick`
+
 #### Scenario: Moderator member from 3.9.0
 
 - **GIVEN** a member stored by 3.9.0 with the moderator role and no override of the hand permission
@@ -175,6 +190,12 @@ When a room member token, or a room or member stored before a permission existed
 - **GIVEN** a member stored by 3.9.0 with the moderator role
 - **WHEN** the deployment is upgraded to 3.10.0 and a manager reads the member
 - **THEN** the member's effective permissions grant `accessBypassLock` and `waitingParticipantAdmin`
+
+#### Scenario: Chat administration of members from 3.10.0
+
+- **GIVEN** a member stored by 3.10.0 with the moderator role and another with the speaker role
+- **WHEN** the deployment is upgraded to 3.11.0 and a manager reads them
+- **THEN** the moderator member's effective permissions grant `chatAdmin` and the speaker member's deny it
 
 #### Scenario: Member overrides from before 3.9.0
 
@@ -385,12 +406,12 @@ On output, `canRetrieveRecordings` SHALL be `true` only when `recordingList`, `r
 
 ### Requirement: Permissions without a deprecated name
 
-`meetingRead`, `participantMute`, `participantLowerHand`, `participantSendReaction`, `broadcastControl`, `broadcastEdit`, `accessBypassLock` and `waitingParticipantAdmin` SHALL exist only under their current names: no deprecated key sets them, and no response adds a deprecated twin for them.
+`meetingRead`, `participantMute`, `participantLowerHand`, `participantSendReaction`, `broadcastControl`, `broadcastEdit`, `accessBypassLock`, `waitingParticipantAdmin` and `chatAdmin` SHALL exist only under their current names: no deprecated key sets them, and no response adds a deprecated twin for them.
 
 #### Scenario: Read back without a twin
 
 - **WHEN** a manager reads a room's `roles`
-- **THEN** each role carries `meetingRead`, `participantMute`, `participantLowerHand`, `participantSendReaction`, `broadcastControl`, `broadcastEdit`, `accessBypassLock` and `waitingParticipantAdmin` under those names only
+- **THEN** each role carries `meetingRead`, `participantMute`, `participantLowerHand`, `participantSendReaction`, `broadcastControl`, `broadcastEdit`, `accessBypassLock`, `waitingParticipantAdmin` and `chatAdmin` under those names only
 
 #### Scenario: Deprecated join key leaves meetingRead alone
 

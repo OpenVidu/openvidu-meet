@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ edita a sua última mensagem",
 			"EDITED": "editada",
 			"EDITED_AT": "Editada às {time}",
+			"DELETE": "Apagar",
+			"DELETE_TITLE": "Apagar esta mensagem?",
+			"DELETE_BODY": "Esta ação não pode ser desfeita.",
+			"DELETE_CANCEL": "Cancelar",
+			"DELETED": "Esta mensagem foi apagada",
+			"DELETED_BY_MODERATOR": "Um moderador apagou esta mensagem",
 			"REACTED_YOU": "você",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

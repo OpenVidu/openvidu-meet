@@ -212,6 +212,10 @@
           "LABEL": "Write",
           "DESCRIPTION": "Allow sending chat messages. Needs \"Read\""
         },
+        "chatAdmin": {
+          "LABEL": "Delete others' messages",
+          "DESCRIPTION": "Allow deleting other participants' chat messages. Needs \"Read\" and \"Write\""
+        },
         "accessBypassLock": {
           "LABEL": "Join a locked room",
           "DESCRIPTION": "Allow joining a locked room without waiting to be admitted"

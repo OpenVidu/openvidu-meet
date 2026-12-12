@@ -35,7 +35,8 @@ import { LoggerService } from './logger.service.js';
 const CHAT_EVENTS: readonly MeetWebhookEventType[] = [
 	MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
 	MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
-	MeetWebhookEventType.CHAT_MESSAGE_UPDATED
+	MeetWebhookEventType.CHAT_MESSAGE_UPDATED,
+	MeetWebhookEventType.CHAT_MESSAGE_DELETED
 ];
 
 /** What every event raised together reads once: the webhooks that receive events and the key that signs them. */
@@ -289,6 +290,19 @@ export class WebhookDispatcherService {
 	sendChatMessageUpdatedWebhook(message: MeetChatMessage) {
 		this.sendWebhookEventInBackground(
 			MeetWebhookEventType.CHAT_MESSAGE_UPDATED,
+			message,
+			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
+		);
+	}
+
+	/**
+	 * Sends the webhook of a stored deletion of a chat message, with the message as stored: emptied, with who deleted it.
+	 *
+	 * @param message - The message as stored after the deletion, of the meeting it was sent in
+	 */
+	sendChatMessageDeletedWebhook(message: MeetChatMessage) {
+		this.sendWebhookEventInBackground(
+			MeetWebhookEventType.CHAT_MESSAGE_DELETED,
 			message,
 			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
 		);

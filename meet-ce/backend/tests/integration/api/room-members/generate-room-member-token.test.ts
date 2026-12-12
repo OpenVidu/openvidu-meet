@@ -92,6 +92,7 @@ const allPermissions: MeetRoomMemberPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -119,6 +120,7 @@ const recordingReadOnlyPermissions: MeetRoomMemberPermissions = {
 	mediaShareScreen: false,
 	chatRead: false,
 	chatWrite: false,
+	chatAdmin: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -146,6 +148,7 @@ const noPermissions: MeetRoomMemberPermissions = {
 	mediaShareScreen: false,
 	chatRead: false,
 	chatWrite: false,
+	chatAdmin: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -713,6 +716,7 @@ describe('Room Members API Tests', () => {
 					mediaShareScreen: false,
 					chatRead: false,
 					chatWrite: false,
+					chatAdmin: false,
 					mediaChangeVirtualBackground: false
 				}
 			});
@@ -757,6 +761,7 @@ describe('Room Members API Tests', () => {
 					participantLowerHand: true,
 					accessBypassLock: true,
 					waitingParticipantAdmin: true,
+					chatAdmin: true,
 					meetingEnd: true
 				}
 			});
