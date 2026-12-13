@@ -52,6 +52,12 @@ export interface MeetChatMessage {
 	 */
 	sendDate: number;
 	/**
+	 * Timestamp of the last edit of the text (milliseconds since epoch), absent when the message was never
+	 * edited: when the server stored the edit in the REST response and the webhook of a room that saves its
+	 * chat, and the time the browser applied it in the embedded event and in a room that does not save.
+	 */
+	editDate?: number;
+	/**
 	 * Timestamp when the meeting the message was sent in started (milliseconds since epoch).
 	 */
 	meetingStartDate: number;

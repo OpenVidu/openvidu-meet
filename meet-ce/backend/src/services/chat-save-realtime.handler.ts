@@ -13,9 +13,10 @@ import { MeetRoomHelper } from '../helpers/room.helper.js';
 import { OpenViduMeetError } from '../models/error.model.js';
 import type { WebSocketConnection, WebSocketFeature, WebSocketResolution } from '../models/websocket.model.js';
 import { withTimeout } from '../utils/concurrency.utils.js';
+import type { ChatChangeOutcome } from './chat-change-store.service.js';
+import { ChatChangeStoreService } from './chat-change-store.service.js';
 import { ChatMessageStoreService } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
-import { ChatReactionStoreService } from './chat-reaction-store.service.js';
 import { ChatSaveLimiter } from './chat-save-limiter.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -35,14 +36,15 @@ type ChatSaveConnection = WebSocketConnection<ChatSaveContext>;
 const CHECK_TIMED_OUT = Symbol('check timed out');
 const SAVE_MESSAGE: string = MeetChatSaveMessageType.SAVE;
 const REACT_MESSAGE: string = MeetChatSaveMessageType.REACT;
+const EDIT_MESSAGE: string = MeetChatSaveMessageType.EDIT;
 
 /**
  * The saving connection of a participant, opened with their room member token and addressed by their
- * identity, in a meeting that saves its chat. It stores the messages and the reaction changes its participant
- * sends as the participant the server authenticated, and confirms each on the connection.
+ * identity, in a meeting that saves its chat. It stores the messages, the reaction changes and the edits its
+ * participant sends as the participant the server authenticated, and confirms each on the connection.
  *
- * It stores one frame at a time: a message or a reaction that arrives while the previous one is being stored is
- * ignored and its sender sends it again. So is one over the limit saved per participant (`ChatSaveLimiter`).
+ * It stores one frame at a time: a message, a reaction or an edit that arrives while the previous one is being
+ * stored is ignored and its sender sends it again. So is one over the limit saved per participant (`ChatSaveLimiter`).
  *
  * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
  * whatever happens, at the ping cycle that follows each `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be
@@ -60,7 +62,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		@inject(TokenService) protected tokenService: TokenService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(ChatMessageStoreService) protected chatMessageStore: ChatMessageStoreService,
-		@inject(ChatReactionStoreService) protected chatReactionStore: ChatReactionStoreService,
+		@inject(ChatChangeStoreService) protected chatChangeStore: ChatChangeStoreService,
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatSaveLimiter) protected chatSaveLimiter: ChatSaveLimiter
 	) {
@@ -129,22 +131,27 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			};
 		}
 
-		if (type === REACT_MESSAGE && typeof changeId === 'string') {
-			return async () => {
-				const outcome = await this.chatReactionStore.apply(meeting, participant, {
-					messageId,
-					sender,
-					reaction,
-					remove
-				});
+		if (typeof changeId !== 'string') return;
 
-				if (outcome === 'confirmed') {
-					connection.send(MeetChatSaveMessageType.SAVED, { changeId });
-				} else if (outcome === 'missing') {
-					connection.send(MeetChatSaveMessageType.MISSING, { changeId });
-				}
-			};
+		let change: () => Promise<ChatChangeOutcome>;
+
+		if (type === REACT_MESSAGE) {
+			change = () => this.chatChangeStore.react(meeting, participant, { messageId, sender, reaction, remove });
+		} else if (type === EDIT_MESSAGE) {
+			change = () => this.chatChangeStore.edit(meeting, participant, { messageId, text });
+		} else {
+			return;
 		}
+
+		return async () => {
+			const outcome = await change();
+
+			if (outcome === 'confirmed') {
+				connection.send(MeetChatSaveMessageType.SAVED, { changeId });
+			} else if (outcome === 'missing') {
+				connection.send(MeetChatSaveMessageType.MISSING, { changeId });
+			}
+		};
 	}
 
 	async onRecheck(connection: ChatSaveConnection): Promise<void> {

@@ -376,13 +376,22 @@ test.describe('Room wizard E2E Tests', () => {
 		await openWizardAtMeeting(page);
 		await historyAnswer(page, MeetChatHistory.ALL_MEETINGS).check();
 
+		await expect(page.locator('#chat-persist-off-note')).toHaveCount(0);
+
 		await setFeature(page, 'room-feature-chat-persist', false);
 
 		await expectChatHistory(page, { answer: MeetChatHistory.ALL_MEETINGS, enabled: false });
+		await expect(page.locator('#chat-persist-off-note')).toContainText(
+			'people who join later do not see earlier messages'
+		);
+		await expect(page.locator('#chat-persist-off-note')).toContainText(
+			'people who reconnect miss what changed while they were away'
+		);
 
 		await setFeature(page, 'room-feature-chat-persist', true);
 
 		await expectChatHistory(page, { answer: MeetChatHistory.ALL_MEETINGS, enabled: true });
+		await expect(page.locator('#chat-persist-off-note')).toHaveCount(0);
 	});
 
 	test('chat history: editing a room shows its saved answer, disabled while the room does not save its chat', async ({

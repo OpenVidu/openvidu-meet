@@ -98,6 +98,19 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 		expectPersist(true, true);
 	});
 
+	it('says what people who join later or reconnect miss only while saving is off', async () => {
+		const note = () => element().querySelector('#room-feature-chat-persist .feature-text')!.textContent;
+		await render();
+
+		expect(note()).not.toContain('ROOMS.WIZARD.MEETING.CHAT_PERSIST_OFF_NOTE');
+
+		await press('room-feature-chat-persist');
+		expect(note()).toContain('ROOMS.WIZARD.MEETING.CHAT_PERSIST_OFF_NOTE');
+
+		await press('room-feature-chat-persist');
+		expect(note()).not.toContain('ROOMS.WIZARD.MEETING.CHAT_PERSIST_OFF_NOTE');
+	});
+
 	it('is disabled and keeps its value while chat is off, and enabled again when chat is on', async () => {
 		await render();
 

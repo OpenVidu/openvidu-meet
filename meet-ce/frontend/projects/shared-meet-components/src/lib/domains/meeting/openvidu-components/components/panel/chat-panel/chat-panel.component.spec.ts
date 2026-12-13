@@ -1,6 +1,8 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MeetChatMessageReaction, MeetReaction } from '@openvidu-meet/typings';
+import { MatTooltip } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
+import { MeetChatMessageReaction, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
@@ -10,6 +12,7 @@ import { MeetingUiConfigService } from '../../../services/config/meeting-ui-conf
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../services/panel/panel.service';
 import { ParticipantService } from '../../../services/participant/participant.service';
+import { ChatMessageActionsComponent } from './chat-message-actions/chat-message-actions.component';
 import { ChatPanelComponent } from './chat-panel.component';
 
 const at = (hours: number, minutes: number) => new Date(2026, 10, 30, hours, minutes).getTime();
@@ -38,6 +41,8 @@ describe('ChatPanelComponent', () => {
 	let currentMeetingStart: number | undefined;
 	let reactions: WritableSignal<Record<string, MeetChatMessageReaction[]>>;
 	let toggleReaction: jasmine.Spy;
+	let edits: WritableSignal<Record<string, { text: string; editedAt: number }>>;
+	let editMessage: jasmine.Spy;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const container = () => element('.messages-container');
@@ -71,6 +76,8 @@ describe('ChatPanelComponent', () => {
 		currentMeetingStart = at(16, 30);
 		reactions = signal({});
 		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
+		edits = signal({});
+		editMessage = jasmine.createSpy('edit').and.resolveTo();
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -103,7 +110,12 @@ describe('ChatPanelComponent', () => {
 							),
 						canReactTo: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity !== undefined,
-						toggleReaction
+						toggleReaction,
+						textOf: ({ messageId, message: text }: ChatMessage) => edits()[messageId!]?.text ?? text,
+						editedAtOf: ({ messageId }: ChatMessage) => edits()[messageId!]?.editedAt,
+						canEdit: ({ messageId, identity }: ChatMessage) =>
+							canWrite() && messageId !== undefined && identity === 'me',
+						edit: editMessage
 					}
 				},
 				{
@@ -151,8 +163,8 @@ describe('ChatPanelComponent', () => {
 
 		it('labels the messages of an anonymous participant, and not the own', async () => {
 			messages.set([
-				message('hi', { anonymous: true }),
-				message('mine', { isLocal: true, anonymous: true }),
+				message('hi', { type: MeetParticipantType.ANONYMOUS }),
+				message('mine', { isLocal: true, type: MeetParticipantType.ANONYMOUS }),
 				message('hello')
 			]);
 			create();
@@ -459,7 +471,7 @@ describe('ChatPanelComponent', () => {
 		it('labels the messages of a sender who is no longer a member, and not the others', async () => {
 			messages.set([
 				message('see you', { participantName: 'Diego', formerMember: true }),
-				message('welcome', { anonymous: true })
+				message('welcome', { type: MeetParticipantType.ANONYMOUS })
 			]);
 			create();
 			await render();
@@ -829,6 +841,311 @@ describe('ChatPanelComponent', () => {
 
 				expect(atBottom()).toBeTrue();
 				expect(element('.new-messages-button')).toBeNull();
+			});
+		});
+	});
+
+	describe('editing', () => {
+		const mine = (text: string, messageId: string, overrides: Partial<ChatMessage> = {}) =>
+			message(text, { isLocal: true, participantName: 'Me', identity: 'me', messageId, ...overrides });
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+
+		const key = async (type: 'keydown' | 'keypress', name: string) => {
+			const event = new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true });
+
+			input().dispatchEvent(event);
+			await flush();
+			await render();
+
+			return event;
+		};
+
+		const flush = async () => {
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+		};
+
+		const type = async (text: string) => {
+			fixture.componentInstance.message.set(text);
+			await render();
+		};
+
+		const startEditing = async (target: ChatMessage) => {
+			fixture.componentInstance.startEdit(target);
+			await render();
+		};
+
+		beforeEach(() => {
+			messages.set([
+				message('hi from alice', { messageId: 'a1', identity: 'alice' }),
+				mine('one', 'o1'),
+				mine('two', 'o2')
+			]);
+		});
+
+		describe('how an edited message shows', () => {
+			it('shows the text of the last edit, marks the message "edited" and puts the time of the edit in its tooltip', async () => {
+				edits.set({ o2: { text: 'two, corrected', editedAt: at(17, 55) } });
+				create();
+				await render();
+				const row = (index: number) => fixture.nativeElement.querySelectorAll('.message')[index] as HTMLElement;
+				const tooltip = fixture.debugElement.query(By.css('.edited-mark')).injector.get(MatTooltip);
+
+				expect(row(2).querySelector('.chat-message')!.textContent!.trim()).toBe('two, corrected');
+				expect(row(2).querySelector('.edited-mark')!.textContent!.trim()).toBe('PANEL.CHAT.EDITED');
+				expect(
+					row(2).querySelector('.participant-name-container p')!.textContent!.replace(/\s+/g, ' ').trim()
+				).toBe('PANEL.CHAT.YOU · 17:40 · PANEL.CHAT.EDITED');
+				expect(tooltip.message).toBe('PANEL.CHAT.EDITED_AT 17:55');
+				expect(row(1).querySelector('.edited-mark')).toBeNull();
+			});
+
+			it('follows an edit made while the panel is open', async () => {
+				create();
+				await render();
+				expect(element('.edited-mark')).toBeNull();
+
+				edits.set({ a1: { text: 'hi from Alice!', editedAt: at(17, 50) } });
+				await render();
+
+				expect(element('.edited-mark')).not.toBeNull();
+				expect(element('.message .chat-message').textContent!.trim()).toBe('hi from Alice!');
+			});
+		});
+
+		describe('from the menu', () => {
+			it('opens the message in the input when the menu asks for it, with the editing banner and the hint', async () => {
+				create();
+				await render();
+
+				fixture.debugElement
+					.queryAll(By.directive(ChatMessageActionsComponent))[1]
+					.componentInstance.editRequested.emit();
+				await render();
+
+				expect(input().value).toBe('one');
+				expect(element('#chat-editing-banner').textContent).toContain('PANEL.CHAT.EDITING');
+				expect(element('.editing-preview').textContent).toBe('one');
+				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.EDIT_HINT');
+				expect(element('.chat-message.editing')!.textContent!.trim()).toBe('one');
+			});
+
+			it('saves the new text with Enter, closes the edit and brings the draft back', async () => {
+				create();
+				await render();
+				await type('are you');
+				await startEditing(messages()[1]);
+
+				await type('one, corrected');
+				const enter = await key('keypress', 'Enter');
+
+				expect(enter.defaultPrevented).toBeTrue();
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected');
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('are you');
+				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
+			});
+
+			it('brings the draft back at once, without waiting for the edit to reach the others', async () => {
+				editMessage.and.returnValue(new Promise<void>(() => undefined));
+				create();
+				await render();
+				await type('are you');
+				await startEditing(messages()[1]);
+
+				await type('one, corrected');
+				await key('keypress', 'Enter');
+
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one, corrected');
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('are you');
+			});
+
+			it('saves with the send button too', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+
+				await type('one!');
+				element('#send-btn').click();
+				await flush();
+				await render();
+
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one!');
+				expect(element('#chat-editing-banner')).toBeNull();
+			});
+
+			it('cancels with Esc, changing nothing and bringing the draft back', async () => {
+				create();
+				await render();
+				await type('are you');
+				await startEditing(messages()[1]);
+				await type('one, corrected');
+
+				const escape = await key('keydown', 'Escape');
+
+				expect(escape.defaultPrevented).toBeTrue();
+				expect(editMessage).not.toHaveBeenCalled();
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('are you');
+			});
+
+			it('cancels with the close button of the banner', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+
+				element('.editing-close').click();
+				await render();
+
+				expect(editMessage).not.toHaveBeenCalled();
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('');
+			});
+
+			it('keeps the edit open, saving nothing, when the text is blank', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+
+				await type('   ');
+				await key('keypress', 'Enter');
+
+				expect(editMessage).not.toHaveBeenCalled();
+				expect(element('#chat-editing-banner')).not.toBeNull();
+			});
+
+			it('closes the edit of an unchanged text, leaving the chat to ignore it', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+
+				await key('keypress', 'Enter');
+
+				expect(editMessage).toHaveBeenCalledOnceWith(messages()[1], 'one');
+				expect(element('#chat-editing-banner')).toBeNull();
+			});
+
+			it('does not change what is typed when the message edited changes meanwhile', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+				await type('one, mine');
+
+				edits.set({ o1: { text: 'one, from elsewhere', editedAt: at(17, 59) } });
+				await render();
+
+				expect(input().value).toBe('one, mine');
+			});
+
+			it('ends the edit when the message can no longer be edited', async () => {
+				create();
+				await render();
+				await startEditing(messages()[1]);
+
+				canWrite.set(false);
+				await render();
+
+				expect(editMessage).not.toHaveBeenCalled();
+				expect(element('#chat-input')).toBeNull();
+
+				canWrite.set(true);
+				await render();
+
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('');
+			});
+
+			it("opens nothing for a message that is not the participant's own", async () => {
+				create();
+				await render();
+
+				await startEditing(messages()[0]);
+
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('');
+			});
+		});
+
+		describe('with the up arrow', () => {
+			it('opens the newest own message from an empty input, and each further press the one before while it is unchanged', async () => {
+				create();
+				await render();
+
+				const first = await key('keydown', 'ArrowUp');
+				expect(first.defaultPrevented).toBeTrue();
+				expect(input().value).toBe('two');
+
+				await key('keydown', 'ArrowUp');
+				expect(input().value).toBe('one');
+
+				await key('keydown', 'ArrowUp');
+				expect(input().value).toBe('one');
+				expect(element('#chat-editing-banner')).not.toBeNull();
+			});
+
+			it('moves the cursor instead, once the opened text is changed', async () => {
+				create();
+				await render();
+				await key('keydown', 'ArrowUp');
+				await type('two, changed');
+
+				const arrow = await key('keydown', 'ArrowUp');
+
+				expect(arrow.defaultPrevented).toBeFalse();
+				expect(input().value).toBe('two, changed');
+			});
+
+			it('ends an edit reached by stepping back with Esc, leaving the input empty', async () => {
+				create();
+				await render();
+				await key('keydown', 'ArrowUp');
+				await key('keydown', 'ArrowUp');
+
+				await key('keydown', 'Escape');
+
+				expect(input().value).toBe('');
+			});
+
+			it('opens nothing with text in the input', async () => {
+				create();
+				await render();
+				await type('are you');
+
+				const arrow = await key('keydown', 'ArrowUp');
+
+				expect(arrow.defaultPrevented).toBeFalse();
+				expect(element('#chat-editing-banner')).toBeNull();
+				expect(input().value).toBe('are you');
+			});
+
+			it('opens nothing when the participant has no message they can edit', async () => {
+				messages.set([
+					message('hi from alice', { messageId: 'a1', identity: 'alice' }),
+					mine('old', 'o0', { identity: 'me-before' })
+				]);
+				create();
+				await render();
+
+				await key('keydown', 'ArrowUp');
+
+				expect(element('#chat-editing-banner')).toBeNull();
+			});
+
+			it('says in the hint that it edits the last message while the focus is in the empty input', async () => {
+				create();
+				await render();
+				input().dispatchEvent(new Event('focus'));
+				await render();
+
+				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.EDIT_SHORTCUT_HINT');
+
+				await type('a');
+				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
+
+				await type('');
+				input().dispatchEvent(new Event('blur'));
+				await render();
+				expect(element('.send-hint').textContent).toContain('PANEL.CHAT.SEND_HINT');
 			});
 		});
 	});

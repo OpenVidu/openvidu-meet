@@ -271,6 +271,7 @@
         "CHAT_DESC": "Autorisez les participants à envoyer des messages pendant la réunion",
         "CHAT_PERSIST": "Enregistrer le chat de la salle",
         "CHAT_PERSIST_DESC": "Conserve les messages de toutes les réunions de la salle",
+        "CHAT_PERSIST_OFF_NOTE": "Sans enregistrement, les personnes qui rejoignent plus tard ne voient pas les messages précédents, et celles qui se reconnectent manquent ce qui a changé pendant leur absence",
         "CHAT_HISTORY": "Les personnes qui rejoignent la réunion voient",
         "CHAT_HISTORY_NONE": "Aucun message antérieur à leur arrivée",
         "CHAT_HISTORY_CURRENT_MEETING": "Messages de la réunion en cours",

@@ -271,6 +271,7 @@
         "CHAT_DESC": "允许参与者在会议期间发送消息",
         "CHAT_PERSIST": "保存房间聊天记录",
         "CHAT_PERSIST_DESC": "保留房间所有会议的消息",
+        "CHAT_PERSIST_OFF_NOTE": "如果不保存，之后加入的人看不到之前的消息，重新连接的人也看不到离开期间发生的更改",
         "CHAT_HISTORY": "加入会议的人可以看到",
         "CHAT_HISTORY_NONE": "不显示其加入前的消息",
         "CHAT_HISTORY_CURRENT_MEETING": "本次会议的消息",

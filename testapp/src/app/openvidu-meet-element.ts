@@ -37,6 +37,7 @@ export interface OpenViduMeetElement extends HTMLElement {
 	participantSendReaction(reaction: MeetReaction): void;
 	chatSendMessage(message: { text: string }): void;
 	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void;
+	chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): void;
 	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void;
 	waitingParticipantAdmitAll(): void;
 	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): void;

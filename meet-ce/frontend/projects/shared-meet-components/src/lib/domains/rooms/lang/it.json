@@ -271,6 +271,7 @@
         "CHAT_DESC": "Consenti ai partecipanti di inviare messaggi durante la riunione",
         "CHAT_PERSIST": "Salva la chat della stanza",
         "CHAT_PERSIST_DESC": "Conserva i messaggi di tutte le riunioni della stanza",
+        "CHAT_PERSIST_OFF_NOTE": "Senza salvataggio, chi si unisce più tardi non vede i messaggi precedenti e chi si riconnette non vede ciò che è cambiato durante la sua assenza",
         "CHAT_HISTORY": "Chi entra nella riunione vede",
         "CHAT_HISTORY_NONE": "Nessun messaggio precedente al loro ingresso",
         "CHAT_HISTORY_CURRENT_MEETING": "Messaggi della riunione in corso",

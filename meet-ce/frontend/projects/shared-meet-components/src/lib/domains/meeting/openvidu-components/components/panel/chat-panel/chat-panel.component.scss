@@ -2,6 +2,7 @@ $subtle-surface: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-su
 $divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
 $success-text: color-mix(in srgb, var(--ov-success-color) 55%, var(--ov-text-surface-color));
 $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-color));
+$accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-text-surface-color));
 
 .panel-header-container {
 	height: 56px;
@@ -270,6 +271,15 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 	overflow-wrap: anywhere;
 }
 
+.edited-mark {
+	text-decoration: underline dotted;
+	cursor: default;
+}
+
+.chat-message.editing {
+	box-shadow: 0 0 0 2px var(--ov-accent-action-color);
+}
+
 .reactions {
 	display: flex;
 	flex-wrap: wrap;
@@ -345,6 +355,54 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 	align-items: flex-end;
 	gap: 8px;
 	color: var(--ov-text-surface-color);
+}
+
+.editing-banner {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 6px;
+	padding: 8px 6px 8px 12px;
+	border-radius: var(--ov-surface-radius);
+	background-color: $subtle-surface;
+	font-size: 13px;
+	line-height: 18px;
+
+	> mat-icon {
+		flex-shrink: 0;
+		width: 18px;
+		height: 18px;
+		color: $accent-text;
+		font-size: 18px;
+	}
+}
+
+.editing-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.editing-title {
+	color: $accent-text;
+	font-weight: 500;
+}
+
+.editing-preview {
+	overflow: hidden;
+	color: var(--ov-text-secondary-color);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.editing-close {
+	--mat-icon-button-state-layer-size: 36px;
+	flex-shrink: 0;
+}
+
+.input-container.editing textarea {
+	box-shadow: inset 0 0 0 1.5px var(--ov-accent-action-color);
 }
 
 .input-container textarea {

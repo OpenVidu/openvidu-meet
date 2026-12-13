@@ -19,7 +19,11 @@ import {
 	MeetingPhaseService,
 	ScreenShareService
 } from '../../meeting/openvidu-components';
-import { MAX_CHAT_MESSAGE_LENGTH } from '../../meeting/openvidu-components/models/chat.model';
+import {
+	isChatTextValid,
+	MAX_CHAT_MESSAGE_LENGTH,
+	normalizeChatText
+} from '../../meeting/openvidu-components/models/chat.model';
 import { RecordingService as RecordingStateService } from '../../meeting/openvidu-components/services/recording/recording.service';
 import { BroadcastService } from '../../meeting/services/broadcast.service';
 import { MeetingContextService } from '../../meeting/services/meeting-context.service';
@@ -264,6 +268,38 @@ export class EmbeddedCommandService {
 			}
 
 			await this.chatService.react(shown[0], reaction, options.remove === true);
+		});
+	}
+
+	async chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): Promise<void> {
+		await this.run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, 'chatWrite', async () => {
+			const text = typeof options?.text === 'string' ? normalizeChatText(options.text.trim()) : '';
+
+			if (!isChatTextValid(text)) {
+				this.log.w(
+					`chatEditMessage() called with a text that is blank or over ${MAX_CHAT_MESSAGE_LENGTH} characters`
+				);
+				return;
+			}
+
+			if (!this.chatService.canSend()) {
+				this.log.w('chatEditMessage() called but the chat is disabled or the participant cannot read it');
+				return;
+			}
+
+			const messageId = options.messageId;
+			const own = this.chatService
+				.chatMessages()
+				.find((message) => message.messageId === messageId && this.chatService.canEdit(message));
+
+			if (!own) {
+				this.log.w(
+					`chatEditMessage() called with '${messageId}', which does not name a message of the participant`
+				);
+				return;
+			}
+
+			await this.chatService.edit(own, text);
 		});
 	}
 

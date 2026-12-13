@@ -1,0 +1,132 @@
+import type { MeetChatMessage, MeetChatMessageParticipant } from '@openvidu-meet/typings';
+import { MeetReaction } from '@openvidu-meet/typings';
+import { inject, injectable } from 'inversify';
+import { INTERNAL_CONFIG } from '../config/internal-config.js';
+import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
+import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import type { ChatMeeting } from './chat-message-store.service.js';
+import { LoggerService } from './logger.service.js';
+import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
+
+/** What a client sent as a reaction change, before it is checked. */
+export type ChatReactionRequest = { [Field in 'messageId' | 'sender' | 'reaction' | 'remove']?: unknown };
+
+/** What a client sent as an edit, before it is checked. */
+export type ChatEditRequest = { [Field in 'messageId' | 'text']?: unknown };
+
+/**
+ * What the saving connection tells the client of a change: `confirmed` it no longer has to send it, `missing` the
+ * message is not stored yet, `failed` nothing, so that it sends the change again.
+ */
+export type ChatChangeOutcome = 'confirmed' | 'missing' | 'failed';
+
+const REACTIONS: readonly unknown[] = Object.values(MeetReaction);
+
+/**
+ * Stores the changes the participants of the meetings that save their chat send through their saving connection
+ * to a message already stored, the reactions and the edits, and sends the webhook of each change it stored.
+ */
+@injectable()
+export class ChatChangeStoreService {
+	constructor(
+		@inject(LoggerService) protected logger: LoggerService,
+		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
+		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService
+	) {}
+
+	/**
+	 * Adds or removes the reaction of a participant on a stored message. A change that would change nothing (a
+	 * resend, a repeat) is confirmed without a webhook, and one whose reaction is not one of the meeting's is
+	 * confirmed without being stored. A message that is not stored, a system one included, is `missing`.
+	 *
+	 * @param meeting - The meeting the participant is in
+	 * @param participant - The reacting participant, as the server authenticated them
+	 * @param request - The change, as the client sent it
+	 */
+	async react(
+		{ roomId }: ChatMeeting,
+		{ participantIdentity, participantName }: MeetChatMessageParticipant,
+		{ messageId, sender, reaction, remove }: ChatReactionRequest
+	): Promise<ChatChangeOutcome> {
+		if (typeof messageId !== 'string' || typeof sender !== 'string' || !REACTIONS.includes(reaction)) {
+			return 'confirmed';
+		}
+
+		const key = { roomId, sender, messageId };
+
+		return this.change(
+			`a reaction of '${participantIdentity}' to chat message '${messageId}' of room '${roomId}'`,
+			key,
+			() =>
+				this.chatMessageRepository.updateReaction(
+					key,
+					{
+						reaction: reaction as MeetReaction,
+						participantIdentity: participantIdentity!,
+						...(participantName && { participantName })
+					},
+					remove === true
+				),
+			(message) => this.webhookDispatcher.sendChatMessageReactionsChangedWebhook(message)
+		);
+	}
+
+	/**
+	 * Replaces the text of a stored message of the participant. An edit that would change nothing (a resend, the
+	 * text it already has) is confirmed without a webhook, and one whose text is blank or too long is confirmed
+	 * without being stored. A message that is not stored, or is not the participant's, is `missing`: only a
+	 * message of the authenticated participant matches.
+	 *
+	 * @param meeting - The meeting the participant is in
+	 * @param participant - The editing participant, as the server authenticated them
+	 * @param request - The edit, as the client sent it
+	 */
+	async edit(
+		{ roomId }: ChatMeeting,
+		{ participantIdentity }: MeetChatMessageParticipant,
+		{ messageId, text }: ChatEditRequest
+	): Promise<ChatChangeOutcome> {
+		if (
+			typeof messageId !== 'string' ||
+			typeof text !== 'string' ||
+			!text.trim() ||
+			text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH
+		) {
+			return 'confirmed';
+		}
+
+		const key = { roomId, sender: participantIdentity!, messageId };
+
+		return this.change(
+			`an edit of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`,
+			key,
+			() => this.chatMessageRepository.updateText(key, text),
+			(message) => this.webhookDispatcher.sendChatMessageUpdatedWebhook(message)
+		);
+	}
+
+	/**
+	 * Runs one update and, when it changed the message, sends its webhook; otherwise tells a message that is
+	 * not stored from one that already had the change.
+	 */
+	protected async change(
+		description: string,
+		key: ChatMessageKey,
+		update: () => Promise<MeetChatMessage | undefined>,
+		notify: (message: MeetChatMessage) => void
+	): Promise<ChatChangeOutcome> {
+		try {
+			const message = await update();
+
+			if (message) {
+				notify(message);
+				return 'confirmed';
+			}
+
+			return (await this.chatMessageRepository.messageExists(key)) ? 'confirmed' : 'missing';
+		} catch (error) {
+			this.logger.error(`Error storing ${description}:`, error);
+			return 'failed';
+		}
+	}
+}

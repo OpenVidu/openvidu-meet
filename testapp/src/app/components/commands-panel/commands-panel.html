@@ -383,8 +383,8 @@
 		<div class="ta-card__header">
 			<h2>Chat</h2>
 			<span class="ta-hint"
-				>chatSendMessage() with the text typed, chatReactToMessage() with the message id, reaction and
-				remove</span
+				>chatSendMessage() with the text typed, chatReactToMessage() with the message id, reaction and remove,
+				chatEditMessage() with the message id and the new text</span
 			>
 		</div>
 		<div class="ta-field">
@@ -442,6 +442,34 @@
 			(click)="commands.chatReactToMessage()"
 		>
 			chatReactToMessage()
+		</button>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-edit-message-id-input">Message id to edit</label>
+			<input
+				id="chat-edit-message-id-input"
+				type="text"
+				placeholder="messageId"
+				data-testid="input-chat-edit-message-id"
+				[(ngModel)]="commands.chatEditMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-edit-text-input">New text</label>
+			<input
+				id="chat-edit-text-input"
+				type="text"
+				placeholder="text"
+				data-testid="input-chat-edit-text"
+				[(ngModel)]="commands.chatEditText"
+			/>
+		</div>
+		<button
+			id="chat-edit-message-btn"
+			class="ta-btn"
+			data-testid="btn-chat-edit-message"
+			(click)="commands.chatEditMessage()"
+		>
+			chatEditMessage()
 		</button>
 	</section>
 

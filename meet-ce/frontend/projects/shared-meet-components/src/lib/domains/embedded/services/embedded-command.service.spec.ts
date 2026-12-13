@@ -64,6 +64,8 @@ describe('EmbeddedCommandService', () => {
 	let chatService: {
 		sendMessage: jasmine.Spy;
 		react: jasmine.Spy;
+		edit: jasmine.Spy;
+		canEdit: (message: { identity?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
 		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
 	};
@@ -127,6 +129,8 @@ describe('EmbeddedCommandService', () => {
 		chatService = {
 			sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(),
 			react: jasmine.createSpy('react').and.resolveTo(),
+			edit: jasmine.createSpy('edit').and.resolveTo(),
+			canEdit: ({ identity }) => identity === 'alice',
 			canSend: signal(true),
 			chatMessages: signal([
 				{ messageId: 'm1', identity: 'alice' },
@@ -686,6 +690,100 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('m1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('chatEditMessage', () => {
+			const editTo = (messageId: string, text: string) => service.chatEditMessage({ messageId, text });
+
+			it('edits the own message the chat shows with that id, gated on chatWrite', async () => {
+				await editTo('m1', 'see you at 6');
+
+				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6');
+			});
+
+			it('trims the text and collapses its spaces, as the input does', async () => {
+				await editTo('m1', '  see  you   at 6  ');
+
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6');
+			});
+
+			it('accepts a text of exactly 500 characters', async () => {
+				await editTo('m1', 'a'.repeat(500));
+
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'a'.repeat(500));
+			});
+
+			it('rejects it without chatWrite', async () => {
+				hasPermission.and.returnValue(false);
+
+				await editTo('m1', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+			});
+
+			it('rejects it with no active session', async () => {
+				liveKitService.isSessionActive.set(false);
+
+				await editTo('m1', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'chatEditMessage rejected: not available in the current meeting phase'
+				);
+			});
+
+			it("rejects another participant's message, with a warning", async () => {
+				await editTo('m2', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a message the chat does not show and a system message, with a warning', async () => {
+				await editTo('unknown', 'see you at 6');
+				await editTo('s1', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(2);
+			});
+
+			it('rejects a text over 500 characters with a warning', async () => {
+				await editTo('m1', 'a'.repeat(501));
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			['', '   ', undefined, 42].forEach((text) => {
+				it(`rejects a blank or missing text (${JSON.stringify(text)}) with a warning`, async () => {
+					await service.chatEditMessage({ messageId: 'm1', text } as unknown as {
+						messageId: string;
+						text: string;
+					});
+
+					expect(chatService.edit).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			[undefined, null].forEach((options) => {
+				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
+					await service.chatEditMessage(options as never);
+
+					expect(chatService.edit).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+				chatService.canSend.set(false);
+
+				await editTo('m1', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 			});
 		});

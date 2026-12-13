@@ -23,7 +23,14 @@ import {
 	CHAT_SAVING_CONNECTION,
 	CLIPBOARD_PERMISSIONS,
 	chatActionBar,
+	chatInput,
 	chatMenuItems,
+	editedMark,
+	editingBanner,
+	expectEdited,
+	expectNotEdited,
+	startEditingFromMenu,
+	submitInputWithEnter,
 	chatRow,
 	expectActionsOffered,
 	expectNoReactions,
@@ -1317,6 +1324,40 @@ test.describe('Chat E2E Tests', () => {
 				expect(bobConnections()).toBe(1);
 			});
 
+			test('should open the saving connection at the first edit of a participant who has sent nothing in the meeting', async ({
+				browser
+			}) => {
+				const { room } = await createRoomAndGetAnonymousAccessUrl({
+					config: { chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS } }
+				});
+				createdRoomIds.push(room.roomId);
+				const member = await createRoomMember(room.roomId, {
+					name: 'bob',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const first = await join(browser, member.accessUrl, 'bob');
+				await toggleChatPanel(first.page);
+				await sendChatMessage(first.page, 'figures soon');
+				await waitForChatStored(room.roomId, first.roomMemberToken, ['figures soon']);
+				await endMeeting(room.roomId);
+				await waitForNoActiveMeeting(room.roomId);
+				let bobConnections!: () => number;
+				const bob = await join(browser, member.accessUrl, 'bob', {
+					history: true,
+					before: async (page) => void (bobConnections = await routeSavingConnections(page))
+				});
+				await bob.historyLoaded;
+				await toggleChatPanel(bob.page);
+				await expectChatMessageTexts(bob.page, ['figures soon']);
+				expect(bobConnections()).toBe(0);
+
+				await startEditingFromMenu(bob.page, 'figures soon');
+				await submitInputWithEnter(bob.page, 'figures on Monday');
+
+				await waitForChatStored(room.roomId, bob.roomMemberToken, ['figures on Monday']);
+				expect(bobConnections()).toBe(1);
+			});
+
 			test('should open another connection and store the message once when the first one opens and never answers', async ({
 				browser
 			}) => {
@@ -1851,6 +1892,496 @@ test.describe('Chat E2E Tests', () => {
 
 				expect(await alice.page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
 				await expect(newChatMessagesButton(alice.page)).toHaveCount(0);
+			});
+		});
+
+		test.describe('Editing a message', () => {
+			const MOVE_ON = 'ready now';
+
+			test('should replace the text of the message for everyone, marked as edited, and keep its place', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await sendChatMessage(bob.page, 'second');
+				await expectChatMessageTexts(alice.page, ['ready?', 'second']);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await expect(chatInput(alice.page)).toHaveValue('ready?');
+				await expect(editingBanner(alice.page)).toContainText('Editing message');
+				await expect(alice.page.locator('.send-hint')).toContainText('Enter saves');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('');
+				await expectChatMessageTexts(alice.page, [MOVE_ON, 'second']);
+				await expectChatMessageTexts(bob.page, [MOVE_ON, 'second']);
+				await expectEdited(alice.page, MOVE_ON);
+				await expectEdited(bob.page, MOVE_ON);
+				await expectNotEdited(bob.page, 'second');
+			});
+
+			test('should show the time of the edit when the pointer is over "edited"', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+				await expectEdited(bob.page, MOVE_ON);
+				await editedMark(bob.page, MOVE_ON).hover();
+
+				await expect(bob.page.locator('.mat-mdc-tooltip')).toHaveText(/^Edited at \d{2}:\d{2}$/);
+			});
+
+			test('should cancel with Escape, leaving the text and the mark as they were and the input empty', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await chatInput(alice.page).fill(MOVE_ON);
+				await chatInput(alice.page).press('Escape');
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('');
+				await expectChatMessageTexts(alice.page, ['ready?']);
+				await expectNotEdited(alice.page, 'ready?');
+				await alice.page.waitForTimeout(1_000);
+				await expectChatMessageTexts(bob.page, ['ready?']);
+				await expectNotEdited(bob.page, 'ready?');
+			});
+
+			test('should cancel with the close button of the banner', async ({ browser }) => {
+				const { alice } = await joinPairWithMessage(browser);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await editingBanner(alice.page).locator('.editing-close').click();
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('');
+			});
+
+			test('should bring back the draft that was in the input when the edit is saved or cancelled', async ({
+				browser
+			}) => {
+				const { alice } = await joinPairWithMessage(browser);
+				await chatInput(alice.page).fill('are you');
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await chatInput(alice.page).press('Escape');
+				await expect(chatInput(alice.page)).toHaveValue('are you');
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('are you');
+			});
+
+			test('should save nothing and stay editing when the text is blank', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, '   ');
+
+				await expect(editingBanner(alice.page)).toBeVisible();
+				await alice.page.waitForTimeout(1_000);
+				await expectChatMessageTexts(bob.page, ['ready?']);
+				await expectNotEdited(bob.page, 'ready?');
+			});
+
+			test('should close the edit of an unchanged text without marking the message', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await chatInput(alice.page).press('Enter');
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expectNotEdited(alice.page, 'ready?');
+				await alice.page.waitForTimeout(1_000);
+				await expectNotEdited(bob.page, 'ready?');
+			});
+
+			test('should offer Edit before Copy on a message of the participant, and not on the one of another', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+
+				await openMessageMenu(alice.page, 'ready?');
+				await expect(chatMenuItems(alice.page)).toHaveCount(2);
+				await expect(chatMenuItems(alice.page).first()).toContainText('Edit');
+				await expect(chatMenuItems(alice.page).last()).toContainText('Copy');
+				await alice.page.keyboard.press('Escape');
+
+				await openMessageMenu(bob.page, 'ready?');
+				await expect(chatMenuItems(bob.page)).toHaveCount(1);
+				await expect(chatMenuItems(bob.page).first()).toContainText('Copy');
+			});
+
+			test('should keep the reactions of a message when it is edited', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await reactToMessage(bob.page, 'ready?', 'thumbs_up');
+				await expectReactionCount(alice.page, 'ready?', 'thumbs_up', 1);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+
+				await expectEdited(bob.page, MOVE_ON);
+				await expectReactionCount(bob.page, MOVE_ON, 'thumbs_up', 1);
+				await expectReactionCount(alice.page, MOVE_ON, 'thumbs_up', 1);
+			});
+
+			test('should raise no notice, sound, unread count or movement of the list for an edit', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				const bob = await join(browser, accessUrl, 'bob', { alerts: true });
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(bob.page, ['ready?']);
+
+				for (let i = 0; i < 25; i++) await sendChatSystemMessage(roomId, `filler-${i}`);
+
+				await expect(bob.page.locator('.system-message')).toHaveCount(25);
+				await toggleChatPanel(bob.page, 'close');
+				const alerts = await chatAlerts(bob.page);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+				await expectEdited(alice.page, MOVE_ON);
+				await bob.page.waitForTimeout(1_000);
+
+				expect(await chatAlerts(bob.page)).toEqual(alerts);
+				await expectNoChatMessageNotification(bob.page);
+				await expectNoUnreadChatMessages(bob.page);
+
+				await toggleChatPanel(bob.page);
+				await scrollChatToTop(bob.page);
+				await startEditingFromMenu(alice.page, MOVE_ON);
+				await submitInputWithEnter(alice.page, 'ready again');
+				await expectEdited(bob.page, 'ready again');
+
+				expect(await bob.page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
+				await expect(newChatMessagesButton(bob.page)).toHaveCount(0);
+			});
+
+			test('should edit a message in a room that does not save its chat, and leave it unedited for a participant whose connection was lost meanwhile', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const unsaved = await createUnsavedRoom();
+				const { alice, bob } = await joinPairWithMessage(browser, unsaved.accessUrl);
+				const carol = await join(browser, unsaved.accessUrl, 'carol');
+				await waitForRemoteStream(carol.page, 2);
+				await expectChatMessageTexts(carol.page, []);
+				await sendChatMessage(alice.page, 'second');
+				await expectChatMessageTexts(carol.page, ['second']);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+				await expectEdited(bob.page, MOVE_ON);
+
+				await startEditingFromMenu(alice.page, 'second');
+				const outage = await cutNetwork(carol.page);
+				await outage.clientResuming;
+				await submitInputWithEnter(alice.page, 'second, edited');
+				await expectEdited(bob.page, 'second, edited');
+				expect(await outage.restore()).toBeDefined();
+
+				await expectChatMessageTexts(carol.page, ['second']);
+				await expectNotEdited(carol.page, 'second');
+			});
+
+			test('should deliver the edit in an encrypted meeting only to the participants with the same key', async ({
+				browser
+			}) => {
+				const e2eeKey = 'edits-key';
+				const encrypted = await createRoomAndGetAnonymousAccessUrl({ config: { e2ee: { enabled: true } } });
+				createdRoomIds.push(encrypted.room.roomId);
+				const carolPage = await browser.newPage();
+				pages.push(carolPage);
+				await recordDataChannelMessages(carolPage);
+				const { alice, bob } = await joinPairWithMessage(browser, encrypted.accessUrl, { e2eeKey });
+				await openMeeting(carolPage, encrypted.accessUrl, { name: 'carol', e2eeKey: 'another-key' });
+				await toggleChatPanel(carolPage);
+				const receivedBefore = await receivedDataChannelMessageCount(carolPage);
+
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, MOVE_ON);
+
+				await expectEdited(bob.page, MOVE_ON);
+				await expect.poll(() => receivedDataChannelMessageCount(carolPage)).toBeGreaterThan(receivedBefore);
+				await expect(carolPage.locator('#chat-container .edited-mark')).toHaveCount(0);
+				await expect(carolPage.locator('#chat-container')).not.toContainText(MOVE_ON);
+			});
+
+			test('should leave the message as it was when a modified client edits one of another participant', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice');
+				const mallory = await join(browser, accessUrl, 'mallory');
+				const carolPage = await browser.newPage();
+				pages.push(carolPage);
+				await recordDataChannelMessages(carolPage);
+				await openMeeting(carolPage, accessUrl, { name: 'carol' });
+				await toggleChatPanel(carolPage);
+				await waitForRemoteStream(carolPage, 2);
+				await sendChatMessage(alice.page, 'ready?');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await expectChatMessageTexts(carolPage, ['ready?']);
+				const [{ messageId }] = await getChatHistory(roomId, await alice.roomMemberToken());
+				const editStreams = async () =>
+					((await receivedDataChannelText(carolPage)).match(/chat-edit/g) ?? []).length;
+
+				await sendFromModifiedClient(
+					browser,
+					await mallory.liveKit(),
+					'chat-edit',
+					JSON.stringify({ messageId, text: 'hacked' })
+				);
+
+				await expect.poll(editStreams).toBe(1);
+				await carolPage.waitForTimeout(1_000);
+				await expectChatMessageTexts(carolPage, ['ready?']);
+				await expectNotEdited(carolPage, 'ready?');
+			});
+
+			test('should deliver the edit of a participant without chatWrite to nobody', async ({ browser }) => {
+				const [writerMember, readerMember] = await Promise.all([
+					createRoomMember(roomId, { name: 'writer', baseRole: MeetRoomMemberRole.SPEAKER }),
+					createRoomMember(roomId, {
+						name: 'reader',
+						baseRole: MeetRoomMemberRole.SPEAKER,
+						customPermissions: { chatWrite: false }
+					})
+				]);
+				const alicePage = await browser.newPage();
+				pages.push(alicePage);
+				await recordDataChannelMessages(alicePage);
+				await openMeeting(alicePage, accessUrl, { name: 'alice' });
+				const writer = await join(browser, writerMember.accessUrl, 'writer');
+				const reader = await join(browser, readerMember.accessUrl, 'reader');
+				await waitForRemoteStream(alicePage, 2);
+				const edit = JSON.stringify({ messageId: 'any', text: 'edited' });
+				const editStreams = async () =>
+					((await receivedDataChannelText(alicePage)).match(/chat-edit/g) ?? []).length;
+
+				await sendFromModifiedClient(browser, await writer.liveKit(), 'chat-edit', edit);
+				await expect.poll(editStreams).toBe(1);
+
+				await sendFromModifiedClient(browser, await reader.liveKit(), 'chat-edit', edit);
+				await alicePage.waitForTimeout(1_000);
+
+				expect(await editStreams()).toBe(1);
+			});
+
+			test('should offer no edit and open none with the up arrow on a message of an anonymous participant who joined again from another browser', async ({
+				browser
+			}) => {
+				const dave = await join(browser, accessUrl, 'dave');
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(dave.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(dave.page, 'hello');
+				await expectChatMessageTexts(bob.page, ['hello']);
+				await waitForChatStored(roomId, bob.roomMemberToken, ['hello']);
+				await dave.page.close();
+
+				const again = await join(browser, accessUrl, 'dave');
+				await expectChatMessageTexts(again.page, ['hello']);
+				await openMessageMenu(again.page, 'hello');
+
+				await expect(chatMenuItems(again.page)).toHaveCount(1);
+				await expect(chatMenuItems(again.page).first()).toContainText('Copy');
+				await again.page.keyboard.press('Escape');
+				await chatInput(again.page).focus();
+				await chatInput(again.page).press('ArrowUp');
+				await expect(editingBanner(again.page)).toHaveCount(0);
+			});
+
+			test('should offer no edit and open none with the up arrow on the messages of an anonymous participant who reloaded the page', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+
+				const loaded = waitForChatHistoryResponse(alice.page);
+				await reopenPrejoin(alice.page, accessUrl);
+				await clickJoinMeeting(alice.page);
+				await loaded;
+				await toggleChatPanel(alice.page);
+				await expectOwnChatMessageAt(alice.page, 0);
+
+				await openMessageMenu(alice.page, 'ready?');
+				await expect(chatMenuItems(alice.page)).toHaveCount(1);
+				await expect(chatMenuItems(alice.page).first()).toContainText('Copy');
+				await alice.page.keyboard.press('Escape');
+				await chatInput(alice.page).focus();
+				await chatInput(alice.page).press('ArrowUp');
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('');
+				await expectChatMessageTexts(bob.page, ['ready?']);
+			});
+
+			test('should edit a message of an earlier meeting of a member and show it to who joins after', async ({
+				browser
+			}) => {
+				const { room, accessUrl: roomUrl } = await createRoomAndGetAnonymousAccessUrl({
+					config: { chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS } }
+				});
+				createdRoomIds.push(room.roomId);
+				const member = await createRoomMember(room.roomId, {
+					name: 'bob',
+					baseRole: MeetRoomMemberRole.SPEAKER
+				});
+				const first = await join(browser, member.accessUrl, 'bob');
+				await sendChatMessage(first.page, 'figures soon');
+				await waitForChatStored(room.roomId, first.roomMemberToken, ['figures soon']);
+				await endMeeting(room.roomId);
+				await waitForNoActiveMeeting(room.roomId);
+
+				const again = await join(browser, member.accessUrl, 'bob');
+				await expectChatMessageTexts(again.page, ['figures soon']);
+				await expectOwnChatMessageAt(again.page, 0);
+
+				await startEditingFromMenu(again.page, 'figures soon');
+				await submitInputWithEnter(again.page, 'figures on Monday');
+				await expectEdited(again.page, 'figures on Monday');
+				await waitForChatStored(room.roomId, again.roomMemberToken, ['figures on Monday']);
+
+				const carol = await join(browser, roomUrl, 'carol');
+				await expectChatMessageTexts(carol.page, ['figures on Monday']);
+				await expectEdited(carol.page, 'figures on Monday');
+			});
+		});
+
+		test.describe('Saving edits', () => {
+			test('should show a participant who joins later the stored edit, marked as edited', async ({ browser }) => {
+				const { alice } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, 'ready now');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready now']);
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectChatMessageTexts(carol.page, ['ready now']);
+				await expectEdited(carol.page, 'ready now');
+			});
+
+			test('should show a participant who joins while an edit cannot be saved the edited text', async ({
+				browser
+			}) => {
+				const alice = await join(browser, accessUrl, 'alice', {
+					before: (page) =>
+						page.routeWebSocket(CHAT_SAVING_CONNECTION, (connection) => {
+							const server = connection.connectToServer();
+
+							connection.onMessage((message) => {
+								if (typeof message === 'string' && message.includes('chat.edit')) return;
+
+								server.send(message);
+							});
+						})
+				});
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, 'ready now');
+				await expectEdited(bob.page, 'ready now');
+
+				const carol = await join(browser, accessUrl, 'carol');
+
+				await expectChatMessageTexts(carol.page, ['ready now']);
+				await expectEdited(carol.page, 'ready now');
+			});
+
+			test('should show a participant whose connection was lost the edit made meanwhile, with no notice', async ({
+				browser
+			}) => {
+				test.setTimeout(120_000);
+				const carol = await join(browser, accessUrl, 'carol', { alerts: true });
+				const alice = await join(browser, accessUrl, 'alice');
+				await Promise.all([waitForRemoteStream(carol.page, 1), waitForRemoteStream(alice.page, 1)]);
+				await sendChatMessage(alice.page, 'ready?');
+				await expectChatMessageTexts(carol.page, ['ready?']);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+
+				const outage = await cutNetwork(carol.page);
+				await outage.clientResuming;
+				await startEditingFromMenu(alice.page, 'ready?');
+				await submitInputWithEnter(alice.page, 'ready now');
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready now']);
+
+				const reloaded = waitForChatHistoryResponse(carol.page);
+				expect(await outage.restore()).toBe('reconnect');
+				await reloaded;
+
+				await expectChatMessageTexts(carol.page, ['ready now']);
+				await expectEdited(carol.page, 'ready now');
+				expect(await chatAlerts(carol.page)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+			});
+		});
+
+		test.describe('Editing with the up arrow', () => {
+			const sendOneAndTwo = async (page: Page, other: Page) => {
+				await sendChatMessage(page, 'one');
+				await sendChatMessage(page, 'two');
+				await expectChatMessageTexts(other, ['ready?', 'one', 'two']);
+			};
+
+			test('should edit the newest own message, and the one before with each further press', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await sendOneAndTwo(alice.page, bob.page);
+
+				await chatInput(alice.page).focus();
+				await chatInput(alice.page).press('ArrowUp');
+				await expect(chatInput(alice.page)).toHaveValue('two');
+				await expect(alice.page.locator('.send-hint')).toContainText('Enter saves');
+
+				await chatInput(alice.page).press('ArrowUp');
+				await expect(chatInput(alice.page)).toHaveValue('one');
+				await chatInput(alice.page).press('ArrowUp');
+				await expect(chatInput(alice.page)).toHaveValue('ready?');
+				await expect(editingBanner(alice.page)).toBeVisible();
+			});
+
+			test('should save the edit opened with the up arrow', async ({ browser }) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await sendOneAndTwo(alice.page, bob.page);
+
+				await chatInput(alice.page).focus();
+				await chatInput(alice.page).press('ArrowUp');
+				await submitInputWithEnter(alice.page, 'two, corrected');
+
+				await expectEdited(bob.page, 'two, corrected');
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+			});
+
+			test('should only move the cursor when the input holds a draft', async ({ browser }) => {
+				const { alice } = await joinPairWithMessage(browser);
+				await chatInput(alice.page).fill('are you');
+
+				await chatInput(alice.page).press('ArrowUp');
+
+				await expect(editingBanner(alice.page)).toHaveCount(0);
+				await expect(chatInput(alice.page)).toHaveValue('are you');
+			});
+
+			test('should say in the hint that the up arrow edits the last message while the empty input has the focus', async ({
+				browser
+			}) => {
+				const { alice } = await joinPairWithMessage(browser);
+
+				await chatInput(alice.page).focus();
+
+				await expect(alice.page.locator('.send-hint')).toContainText('edits your last message');
+
+				await chatInput(alice.page).fill('a');
+
+				await expect(alice.page.locator('.send-hint')).not.toContainText('edits your last message');
 			});
 		});
 
