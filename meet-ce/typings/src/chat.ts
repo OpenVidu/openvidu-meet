@@ -1,3 +1,4 @@
+import type { MeetChatMessageReplyTo } from './database/chat-message.entity.js';
 import { MeetReaction } from './reaction.js';
 
 /**
@@ -37,6 +38,11 @@ export interface MeetChatSaveRequest {
 	messageId: string;
 	/** Text of the message */
 	text: string;
+	/**
+	 * The message it replies to, as {@link MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID} and
+	 * {@link MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY} name it
+	 */
+	replyTo?: MeetChatMessageReplyTo;
 }
 
 /**
@@ -111,5 +117,9 @@ export enum MeetChatStreamAttribute {
 	 * Set to `true` on a message its sender delivers again to a participant who joined, or was
 	 * granted `chatRead`, while the server had not yet confirmed storing it.
 	 */
-	FORWARDED = 'meet.forwarded'
+	FORWARDED = 'meet.forwarded',
+	/** `messageId` of the message this one replies to. Set together with {@link REPLY_TO_PARTICIPANT_IDENTITY} */
+	REPLY_TO_MESSAGE_ID = 'meet.replyToMessageId',
+	/** Identity of the sender of the message this one replies to. Set together with {@link REPLY_TO_MESSAGE_ID} */
+	REPLY_TO_PARTICIPANT_IDENTITY = 'meet.replyToParticipantIdentity'
 }

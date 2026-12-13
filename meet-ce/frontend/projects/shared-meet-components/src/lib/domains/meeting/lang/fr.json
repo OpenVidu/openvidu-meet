@@ -122,6 +122,13 @@
 			"DELETE_CANCEL": "Annuler",
 			"DELETED": "Ce message a été supprimé",
 			"DELETED_BY_MODERATOR": "Un modérateur a supprimé ce message",
+			"REPLY": "Répondre",
+			"REPLYING_TO": "Réponse à {name}",
+			"CANCEL_REPLY": "Annuler la réponse",
+			"GO_TO_ORIGINAL": "Aller au message d'origine",
+			"QUOTE_DELETED": "Message supprimé",
+			"QUOTE_UNAVAILABLE": "Message indisponible",
+			"QUOTE_EARLIER": "Message antérieur",
 			"REACTED_YOU": "vous",
 			"REACTION_COUNT": "{reaction} : {count}"
 		},

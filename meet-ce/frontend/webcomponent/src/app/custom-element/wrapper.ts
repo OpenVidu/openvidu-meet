@@ -113,7 +113,7 @@ export function createOpenViduMeetElementClass(
 			this._run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, (app) => app.participantSendReaction(reaction));
 		}
 
-		chatSendMessage(message: { text: string }): void {
+		chatSendMessage(message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']): void {
 			this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
 		}
 

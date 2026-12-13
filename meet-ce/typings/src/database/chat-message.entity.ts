@@ -70,6 +70,12 @@ export interface MeetChatMessage {
 	 */
 	deletedBy?: MeetChatMessageParticipant;
 	/**
+	 * The message this one replies to, absent when it replies to none and once it is deleted. It names the
+	 * original only, never copies it: the original may be edited, deleted or never stored. See
+	 * {@link MeetChatMessageReplyTo}.
+	 */
+	replyTo?: MeetChatMessageReplyTo;
+	/**
 	 * Timestamp when the meeting the message was sent in started (milliseconds since epoch).
 	 */
 	meetingStartDate: number;
@@ -100,6 +106,20 @@ export interface MeetChatMessageReaction {
 	 * Who reacted with it, in the order they did, each named as they were when they reacted.
 	 */
 	participants: MeetChatMessageReactionParticipant[];
+}
+
+/**
+ * The message a chat message replies to.
+ */
+export interface MeetChatMessageReplyTo {
+	/**
+	 * `messageId` of the original message.
+	 */
+	messageId: string;
+	/**
+	 * Identity of the participant who sent the original message: a `messageId` is unique per sender only.
+	 */
+	participantIdentity: string;
 }
 
 /**

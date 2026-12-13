@@ -122,6 +122,13 @@
 			"DELETE_CANCEL": "Annuleren",
 			"DELETED": "Dit bericht is verwijderd",
 			"DELETED_BY_MODERATOR": "Een moderator heeft dit bericht verwijderd",
+			"REPLY": "Beantwoorden",
+			"REPLYING_TO": "Antwoord aan {name}",
+			"CANCEL_REPLY": "Antwoord annuleren",
+			"GO_TO_ORIGINAL": "Naar het oorspronkelijke bericht gaan",
+			"QUOTE_DELETED": "Verwijderd bericht",
+			"QUOTE_UNAVAILABLE": "Bericht niet beschikbaar",
+			"QUOTE_EARLIER": "Eerder bericht",
 			"REACTED_YOU": "jij",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

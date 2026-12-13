@@ -56,6 +56,44 @@ describe('ChatMessageStoreService', () => {
 		expect(webhooksSent()).toEqual([{ ...message, sendDate: 9000 }]);
 	});
 
+	describe('reply', () => {
+		const replyTo = { messageId: 'original-1', participantIdentity: 'alice' };
+		const storeReply = (reply: unknown) =>
+			service.store(meeting, bob, { messageId: MESSAGE_ID, text: 'yes', replyTo: reply as typeof replyTo });
+		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { replyTo?: unknown };
+
+		it('stores the message with the ids of the message it replies to, and nothing else of it', async () => {
+			await expect(storeReply({ ...replyTo, text: 'copied' })).resolves.toBe(true);
+
+			expect(savedMessage().replyTo).toEqual(replyTo);
+			expect(webhooksSent()).toEqual([expect.objectContaining({ replyTo })]);
+		});
+
+		it('stores a reply whose ids are of exactly 256 characters', async () => {
+			const longIds = { messageId: 'm'.repeat(256), participantIdentity: 'p'.repeat(256) };
+
+			await storeReply(longIds);
+
+			expect(savedMessage().replyTo).toEqual(longIds);
+		});
+
+		it.each([
+			['an id of 257 characters', { ...replyTo, messageId: 'm'.repeat(257) }],
+			['an empty id', { ...replyTo, messageId: '' }],
+			['an empty identity', { ...replyTo, participantIdentity: '' }],
+			['an identity of 257 characters', { ...replyTo, participantIdentity: 'p'.repeat(257) }],
+			['no identity', { messageId: 'original-1' }],
+			['a message id that is not a string', { ...replyTo, messageId: 7 }],
+			['a reply that is not an object', 'original-1'],
+			['a null reply', null]
+		])('stores the message without a reply that holds %s, and confirms it', async (_, reply) => {
+			await expect(storeReply(reply)).resolves.toBe(true);
+
+			expect(savedMessage()).not.toHaveProperty('replyTo');
+			expect(webhooksSent()).toHaveLength(1);
+		});
+	});
+
 	it('asks to confirm a message already stored, without a second webhook', async () => {
 		chatMessageRepository.save.mockResolvedValueOnce(undefined);
 

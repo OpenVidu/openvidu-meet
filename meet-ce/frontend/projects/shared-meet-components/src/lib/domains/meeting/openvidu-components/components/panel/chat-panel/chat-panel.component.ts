@@ -10,7 +10,8 @@ import {
 	Injector,
 	signal,
 	untracked,
-	viewChild
+	viewChild,
+	viewChildren
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -25,7 +26,7 @@ import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
-import { ChatService } from '../../../services/chat/chat.service';
+import { ChatService, ReplyQuote } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../services/panel/panel.service';
@@ -43,6 +44,9 @@ interface ChatRow {
 	message: ChatMessage;
 	divider?: string;
 }
+
+/** How long the original of a reply stays highlighted after its quote is used. */
+const HIGHLIGHT_MS = 2_000;
 
 /** How far from the end of the list, in pixels, the participant still counts as reading the newest message. */
 const AT_END_TOLERANCE_PX = 4;
@@ -76,6 +80,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly chatInput = viewChild<ElementRef>('chatInput');
+	private readonly shownMessages = viewChildren(ChatMessageActionsComponent);
 	/**
 	 * @ignore
 	 */
@@ -85,6 +90,16 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly editing = signal<ChatMessage | undefined>(undefined);
+	/**
+	 * The message the input is replying to, if any.
+	 * @ignore
+	 */
+	readonly replyingTo = signal<ChatMessage | undefined>(undefined);
+	/**
+	 * The original of a reply that is highlighted for a moment.
+	 * @ignore
+	 */
+	readonly highlighted = signal<ChatMessage | undefined>(undefined);
 	/**
 	 * Whether the keyboard focus is in the input.
 	 * @ignore
@@ -203,6 +218,9 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly dialogService = inject(DialogService);
 	private readonly injector = inject(Injector);
 	private lastMessage?: ChatMessage;
+	/** The reply whose original is being looked for in earlier history, so as to go to it. */
+	private seeking?: ChatMessage;
+	private highlightTimer?: ReturnType<typeof setTimeout>;
 
 	/**
 	 * @ignore
@@ -242,7 +260,8 @@ export class ChatPanelComponent implements AfterViewInit {
 			if (!this.panelService.isChatPanelOpened()) return;
 
 			if (this.lastMessage === previous) {
-				this.keepScrollPosition();
+				if (!this.continueSeeking()) this.keepScrollPosition();
+
 				return;
 			}
 
@@ -263,6 +282,13 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (target && !this.chatService.canEdit(target)) untracked(() => this.endEdit());
 	});
 
+	/** A reply ends when its message can no longer be replied to, because it was deleted or `chatWrite` taken away. */
+	private readonly replyGuardEffect = effect(() => {
+		const target = this.replyingTo();
+
+		if (target && !this.chatService.canReplyTo(target)) untracked(() => this.replyingTo.set(undefined));
+	});
+
 	/**
 	 * A reaction under the message the participant is reading at the end of the list grows the list down: the
 	 * end stays in view, and nothing is counted as new.
@@ -271,7 +297,7 @@ export class ChatPanelComponent implements AfterViewInit {
 		this.chatService.reactions();
 
 		untracked(() => {
-			if (this.isAtEnd()) this.scrollToBottom();
+			if (!this.seeking && this.isAtEnd()) this.scrollToBottom();
 		});
 	});
 
@@ -301,6 +327,21 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	textOf(message: ChatMessage): string {
 		return this.chatService.textOf(message);
+	}
+
+	/**
+	 * @ignore
+	 */
+	firstLineOf(message: ChatMessage): string {
+		return this.textOf(message).split('\n')[0];
+	}
+
+	/**
+	 * What the quote above a reply shows; `undefined` for a message that replies to nothing.
+	 * @ignore
+	 */
+	quoteOf(message: ChatMessage): ReplyQuote | undefined {
+		return this.chatService.replyQuoteOf(message);
 	}
 
 	/**
@@ -393,17 +434,19 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * Escape cancels an edit; the up arrow opens the last message for editing from an empty input, and the one
-	 * before it while the edit is unchanged.
+	 * Escape cancels an edit or a reply; the up arrow opens the last message for editing from an empty input, and the
+	 * one before it while the edit is unchanged.
 	 * @ignore
 	 */
 	onKeydown(event: KeyboardEvent): void {
 		const editing = this.editing();
 
-		if (event.key === 'Escape' && editing) {
+		if (event.key === 'Escape' && (editing || this.replyingTo())) {
 			event.preventDefault();
 			event.stopPropagation();
-			this.endEdit();
+
+			if (editing) this.endEdit();
+			else this.cancelReply();
 		} else if (event.key === 'ArrowUp' && (editing ? this.message() === this.textOf(editing) : !this.message())) {
 			const editable = this.editable();
 			const target = editing ? editable[editable.indexOf(editing) - 1] : editable.at(-1);
@@ -424,6 +467,7 @@ export class ChatPanelComponent implements AfterViewInit {
 
 		if (!this.editing()) this.draft = this.message();
 
+		this.replyingTo.set(undefined);
 		this.editing.set(message);
 		this.message.set(this.textOf(message));
 		this.focusInput();
@@ -437,6 +481,27 @@ export class ChatPanelComponent implements AfterViewInit {
 		this.editing.set(undefined);
 		this.message.set(this.draft);
 		this.draft = '';
+		this.focusInput();
+	}
+
+	/**
+	 * Quotes a message above the input, which the next message sent replies to; an edit in progress ends.
+	 * @ignore
+	 */
+	startReply(message: ChatMessage): void {
+		if (!this.chatService.canReplyTo(message)) return;
+
+		if (this.editing()) this.endEdit();
+
+		this.replyingTo.set(message);
+		this.focusInput();
+	}
+
+	/**
+	 * @ignore
+	 */
+	cancelReply(): void {
+		this.replyingTo.set(undefined);
 		this.focusInput();
 	}
 
@@ -463,8 +528,14 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (!this.canWrite()) return;
 
 		if (this.message()) {
-			await this.chatService.sendMessage(this.message());
+			const original = this.replyingTo();
+
+			await this.chatService.sendMessage(
+				this.message(),
+				original && { messageId: original.messageId!, participantIdentity: original.identity! }
+			);
 			this.message.set('');
+			this.replyingTo.set(undefined);
 		}
 	}
 
@@ -482,6 +553,23 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
+	 * Scrolls to the original of a reply and highlights it for a moment. An original in history not loaded yet is
+	 * looked for by loading earlier pages, until it is shown, there is no page left or the participant scrolls.
+	 * @ignore
+	 */
+	goToOriginal(reply: ChatMessage): void {
+		this.seeking = reply;
+		this.continueSeeking();
+	}
+
+	/**
+	 * @ignore
+	 */
+	stopSeeking(): void {
+		this.seeking = undefined;
+	}
+
+	/**
 	 * @ignore
 	 */
 	showNewMessages(): void {
@@ -490,6 +578,41 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
 
 		this.arrivedBelow.set([]);
+	}
+
+	/** Goes on looking for the original of the reply being sought; true once it scrolled to it. */
+	private continueSeeking(): boolean {
+		const quote = this.seeking && this.chatService.replyQuoteOf(this.seeking);
+
+		if (quote?.state === 'earlier' && this.chatService.hasEarlierMessages()) {
+			void this.chatService.loadEarlier();
+			return false;
+		}
+
+		if (!quote || !('original' in quote)) {
+			this.seeking = undefined;
+
+			return false;
+		}
+
+		this.highlight(quote.original);
+
+		return true;
+	}
+
+	private highlight(original: ChatMessage): void {
+		clearTimeout(this.highlightTimer);
+		this.highlighted.set(original);
+		this.highlightTimer = setTimeout(() => this.highlighted.set(undefined), HIGHLIGHT_MS);
+		afterNextRender(
+			() => {
+				this.shownMessages()
+					.find((shown) => shown.message() === original)
+					?.scrollIntoView();
+				this.seeking = undefined;
+			},
+			{ injector: this.injector }
+		);
 	}
 
 	private focusInput(): void {

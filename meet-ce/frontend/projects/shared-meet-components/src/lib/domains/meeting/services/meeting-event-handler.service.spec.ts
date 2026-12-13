@@ -637,6 +637,20 @@ describe('MeetingEventHandlerService', () => {
 			]);
 		});
 
+		it('names the message a reply answers, and no text of it', async () => {
+			const replyTo = { messageId: 'id-0', participantIdentity: 'alice' };
+
+			await arrive({ messageId: 'id-1', message: 'yes', identity: 'bob', participantName: 'Bob', replyTo });
+
+			expect(chatEvents()).toEqual([jasmine.objectContaining({ text: 'yes', replyTo })]);
+		});
+
+		it('names no reply for a message that answers none', async () => {
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
+
+			expect(chatEvents()[0]).not.toEqual(jasmine.objectContaining({ replyTo: jasmine.anything() }));
+		});
+
 		it('tells the host about the own message when sent, with the own type', async () => {
 			await arrive({ messageId: 'id-2', message: 'mine', isLocal: true, identity: 'alice' });
 
@@ -812,6 +826,14 @@ describe('MeetingEventHandlerService', () => {
 			]);
 		});
 
+		it('names the message an edited reply answers', async () => {
+			const replyTo = { messageId: 'id-0', participantIdentity: 'bob' };
+
+			await update(edited({ replyTo }));
+
+			expect(updateEvents()).toEqual([jasmine.objectContaining({ replyTo })]);
+		});
+
 		it('tells the host the message even when its sender is no longer in the meeting', async () => {
 			await update(edited({ identity: 'gone', participantName: 'Gone', type: MeetParticipantType.ANONYMOUS }));
 
@@ -912,6 +934,12 @@ describe('MeetingEventHandlerService', () => {
 					deletedBy
 				}
 			]);
+		});
+
+		it('names no reply for a deleted reply', async () => {
+			await remove(deletion({ replyTo: { messageId: 'id-0', participantIdentity: 'bob' } }));
+
+			expect(deleteEvents()[0]).not.toEqual(jasmine.objectContaining({ replyTo: jasmine.anything() }));
 		});
 
 		it('tells the host the message even when its sender is no longer in the meeting', async () => {

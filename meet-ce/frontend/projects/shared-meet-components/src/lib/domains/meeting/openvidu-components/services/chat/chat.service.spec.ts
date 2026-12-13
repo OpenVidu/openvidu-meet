@@ -3791,4 +3791,249 @@ describe('ChatService', () => {
 			});
 		});
 	});
+
+	describe('replies', () => {
+		const original = { messageId: 'm1', participantIdentity: 'alice' };
+		const replyAttributes = {
+			'meet.replyToMessageId': 'm1',
+			'meet.replyToParticipantIdentity': 'alice'
+		};
+		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const quote = (messageId: string) => service.replyQuoteOf(shown(messageId));
+
+		describe('in a meeting that does not save its chat', () => {
+			beforeEach(() => {
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+				start(DOES_NOT_SAVE);
+				service.addRemoteMessage('see you at 5', alice, { 'meet.messageId': 'm1' });
+			});
+
+			it('sends the original as stream attributes and shows the own reply with it', async () => {
+				await service.sendMessage('yes, at ten', original);
+
+				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
+					topic: 'chat',
+					destinationIdentities: ['reader'],
+					attributes: { 'meet.messageId': jasmine.any(String), ...replyAttributes }
+				});
+				expect(service.chatMessages().at(-1)!.replyTo).toEqual(original);
+			});
+
+			it('keeps the original a received message names', () => {
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
+
+				expect(shown('m2').replyTo).toEqual(original);
+			});
+
+			[
+				['without its sender', { 'meet.replyToMessageId': 'm1' }],
+				['without its message id', { 'meet.replyToParticipantIdentity': 'alice' }],
+				['with an empty message id', { ...replyAttributes, 'meet.replyToMessageId': '' }],
+				[
+					'with a message id over 256 characters',
+					{ ...replyAttributes, 'meet.replyToMessageId': 'x'.repeat(257) }
+				],
+				[
+					'with a sender over 256 characters',
+					{ ...replyAttributes, 'meet.replyToParticipantIdentity': 'x'.repeat(257) }
+				]
+			].forEach(([name, attributes]) => {
+				it(`shows a message whose original is named ${name} as a plain one`, () => {
+					service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...(attributes as object) });
+
+					expect(shown('m2').replyTo).toBeUndefined();
+					expect(quote('m2')).toBeUndefined();
+				});
+			});
+
+			it('quotes the original with its current text, edits included', () => {
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
+				service.addRemoteEdit({ messageId: 'm1', text: 'see you at 6' }, alice);
+
+				const result = quote('m2');
+
+				expect(result).toEqual({ state: 'shown', original: shown('m1') });
+				expect(service.textOf(shown('m1'))).toBe('see you at 6');
+			});
+
+			it('quotes a deleted original as deleted', () => {
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
+				service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+
+				expect(quote('m2')).toEqual({ state: 'deleted', original: shown('m1') });
+			});
+
+			it('quotes an original the chat never showed as not available', () => {
+				service.addRemoteMessage('yes', dave, {
+					'meet.messageId': 'm2',
+					'meet.replyToMessageId': 'before-joining',
+					'meet.replyToParticipantIdentity': 'alice'
+				});
+
+				expect(quote('m2')).toEqual({ state: 'unavailable' });
+			});
+
+			it('drops the quote of a reply that is deleted', () => {
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
+				service.addRemoteDelete({ messageId: 'm2', sender: 'dave-1' }, dave);
+
+				expect(quote('m2')).toBeUndefined();
+			});
+
+			it('lets the participant reply to a message of a participant that is not deleted, while they can write', () => {
+				expect(service.canReplyTo(shown('m1'))).toBeTrue();
+
+				chatInput.set(false);
+				expect(service.canReplyTo(shown('m1'))).toBeFalse();
+
+				chatInput.set(true);
+				service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+				expect(service.canReplyTo(shown('m1'))).toBeFalse();
+			});
+
+			it('does not let the participant reply to a system message', () => {
+				service.addSystemMessage(systemMessage('maintenance', 's1'));
+
+				expect(service.canReplyTo(shown('s1'))).toBeFalse();
+			});
+		});
+
+		describe('in a meeting that saves its chat', () => {
+			beforeEach(() => {
+				jasmine.clock().install();
+				configure();
+				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+			});
+
+			it('sends the original with the copy on the saving connection, and with the stream', async () => {
+				start(SAVES);
+				saveSocket.serverAccepts();
+
+				await service.sendMessage('yes, at ten', original);
+
+				expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
+					'meet.messageId': jasmine.any(String),
+					...replyAttributes
+				});
+				expect(saveSocket.sent).toEqual([
+					{
+						type: 'chat.save',
+						data: { messageId: jasmine.any(String), text: 'yes, at ten', replyTo: original }
+					}
+				]);
+			});
+
+			it('forwards the original with an unconfirmed reply to a participant who starts reading', async () => {
+				start(SAVES);
+				await service.sendMessage('yes, at ten', original);
+				sendText.calls.reset();
+
+				await service.forwardUnconfirmedTo('carol');
+
+				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
+					topic: 'chat',
+					destinationIdentities: ['carol'],
+					attributes: { 'meet.messageId': jasmine.any(String), ...replyAttributes, 'meet.forwarded': 'true' }
+				});
+			});
+
+			it('gives a message of the history the original it replies to, for the first page and the earlier ones', async () => {
+				store(saved('yes', dave, 'm2', { replyTo: original }));
+
+				for (let i = 3; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+				start(SAVES);
+				await settle();
+				await service.loadEarlier();
+
+				expect(shown('m2').replyTo).toEqual(original);
+				expect(shown('m3').replyTo).toBeUndefined();
+			});
+
+			it('gives a message loaded after the connection was lost the original it replies to', async () => {
+				store(saved('see you at 5', alice, 'm1'));
+				start(SAVES);
+				await settle();
+
+				service.connectionLost();
+				store(saved('yes', dave, 'm2', { replyTo: original }));
+				await service.connectionRestored();
+
+				expect(shown('m2').replyTo).toEqual(original);
+			});
+
+			describe('quoting an original the chat does not show', () => {
+				const fillHistory = () => {
+					store(saved('message-1', alice, 'm1'), saved('message-2', alice, 'm2'));
+
+					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+					store(saved('yes', dave, 'reply', { replyTo: { messageId: 'm2', participantIdentity: 'alice' } }));
+				};
+
+				it('names its sender when the chat knows them, and its place as earlier, while history remains to be loaded', async () => {
+					fillHistory();
+					start(SAVES);
+					await settle();
+
+					expect(service.hasEarlierMessages()).toBeTrue();
+					expect(quote('reply')).toEqual({ state: 'earlier', name: 'Alice' });
+				});
+
+				it('names no sender the chat does not know', async () => {
+					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+					store(
+						saved('yes', dave, 'reply', { replyTo: { messageId: 'm2', participantIdentity: 'stranger' } })
+					);
+
+					start(SAVES);
+					await settle();
+
+					expect(quote('reply')).toEqual({ state: 'earlier', name: undefined });
+				});
+
+				it('quotes it with the original once the page that holds it is loaded', async () => {
+					fillHistory();
+					start(SAVES);
+					await settle();
+
+					await service.loadEarlier();
+
+					expect(quote('reply')).toEqual({ state: 'shown', original: shown('m2') });
+				});
+
+				it('quotes it as not available once the history is loaded to its first message without finding it', async () => {
+					for (let i = 1; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+
+					store(
+						saved('yes', dave, 'reply', {
+							replyTo: { messageId: 'never-stored', participantIdentity: 'alice' }
+						})
+					);
+
+					start(SAVES);
+					await settle();
+					expect(quote('reply')?.state).toBe('earlier');
+
+					await service.loadEarlier();
+
+					expect(service.hasEarlierMessages()).toBeFalse();
+					expect(quote('reply')).toEqual({ state: 'unavailable' });
+				});
+
+				it('quotes it as not available when the room shows no history', async () => {
+					start(SAVES_NO_HISTORY);
+					service.addRemoteMessage('yes', dave, {
+						'meet.messageId': 'reply',
+						'meet.replyToMessageId': 'before-joining',
+						'meet.replyToParticipantIdentity': 'alice'
+					});
+
+					expect(quote('reply')).toEqual({ state: 'unavailable' });
+				});
+			});
+		});
+	});
 });
