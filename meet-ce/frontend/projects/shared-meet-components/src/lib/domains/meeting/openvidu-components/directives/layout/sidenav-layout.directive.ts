@@ -153,7 +153,14 @@ export class SidenavLayoutDirective implements OnDestroy {
 			this.layoutService.update();
 		});
 		sidenav.openedStart.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.startUpdateLayoutInterval());
-		sidenav.closedStart.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.startUpdateLayoutInterval());
+		sidenav.closedStart.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+			this.startUpdateLayoutInterval();
+
+			// Escape and the backdrop close the drawer without going through the panel service.
+			if (this.panelService.isPanelOpened()) {
+				this.panelService.closePanel();
+			}
+		});
 
 		// The panel may already have been opened before the sidenav existed.
 		this.applyPanelState(this.panelService.panelOpened(), sidenav);
