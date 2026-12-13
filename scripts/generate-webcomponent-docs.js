@@ -52,7 +52,7 @@ class WebComponentDocGenerator {
                 });
             }
 
-            for (const match of content.matchAll(/export type (\w+)\s*=\s*((?:\|?\s*{[^{}]*}\s*)+);/g)) {
+            for (const match of content.matchAll(/export type (\w+)\s*=\s*((?:\|\s*)?{[^{}]*}(?:\s*\|\s*{[^{}]*})*)\s*;/g)) {
                 const [, name, body] = match;
                 const members = [...body.matchAll(/{([^{}]*)}/g)].map(([, fields]) => this.objectType(fieldsOf(fields)));
                 this.typeIndex.set(name, `(${members.join(' | ')})`);
