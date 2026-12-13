@@ -706,6 +706,7 @@ for (const integration of INTEGRATIONS) {
 				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
 				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				await chatSendMessageCommand(page, 'yes, at ten', messageId);
 
@@ -834,6 +835,7 @@ for (const integration of INTEGRATIONS) {
 				await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
 				const noticeId = await chatMessageId(page, 'The session ends in 5 minutes');
 				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				await chatSendMessageCommand(page, 'reply to a notice', noticeId);
 				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
