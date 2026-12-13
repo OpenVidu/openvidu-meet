@@ -584,7 +584,7 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: 'a'.repeat(501) });
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			['', '   ', undefined, 42].forEach((text) => {
@@ -592,7 +592,7 @@ describe('EmbeddedCommandService', () => {
 					await service.chatSendMessage({ text } as unknown as { text: string });
 
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
 			});
 
@@ -602,7 +602,7 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: 'hello' });
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 		});
 
@@ -664,7 +664,7 @@ describe('EmbeddedCommandService', () => {
 					await withMentions(mentions);
 
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
 			});
 		});
@@ -692,7 +692,7 @@ describe('EmbeddedCommandService', () => {
 				await replyTo('unknown');
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			it('rejects a message shown twice, with a warning', async () => {
@@ -701,14 +701,14 @@ describe('EmbeddedCommandService', () => {
 				await replyTo('m1');
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			it('rejects a system message, with a warning', async () => {
 				await replyTo('s1');
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			it('rejects a deleted message, with a warning', async () => {
@@ -717,7 +717,15 @@ describe('EmbeddedCommandService', () => {
 				await replyTo('m1');
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+
+			it('rejects a replyTo that is null, with a warning, without throwing', async () => {
+				await service.chatSendMessage({ text: 'yes', replyTo: null } as never);
+
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+				expect(logger.error).not.toHaveBeenCalled();
 			});
 
 			[undefined, null, 42].forEach((messageId) => {
@@ -725,7 +733,7 @@ describe('EmbeddedCommandService', () => {
 					await replyTo(messageId);
 
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
 			});
 		});
@@ -778,7 +786,7 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('unknown', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			[undefined, null].forEach((options) => {
@@ -786,22 +794,33 @@ describe('EmbeddedCommandService', () => {
 					await service.chatReactToMessage(options as never);
 
 					expect(chatService.react).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(
+						jasmine.stringContaining('chatReactToMessage() called')
+					);
 				});
+			});
+
+			it('rejects a call without a message id even when a shown message has none', async () => {
+				chatService.chatMessages.set([{ identity: 'alice' }]);
+
+				await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a call without a message id, with a warning', async () => {
 				await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a system message, with a warning', async () => {
 				await reactTo('s1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a deleted message, with a warning', async () => {
@@ -810,7 +829,7 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('m1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects an id that two shown messages share, with a warning', async () => {
@@ -819,14 +838,14 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('m1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a value that is not a reaction, with a warning', async () => {
 				await reactTo('m1', '👍' as MeetReaction);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
@@ -835,7 +854,7 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('m1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 		});
 
@@ -874,7 +893,7 @@ describe('EmbeddedCommandService', () => {
 				await remove('m2');
 
 				expect(chatService.delete).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
 			});
 
 			it("deletes another participant's message when the participant can", async () => {
@@ -888,7 +907,10 @@ describe('EmbeddedCommandService', () => {
 				await remove('s1');
 
 				expect(chatService.delete).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(2);
+				expect(logger.warn.calls.allArgs()).toEqual([
+					[jasmine.stringContaining('chatDeleteMessage() called')],
+					[jasmine.stringContaining('chatDeleteMessage() called')]
+				]);
 			});
 
 			it('does nothing, and says nothing, for a message that is deleted already', async () => {
@@ -905,7 +927,9 @@ describe('EmbeddedCommandService', () => {
 					await service.chatDeleteMessage(options as never);
 
 					expect(chatService.delete).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(
+						jasmine.stringContaining('chatDeleteMessage() called')
+					);
 				});
 			});
 
@@ -915,7 +939,7 @@ describe('EmbeddedCommandService', () => {
 				await remove('m1');
 
 				expect(chatService.delete).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
 			});
 		});
 
@@ -976,7 +1000,7 @@ describe('EmbeddedCommandService', () => {
 				await editTo('m2', 'see you at 6');
 
 				expect(chatService.edit).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 
 			it('rejects a deleted message, with a warning', async () => {
@@ -985,7 +1009,7 @@ describe('EmbeddedCommandService', () => {
 				await editTo('m1', 'see you at 6');
 
 				expect(chatService.edit).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 
 			it('rejects a message the chat does not show and a system message, with a warning', async () => {
@@ -993,14 +1017,17 @@ describe('EmbeddedCommandService', () => {
 				await editTo('s1', 'see you at 6');
 
 				expect(chatService.edit).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(2);
+				expect(logger.warn.calls.allArgs()).toEqual([
+					[jasmine.stringContaining('chatEditMessage() called')],
+					[jasmine.stringContaining('chatEditMessage() called')]
+				]);
 			});
 
 			it('rejects a text over 500 characters with a warning', async () => {
 				await editTo('m1', 'a'.repeat(501));
 
 				expect(chatService.edit).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 
 			['', '   ', undefined, 42].forEach((text) => {
@@ -1011,7 +1038,7 @@ describe('EmbeddedCommandService', () => {
 					});
 
 					expect(chatService.edit).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
 			});
 
@@ -1020,7 +1047,7 @@ describe('EmbeddedCommandService', () => {
 					await service.chatEditMessage(options as never);
 
 					expect(chatService.edit).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
 			});
 
@@ -1055,7 +1082,9 @@ describe('EmbeddedCommandService', () => {
 							await editWith(mentions);
 
 							expect(chatService.edit).not.toHaveBeenCalled();
-							expect(logger.warn).toHaveBeenCalledTimes(1);
+							expect(logger.warn).toHaveBeenCalledOnceWith(
+								jasmine.stringContaining('chatEditMessage() called')
+							);
 						});
 					}
 				);
@@ -1064,7 +1093,7 @@ describe('EmbeddedCommandService', () => {
 					await editWith(Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
 
 					expect(chatService.edit).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
 
 				it('rejects a list over 8 KB as JSON', async () => {
@@ -1077,7 +1106,7 @@ describe('EmbeddedCommandService', () => {
 					);
 
 					expect(chatService.edit).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledTimes(1);
+					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
 			});
 
@@ -1087,7 +1116,7 @@ describe('EmbeddedCommandService', () => {
 				await editTo('m1', 'see you at 6');
 
 				expect(chatService.edit).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 		});
 

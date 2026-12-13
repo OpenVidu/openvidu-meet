@@ -645,6 +645,18 @@ describe('ChatPanelComponent', () => {
 			expect(newMessagesButton()).toBeNull();
 		});
 
+		it('keeps the new-messages button while the participant scrolls without reaching the end', async () => {
+			container().scrollTop = 0;
+			messages.update((shown) => [...shown, message('message-31')]);
+			await render();
+
+			container().scrollTop = 20;
+			container().dispatchEvent(new Event('scroll'));
+			await render();
+
+			expect(newMessagesButton()).not.toBeNull();
+		});
+
 		it('scrolls to the end for a message the participant sends, with no new-messages button', async () => {
 			container().scrollTop = 0;
 
@@ -1189,6 +1201,26 @@ describe('ChatPanelComponent', () => {
 				expect(input().value).toBe('');
 			});
 
+			it('changes nothing, not even for a moment, for a message the participant cannot edit', () => {
+				create();
+
+				fixture.componentInstance.startEdit(messages()[0]);
+
+				expect(fixture.componentInstance.editing()).toBeUndefined();
+			});
+
+			it('does not bring back a reply that the edit replaced when the edit ends', async () => {
+				create();
+				await render();
+				fixture.componentInstance.startReply(messages()[0]);
+
+				fixture.componentInstance.startEdit(messages()[1]);
+				fixture.componentInstance.endEdit();
+				await render();
+
+				expect(element('#chat-reply-banner')).toBeNull();
+			});
+
 			it("opens nothing for a message that is not the participant's own", async () => {
 				create();
 				await render();
@@ -1215,6 +1247,48 @@ describe('ChatPanelComponent', () => {
 				await key('keydown', 'ArrowUp');
 				expect(input().value).toBe('one');
 				expect(element('#chat-editing-banner')).not.toBeNull();
+			});
+
+			it('opens the newest message the participant can edit, which is not always the last one of the list', async () => {
+				messages.set([
+					mine('one', 'o1'),
+					mine('two', 'o2'),
+					mine('three', 'o3'),
+					message('hi', { messageId: 'a2', identity: 'alice' })
+				]);
+				create();
+				await render();
+
+				await key('keydown', 'ArrowUp');
+
+				expect(input().value).toBe('three');
+			});
+
+			it('opens nothing for another key', async () => {
+				create();
+				await render();
+
+				await key('keydown', 'a');
+
+				expect(element('#chat-editing-banner')).toBeNull();
+			});
+
+			it('keeps Escape from the panel when it ends an edit, and lets it through when there is nothing to end', async () => {
+				const reachedPanel = jasmine.createSpy('reachedPanel');
+				create();
+				await render();
+				fixture.nativeElement.addEventListener('keydown', reachedPanel);
+				await startEditing(messages()[1]);
+
+				const ending = await key('keydown', 'Escape');
+
+				expect(ending.defaultPrevented).toBeTrue();
+				expect(reachedPanel).not.toHaveBeenCalled();
+
+				const nothingToEnd = await key('keydown', 'Escape');
+
+				expect(nothingToEnd.defaultPrevented).toBeFalse();
+				expect(reachedPanel).toHaveBeenCalledTimes(1);
 			});
 
 			it('moves the cursor instead, once the opened text is changed', async () => {
@@ -1402,6 +1476,25 @@ describe('ChatPanelComponent', () => {
 				await startReplying(messages()[1]);
 
 				expect(element('.composer-banner-preview').textContent).toBe('one');
+			});
+
+			it('keeps what was typed when it starts without an edit to end', async () => {
+				create();
+				await render();
+				await type('yes');
+
+				await startReplying(messages()[0]);
+
+				expect(input().value).toBe('yes');
+			});
+
+			it('starts nothing, not even for a moment, for a message that cannot be replied to', () => {
+				messages.set([message('maintenance', { messageId: 's1', system: true }), ...messages()]);
+				create();
+
+				fixture.componentInstance.startReply(messages()[0]);
+
+				expect(fixture.componentInstance.replyingTo()).toBeUndefined();
 			});
 
 			it('replaces the edit in progress, bringing the draft back', async () => {
@@ -1610,6 +1703,62 @@ describe('ChatPanelComponent', () => {
 				expect(loadEarlier).toHaveBeenCalledTimes(2);
 				expect(inView('message-2')).toBeTrue();
 				expect(highlighted()!.textContent).toContain('message-2');
+			});
+
+			it('goes to an original that is shown without loading earlier pages, while there are some', async () => {
+				hasEarlier.set(true);
+				messages.set([...page(21, 50), reply('yes', 'o2', 'm25')]);
+				create();
+				await render();
+
+				quote().click();
+				await render();
+				await render();
+
+				expect(loadEarlier).not.toHaveBeenCalled();
+				expect(inView('message-25')).toBeTrue();
+				expect(highlighted()!.textContent).toContain('message-25');
+			});
+
+			it('keeps the list at its end while the earlier pages that may hold the original load above it', async () => {
+				hasEarlier.set(true);
+				messages.set([...page(21, 50), reply('yes', 'o2', 'm2')]);
+				const pages = [page(11, 20)];
+				loadEarlier.and.callFake(async () => {
+					messages.update((shown) => [...(pages.shift() ?? []), ...shown]);
+					hasEarlier.set(false);
+				});
+				create();
+				await render();
+
+				quote().click();
+				await render();
+				await render();
+
+				expect(container().scrollTop + container().clientHeight).toBeGreaterThanOrEqual(
+					container().scrollHeight - 1
+				);
+			});
+
+			it('highlights only the original chosen last, for two seconds from when it was chosen', async () => {
+				messages.set([...page(1, 30), reply('yes', 'o2', 'm5'), reply('ok', 'o3', 'm6')]);
+				create();
+				await render();
+
+				quote(0).click();
+				await render();
+				jasmine.clock().tick(1_000);
+				quote(1).click();
+				await render();
+				jasmine.clock().tick(1_000);
+				await render();
+
+				expect(highlighted()!.textContent).toContain('message-6');
+
+				jasmine.clock().tick(1_000);
+				await render();
+
+				expect(highlighted()).toBeNull();
 			});
 
 			it('stops when no earlier page is left, and the quote reads that the original is not available', async () => {
@@ -1934,6 +2083,35 @@ describe('ChatPanelComponent', () => {
 				]);
 			});
 
+			it('tells equal names of the same role apart by when they joined, not by the role', async () => {
+				const moderator = (identity: string, joinedAt: Date) =>
+					reader(identity, 'Ana López', { getBadge: () => MeetRoomMemberUIBadge.MODERATOR, joinedAt });
+				remoteParticipants.set([
+					moderator('ana-1', new Date(2026, 10, 30, 9, 30)),
+					moderator('ana-2', new Date(2026, 10, 30, 10, 5))
+				]);
+				create();
+				await render();
+
+				await typeText('@Ana');
+
+				expect([optionDetail(0), optionDetail(1)]).toEqual([
+					'PANEL.CHAT.MENTION_JOINED_AT 09:30',
+					'PANEL.CHAT.MENTION_JOINED_AT 10:05'
+				]);
+			});
+
+			it('shows no detail for names nobody shares, whenever they joined', async () => {
+				const joinedAt = new Date(2026, 10, 30, 10, 5);
+				remoteParticipants.set([reader('ana', 'Ana', { joinedAt }), reader('bob', 'Bob', { joinedAt })]);
+				create();
+				await render();
+
+				await typeText('@');
+
+				expect([optionDetail(1), optionDetail(2)]).toEqual([undefined, undefined]);
+			});
+
 			it('shows no detail for a name nobody shares', async () => {
 				create();
 				await render();
@@ -1952,6 +2130,85 @@ describe('ChatPanelComponent', () => {
 				await render();
 
 				expect(optionNames()).toEqual(['@meeting', 'Sara Díaz']);
+			});
+
+			it('inserts the option chosen with Tab, which the browser would use to leave the input', async () => {
+				create();
+				await render();
+				await typeText('@Lu');
+
+				const tab = await press('Tab');
+
+				expect(tab.defaultPrevented).toBeTrue();
+				expect(input().value).toBe('@Luis Gil ');
+			});
+
+			it('leaves the other keys alone while the list is open', async () => {
+				create();
+				await render();
+				await typeText('@');
+
+				const letter = await press('a');
+
+				expect(letter.defaultPrevented).toBeFalse();
+				expect(options().length).toBe(3);
+			});
+
+			it('keeps the Esc that closes it from the panel', async () => {
+				const reachedPanel = jasmine.createSpy('reachedPanel');
+				create();
+				await render();
+				fixture.nativeElement.addEventListener('keydown', reachedPanel);
+				await typeText('@');
+
+				await press('Escape');
+
+				expect(options()).toEqual([]);
+				expect(reachedPanel).not.toHaveBeenCalled();
+			});
+
+			it('starts again from the first option when the text changes', async () => {
+				remoteParticipants.set([reader('ana', 'Ana López'), reader('ann', 'Ann Roe')]);
+				create();
+				await render();
+				await typeText('@A');
+				await press('ArrowDown');
+				expect(options()[1].getAttribute('aria-selected')).toBe('true');
+
+				await typeText('@An');
+
+				expect(options()[0].getAttribute('aria-selected')).toBe('true');
+			});
+
+			it('stays closed after Esc wherever the caret is among the text that follows it, and opens again where the caret goes back to', async () => {
+				create();
+				await render();
+				input().value = 'hi @Lu and more';
+				input().setSelectionRange(6, 6);
+				input().dispatchEvent(new Event('input'));
+				await render();
+
+				await press('Escape');
+				expect(options()).toEqual([]);
+
+				input().setSelectionRange(5, 5);
+				input().dispatchEvent(new Event('keyup'));
+				await render();
+
+				expect(optionNames()).toEqual(['Luis Gil']);
+			});
+
+			it('opens again for the @ typed at the same place after the text was cleared', async () => {
+				create();
+				await render();
+				await typeText('@');
+				await press('Escape');
+				expect(options()).toEqual([]);
+
+				await typeText('');
+				await typeText('@');
+
+				expect(options().length).toBe(3);
 			});
 
 			it('closes with Esc without closing the panel or cancelling a reply, and stays closed while typing on', async () => {
@@ -2054,6 +2311,37 @@ describe('ChatPanelComponent', () => {
 
 				expect(optionNames()).toEqual([]);
 				expect(input().value).toBe('check @Sara Díaz  it please');
+			});
+
+			it('inserts what fills the 500 characters exactly', async () => {
+				create();
+				await render();
+				await typeText(`${'a'.repeat(489)} @Lu`);
+
+				await press('Enter');
+
+				expect(input().value).toBe(`${'a'.repeat(489)} @Luis Gil `);
+			});
+
+			it('puts the caret after what it inserted in the middle of a text, and keeps the list closed for the name that follows', async () => {
+				remoteParticipants.set([reader('ana', 'Ana'), reader('ana-2', 'Ana López')]);
+				create();
+				await render();
+				input().value = 'hey @An there';
+				input().setSelectionRange(7, 7);
+				input().dispatchEvent(new Event('input'));
+				await render();
+
+				options()[0].click();
+
+				expect(fixture.componentInstance.mentionOptions()).toEqual([]);
+
+				await render();
+
+				expect(input().value).toBe('hey @Ana  there');
+				expect(input().selectionStart).toBe(9);
+				expect(document.activeElement).toBe(input());
+				expect(options()).toEqual([]);
 			});
 
 			it('does not insert what would pass the 500 characters', async () => {
@@ -2317,6 +2605,58 @@ describe('ChatPanelComponent', () => {
 			});
 		});
 	});
+	describe('the focus of the input', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+		const mine = message('one', { isLocal: true, participantName: 'Me', identity: 'me', messageId: 'o1' });
+		const alice = message('shall we meet?', { messageId: 'a1', identity: 'alice' });
+		const component = () => fixture.componentInstance;
+		const cases: [string, () => void, () => void][] = [
+			['an edit starts', () => undefined, () => component().startEdit(mine)],
+			['an edit ends', () => component().startEdit(mine), () => component().endEdit()],
+			['a reply starts', () => undefined, () => component().startReply(alice)],
+			['a reply is cancelled', () => component().startReply(alice), () => component().cancelReply()]
+		];
+
+		beforeEach(async () => {
+			messages.set([alice, mine]);
+			create();
+			await render();
+		});
+
+		cases.forEach(([when, prepare, act]) => {
+			it(`goes back to the input when ${when}, with the caret at the end of what it holds`, async () => {
+				component().message.set('draft');
+				await render();
+				prepare();
+				await render();
+				input().blur();
+
+				act();
+				await render();
+
+				expect(document.activeElement).toBe(input());
+				expect(input().selectionStart).toBe(input().value.length);
+			});
+		});
+
+		it('puts the caret of an edit that starts at the end of its text at once', () => {
+			messages.set([alice, message('see you @', { isLocal: true, identity: 'me', messageId: 'o2' })]);
+			remoteParticipants.set([
+				{
+					identity: 'luis',
+					name: 'Luis Gil',
+					colorProfile: 'rgb(1, 2, 3)',
+					canReadChat: true,
+					getBadge: () => MeetRoomMemberUIBadge.OTHER
+				}
+			]);
+
+			component().startEdit(messages()[1]);
+
+			expect(component().mentionOptions().length).toBeGreaterThan(0);
+		});
+	});
+
 	describe('emoji', () => {
 		const input = () => element('#chat-input') as HTMLTextAreaElement;
 		const emojiButton = () => element('#emoji-btn') as HTMLButtonElement | null;
@@ -2392,6 +2732,14 @@ describe('ChatPanelComponent', () => {
 				await render();
 
 				expect(emojiButton()).toBeNull();
+			});
+
+			it('starts closed', async () => {
+				create();
+				await render();
+
+				expect(picker()).toBeNull();
+				expect(emojiButton()!.getAttribute('aria-expanded')).toBe('false');
 			});
 
 			it('opens the picker, and closes it again', async () => {
@@ -2515,6 +2863,22 @@ describe('ChatPanelComponent', () => {
 				expect(counter()!.classList).not.toContain('at-limit');
 			});
 
+			it('keeps the counter red while the text is not shorter than it was when the emoji was refused', async () => {
+				await typeText('x'.repeat(493));
+				await open();
+				await pick('👨‍👩‍👧');
+				expect(counter()!.classList).toContain('at-limit');
+
+				await typeText('x'.repeat(495));
+				expect(counter()!.classList).toContain('at-limit');
+
+				await typeText('x'.repeat(493));
+				expect(counter()!.classList).toContain('at-limit');
+
+				await typeText('x'.repeat(492));
+				expect(counter()!.classList).not.toContain('at-limit');
+			});
+
 			it('inserts an emoji that fills the limit exactly, and one that replaces what it overflows', async () => {
 				await typeText('x'.repeat(498));
 				await open();
@@ -2596,6 +2960,15 @@ describe('ChatPanelComponent', () => {
 				expect(document.activeElement).toBe(input());
 			});
 
+			it('lets an Esc through to what closes the panel when the picker is closed', async () => {
+				const reachedPanel = jasmine.createSpy('reachedPanel');
+				fixture.nativeElement.addEventListener('keydown', reachedPanel);
+
+				await press('Escape');
+
+				expect(reachedPanel).toHaveBeenCalledTimes(1);
+			});
+
 			it('closes only the picker with Esc from the picker itself', async () => {
 				const reachedPanel = jasmine.createSpy('reachedPanel');
 				fixture.nativeElement.addEventListener('keydown', reachedPanel);
@@ -2608,6 +2981,15 @@ describe('ChatPanelComponent', () => {
 
 				expect(picker()).toBeNull();
 				expect(reachedPanel).not.toHaveBeenCalled();
+			});
+
+			it('lets the up arrow open the last message for editing while the picker is open', async () => {
+				messages.set([message('see you', { messageId: 'a1', identity: 'me', isLocal: true })]);
+				await open();
+
+				await press('ArrowUp');
+
+				expect(element('#chat-editing-banner')).not.toBeNull();
 			});
 
 			it('leaves the edit going when Esc closes the picker, and ends it with the next Esc', async () => {

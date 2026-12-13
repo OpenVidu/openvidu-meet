@@ -150,6 +150,7 @@ describe('ChatMessageRepository reactions', () => {
 	let repository: ChatMessageRepository;
 	const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-0' };
 	const stored = { ...messages[0], sendDate: 9000, schemaVersion: 2 };
+	const servedAfter = { returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } };
 
 	const updated = (document: unknown) => {
 		findOneAndUpdate.mockReturnValue({ exec: async () => document } as never);
@@ -185,7 +186,7 @@ describe('ChatMessageRepository reactions', () => {
 			reactionEntries: { $not: reacted }
 		});
 		expect(update).toEqual({ $push: { reactionEntries: entry } });
-		expect(options).toMatchObject({ returnDocument: 'after' });
+		expect(options).toEqual(servedAfter);
 		expect(message?.reactions).toEqual([
 			{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
 		]);
@@ -304,7 +305,7 @@ describe('ChatMessageRepository reactions', () => {
 				{ $set: { text: { $literal: '$5 more' }, editDate: { $toLong: '$$NOW' } } },
 				{ $set: { mentions: { $literal: mentions } } }
 			]);
-			expect(options).toMatchObject({ updatePipeline: true, returnDocument: 'after' });
+			expect(options).toEqual({ updatePipeline: true, ...servedAfter });
 			expect(message).toEqual({ ...messages[0], sendDate: 9000, text: '$5 more', editDate: 9500, mentions });
 		});
 
@@ -355,7 +356,8 @@ describe('ChatMessageRepository reactions', () => {
 
 			const message = await repository.markDeleted(key, deletedBy);
 
-			const [filter, update] = findOneAndUpdate.mock.calls[0];
+			const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+			expect(options).toEqual({ updatePipeline: true, ...servedAfter });
 			expect(filter).toEqual({
 				roomId: 'room-1',
 				'participant.participantIdentity': 'alice',

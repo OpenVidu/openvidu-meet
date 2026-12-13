@@ -16,6 +16,12 @@ describe('chat emoji data', () => {
 			});
 		});
 
+		['en', 'es', 'de', 'fr', 'it', 'pt', 'nl', 'ja', 'cn', 'hi'].forEach((language) => {
+			it(`serves ${language} from the data of ${language}`, () => {
+				expect(emojiDataOf(language, assets).locale).toBe(language);
+			});
+		});
+
 		it('serves the English data to a language that has none', () => {
 			expect(emojiDataOf('ru', assets)).toEqual({
 				locale: 'en',
@@ -45,6 +51,18 @@ describe('chat emoji data', () => {
 			databasesHeld('emoji-picker-element-en');
 
 			await preloadEmojiData('en', 'https://meet.example.com/assets/emoji/en.json', document);
+
+			expect(links()).toEqual([]);
+		});
+
+		it('requests nothing when the browser cannot list its databases at all', async () => {
+			Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true });
+
+			try {
+				await preloadEmojiData('en', 'https://meet.example.com/assets/emoji/en.json', document);
+			} finally {
+				delete (indexedDB as { databases?: unknown }).databases;
+			}
 
 			expect(links()).toEqual([]);
 		});

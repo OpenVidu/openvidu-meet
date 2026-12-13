@@ -60,6 +60,7 @@ describe('ChatEmojiPickerComponent', () => {
 		expect(element.locale).toBe('es');
 		expect(element.dataSource).toBe('/assets/emoji/es.json');
 		expect(element.i18n.categoriesLabel).toBe('Categorías');
+		expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
 	});
 
 	it('keeps the English labels and the English data for a language without emoji data', async () => {
