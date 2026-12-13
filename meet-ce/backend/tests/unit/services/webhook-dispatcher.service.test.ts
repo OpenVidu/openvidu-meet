@@ -516,6 +516,10 @@ describe('WebhookDispatcherService delivery', () => {
 		it('answers 400 for a URL whose domain does not resolve', async () => {
 			const { service } = build([]);
 			const url = 'http://meet-webhook-test.invalid/test';
+			const notFound = Object.assign(new Error('getaddrinfo ENOTFOUND meet-webhook-test.invalid'), {
+				code: 'ENOTFOUND'
+			});
+			jest.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('fetch failed', { cause: notFound }));
 
 			await expect(service.testWebhookUrl(url)).rejects.toMatchObject({
 				statusCode: 400,
