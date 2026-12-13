@@ -137,6 +137,25 @@ describe('WebhookDispatcherService.sendChatMessageUpdatedWebhook', () => {
 	});
 });
 
+describe('WebhookDispatcherService.sendChatMessageDeletedWebhook', () => {
+	it('sends the message as stored, emptied and with who deleted it, as the event', () => {
+		const service = buildService();
+		const message = {
+			roomId: 'room-1',
+			meetingId: 'RM_earlier',
+			messageId: 'm-1',
+			text: '',
+			sendDate: 9000,
+			deleteDate: 9800,
+			deletedBy: { participantIdentity: 'mia', participantName: 'Mia', type: 'user' }
+		} as MeetChatMessage;
+
+		service.sendChatMessageDeletedWebhook(message);
+
+		expect(service.calls).toEqual([{ event: MeetWebhookEventType.CHAT_MESSAGE_DELETED, payload: message }]);
+	});
+});
+
 describe('WebhookDispatcherService.sendMeetingEndedWebhook (C7: additive reason field)', () => {
 	it('omits reason entirely for a normal end', () => {
 		const service = buildService();

@@ -23,6 +23,7 @@ import { PanelType } from '../../../models/panel.model';
 import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../models/reaction.model';
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
+import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { ChatService } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
@@ -166,10 +167,14 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly reactionEmoji = REACTION_EMOJI;
+	/** The messages that arrived below what the participant is reading, deleted ones included. */
+	private readonly arrivedBelow = signal<readonly ChatMessage[]>([]);
 	/**
 	 * @ignore
 	 */
-	readonly newMessagesBelow = signal(0);
+	readonly newMessagesBelow = computed(
+		() => this.arrivedBelow().filter((message) => !this.chatService.isDeleted(message)).length
+	);
 	/**
 	 * @ignore
 	 */
@@ -195,6 +200,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly e2eeService = inject(E2eeService);
 	private readonly participantService = inject(ParticipantService);
 	private readonly translate = inject(TranslateService);
+	private readonly dialogService = inject(DialogService);
 	private readonly injector = inject(Injector);
 	private lastMessage?: ChatMessage;
 
@@ -245,7 +251,7 @@ export class ChatPanelComponent implements AfterViewInit {
 			if (this.isAtEnd() || added.some(({ isLocal }) => isLocal)) {
 				this.scrollToBottom();
 			} else {
-				this.newMessagesBelow.update((count) => count + added.filter(({ notice }) => !notice).length);
+				this.arrivedBelow.update((below) => [...below, ...added.filter(({ notice }) => !notice)]);
 			}
 		});
 	});
@@ -302,6 +308,29 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	editedAtOf(message: ChatMessage): number | undefined {
 		return this.chatService.editedAtOf(message);
+	}
+
+	/**
+	 * What a deleted message reads, as a translation key; `undefined` for a message that is not deleted.
+	 * @ignore
+	 */
+	deletionTextKeyOf(message: ChatMessage): string | undefined {
+		return this.chatService.deletionTextKeyOf(message);
+	}
+
+	/**
+	 * Asks before deleting a message, which cannot be undone.
+	 * @ignore
+	 */
+	confirmDelete(message: ChatMessage): void {
+		this.dialogService.showDialog({
+			title: this.translate.translate('PANEL.CHAT.DELETE_TITLE'),
+			message: this.translate.translate('PANEL.CHAT.DELETE_BODY'),
+			confirmText: this.translate.translate('PANEL.CHAT.DELETE'),
+			cancelText: this.translate.translate('PANEL.CHAT.DELETE_CANCEL'),
+			destructive: true,
+			confirmCallback: () => void this.chatService.delete(message)
+		});
 	}
 
 	/**
@@ -449,7 +478,7 @@ export class ChatPanelComponent implements AfterViewInit {
 			void this.chatService.loadEarlier();
 		}
 
-		if (this.isAtEnd()) this.newMessagesBelow.set(0);
+		if (this.isAtEnd()) this.arrivedBelow.set([]);
 	}
 
 	/**
@@ -460,7 +489,7 @@ export class ChatPanelComponent implements AfterViewInit {
 
 		if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
 
-		this.newMessagesBelow.set(0);
+		this.arrivedBelow.set([]);
 	}
 
 	private focusInput(): void {

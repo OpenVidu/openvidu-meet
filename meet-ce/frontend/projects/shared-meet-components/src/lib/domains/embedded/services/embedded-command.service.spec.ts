@@ -65,7 +65,11 @@ describe('EmbeddedCommandService', () => {
 		sendMessage: jasmine.Spy;
 		react: jasmine.Spy;
 		edit: jasmine.Spy;
-		canEdit: (message: { identity?: string }) => boolean;
+		delete: jasmine.Spy;
+		canEdit: (message: { identity?: string; messageId?: string }) => boolean;
+		canDelete: (message: { identity?: string; messageId?: string }) => boolean;
+		canReactTo: (message: { identity?: string; messageId?: string }) => boolean;
+		isDeleted: (message: { messageId?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
 		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
 	};
@@ -77,6 +81,7 @@ describe('EmbeddedCommandService', () => {
 	let startPending: ReturnType<typeof signal<boolean>>;
 	let phase: MeetingPhaseService;
 	let hasPermission: jasmine.Spy;
+	let deletedIds: Set<string>;
 	let logger: LoggerServiceStub;
 	let roomId: ReturnType<typeof signal<string | undefined>>;
 	let microphoneEnabled: ReturnType<typeof signal<boolean>>;
@@ -126,11 +131,16 @@ describe('EmbeddedCommandService', () => {
 		]);
 		handService.raise.and.resolveTo();
 		reactionsService = jasmine.createSpyObj<MeetingReactionsService>('MeetingReactionsService', ['send']);
+		deletedIds = new Set();
 		chatService = {
 			sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(),
 			react: jasmine.createSpy('react').and.resolveTo(),
 			edit: jasmine.createSpy('edit').and.resolveTo(),
-			canEdit: ({ identity }) => identity === 'alice',
+			delete: jasmine.createSpy('delete').and.resolveTo(),
+			canEdit: ({ identity, messageId }) => identity === 'alice' && !deletedIds.has(messageId!),
+			canDelete: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
+			canReactTo: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
+			isDeleted: ({ messageId }) => deletedIds.has(messageId!),
 			canSend: signal(true),
 			chatMessages: signal([
 				{ messageId: 'm1', identity: 'alice' },
@@ -668,6 +678,15 @@ describe('EmbeddedCommandService', () => {
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 			});
 
+			it('rejects a deleted message, with a warning', async () => {
+				deletedIds.add('m1');
+
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
 			it('rejects an id that two shown messages share, with a warning', async () => {
 				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
 
@@ -690,6 +709,86 @@ describe('EmbeddedCommandService', () => {
 				await reactTo('m1', MeetReaction.THUMBS_UP);
 
 				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('chatDeleteMessage', () => {
+			const remove = (messageId: string) => service.chatDeleteMessage({ messageId });
+
+			it('deletes the message the chat shows with that id, gated on chatWrite', async () => {
+				await remove('m1');
+
+				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
+				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[0]);
+			});
+
+			it('rejects it without chatWrite', async () => {
+				hasPermission.and.returnValue(false);
+
+				await remove('m1');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
+			});
+
+			it('rejects it with no active session', async () => {
+				liveKitService.isSessionActive.set(false);
+
+				await remove('m1');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'chatDeleteMessage rejected: not available in the current meeting phase'
+				);
+			});
+
+			it("rejects a message the participant cannot delete, such as another participant's without chatAdmin, with a warning", async () => {
+				chatService.canDelete = ({ identity }) => identity === 'alice';
+
+				await remove('m2');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it("deletes another participant's message when the participant can", async () => {
+				await remove('m2');
+
+				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[1]);
+			});
+
+			it('rejects a message the chat does not show and a system message, with a warning', async () => {
+				await remove('unknown');
+				await remove('s1');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(2);
+			});
+
+			it('does nothing, and says nothing, for a message that is deleted already', async () => {
+				deletedIds.add('m1');
+
+				await remove('m1');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			[undefined, null].forEach((options) => {
+				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
+					await service.chatDeleteMessage(options as never);
+
+					expect(chatService.delete).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+				chatService.canSend.set(false);
+
+				await remove('m1');
+
+				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 			});
 		});
@@ -737,6 +836,15 @@ describe('EmbeddedCommandService', () => {
 
 			it("rejects another participant's message, with a warning", async () => {
 				await editTo('m2', 'see you at 6');
+
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a deleted message, with a warning', async () => {
+				deletedIds.add('m1');
+
+				await editTo('m1', 'see you at 6');
 
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledTimes(1);

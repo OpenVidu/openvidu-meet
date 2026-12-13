@@ -125,6 +125,10 @@ export function createOpenViduMeetElementClass(
 			this._run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, (app) => app.chatEditMessage(options));
 		}
 
+		chatDeleteMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>): void {
+			this._run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, (app) => app.chatDeleteMessage(options));
+		}
+
 		broadcastStart(options?: MeetBroadcastStartOptions): void {
 			this._run(EmbeddedCommandName.BROADCAST_START, (app) => app.broadcastStart(options));
 		}

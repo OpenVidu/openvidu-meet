@@ -50,7 +50,32 @@ describe('syncDependentPermissions', () => {
 		const disabled = Object.entries(form.controls)
 			.filter(([, control]) => control.disabled)
 			.map(([key]) => key);
-		expect(disabled.sort()).toEqual(['broadcastEdit', 'chatWrite', 'mediaChangeVirtualBackground']);
+		expect(disabled.sort()).toEqual(['broadcastEdit', 'chatAdmin', 'chatWrite', 'mediaChangeVirtualBackground']);
+	});
+
+	it('should disable a toggle that depends on several permissions while any of them is off, keeping its value', () => {
+		const form = buildForm({ chatWrite: false, chatAdmin: true });
+
+		syncDependentPermissions(form);
+
+		expect(form.get('chatAdmin')!.disabled).toBeTrue();
+		expect(form.get('chatAdmin')!.value).toBeTrue();
+
+		form.get('chatWrite')!.setValue(true);
+		form.get('chatRead')!.setValue(false);
+		syncDependentPermissions(form);
+
+		expect(form.get('chatAdmin')!.disabled).toBeTrue();
+	});
+
+	it('should enable a toggle that depends on several permissions once all of them are on', () => {
+		const form = buildForm({ chatRead: false });
+		syncDependentPermissions(form);
+
+		form.get('chatRead')!.setValue(true);
+		syncDependentPermissions(form);
+
+		expect(form.get('chatAdmin')!.enabled).toBeTrue();
 	});
 
 	it('should emit no value change', () => {

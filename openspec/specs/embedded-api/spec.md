@@ -92,7 +92,7 @@ The embedded element SHALL move to a new target only when an attribute change al
 
 ### Requirement: Command catalogue
 
-Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participantKick`, `participantMute`, `participantMuteAll`, `participantUpdateRole`, `participantRaiseHand`, `participantLowerHand`, `participantLowerAllHands`, `participantSendReaction`, `chatSendMessage`, `chatReactToMessage`, `chatEditMessage`, `mediaToggleAudio`, `mediaToggleVideo`, `mediaToggleScreenShare`, `recordingStart`, `recordingStop`, `broadcastStart`, `broadcastStop`, `broadcastStopAll`, `waitingParticipantAdmit`, `waitingParticipantAdmitAll`, `waitingParticipantReject` and `waitingParticipantRejectAll`, and the deprecated `endMeeting`, `leaveRoom` and `kickParticipant`.
+Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participantKick`, `participantMute`, `participantMuteAll`, `participantUpdateRole`, `participantRaiseHand`, `participantLowerHand`, `participantLowerAllHands`, `participantSendReaction`, `chatSendMessage`, `chatReactToMessage`, `chatEditMessage`, `chatDeleteMessage`, `mediaToggleAudio`, `mediaToggleVideo`, `mediaToggleScreenShare`, `recordingStart`, `recordingStop`, `broadcastStart`, `broadcastStop`, `broadcastStopAll`, `waitingParticipantAdmit`, `waitingParticipantAdmitAll`, `waitingParticipantReject` and `waitingParticipantRejectAll`, and the deprecated `endMeeting`, `leaveRoom` and `kickParticipant`.
 
 #### Scenario: Owner of each command
 
@@ -102,7 +102,7 @@ Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participan
 - **AND** `participantKick`, `participantMute`, `participantMuteAll` and `participantUpdateRole` in `meeting-moderation`
 - **AND** `participantRaiseHand`, `participantLowerHand` and `participantLowerAllHands` in `raise-hand`
 - **AND** `participantSendReaction` in `reactions`
-- **AND** `chatSendMessage`, `chatReactToMessage` and `chatEditMessage` in `meeting-chat`
+- **AND** `chatSendMessage`, `chatReactToMessage`, `chatEditMessage` and `chatDeleteMessage` in `meeting-chat`
 - **AND** `mediaToggleAudio`, `mediaToggleVideo` and `mediaToggleScreenShare` in `meeting-media`
 - **AND** `recordingStart` and `recordingStop` in `recordings`
 - **AND** `broadcastStart`, `broadcastStop` and `broadcastStopAll` in `live-broadcast`
@@ -216,7 +216,7 @@ Meet in an iframe SHALL take the origin of the page that contains it from the br
 
 ### Requirement: Event catalogue
 
-Meet SHALL emit exactly the events `meetingJoined`, `meetingLeft`, `participantJoined`, `participantLeft`, `waitingParticipantKnocked`, `participantRoleChanged`, `participantHandChanged`, `participantReactionSent`, `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated`, `mediaAudioStatusChanged`, `mediaVideoStatusChanged`, `mediaScreenShareStatusChanged`, `recordingStarted`, `recordingUpdated`, `recordingEnded`, `broadcastStarted`, `broadcastUpdated`, `broadcastEnded`, `waitingParticipantListUpdated`, `waitingParticipantStatusChanged` and `embeddedCloseRequested`, plus the deprecated `joined`, `left` and `closed`.
+Meet SHALL emit exactly the events `meetingJoined`, `meetingLeft`, `participantJoined`, `participantLeft`, `waitingParticipantKnocked`, `participantRoleChanged`, `participantHandChanged`, `participantReactionSent`, `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated`, `chatMessageDeleted`, `mediaAudioStatusChanged`, `mediaVideoStatusChanged`, `mediaScreenShareStatusChanged`, `recordingStarted`, `recordingUpdated`, `recordingEnded`, `broadcastStarted`, `broadcastUpdated`, `broadcastEnded`, `waitingParticipantListUpdated`, `waitingParticipantStatusChanged` and `embeddedCloseRequested`, plus the deprecated `joined`, `left` and `closed`.
 
 #### Scenario: Owner of each event
 
@@ -226,7 +226,7 @@ Meet SHALL emit exactly the events `meetingJoined`, `meetingLeft`, `participantJ
 - **AND** `participantRoleChanged` in `meeting-moderation`
 - **AND** `participantHandChanged` in `raise-hand`
 - **AND** `participantReactionSent` in `reactions`
-- **AND** `chatMessageReceived`, `chatMessageReactionsChanged` and `chatMessageUpdated` in `meeting-chat`
+- **AND** `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated` and `chatMessageDeleted` in `meeting-chat`
 - **AND** `mediaAudioStatusChanged`, `mediaVideoStatusChanged` and `mediaScreenShareStatusChanged` in `meeting-media`
 - **AND** `recordingStarted`, `recordingUpdated` and `recordingEnded` in `recordings`
 - **AND** `broadcastStarted`, `broadcastUpdated` and `broadcastEnded` in `live-broadcast`

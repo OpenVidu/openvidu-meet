@@ -212,6 +212,10 @@
           "LABEL": "Schreiben",
           "DESCRIPTION": "Erlaubt das Senden von Chat-Nachrichten. Erfordert „Lesen“"
         },
+        "chatAdmin": {
+          "LABEL": "Fremde Nachrichten löschen",
+          "DESCRIPTION": "Erlaubt das Löschen von Chat-Nachrichten anderer Teilnehmender. Erfordert „Lesen“ und „Schreiben“"
+        },
         "accessBypassLock": {
           "LABEL": "Gesperrtem Raum beitreten",
           "DESCRIPTION": "Erlaubt, einem gesperrten Raum beizutreten, ohne auf die Zulassung zu warten"

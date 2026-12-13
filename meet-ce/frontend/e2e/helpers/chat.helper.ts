@@ -522,6 +522,41 @@ export const expectNotEdited = async (page: Page, text: string): Promise<void> =
 	await expect(editedMark(page, text)).toHaveCount(0);
 };
 
+/** The dialog that asks before a message is deleted. */
+export const deleteDialog = (page: Page) => page.locator('mat-dialog-container');
+
+/** Chooses Delete in the menu of the message with this text, which opens the confirmation dialog. */
+export const deleteFromMenu = async (page: Page, text: string): Promise<void> => {
+	await openMessageMenu(page, text);
+	await page.locator('.mat-mdc-menu-panel .delete-action').click();
+	await expect(deleteDialog(page)).toContainText('Delete this message?');
+};
+
+/** Answers the confirmation dialog with Delete. */
+export const confirmDeletion = async (page: Page): Promise<void> => {
+	await deleteDialog(page).locator('.confirm-button').click();
+	await expect(deleteDialog(page)).toHaveCount(0);
+};
+
+/** Deletes the message with this text from its menu, confirming the dialog. */
+export const deleteMessage = async (page: Page, text: string): Promise<void> => {
+	await deleteFromMenu(page, text);
+	await confirmDeletion(page);
+};
+
+/** The lines that stand in the place of deleted messages, each with its row. */
+export const deletedRows = (page: Page) =>
+	page.locator('#chat-container ov-chat-message-actions', { has: page.locator('.deleted-message') });
+
+/** Asserts the chat shows exactly these deleted lines, in order. */
+export const expectDeletedLines = async (page: Page, lines: string[]): Promise<void> => {
+	await expect(deletedRows(page).locator('.deleted-message span')).toHaveText(lines);
+};
+
+/** What a deleted message reads, when its sender deleted it and when a moderator did. */
+export const DELETED_BY_AUTHOR = 'This message was deleted';
+export const DELETED_BY_MODERATOR = 'A moderator deleted this message';
+
 /** The text the browser's clipboard holds. */
 export const readClipboard = (page: Page): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
 

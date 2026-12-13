@@ -8,8 +8,8 @@ export interface PermissionItem {
 	/** i18n key — resolve with the `translate` pipe at render. */
 	description: string;
 	icon: RoomMembersMaterialSymbol;
-	/** A permission that only takes effect together with this other one, which the UI disables it without. */
-	dependsOn?: keyof MeetRoomMemberPermissions;
+	/** A permission that only takes effect together with these others, which the UI disables it without. */
+	dependsOn?: (keyof MeetRoomMemberPermissions)[];
 }
 
 export interface PermissionGroup {
@@ -97,7 +97,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 				label: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.mediaChangeVirtualBackground.LABEL',
 				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.mediaChangeVirtualBackground.DESCRIPTION',
 				icon: 'background_replace',
-				dependsOn: 'mediaPublishVideo'
+				dependsOn: ['mediaPublishVideo']
 			},
 			{
 				key: 'mediaPublishAudio',
@@ -164,7 +164,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 				label: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.broadcastEdit.LABEL',
 				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.broadcastEdit.DESCRIPTION',
 				icon: 'add_link',
-				dependsOn: 'broadcastControl'
+				dependsOn: ['broadcastControl']
 			}
 		]
 	},
@@ -183,7 +183,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 				label: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatWrite.LABEL',
 				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatWrite.DESCRIPTION',
 				icon: 'edit',
-				dependsOn: 'chatRead'
+				dependsOn: ['chatRead']
+			},
+			{
+				key: 'chatAdmin',
+				label: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatAdmin.LABEL',
+				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatAdmin.DESCRIPTION',
+				icon: 'admin_panel_settings',
+				dependsOn: ['chatRead', 'chatWrite']
 			}
 		]
 	},
@@ -207,9 +214,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 	}
 ];
 
-export type DependentPermissionItem = PermissionItem & { dependsOn: keyof MeetRoomMemberPermissions };
+export type DependentPermissionItem = PermissionItem & { dependsOn: (keyof MeetRoomMemberPermissions)[] };
 
-/** The permissions that only make sense with another one granted (see {@link PermissionItem.dependsOn}). */
+/** The permissions that only make sense with others granted (see {@link PermissionItem.dependsOn}). */
 export const DEPENDENT_PERMISSIONS: DependentPermissionItem[] = PERMISSION_GROUPS.flatMap(
 	(group) => group.permissions
 ).filter((permission): permission is DependentPermissionItem => permission.dependsOn !== undefined);

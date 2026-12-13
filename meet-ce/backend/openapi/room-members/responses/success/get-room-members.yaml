@@ -86,6 +86,7 @@ content:
                               mediaShareScreen: true
                               chatRead: true
                               chatWrite: true
+                              chatAdmin: true
                               mediaChangeVirtualBackground: true
                           permissionsUpdatedAt: 1620000000000
                         - memberId: 'guest-abc123'
@@ -122,6 +123,7 @@ content:
                               mediaShareScreen: false
                               chatRead: true
                               chatWrite: true
+                              chatAdmin: false
                               mediaChangeVirtualBackground: true
                           permissionsUpdatedAt: 1620003600000
                     _extraFields:

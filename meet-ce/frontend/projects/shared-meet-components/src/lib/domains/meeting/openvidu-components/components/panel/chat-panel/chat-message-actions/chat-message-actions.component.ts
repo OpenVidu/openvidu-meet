@@ -7,6 +7,7 @@ import { ChatMessage } from '../../../../models/chat.model';
 import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { ChatService } from '../../../../services/chat/chat.service';
+import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 
 /** How long a finger rests on a message before its actions open. */
 const LONG_PRESS_MS = 500;
@@ -16,7 +17,8 @@ const PICKER_HEIGHT_PX = 70;
 /**
  * Wraps a message of the chat panel with its actions: a bar shown while the pointer is over the message or the
  * keyboard focus is on it, or after a long press on a touch screen. The bar holds the reactions, offered only
- * to who can react to the message, and a menu with Edit, for who can edit the message, and Copy.
+ * to who can react to the message, and a menu with Edit, for who can edit the message, Copy and Delete, for who can
+ * delete it. A deleted message offers nothing.
  *
  * The messages of the list are one tab stop, the one with `tabStop`: the arrow keys move the focus between them,
  * and Tab goes on into the buttons and reactions of the focused one.
@@ -52,6 +54,8 @@ export class ChatMessageActionsComponent {
 	readonly focused = output();
 	/** Emits when the participant chooses to edit the message. */
 	readonly editRequested = output();
+	/** Emits when the participant chooses to delete the message. */
+	readonly deleteRequested = output();
 
 	readonly reactions = Object.values(MeetReaction);
 	readonly reactionEmoji = REACTION_EMOJI;
@@ -62,6 +66,7 @@ export class ChatMessageActionsComponent {
 	readonly pickerBelow = signal(false);
 
 	private readonly chatService = inject(ChatService);
+	private readonly translate = inject(TranslateService);
 	private readonly clipboard = inject(Clipboard);
 	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 	private readonly renderer = inject(Renderer2);
@@ -78,11 +83,18 @@ export class ChatMessageActionsComponent {
 	});
 
 	readonly label = computed(() => {
+		this.translate.translationsLoaded();
+
 		const { system, participantName } = this.message();
-		const text = this.chatService.textOf(this.message());
+		const deletedTextKey = this.chatService.deletionTextKeyOf(this.message());
+		const text = deletedTextKey
+			? this.translate.translate(deletedTextKey)
+			: this.chatService.textOf(this.message());
 
 		return system ? text : `${participantName}: ${text}`;
 	});
+	readonly deleted = computed(() => this.chatService.isDeleted(this.message()));
+	readonly canDelete = computed(() => this.chatService.canDelete(this.message()));
 	readonly canReact = computed(() => this.chatService.canReactTo(this.message()));
 	readonly canEdit = computed(() => this.chatService.canEdit(this.message()));
 	/** Whether the bar stays on view whatever the pointer does. */
@@ -105,6 +117,11 @@ export class ChatMessageActionsComponent {
 
 	edit(): void {
 		this.editRequested.emit();
+		this.dismiss();
+	}
+
+	delete(): void {
+		this.deleteRequested.emit();
 		this.dismiss();
 	}
 

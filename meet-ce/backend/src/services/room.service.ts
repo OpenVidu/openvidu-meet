@@ -125,6 +125,7 @@ export class RoomService {
 			mediaShareScreen: true,
 			chatRead: true,
 			chatWrite: true,
+			chatAdmin: true,
 			mediaChangeVirtualBackground: true
 		};
 		// The three recording retrieval keys mirror the pre-split `canRetrieveRecordings: true` default,
@@ -154,6 +155,7 @@ export class RoomService {
 			mediaShareScreen: true,
 			chatRead: true,
 			chatWrite: true,
+			chatAdmin: false,
 			mediaChangeVirtualBackground: true
 		};
 

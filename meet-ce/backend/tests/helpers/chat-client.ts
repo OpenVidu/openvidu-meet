@@ -1,5 +1,6 @@
 import type {
 	MeetChatChangeMissing,
+	MeetChatDeleteChange,
 	MeetChatEditChange,
 	MeetChatReactionChange,
 	MeetChatSaveConfirmation,
@@ -89,6 +90,13 @@ export class SavingConnection {
 		}
 	}
 
+	/** Sends the deletion to be stored; a connection that is not open sends nothing. */
+	delete(change: Partial<MeetChatDeleteChange>): void {
+		if (this.isOpen) {
+			this.socket.send(JSON.stringify({ type: MeetChatSaveMessageType.DELETE, data: change }));
+		}
+	}
+
 	/** Sends the message the moment the socket opens, before the server has had the chance to close it. */
 	saveOnOpen(messageId: string, text: string): void {
 		this.socket.once('open', () => this.save(messageId, text));
@@ -175,6 +183,12 @@ export class ChatClient {
 		return changeId;
 	}
 
+	/** Sends the deletion of the message of `sender` the way the chat does, on the saving connection. */
+	delete(sender: string, messageId: string, { changeId = randomUUID() }: EditOptions = {}): string {
+		this.saving?.delete({ changeId, messageId, sender });
+		return changeId;
+	}
+
 	/** Sends an edit of one of its messages the way the chat does, on the saving connection. */
 	edit(messageId: string, text: string, { changeId = randomUUID() }: EditOptions = {}): string {
 		this.saving?.edit({ changeId, messageId, text });
@@ -216,6 +230,16 @@ export class ChatClient {
 		{ changeId = randomUUID() }: EditOptions = {}
 	): Promise<string> {
 		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId }));
+		return changeId;
+	}
+
+	/** Sends the deletion again, as the chat does while the server has not confirmed it. */
+	async deleteUntilConfirmed(
+		sender: string,
+		messageId: string,
+		{ changeId = randomUUID() }: EditOptions = {}
+	): Promise<string> {
+		await this.resendUntilConfirmed(changeId, async () => this.delete(sender, messageId, { changeId }));
 		return changeId;
 	}
 

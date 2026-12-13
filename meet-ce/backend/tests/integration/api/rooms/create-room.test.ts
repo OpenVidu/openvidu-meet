@@ -762,17 +762,18 @@ describe('Room API Tests', () => {
 			'participantLowerHand',
 			'accessBypassLock',
 			'waitingParticipantAdmin',
-			'meetingEnd'
+			'meetingEnd',
+			'chatAdmin'
 		];
 		const permissionsOf = (granted: string[], denied: string[]) => ({
 			...Object.fromEntries(granted.map((key) => [key, true])),
 			...Object.fromEntries(denied.map((key) => [key, false]))
 		});
 
-		it('should grant the moderator role all 24 permissions and the speaker role its 12 by default', async () => {
+		it('should grant the moderator role all 25 permissions and the speaker role its 12 by default', async () => {
 			const room = await createRoom({ roomName: 'default-roles' }, undefined, { xExtraFields: 'roles' });
 
-			expect(MEET_PERMISSION_KEYS).toHaveLength(24);
+			expect(MEET_PERMISSION_KEYS).toHaveLength(25);
 			expect(room.roles.moderator.permissions).toMatchObject(permissionsOf([...MEET_PERMISSION_KEYS], []));
 			expect(room.roles.speaker.permissions).toMatchObject(permissionsOf(SPEAKER_GRANTED, SPEAKER_DENIED));
 			expect([...SPEAKER_GRANTED, ...SPEAKER_DENIED].sort()).toEqual([...MEET_PERMISSION_KEYS].sort());

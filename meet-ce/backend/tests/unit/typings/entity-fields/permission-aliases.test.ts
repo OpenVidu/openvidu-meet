@@ -59,7 +59,8 @@ describe('Permission alias map', () => {
 			'accessBypassLock',
 			'waitingParticipantAdmin',
 			'broadcastControl',
-			'broadcastEdit'
+			'broadcastEdit',
+			'chatAdmin'
 		]);
 
 		for (const permissionKey of MEET_UNALIASED_PERMISSION_KEYS) {
@@ -187,7 +188,8 @@ describe('normalizePermissions', () => {
 		accessBypassLock: false,
 		waitingParticipantAdmin: false,
 		broadcastControl: false,
-		broadcastEdit: false
+		broadcastEdit: false,
+		chatAdmin: false
 	};
 
 	// A complete input that predates the key keeps behaving as it did — joining gated reading — but
@@ -335,7 +337,8 @@ describe('toDeprecatedPermissions', () => {
 			accessBypassLock: false,
 			waitingParticipantAdmin: false,
 			broadcastControl: false,
-			broadcastEdit: false
+			broadcastEdit: false,
+			chatAdmin: false
 		});
 	});
 

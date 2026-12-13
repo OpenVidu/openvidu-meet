@@ -25,4 +25,5 @@ MeetWebhookEvent:
                       - chatMessageReceived
                       - chatMessageReactionsChanged
                       - chatMessageUpdated
+                      - chatMessageDeleted
                   example: recordingStarted

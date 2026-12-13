@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ से अपना पिछला संदेश संपादित करें",
 			"EDITED": "संपादित",
 			"EDITED_AT": "{time} बजे संपादित",
+			"DELETE": "हटाएँ",
+			"DELETE_TITLE": "इस संदेश को हटाएँ?",
+			"DELETE_BODY": "इसे पूर्ववत नहीं किया जा सकता।",
+			"DELETE_CANCEL": "रद्द करें",
+			"DELETED": "यह संदेश हटा दिया गया",
+			"DELETED_BY_MODERATOR": "मॉडरेटर ने यह संदेश हटा दिया",
 			"REACTED_YOU": "आप",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

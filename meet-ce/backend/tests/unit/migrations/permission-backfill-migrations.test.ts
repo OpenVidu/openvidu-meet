@@ -28,12 +28,14 @@ const roomV5ToV6 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollec
 const roomV6ToV7 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 6, 7))!;
 const roomV8ToV9 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 8, 9))!;
 const roomV9ToV10 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 9, 10))!;
+const roomV13ToV14 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 13, 14))!;
 const roomMemberV1ToV2 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 1, 2))!;
 const roomMemberV2ToV3 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 2, 3))!;
 const roomMemberV3ToV4 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 3, 4))!;
 const roomMemberV4ToV5 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 4, 5))!;
 const roomMemberV5ToV6 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 5, 6))!;
 const roomMemberV6ToV7 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 6, 7))!;
+const roomMemberV7ToV8 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 7, 8))!;
 
 // A permission set as stored right before keys were added: every current key but those, granted.
 const currentPermissionsWithout = (...missingKeys: string[]) => {
@@ -214,6 +216,30 @@ describe('Room migration v9 → v10', () => {
 	});
 });
 
+describe('Room migration v13 → v14', () => {
+	const v13Permissions = (overrides: Record<string, boolean> = {}) => ({
+		...currentPermissionsWithout('chatAdmin'),
+		...overrides
+	});
+
+	it('should complete the roles with chatAdmin, granted to the moderator role and denied to the speaker role', () => {
+		const migrated = roomV13ToV14(roomDocument(v13Permissions(), v13Permissions({ participantKick: false })));
+
+		expect(Object.keys(migrated.roles.moderator.permissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+		expect(migrated.roles.moderator.permissions.chatAdmin).toBe(true);
+		expect(migrated.roles.speaker.permissions.chatAdmin).toBe(false);
+	});
+
+	it('should keep what a manager changed in the roles', () => {
+		const migrated = roomV13ToV14(
+			roomDocument(v13Permissions({ recordingDelete: false }), v13Permissions({ participantKick: true }))
+		);
+
+		expect(migrated.roles.moderator.permissions.recordingDelete).toBe(false);
+		expect(migrated.roles.speaker.permissions.participantKick).toBe(true);
+	});
+});
+
 describe('Room member migration v5 → v6', () => {
 	it('should complete effectivePermissions with the broadcast keys, denied', () => {
 		const permissions = Object.fromEntries(MEET_PERMISSION_KEYS.map((key) => [key, true]));
@@ -327,6 +353,31 @@ describe('Room member migration v6 → v7', () => {
 
 		expect(migrated.effectivePermissions.accessBypassLock).toBe(true);
 		expect(migrated.effectivePermissions.waitingParticipantAdmin).toBe(true);
+		expect(migrated.customPermissions).toStrictEqual({ chatWrite: false });
+	});
+});
+
+describe('Room member migration v7 → v8', () => {
+	const roomMember = (baseRole: string) =>
+		({
+			memberId: 'member-123',
+			baseRole,
+			customPermissions: { chatWrite: false },
+			effectivePermissions: currentPermissionsWithout('chatAdmin')
+		}) as unknown as MeetRoomMemberDocument;
+
+	it('should complete effectivePermissions with chatAdmin, denied to a speaker, and leave the overlay alone', () => {
+		const migrated = roomMemberV7ToV8(roomMember('speaker'));
+
+		expect(Object.keys(migrated.effectivePermissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+		expect(migrated.effectivePermissions.chatAdmin).toBe(false);
+		expect(migrated.customPermissions).toStrictEqual({ chatWrite: false });
+	});
+
+	it('should grant it to a member with the moderator role, as the migrated role does', () => {
+		const migrated = roomMemberV7ToV8(roomMember('moderator'));
+
+		expect(migrated.effectivePermissions.chatAdmin).toBe(true);
 		expect(migrated.customPermissions).toStrictEqual({ chatWrite: false });
 	});
 });

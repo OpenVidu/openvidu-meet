@@ -384,7 +384,7 @@
 			<h2>Chat</h2>
 			<span class="ta-hint"
 				>chatSendMessage() with the text typed, chatReactToMessage() with the message id, reaction and remove,
-				chatEditMessage() with the message id and the new text</span
+				chatEditMessage() with the message id and the new text, chatDeleteMessage() with the message id</span
 			>
 		</div>
 		<div class="ta-field">
@@ -470,6 +470,24 @@
 			(click)="commands.chatEditMessage()"
 		>
 			chatEditMessage()
+		</button>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-delete-message-id-input">Message id to delete</label>
+			<input
+				id="chat-delete-message-id-input"
+				type="text"
+				placeholder="messageId"
+				data-testid="input-chat-delete-message-id"
+				[(ngModel)]="commands.chatDeleteMessageId"
+			/>
+		</div>
+		<button
+			id="chat-delete-message-btn"
+			class="ta-btn"
+			data-testid="btn-chat-delete-message"
+			(click)="commands.chatDeleteMessage()"
+		>
+			chatDeleteMessage()
 		</button>
 	</section>
 

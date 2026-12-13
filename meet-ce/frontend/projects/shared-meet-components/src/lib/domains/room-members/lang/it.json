@@ -212,6 +212,10 @@
           "LABEL": "Scrivere",
           "DESCRIPTION": "Consenti di inviare messaggi nella chat. Richiede \"Leggere\""
         },
+        "chatAdmin": {
+          "LABEL": "Eliminare messaggi altrui",
+          "DESCRIPTION": "Consenti di eliminare i messaggi della chat degli altri partecipanti. Richiede \"Leggere\" e \"Scrivere\""
+        },
         "accessBypassLock": {
           "LABEL": "Partecipare a una stanza bloccata",
           "DESCRIPTION": "Consenti di partecipare a una stanza bloccata senza attendere l'ammissione"

@@ -85,7 +85,7 @@ conflicting pair, tokens normalized). The code rules behind it:
   migration **step of its own** that re-runs the permission normalization (`room` v4→v5 and
   `roomMember` v2→v3 for `participantMute`, v5→v6 / v3→v4 for `participantLowerHand`, v6→v7 / v4→v5
   for `participantSendReaction`, v8→v9 / v5→v6 for the broadcast permissions, v9→v10 / v6→v7 for the
-  locked room permissions): documents already at the previous version are up to date as far as the
+  locked room permissions, v13→v14 / v7→v8 for `chatAdmin`): documents already at the previous version are up to date as far as the
   runner is concerned, so extending the previous step would never reach them.
 - Decoding a token normalizes old names through the same `MeetPermissionsSchema` the API uses.
 
@@ -159,17 +159,21 @@ what LiveKit's webhooks never told.
   logged.
 - **Chat saving**: a meeting that saves its chat (the config in its LiveKit room metadata) saves it through the saving
   connections of its participants (`ChatSaveRealtimeHandler`): nothing joins the meeting and no replica holds it. Each
-  participant who can send opens a saving connection on the realtime channel at their first message, reaction change or edit of the meeting and
+  participant who can send opens a saving connection on the realtime channel at their first message, reaction change, edit or deletion of the meeting and
   keeps it until they leave (a participant who only reads costs nothing; the client reopens one that does not answer
   within 5 seconds), opened with their room member token and addressed by their identity. Any replica stores what it
   receives, as that participant, and confirms on the same socket (`chat.saved`). Everything ends in
   `ChatMessageStoreService.store`, which drops what it cannot store and queues the rest: one write runs at a time, a lone
   message through `ChatMessageRepository.save` and what queued meanwhile through `saveMany` (one unordered bulk write of
   the same upserts and one read of what it inserted). It sends the `chatMessageReceived` webhook of each message it
-  stored and tells each caller whether its message is confirmed. A reaction change (`chat.react`) and an edit
-  (`chat.edit`) go through `ChatChangeStoreService` (`react`, `edit`) instead: one atomic update of the stored
-  message (its document-only `reactionEntries`, or its `text` and `editDate`, an edit matching only a message of the
-  connection's participant) whose filter a no-op does not match (so a resend sends no second webhook), answered `chat.saved` with its
+  stored and tells each caller whether its message is confirmed. A reaction change (`chat.react`), an edit
+  (`chat.edit`) and a deletion (`chat.delete`) go through `ChatChangeStoreService` (`react`, `edit`, `delete`) instead:
+  one atomic update of the stored message (its document-only `reactionEntries`, or its `text` and `editDate`, an edit
+  matching only a message of the connection's participant, or its `deleteDate` and `deletedBy` with `text` emptied and
+  the reactions and edit mark unset) whose filter a no-op does not match (so a resend sends no second webhook) and a
+  deleted message never matches. A deletion of another sender's message first reads the deleting participant's
+  current permissions from LiveKit, the metadata browsers read, and needs `chatAdmin` with `chatRead` and `chatWrite`;
+  a failure to ask leaves it unconfirmed. A change is answered `chat.saved` with its
   `changeId`, or `chat.missing` when the message is not stored yet. `ChatSaveRealtimeHandler.onMessage` asks
   `ChatSaveLimiter` first: a token bucket in the process per room and participant identity (`CHAT_SAVE_BURST`,
   `CHAT_SAVE_RATE_PER_SECOND`), not shared between replicas and not keyed by connection; what exceeds it is neither

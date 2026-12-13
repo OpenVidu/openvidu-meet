@@ -64,6 +64,7 @@ content:
                         mediaShareScreen: true
                         chatRead: true
                         chatWrite: true
+                        chatAdmin: true
                         mediaChangeVirtualBackground: true
                     permissionsUpdatedAt: 1620000000000
                     _extraFields: ['effectivePermissions']

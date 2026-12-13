@@ -116,6 +116,12 @@
 			"EDIT_SHORTCUT_HINT": "↑ bewerkt je laatste bericht",
 			"EDITED": "bewerkt",
 			"EDITED_AT": "Bewerkt om {time}",
+			"DELETE": "Verwijderen",
+			"DELETE_TITLE": "Dit bericht verwijderen?",
+			"DELETE_BODY": "Dit kan niet ongedaan worden gemaakt.",
+			"DELETE_CANCEL": "Annuleren",
+			"DELETED": "Dit bericht is verwijderd",
+			"DELETED_BY_MODERATOR": "Een moderator heeft dit bericht verwijderd",
 			"REACTED_YOU": "jij",
 			"REACTION_COUNT": "{reaction}: {count}"
 		},

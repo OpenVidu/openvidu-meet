@@ -138,18 +138,18 @@ class WebComponentDocGenerator {
                 return this.objectType(fields.filter(([key]) => !omitted.has(key.replace('?', ''))));
             })
             .replace(/\b\w+\.\w+\b/g, (member) => index.get(member) ?? member);
-        let changed = true;
+        let expanded;
 
-        while (changed) {
-            changed = false;
+        do {
+            expanded = new Set();
             resolved = resolved.replace(/\b[A-Za-z_]\w*\b/g, (name) => {
                 if (PRIMITIVES.has(name) || seen.has(name) || !index.has(name)) return name;
 
-                seen.add(name);
-                changed = true;
+                expanded.add(name);
                 return index.get(name);
             });
-        }
+            expanded.forEach((name) => seen.add(name));
+        } while (expanded.size > 0);
 
         const unquoted = resolved.replace(/'[^']*'/g, '');
         const unresolved = [...new Set(

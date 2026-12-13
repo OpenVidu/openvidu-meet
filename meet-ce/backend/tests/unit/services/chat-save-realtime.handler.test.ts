@@ -67,6 +67,7 @@ describe('ChatSaveRealtimeHandler', () => {
 	let chatChangeStore: {
 		react: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>>;
 		edit: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>>;
+		delete: jest.Mock<(...args: unknown[]) => Promise<'confirmed' | 'missing' | 'failed'>>;
 	};
 	let handler: ChatSaveRealtimeHandler;
 
@@ -85,7 +86,8 @@ describe('ChatSaveRealtimeHandler', () => {
 		chatMessageStore = { store: jest.fn(async () => true) };
 		chatChangeStore = {
 			react: jest.fn(async () => 'confirmed' as const),
-			edit: jest.fn(async () => 'confirmed' as const)
+			edit: jest.fn(async () => 'confirmed' as const),
+			delete: jest.fn(async () => 'confirmed' as const)
 		};
 		const webSocketService = { register: jest.fn() };
 		handler = new ChatSaveRealtimeHandler(
@@ -380,6 +382,20 @@ describe('ChatSaveRealtimeHandler', () => {
 	describe('changes to a stored message', () => {
 		const react = { changeId: 'change-1', messageId: MESSAGE_ID, sender: 'bob', reaction: MeetReaction.THUMBS_UP };
 		const edit = { changeId: 'change-2', messageId: MESSAGE_ID, text: 'edited' };
+		const deletion = { changeId: 'change-4', messageId: MESSAGE_ID, sender: 'bob' };
+
+		it('stores a deletion as the participant the server authenticated, and confirms it with its change id', async () => {
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.DELETE, deletion);
+
+			expect(chatChangeStore.delete).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{ messageId: MESSAGE_ID, sender: 'bob' }
+			);
+			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-4' } }]);
+		});
 
 		it('stores an edit as the participant the server authenticated, and confirms it with its change id', async () => {
 			const { connection, sent } = await connectionOf();
@@ -546,6 +562,21 @@ describe('ChatSaveRealtimeHandler', () => {
 			});
 
 			expect(chatChangeStore.edit).not.toHaveBeenCalled();
+			expect(sent.map(({ data }) => data)).toEqual([{ messageId: MESSAGE_ID }]);
+		});
+
+		it('spends the same tokens on a deletion, and neither stores nor confirms one over the limit', async () => {
+			withBurst(1);
+			const { connection, sent } = await connectionOf();
+
+			await save(connection);
+			await handler.onMessage(connection, MeetChatSaveMessageType.DELETE, {
+				changeId: 'change-1',
+				messageId: MESSAGE_ID,
+				sender: 'bob'
+			});
+
+			expect(chatChangeStore.delete).not.toHaveBeenCalled();
 			expect(sent.map(({ data }) => data)).toEqual([{ messageId: MESSAGE_ID }]);
 		});
 

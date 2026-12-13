@@ -52,6 +52,7 @@ const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: true,
 	mediaChangeVirtualBackground: true,
 	accessBypassLock: true,
 	waitingParticipantAdmin: true
@@ -79,6 +80,7 @@ const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
 	mediaShareScreen: true,
 	chatRead: true,
 	chatWrite: true,
+	chatAdmin: false,
 	mediaChangeVirtualBackground: true,
 	accessBypassLock: false,
 	waitingParticipantAdmin: false

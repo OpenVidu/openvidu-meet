@@ -52,6 +52,7 @@
 					(click)="close('confirm')"
 					class="confirm-button"
 					[class.force]="force()"
+					[class.destructive]="data.destructive"
 				>
 					{{ data.confirmText ?? 'Confirm' }}
 				</button>

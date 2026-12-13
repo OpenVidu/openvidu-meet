@@ -212,6 +212,10 @@
           "LABEL": "Escrever",
           "DESCRIPTION": "Permitir enviar mensagens no chat. Requer \"Ler\""
         },
+        "chatAdmin": {
+          "LABEL": "Apagar mensagens de outros",
+          "DESCRIPTION": "Permitir apagar as mensagens do chat de outros participantes. Requer \"Ler\" e \"Escrever\""
+        },
         "accessBypassLock": {
           "LABEL": "Entrar numa sala bloqueada",
           "DESCRIPTION": "Permitir entrar numa sala bloqueada sem esperar para ser admitido"

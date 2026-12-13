@@ -92,6 +92,25 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			type: Number,
 			required: false
 		},
+		deleteDate: {
+			type: Number,
+			required: false
+		},
+		deletedBy: {
+			participantIdentity: {
+				type: String,
+				required: false
+			},
+			participantName: {
+				type: String,
+				required: false
+			},
+			type: {
+				type: String,
+				enum: Object.values(MeetParticipantType),
+				required: false
+			}
+		},
 		meetingStartDate: {
 			type: Number,
 			required: true
