@@ -109,6 +109,34 @@ describe('SidenavLayoutDirective', () => {
 		expect(host.sidenav().opened).toBeTrue();
 	});
 
+	it('closes the panel when Escape closes the sidenav from inside it', async () => {
+		createFixture();
+		panelService.togglePanel(PanelType.CHAT);
+		fixture.detectChanges();
+
+		const sidenavElement: HTMLElement = fixture.nativeElement.querySelector('mat-sidenav');
+		sidenavElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+
+		expect(host.sidenav().opened).toBeFalse();
+		await waitFor(() => !panelService.isPanelOpened());
+	});
+
+	it('closes the panel when a click on the backdrop closes the sidenav', async () => {
+		createFixture();
+		host.containerWidth.set(600);
+		fixture.detectChanges();
+		await waitFor(() => host.sidenavLayout().hasBackdrop());
+		fixture.detectChanges();
+		panelService.togglePanel(PanelType.PARTICIPANTS);
+		fixture.detectChanges();
+
+		const backdrop: HTMLElement = fixture.nativeElement.querySelector('.mat-drawer-backdrop');
+		backdrop.click();
+
+		expect(host.sidenav().opened).toBeFalse();
+		await waitFor(() => !panelService.isPanelOpened());
+	});
+
 	it('gives the container the full height when no toolbar template is registered', async () => {
 		createFixture();
 

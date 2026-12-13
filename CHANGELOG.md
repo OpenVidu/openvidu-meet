@@ -49,6 +49,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 #### UI
 
 - **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; the final text of a sentence no longer overwrites the next one and nothing shows once captions are off.
+- **Side panels:** A panel closed with Escape or by tapping outside it left its toolbar button marked as open; the button now shows the panel closed and opens it on the next press.
 
 #### UI
 
