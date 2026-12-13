@@ -1,3 +1,5 @@
+import { MeetReaction } from './reaction.js';
+
 /**
  * Query parameter that carries the credential of a saving connection: the current room member token of its
  * participant. Internal.
@@ -12,8 +14,15 @@ export enum MeetChatSaveMessageType {
 	READY = 'chat.ready',
 	/** The client asks the server to store a message. Its data is a {@link MeetChatSaveRequest} */
 	SAVE = 'chat.save',
-	/** The server stored the message, or will never store it. Its data is a {@link MeetChatSaveConfirmation} */
-	SAVED = 'chat.saved'
+	/** The server stored the message or the reaction change, or will never store it. Its data is a {@link MeetChatSaveConfirmation} */
+	SAVED = 'chat.saved',
+	/** The client asks the server to store a reaction change. Its data is a {@link MeetChatReactionChange} */
+	REACT = 'chat.react',
+	/**
+	 * The server has not stored the message a reaction change names: the client sends the change again later. Its data is
+	 * a {@link MeetChatReactionMissing}
+	 */
+	MISSING = 'chat.missing'
 }
 
 /**
@@ -27,11 +36,35 @@ export interface MeetChatSaveRequest {
 }
 
 /**
- * Data of a {@link MeetChatSaveMessageType.SAVED} message. Internal.
+ * A participant adds or removes one of their reactions to a chat message: the data of a
+ * {@link MeetChatSaveMessageType.REACT} message, and the body of a reaction text stream between browsers
+ * (without `changeId`). Internal.
  */
-export interface MeetChatSaveConfirmation {
-	/** Identifier of the message the client no longer has to send */
+export interface MeetChatReactionChange {
+	/** Identifier the reacting client gave the change (a UUID), kept across resends. Only on the saving connection */
+	changeId?: string;
+	/** `messageId` of the message reacted to */
 	messageId: string;
+	/** Identity of the participant who sent the message reacted to: a `messageId` is unique per sender only */
+	sender: string;
+	/** The reaction */
+	reaction: MeetReaction;
+	/** Whether the change removes the reaction instead of adding it */
+	remove: boolean;
+}
+
+/**
+ * Data of a {@link MeetChatSaveMessageType.SAVED} message: the message, or the reaction change, the client no
+ * longer has to send. Internal.
+ */
+export type MeetChatSaveConfirmation = { messageId: string } | { changeId: string };
+
+/**
+ * Data of a {@link MeetChatSaveMessageType.MISSING} message. Internal.
+ */
+export interface MeetChatReactionMissing {
+	/** Identifier of the reaction change whose message the server has not stored */
+	changeId: string;
 }
 
 /**

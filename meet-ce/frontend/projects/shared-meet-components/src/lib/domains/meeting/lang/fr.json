@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "Avis",
 			"DIFFERENT_KEY": "Quelqu'un a rejoint avec une autre clé de chiffrement. Vous ne recevrez pas ses messages et il ne verra pas les vôtres.",
 			"MEETING_OF": "Réunion du {date}",
-			"BACK": "Retour à la réunion"
+			"BACK": "Retour à la réunion",
+			"MESSAGE_ACTIONS": "Actions du message",
+			"REACT": "Réagir",
+			"MORE_ACTIONS": "Plus d'actions",
+			"COPY": "Copier",
+			"REACTED_YOU": "vous",
+			"REACTION_COUNT": "{reaction} : {count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activités"

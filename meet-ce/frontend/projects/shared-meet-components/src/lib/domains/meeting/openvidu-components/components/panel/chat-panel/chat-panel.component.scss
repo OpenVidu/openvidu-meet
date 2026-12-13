@@ -270,6 +270,41 @@ $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-c
 	overflow-wrap: anywhere;
 }
 
+.reactions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.reaction-chip {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 28px;
+	padding: 0 8px;
+	border: 1px solid $divider-color;
+	border-radius: 14px;
+	background-color: var(--ov-surface-color);
+	color: var(--ov-text-surface-color);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+
+	&.mine {
+		border: 1.5px solid var(--ov-accent-action-color);
+		background-color: color-mix(in srgb, var(--ov-accent-action-color) 16%, var(--ov-surface-color));
+	}
+
+	&.read-only {
+		cursor: default;
+	}
+}
+
+.reaction-emoji {
+	font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+
 .message.right .chat-message {
 	background-color: color-mix(in srgb, var(--ov-accent-action-color) 26%, var(--ov-surface-color));
 }

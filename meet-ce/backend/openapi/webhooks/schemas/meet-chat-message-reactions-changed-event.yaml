@@ -1,0 +1,26 @@
+type: object
+required:
+    - roomId
+    - meetingId
+    - messageId
+    - reactions
+properties:
+    roomId:
+        type: string
+        example: 'room-123'
+        description: ID of the room the message was sent in.
+    meetingId:
+        type: string
+        example: 'RM_a1B2c3D4e5F6'
+        description: Identifier of the meeting the message was sent in, which may be an earlier meeting of the room.
+    messageId:
+        type: string
+        example: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        description: >
+            Identifier of the message (see [`MeetChatMessage`](#/schemas/MeetChatMessage)). Unique per sender within
+            a room; it ties the webhook to the `chatMessageReactionsChanged` embedded event.
+    reactions:
+        type: array
+        description: Every reaction of the message after the change, in the order each was first added. Empty when the last one was removed.
+        items:
+            $ref: ../../meetings/schemas/meet-chat-message-reaction.yaml

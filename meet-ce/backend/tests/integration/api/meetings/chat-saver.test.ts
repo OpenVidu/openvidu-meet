@@ -2,8 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import type { MeetRoomMember, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
 	MEET_PERMISSION_KEYS,
+	MeetChatHistory,
 	MeetChatSaveMessageType,
 	MeetParticipantType,
+	MeetReaction,
 	MeetRoomMemberRole,
 	MeetRoomMemberUIBadge,
 	MeetUserRole,
@@ -329,6 +331,189 @@ describe('Chat saver Tests', () => {
 					roomId: saved.room.roomId
 				});
 				expect(chatWebhooksOf(unsaved.room.roomId)).toEqual([]);
+			});
+		});
+
+		describe('reactions', () => {
+			const reactionWebhooksOf = (roomId: string) =>
+				webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED);
+
+			const startConversation = async (config = {}) => {
+				const room = await savingRoom(config);
+				const { roomId } = room.room;
+				const alice = await joinMeeting(room, 'Alice');
+				const bob = await joinMeeting(room, 'Bob');
+				const messageId = await alice.client.sendUntilConfirmed('ready?');
+				return { room, roomId, alice, bob, messageId };
+			};
+
+			const historyOf = async (roomId: string, token: string) =>
+				(await listChatMessages(roomId, token)).body.items as { messageId: string; reactions?: unknown }[];
+
+			it('stores the reaction as its participant, once per kind, and serves it in the history of whoever joins later', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.RED_HEART);
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				const bobAsStored = { identity: bob.client.identity, name: 'Bob' };
+				expect(message.reactions).toEqual([
+					{ reaction: 'thumbs_up', participants: [bobAsStored] },
+					{ reaction: 'red_heart', participants: [bobAsStored] }
+				]);
+			});
+
+			it('serves a message without the field once its reactions were removed', async () => {
+				const { room, roomId, alice, bob, messageId } = await startConversation();
+
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP);
+				await bob.client.reactUntilConfirmed(alice.client.identity, messageId, MeetReaction.THUMBS_UP, {
+					remove: true
+				});
+				const carol = await joinMeeting(room, 'Carol');
+
+				const [message] = await historyOf(roomId, carol.token);
+				expect(message).not.toHaveProperty('reactions');
+			});
+
+			it('stores a reaction to a message of an earlier meeting on that message, and serves it with history all_meetings', async () => {
+				const room = await savingRoom({
+					chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS }
+				});
+				const { roomId } = room.room;
+				const bob = await joinMeeting(room, 'Bob');
+				const earlier = randomUUID();
+				await chatMessageRepository.save({
+					roomId,
+					meetingId: 'RM_earlier',
+					meetingStartDate: 1,
+					messageId: earlier,
+					channel: 'all',
+					text: 'hello',
+					participant: { identity: 'dave', name: 'Dave', type: MeetParticipantType.USER }
+				});
+
+				await bob.client.reactUntilConfirmed('dave', earlier, MeetReaction.RED_HEART);
+
+				const [message] = await historyOf(roomId, bob.token);
+				expect(message).toMatchObject({
+					meetingId: 'RM_earlier',
+					reactions: [
+						{ reaction: 'red_heart', participants: [{ identity: bob.client.identity, name: 'Bob' }] }
+					]
+				});
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+					{ roomId }
+				);
+				expect(webhook.body.data).toMatchObject({ meetingId: 'RM_earlier', messageId: earlier });
+			});
+
+			it('stores a reaction under the participant whose token opened the connection, whoever the client claims to be', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+
+				bob.client.saving!.react({
+					changeId: randomUUID(),
+					messageId,
+					sender: alice.client.identity,
+					reaction: MeetReaction.THUMBS_UP,
+					remove: false,
+					participant: { identity: alice.client.identity },
+					identity: alice.client.identity
+				} as never);
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, {
+					roomId
+				});
+
+				const [message] = await stored(roomId);
+				expect(message.reactionEntries).toEqual([
+					{ reaction: 'thumbs_up', identity: bob.client.identity, name: 'Bob' }
+				]);
+			});
+
+			it.each(['system', ''])(
+				'stores no reaction on a system message, whichever sender (%p) a modified client names, and sends no webhook',
+				async (sender) => {
+					const { roomId, bob } = await startConversation();
+					const system = await sendChatSystemMessage(roomId, { text: 'The session ends in 5 minutes' });
+					expect(system.status).toBe(201);
+
+					const changeId = bob.client.react(sender, system.body.messageId, MeetReaction.THUMBS_UP);
+					await pollUntil(async () => bob.client.saving!.missing.includes(changeId), {
+						errorMessage: 'The server did not answer that the message is not stored'
+					});
+
+					expect(bob.client.confirmed).not.toContain(changeId);
+					expect((await stored(roomId)).flatMap(({ reactionEntries }) => reactionEntries ?? [])).toEqual([]);
+					expect(reactionWebhooksOf(roomId)).toEqual([]);
+				}
+			);
+
+			it('sends one webhook with the whole state of the reactions for each change stored, and none for a change sent again', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const sender = alice.client.identity;
+				const reactor = { identity: bob.client.identity, name: 'Bob' };
+				const meetingId = (await livekitService.getRoom(roomId)).sid;
+				const changeId = await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART);
+				await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART, { changeId });
+				await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART);
+				await alice.client.reactUntilConfirmed(sender, messageId, MeetReaction.THUMBS_UP);
+				await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART, { remove: true });
+				await bob.client.reactUntilConfirmed(sender, messageId, MeetReaction.RED_HEART, { remove: true });
+
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) => body.event === MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+					3
+				);
+
+				const alicesReaction = { identity: sender, name: 'Alice' };
+				expect(reactionWebhooksOf(roomId).map(({ body }) => body.data)).toEqual([
+					{
+						roomId,
+						meetingId,
+						messageId,
+						reactions: [{ reaction: 'red_heart', participants: [reactor] }]
+					},
+					{
+						roomId,
+						meetingId,
+						messageId,
+						reactions: [
+							{ reaction: 'red_heart', participants: [reactor] },
+							{ reaction: 'thumbs_up', participants: [alicesReaction] }
+						]
+					},
+					{
+						roomId,
+						meetingId,
+						messageId,
+						reactions: [{ reaction: 'thumbs_up', participants: [alicesReaction] }]
+					}
+				]);
+			});
+
+			it('sends no webhook for a room that does not save its chat, whose participants have no saving connection to react on', async () => {
+				const unsaved = await savingRoom({ chat: { enabled: true, persist: false } });
+				const { client } = await joinMeeting(unsaved, 'Bob');
+				await waitForMeetingToStart(unsaved.room.roomId);
+				const saved = await startConversation();
+
+				expect(await refused(savingReplica(), client.jwt)).toEqual(FORBIDDEN_WITHOUT_MESSAGES);
+				await saved.bob.client.reactUntilConfirmed(
+					saved.alice.client.identity,
+					saved.messageId,
+					MeetReaction.THUMBS_UP
+				);
+
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, {
+					roomId: saved.roomId
+				});
+				expect(reactionWebhooksOf(unsaved.room.roomId)).toEqual([]);
 			});
 		});
 
@@ -1131,6 +1316,157 @@ describe('Chat saver Tests', () => {
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['first']);
 			await sender.sendUntilConfirmed('second', { messageId: second });
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['first', 'second']);
+		});
+
+		describe('reactions', () => {
+			const THUMBS_UP = MeetReaction.THUMBS_UP;
+			const entriesOf = async (roomId: string, messageId: string) =>
+				(await stored(roomId)).find((message) => message.messageId === messageId)?.reactionEntries;
+
+			const startConversation = async (limiter?: ChatSaveLimiter) => {
+				const roomId = await startMeeting();
+				await startSaving(roomId, undefined, limiter);
+				const alice = await joinAs(roomId, 'alice', 'Alice');
+				const bob = await joinAs(roomId, 'bob', 'Bob');
+				const messageId = await sendAndWait(alice, 'ready?');
+				return { roomId, alice, bob, messageId };
+			};
+
+			const answeredMissing = (client: ChatClient, changeId: string) =>
+				pollUntil(async () => client.saving!.missing.includes(changeId), {
+					errorMessage: 'The server did not answer that the message is not stored'
+				});
+
+			it('stores what two participants react at once through connections on different replicas, all of it', async () => {
+				const roomId = await startMeeting();
+				const [a, b] = [await newReplica(), await newReplica()];
+				const alice = await joinAs(roomId, 'alice');
+				const bob = await joinAs(roomId, 'bob');
+				await alice.openSaving(a);
+				await bob.openSaving(b);
+				const messageId = await alice.sendUntilConfirmed('ready?');
+				const kinds = Object.values(MeetReaction);
+
+				await Promise.all(
+					[alice, bob].map(async (reactor) => {
+						for (const reaction of kinds) await reactor.reactUntilConfirmed('alice', messageId, reaction);
+					})
+				);
+
+				const entries = (await entriesOf(roomId, messageId))!;
+				expect(entries).toHaveLength(2 * kinds.length);
+				expect(new Set(entries.map(({ reaction, identity }) => `${reaction}/${identity}`)).size).toBe(
+					2 * kinds.length
+				);
+			});
+
+			it('keeps the change unconfirmed while storage is down, and stores it once its client sends it again', async () => {
+				const { roomId, alice, bob, messageId } = await startConversation();
+				const update = jest
+					.spyOn(chatMessageRepository, 'updateReaction')
+					.mockRejectedValue(new Error('MongoDB is down'));
+				const changeId = randomUUID();
+
+				try {
+					await pollUntil(
+						async () => {
+							bob.react('alice', messageId, THUMBS_UP, { changeId });
+							await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+							return update.mock.calls.length > 0;
+						},
+						{ errorMessage: 'The server did not try to store it' }
+					);
+					expect(bob.confirmed).not.toContain(changeId);
+				} finally {
+					update.mockRestore();
+				}
+
+				await bob.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
+
+				expect(await entriesOf(roomId, messageId)).toEqual([
+					{ reaction: 'thumbs_up', identity: 'bob', name: 'Bob' }
+				]);
+				expect(alice.confirmed).toContain(messageId);
+			});
+
+			describe('to a message not stored yet', () => {
+				it('is neither stored nor confirmed, and is stored once the message is, when its client sends it again', async () => {
+					const roomId = await startMeeting();
+					await startSaving(roomId);
+					const alice = await joinAs(roomId, 'alice', 'Alice');
+					const bob = await joinAs(roomId, 'bob', 'Bob');
+					const messageId = randomUUID();
+
+					const changeId = bob.react('alice', messageId, THUMBS_UP);
+					await answeredMissing(bob, changeId);
+					expect(bob.confirmed).not.toContain(changeId);
+					expect(await stored(roomId)).toEqual([]);
+
+					await alice.sendUntilConfirmed('pending', { messageId });
+					await bob.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
+
+					expect(await entriesOf(roomId, messageId)).toEqual([
+						{ reaction: 'thumbs_up', identity: 'bob', name: 'Bob' }
+					]);
+				});
+
+				it('does not hold back the messages of its sender', async () => {
+					const roomId = await startMeeting();
+					await startSaving(roomId);
+					const bob = await joinAs(roomId, 'bob', 'Bob');
+
+					const changeId = bob.react('alice', randomUUID(), THUMBS_UP);
+					await answeredMissing(bob, changeId);
+					await sendAndWait(bob, 'hello');
+
+					expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello']);
+				});
+
+				it('stores nothing, however many times it is sent, when the message is never stored', async () => {
+					const roomId = await startMeeting();
+					await startSaving(roomId);
+					const bob = await joinAs(roomId, 'bob', 'Bob');
+					const messageId = randomUUID();
+					const changeId = randomUUID();
+
+					for (let attempt = 0; attempt < 3; attempt++) {
+						bob.react('alice', messageId, THUMBS_UP, { changeId });
+						await pollUntil(async () => bob.saving!.missing.length > attempt, {
+							errorMessage: 'The server did not answer that the message is not stored'
+						});
+					}
+					await bob.disconnect();
+
+					expect(bob.saving!.missing).toEqual([changeId, changeId, changeId]);
+					expect(await stored(roomId)).toEqual([]);
+				});
+			});
+
+			it('stores no reaction asked over the limit, which spends the same tokens as a message, until it is sent again within it', async () => {
+				const limiter = new TestChatSaveLimiter();
+				const { roomId, messageId } = await startConversation(limiter);
+				const mallory = await joinAs(roomId, 'mallory', 'Mallory');
+				const asked = limiter.asked;
+
+				for (let sent = 0; sent < 100; sent++) await mallory.send(`flood ${sent}`);
+				await pollUntil(async () => limiter.asked >= asked + 100, {
+					errorMessage: 'The server was not asked to save the flood'
+				});
+				const changeId = mallory.react('alice', messageId, THUMBS_UP);
+				await pollUntil(async () => limiter.asked >= asked + 101, {
+					errorMessage: 'The server was not asked to save the reaction'
+				});
+
+				expect(mallory.confirmed).not.toContain(changeId);
+				expect(await entriesOf(roomId, messageId)).toBeUndefined();
+
+				limiter.time += 1000;
+				await mallory.reactUntilConfirmed('alice', messageId, THUMBS_UP, { changeId });
+
+				expect(await entriesOf(roomId, messageId)).toEqual([
+					{ reaction: 'thumbs_up', identity: 'mallory', name: 'Mallory' }
+				]);
+			});
 		});
 
 		describe('Saving with several replicas', () => {

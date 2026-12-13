@@ -1,0 +1,37 @@
+type: object
+description: >
+    One reaction to a chat message and the participants who reacted with it. A participant reacts once with
+    each reaction.
+required:
+    - reaction
+    - participants
+properties:
+    reaction:
+        type: string
+        enum:
+            - thumbs_up
+            - thumbs_down
+            - grinning_face
+            - slightly_frowning_face
+            - confused_face
+            - face_with_open_mouth
+            - clapping_hands
+            - red_heart
+        example: thumbs_up
+        description: The reaction, named after the Unicode CLDR short name of its emoji.
+    participants:
+        type: array
+        description: Who reacted with it, in the order they did.
+        items:
+            type: object
+            required:
+                - identity
+            properties:
+                identity:
+                    type: string
+                    example: 'bob_jones'
+                    description: Identity the participant had in the meeting when they reacted.
+                name:
+                    type: string
+                    example: 'Bob Jones'
+                    description: Display name the participant had when they reacted. Absent when they had none.

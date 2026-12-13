@@ -145,7 +145,7 @@ describe('Webhooks API Tests (CRUD)', () => {
 			});
 			const testEvent = await createWebhook({ url: 'https://example.com/hook', events: ['testEvent'] as never });
 
-			expect(events).toHaveLength(15);
+			expect(events).toHaveLength(16);
 			expect(response.status).toBe(201);
 			expect((response.body as MeetWebhook).events).toEqual(events);
 			expect(chatOnly.status).toBe(201);

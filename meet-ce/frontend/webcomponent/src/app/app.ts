@@ -33,6 +33,8 @@ import {
 	WcRouterService
 } from '@openvidu-meet/shared-components';
 import {
+	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	LeftEventReason,
@@ -145,6 +147,8 @@ export class App {
 	readonly participantHandChanged = output<EmbeddedEventPayloadFor<EmbeddedEventName.PARTICIPANT_HAND_CHANGED>>();
 	readonly participantReactionSent = output<EmbeddedEventPayloadFor<EmbeddedEventName.PARTICIPANT_REACTION_SENT>>();
 	readonly chatMessageReceived = output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_RECEIVED>>();
+	readonly chatMessageReactionsChanged =
+		output<EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED>>();
 	readonly broadcastStarted = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_STARTED>>();
 	readonly broadcastUpdated = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_UPDATED>>();
 	readonly broadcastEnded = output<EmbeddedEventPayloadFor<EmbeddedEventName.BROADCAST_ENDED>>();
@@ -378,6 +382,10 @@ export class App {
 		return this.commandService.chatSendMessage(message);
 	}
 
+	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): Promise<void> {
+		return this.commandService.chatReactToMessage(options);
+	}
+
 	broadcastStart(options?: MeetBroadcastStartOptions): Promise<void> {
 		return this.commandService.broadcastStart(options);
 	}
@@ -468,6 +476,9 @@ export class App {
 				break;
 			case EmbeddedEventName.CHAT_MESSAGE_RECEIVED:
 				this.chatMessageReceived.emit(payload);
+				break;
+			case EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED:
+				this.chatMessageReactionsChanged.emit(payload);
 				break;
 			case EmbeddedEventName.BROADCAST_STARTED:
 				this.broadcastStarted.emit(payload);

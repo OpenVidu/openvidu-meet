@@ -1,4 +1,4 @@
-import type { MeetChatMessage, SortAndPagination } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetChatMessageReaction, MeetReaction, SortAndPagination } from '@openvidu-meet/typings';
 import { SortOrder } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import type { mongo } from 'mongoose';
@@ -6,7 +6,8 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { PaginatedResult } from '../models/database.model.js';
 import type {
 	MeetChatMessageDocument,
-	MeetChatMessageDocumentOnlyField
+	MeetChatMessageDocumentOnlyField,
+	MeetChatMessageReactionEntry
 } from '../models/mongoose-schemas/chat-message.schema.js';
 import {
 	MEET_CHAT_MESSAGE_DOCUMENT_ONLY_FIELDS,
@@ -18,9 +19,31 @@ import { BaseRepository } from './base.repository.js';
 const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 /**
- * A chat message as the server receives it. Its `sendDate` is the time MongoDB stores it at.
+ * A chat message as the server receives it, without reactions. Its `sendDate` is the time MongoDB stores it at.
  */
-export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate'>;
+export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate' | 'reactions'>;
+
+/** The message a reaction change names: its sender and its id, in a room. */
+export interface ChatMessageKey {
+	roomId: string;
+	sender: string;
+	messageId: string;
+}
+
+/**
+ * Groups the stored reactions of a message by reaction, in the order each reaction first appears.
+ */
+function groupReactions(entries: MeetChatMessageReactionEntry[] = []): MeetChatMessageReaction[] {
+	const reactions = new Map<MeetReaction, MeetChatMessageReaction>();
+
+	for (const { reaction, identity, name } of entries) {
+		const participants = reactions.get(reaction)?.participants ?? [];
+		participants.push({ identity, ...(name && { name }) });
+		reactions.set(reaction, { reaction, participants });
+	}
+
+	return [...reactions.values()];
+}
 
 /**
  * Repository for managing saved chat messages in MongoDB.
@@ -32,9 +55,10 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	protected toDomain(dbObject: MeetChatMessageDocument): MeetChatMessage {
-		const { schemaVersion, ...message } = dbObject;
+		const { schemaVersion, reactionEntries, ...message } = dbObject;
 		void schemaVersion;
-		return message;
+		const reactions = groupReactions(reactionEntries);
+		return reactions.length > 0 ? { ...message, reactions } : message;
 	}
 
 	protected override getDocumentOnlyFields(): readonly MeetChatMessageDocumentOnlyField[] {
@@ -143,6 +167,50 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 			filter: { roomId, 'participant.identity': participant.identity, messageId, sendDate: { $exists: false } },
 			update: [{ $set: { ...literals, sendDate: { $toLong: '$$NOW' } } }]
 		};
+	}
+
+	/**
+	 * Adds, or removes, one reaction of a participant on a stored message in one atomic update whose filter a change
+	 * that would change nothing does not match.
+	 *
+	 * @returns The message after the change, undefined when it does not exist or the change changed nothing
+	 * @throws Any failure to write
+	 */
+	async updateReaction(
+		{ roomId, sender, messageId }: ChatMessageKey,
+		{ reaction, identity, name }: MeetChatMessageReactionEntry,
+		remove: boolean
+	): Promise<MeetChatMessage | undefined> {
+		const entry = { reaction, identity };
+		const reacted = { $elemMatch: entry };
+		const stored = await this.model
+			.findOneAndUpdate(
+				{
+					roomId,
+					'participant.identity': sender,
+					messageId,
+					reactionEntries: remove ? reacted : { $not: reacted }
+				},
+				remove
+					? { $pull: { reactionEntries: entry } }
+					: { $push: { reactionEntries: { ...entry, ...(name && { name }) } } },
+				{ returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
+			)
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * @returns Whether the message is stored, read from the primary
+	 */
+	async messageExists({ roomId, sender, messageId }: ChatMessageKey): Promise<boolean> {
+		const found = await this.model
+			.exists({ roomId, 'participant.identity': sender, messageId })
+			.read('primary')
+			.exec();
+
+		return found !== null;
 	}
 
 	/**

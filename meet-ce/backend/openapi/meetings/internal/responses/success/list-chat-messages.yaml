@@ -25,6 +25,17 @@ content:
                   sendDate: 1620000060000
                   meetingStartDate: 1619999000000
                   text: 'Hi Alice'
+                  reactions:
+                      - reaction: thumbs_up
+                        participants:
+                            - identity: 'alice_smith'
+                              name: 'Alice Smith'
+                            - identity: 'diego_ruiz'
+                              name: 'Diego Ruiz'
+                      - reaction: red_heart
+                        participants:
+                            - identity: 'alice_smith'
+                              name: 'Alice Smith'
                   participant:
                       identity: 'ben_smith'
                       name: 'Ben Smith'

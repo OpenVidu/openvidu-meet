@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "Notice",
 			"DIFFERENT_KEY": "Someone joined with a different encryption key. You won't receive their messages and they won't see yours",
 			"MEETING_OF": "Meeting of {date}",
-			"BACK": "Back to the meeting"
+			"BACK": "Back to the meeting",
+			"MESSAGE_ACTIONS": "Message actions",
+			"REACT": "React",
+			"MORE_ACTIONS": "More actions",
+			"COPY": "Copy",
+			"REACTED_YOU": "you",
+			"REACTION_COUNT": "{reaction}: {count}"
 		},
 		"PARTICIPANTS": {
 			"TITLE": "Participants",

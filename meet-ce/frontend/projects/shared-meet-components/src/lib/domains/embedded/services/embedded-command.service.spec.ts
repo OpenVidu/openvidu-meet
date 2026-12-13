@@ -61,7 +61,12 @@ describe('EmbeddedCommandService', () => {
 	let recordingService: jasmine.SpyObj<RecordingService>;
 	let handService: jasmine.SpyObj<MeetingHandService>;
 	let reactionsService: jasmine.SpyObj<MeetingReactionsService>;
-	let chatService: { sendMessage: jasmine.Spy; canSend: ReturnType<typeof signal<boolean>> };
+	let chatService: {
+		sendMessage: jasmine.Spy;
+		react: jasmine.Spy;
+		canSend: ReturnType<typeof signal<boolean>>;
+		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
+	};
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
 	let setRecordingStarting: jasmine.Spy;
 	let liveKitService: { isSessionActive: ReturnType<typeof signal<boolean>>; disconnect: jasmine.Spy };
@@ -119,7 +124,16 @@ describe('EmbeddedCommandService', () => {
 		]);
 		handService.raise.and.resolveTo();
 		reactionsService = jasmine.createSpyObj<MeetingReactionsService>('MeetingReactionsService', ['send']);
-		chatService = { sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(), canSend: signal(true) };
+		chatService = {
+			sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(),
+			react: jasmine.createSpy('react').and.resolveTo(),
+			canSend: signal(true),
+			chatMessages: signal([
+				{ messageId: 'm1', identity: 'alice' },
+				{ messageId: 'm2', identity: 'bob' },
+				{ messageId: 's1', system: true }
+			])
+		};
 		handService.lower.and.resolveTo();
 		handService.lowerAll.and.resolveTo();
 		handService.isOwn.and.callFake(
@@ -572,6 +586,106 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: 'hello' });
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('chatReactToMessage', () => {
+			const reactTo = (messageId: string, reaction: MeetReaction, remove?: boolean) =>
+				service.chatReactToMessage({ messageId, reaction, remove });
+
+			it('reacts to the message the chat shows with that id, gated on chatWrite', async () => {
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
+				expect(chatService.react).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[0],
+					MeetReaction.THUMBS_UP,
+					false
+				);
+			});
+
+			it('removes the reaction with remove true', async () => {
+				await reactTo('m2', MeetReaction.RED_HEART, true);
+
+				expect(chatService.react).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[1],
+					MeetReaction.RED_HEART,
+					true
+				);
+			});
+
+			it('rejects it without chatWrite', async () => {
+				hasPermission.and.returnValue(false);
+
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+			});
+
+			it('rejects it with no active session', async () => {
+				liveKitService.isSessionActive.set(false);
+
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'chatReactToMessage rejected: not available in the current meeting phase'
+				);
+			});
+
+			it('rejects a message the chat does not show, with a warning', async () => {
+				await reactTo('unknown', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			[undefined, null].forEach((options) => {
+				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
+					await service.chatReactToMessage(options as never);
+
+					expect(chatService.react).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			it('rejects a call without a message id, with a warning', async () => {
+				await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a system message, with a warning', async () => {
+				await reactTo('s1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects an id that two shown messages share, with a warning', async () => {
+				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
+
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a value that is not a reaction, with a warning', async () => {
+				await reactTo('m1', '👍' as MeetReaction);
+
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+				chatService.canSend.set(false);
+
+				await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 			});
 		});

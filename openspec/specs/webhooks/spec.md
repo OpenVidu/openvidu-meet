@@ -266,7 +266,7 @@ The server SHALL process a notification from the media server once even when sev
 
 ### Requirement: Webhook event catalogue
 
-The server SHALL emit exactly the event types `meetingStarted`, `meetingEnded`, `participantJoined`, `participantLeft`, `participantRoleChanged`, `participantHandChanged`, `waitingParticipantKnocked`, `waitingParticipantStatusChanged`, `recordingStarted`, `recordingUpdated`, `recordingEnded`, `broadcastStarted`, `broadcastUpdated`, `broadcastEnded` and `chatMessageReceived`, each triggered as its owning capability specifies. `testEvent` SHALL only be sent by `webhookTest` and is not an event type.
+The server SHALL emit exactly the event types `meetingStarted`, `meetingEnded`, `participantJoined`, `participantLeft`, `participantRoleChanged`, `participantHandChanged`, `waitingParticipantKnocked`, `waitingParticipantStatusChanged`, `recordingStarted`, `recordingUpdated`, `recordingEnded`, `broadcastStarted`, `broadcastUpdated`, `broadcastEnded`, `chatMessageReceived` and `chatMessageReactionsChanged`, each triggered as its owning capability specifies. `testEvent` SHALL only be sent by `webhookTest` and is not an event type.
 
 #### Scenario: Owner of each event
 
@@ -277,11 +277,11 @@ The server SHALL emit exactly the event types `meetingStarted`, `meetingEnded`, 
 - **AND** `waitingParticipantKnocked` and `waitingParticipantStatusChanged` in `locked-room`
 - **AND** `recordingStarted`, `recordingUpdated` and `recordingEnded` in `recordings`
 - **AND** `broadcastStarted`, `broadcastUpdated` and `broadcastEnded` in `live-broadcast`
-- **AND** `chatMessageReceived` in `meeting-chat`
+- **AND** `chatMessageReceived` and `chatMessageReactionsChanged` in `meeting-chat`
 
 #### Scenario: Filtering by an event type
 
-- **WHEN** an administrator registers a webhook filtered to any subset of the fifteen event types
+- **WHEN** an administrator registers a webhook filtered to any subset of the sixteen event types
 - **THEN** the REST API accepts it, and rejects `testEvent` with `422`
 
 ### Requirement: Every payload names its room

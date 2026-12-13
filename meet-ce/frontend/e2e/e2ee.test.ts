@@ -387,7 +387,9 @@ test.describe('E2EE E2E Tests', () => {
 				await sendChatMessage(alice, 'hi');
 
 				await expect(
-					bob.locator('.messages-container > .message, .messages-container > .chat-notice')
+					bob.locator(
+						'.messages-container > ov-chat-message-actions > .message, .messages-container > .chat-notice'
+					)
 				).toHaveText([
 					/hello/,
 					/Chat notice.*Someone joined with a different encryption key\. You won't receive their messages and they won't see yours/,

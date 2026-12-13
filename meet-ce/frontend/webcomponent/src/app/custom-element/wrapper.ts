@@ -1,5 +1,6 @@
 import {
 	EmbeddedCommandName,
+	EmbeddedCommandPayloadFor,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
@@ -114,6 +115,10 @@ export function createOpenViduMeetElementClass(
 
 		chatSendMessage(message: { text: string }): void {
 			this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
+		}
+
+		chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void {
+			this._run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, (app) => app.chatReactToMessage(options));
 		}
 
 		broadcastStart(options?: MeetBroadcastStartOptions): void {

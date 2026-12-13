@@ -1,3 +1,4 @@
+import { MeetReaction } from '../reaction.js';
 import { MeetParticipantType } from '../response/participant-response.js';
 
 /**
@@ -62,6 +63,39 @@ export interface MeetChatMessage {
 	 * Who sent the message. See {@link MeetChatMessageParticipant}.
 	 */
 	participant: MeetChatMessageParticipant;
+	/**
+	 * Reactions of the participants to the message, one entry per reaction in the order each was first
+	 * added. Absent when the message has none. See {@link MeetChatMessageReaction}.
+	 */
+	reactions?: MeetChatMessageReaction[];
+}
+
+/**
+ * One reaction to a chat message and the participants who reacted with it.
+ */
+export interface MeetChatMessageReaction {
+	/**
+	 * The reaction, one of the meeting's reactions. See {@link MeetReaction}.
+	 */
+	reaction: MeetReaction;
+	/**
+	 * Who reacted with it, in the order they did, each named as they were when they reacted.
+	 */
+	participants: MeetChatMessageReactionParticipant[];
+}
+
+/**
+ * A participant who reacted to a chat message.
+ */
+export interface MeetChatMessageReactionParticipant {
+	/**
+	 * Identity the participant had in the meeting when they reacted.
+	 */
+	identity: string;
+	/**
+	 * Display name the participant had when they reacted. Absent when they had none.
+	 */
+	name?: string;
 }
 
 /**

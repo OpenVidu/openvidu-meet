@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MeetParticipantType } from '@openvidu-meet/typings';
+import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../src/repositories/chat-message.repository.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
@@ -141,5 +141,134 @@ describe('ChatMessageRepository.saveMany', () => {
 		} as never);
 
 		await expect(repository.saveMany(messages)).rejects.toThrow('MongoDB down');
+	});
+});
+
+describe('ChatMessageRepository reactions', () => {
+	let findOneAndUpdate: jest.SpiedFunction<typeof MeetChatMessageModel.findOneAndUpdate>;
+	let exists: jest.SpiedFunction<typeof MeetChatMessageModel.exists>;
+	let repository: ChatMessageRepository;
+	const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-0' };
+	const stored = { ...messages[0], sendDate: 9000, schemaVersion: 2 };
+
+	const updated = (document: unknown) => {
+		findOneAndUpdate.mockReturnValue({ exec: async () => document } as never);
+	};
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		findOneAndUpdate = jest.spyOn(MeetChatMessageModel, 'findOneAndUpdate');
+		exists = jest.spyOn(MeetChatMessageModel, 'exists');
+		repository = new ChatMessageRepository(logger as unknown as LoggerService);
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('adds a reaction only to a message that has not got it from that participant', async () => {
+		updated({ ...stored, reactionEntries: [{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' }] });
+		const entry = { reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' };
+
+		const message = await repository.updateReaction(key, entry, false);
+
+		const reacted = { $elemMatch: { reaction: 'thumbs_up', identity: 'bob' } };
+		const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+		expect(filter).toEqual({
+			roomId: 'room-1',
+			'participant.identity': 'alice',
+			messageId: 'id-0',
+			reactionEntries: { $not: reacted }
+		});
+		expect(update).toEqual({ $push: { reactionEntries: entry } });
+		expect(options).toMatchObject({ returnDocument: 'after' });
+		expect(message?.reactions).toEqual([
+			{ reaction: 'thumbs_up', participants: [{ identity: 'bob', name: 'Bob' }] }
+		]);
+	});
+
+	it('removes a reaction only from a message that has it from that participant', async () => {
+		updated({ ...stored, reactionEntries: [] });
+
+		const message = await repository.updateReaction(
+			key,
+			{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' },
+			true
+		);
+
+		const entry = { reaction: 'thumbs_up', identity: 'bob' };
+		const [filter, update] = findOneAndUpdate.mock.calls[0];
+		expect(filter).toEqual({
+			roomId: 'room-1',
+			'participant.identity': 'alice',
+			messageId: 'id-0',
+			reactionEntries: { $elemMatch: entry }
+		});
+		expect(update).toEqual({ $pull: { reactionEntries: entry } });
+		expect(message).toEqual({ ...messages[0], sendDate: 9000 });
+	});
+
+	it('returns nothing when no message matches', async () => {
+		updated(null);
+
+		await expect(
+			repository.updateReaction(key, { reaction: MeetReaction.RED_HEART, identity: 'bob' }, false)
+		).resolves.toBeUndefined();
+	});
+
+	it('groups the reactions of a message by reaction, in the order each first appeared, leaving out missing names', async () => {
+		updated({
+			...stored,
+			reactionEntries: [
+				{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' },
+				{ reaction: MeetReaction.RED_HEART, identity: 'carol', name: 'Carol' },
+				{ reaction: MeetReaction.THUMBS_UP, identity: 'dave' }
+			]
+		});
+
+		const message = await repository.updateReaction(
+			key,
+			{ reaction: MeetReaction.THUMBS_UP, identity: 'dave' },
+			false
+		);
+
+		expect(message?.reactions).toEqual([
+			{ reaction: 'thumbs_up', participants: [{ identity: 'bob', name: 'Bob' }, { identity: 'dave' }] },
+			{ reaction: 'red_heart', participants: [{ identity: 'carol', name: 'Carol' }] }
+		]);
+		expect(message).not.toHaveProperty('reactionEntries');
+		expect(message).not.toHaveProperty('schemaVersion');
+	});
+
+	it.each([
+		['no reactions', stored],
+		['every reaction removed', { ...stored, reactionEntries: [] }]
+	])('serves a message with %s without the field', async (_, document) => {
+		updated(document);
+
+		const message = await repository.updateReaction(
+			key,
+			{ reaction: MeetReaction.RED_HEART, identity: 'bob' },
+			true
+		);
+
+		expect(message).not.toHaveProperty('reactions');
+		expect(message).not.toHaveProperty('reactionEntries');
+	});
+
+	it.each([
+		[{ _id: 'x' }, true],
+		[null, false]
+	])('tells whether a message is stored from the primary: %p', async (found, expected) => {
+		const read = jest.fn((_preference: string) => ({ exec: async () => found }));
+		exists.mockReturnValue({ read } as never);
+
+		await expect(repository.messageExists(key)).resolves.toBe(expected);
+		expect(exists.mock.calls[0][0]).toEqual({
+			roomId: 'room-1',
+			'participant.identity': 'alice',
+			messageId: 'id-0'
+		});
+		expect(read).toHaveBeenCalledWith('primary');
 	});
 });

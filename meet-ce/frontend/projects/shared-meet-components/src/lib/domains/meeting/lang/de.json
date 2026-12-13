@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "Hinweis",
 			"DIFFERENT_KEY": "Jemand ist mit einem anderen Verschlüsselungsschlüssel beigetreten. Sie erhalten seine Nachrichten nicht und er sieht Ihre nicht.",
 			"MEETING_OF": "Meeting vom {date}",
-			"BACK": "Zurück zum Meeting"
+			"BACK": "Zurück zum Meeting",
+			"MESSAGE_ACTIONS": "Nachrichtenaktionen",
+			"REACT": "Reagieren",
+			"MORE_ACTIONS": "Weitere Aktionen",
+			"COPY": "Kopieren",
+			"REACTED_YOU": "du",
+			"REACTION_COUNT": "{reaction}: {count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Aktivitäten"

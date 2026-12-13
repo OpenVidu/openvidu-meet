@@ -5,13 +5,18 @@ import {
 	MeetChatHistory,
 	MeetChatHistoryMessage,
 	MeetChatMessage,
+	MeetChatMessageReaction,
+	MeetChatMessageReactionParticipant,
+	MeetChatReactionChange,
+	MeetChatReactionMissing,
 	MeetChatSaveConfirmation,
 	MeetChatSaveMessageType,
 	MeetChatSaveRequest,
 	MeetChatStreamAttribute,
-	MeetParticipantType
+	MeetParticipantType,
+	MeetReaction
 } from '@openvidu-meet/typings';
-import { ChatMessage, ChatSender } from '../../models/chat.model';
+import { ChatMessage, ChatSender, withReaction } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
 import {
@@ -52,9 +57,13 @@ interface ChatHistoryPage {
 	pagination: { isTruncated: boolean; nextPageToken?: string; maxItems: number };
 }
 
-/** The messages of a page of the history, newest first, and the token of the next older page if any. */
+/** The reactions the server serves, by `messageKey` of the message that has them. */
+type ServedReactions = ReadonlyMap<string, readonly MeetChatMessageReaction[]>;
+
+/** The messages of a page of the history, newest first, the reactions they have and the token of the next older page. */
 interface LoadedPage {
 	messages: ChatMessage[];
+	reactions: ServedReactions;
 	next?: string;
 }
 
@@ -62,6 +71,27 @@ interface LoadedPage {
 interface UnconfirmedMessage {
 	messageId: string;
 	text: string;
+}
+
+/** A reaction change this participant made that the server has not confirmed storing. */
+type PendingReaction = MeetChatReactionChange & { changeId: string };
+
+/** What the server has not confirmed storing, in the order it was made. */
+type Unconfirmed = UnconfirmedMessage | PendingReaction;
+
+/** A reaction change another participant made, still to be applied to a message. */
+interface ReceivedReaction {
+	change: MeetChatReactionChange;
+	participant: MeetChatMessageReactionParticipant;
+	quiet: boolean;
+}
+
+/** The reactions of a message after a change that was applied and emitted. */
+export interface ChatReactionsChanged {
+	messageId: string;
+	/** The meeting the message was sent in; absent for the current meeting's messages. */
+	meetingId?: string;
+	reactions: readonly MeetChatMessageReaction[];
 }
 
 /** What the panel showed when the connection was lost: where the messages missed meanwhile go, and what to look for. */
@@ -80,6 +110,36 @@ const messageKey = (identity: string | undefined, messageId: string): string => 
 
 const keyOf = (message: ChatMessage): string | undefined =>
 	message.messageId === undefined ? undefined : messageKey(message.identity, message.messageId);
+
+const reactionParticipant = (identity: string, name?: string): MeetChatMessageReactionParticipant =>
+	name ? { identity, name } : { identity };
+
+const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
+
+const isPendingReaction = (item: Unconfirmed): item is PendingReaction => 'changeId' in item;
+
+const idOf = (item: Unconfirmed): string => (isPendingReaction(item) ? item.changeId : item.messageId);
+
+const sameTarget = (a: MeetChatReactionChange, b: MeetChatReactionChange): boolean =>
+	a.messageId === b.messageId && a.sender === b.sender;
+
+const isReactionChange = (change: unknown): change is MeetChatReactionChange => {
+	const { messageId, sender, reaction, remove } = (change ?? {}) as Partial<MeetChatReactionChange>;
+
+	return (
+		typeof messageId === 'string' &&
+		typeof sender === 'string' &&
+		typeof remove === 'boolean' &&
+		Object.values(MeetReaction).includes(reaction as MeetReaction)
+	);
+};
+
+/** Sets the reactions of a message in a map, or removes them when it has none. */
+const setReactions = (
+	map: Map<string, readonly MeetChatMessageReaction[]>,
+	key: string,
+	reactions: readonly MeetChatMessageReaction[] | undefined
+) => (reactions && reactions.length > 0 ? map.set(key, reactions) : map.delete(key));
 
 /**
  * @internal
@@ -103,6 +163,7 @@ export class ChatService {
 	private readonly newMessages = signal(0);
 	private readonly nextPageToken = signal<string | undefined>(undefined);
 	private readonly loadingPage = signal(false);
+	private readonly reactionMap = signal<ServedReactions>(new Map());
 
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
@@ -117,6 +178,8 @@ export class ChatService {
 	readonly canSend = computed(() => this.uiConfig.chatPanelButtonSignal() && this.uiConfig.chatInputEnabledSignal());
 	/** Whether the history holds messages older than the ones shown. */
 	readonly hasEarlierMessages = computed(() => this.nextPageToken() !== undefined);
+	/** The reactions of the messages shown, by message: read them through {@link reactionsOf}. */
+	readonly reactions = this.reactionMap.asReadonly();
 	/** The metadata of the meeting's LiveKit room, which carries the room config the meeting started with. */
 	private readonly metadata = computed(() => {
 		this.meetingLiveKit.connectionState();
@@ -144,11 +207,22 @@ export class ChatService {
 	private readonly newMessage = new Subject<ChatMessage>();
 	/** The messages that are new to the participant: arrived live or sent by them, never loaded or quiet ones. */
 	readonly newMessage$ = this.newMessage.asObservable();
+	private readonly reactionsChange = new Subject<ChatReactionsChanged>();
+	/** The reactions of a message after each change applied live, the participant's own included. */
+	readonly reactionsChanged$ = this.reactionsChange.asObservable();
 
 	private messageSound?: HTMLAudioElement;
 	private shownId: number | undefined;
-	private unconfirmed: UnconfirmedMessage[] = [];
+	private unconfirmed: Unconfirmed[] = [];
 	private resendTimer?: ReturnType<typeof setTimeout>;
+	/** Reaction changes whose message the server has not stored yet, sent again one at a time. */
+	private parked: PendingReaction[] = [];
+	/** The parked change on the server alone, awaiting its answer. */
+	private probe?: PendingReaction;
+	private parkedTimer?: ReturnType<typeof setTimeout>;
+	/** Reactions received before the history they may belong to is in place. */
+	private waiting: ReceivedReaction[] = [];
+	private firstPageLoaded = false;
 	/** Messages that arrived before the participant's chat appeared. */
 	private held: ChatMessage[] = [];
 	private gap?: ConnectionGap;
@@ -224,16 +298,21 @@ export class ChatService {
 	constructor() {
 		this.saveSocket.messages$(MeetChatSaveMessageType.READY).subscribe(() => {
 			this.tokenRenewedAfterForbidden = false;
+			this.probe = undefined;
 
 			if (this.unconfirmed.length === 0) this.saveSocket.answered();
 
 			this.sendOldest();
 		});
+		this.saveSocket.messages$<MeetChatSaveConfirmation>(MeetChatSaveMessageType.SAVED).subscribe((confirmation) => {
+			this.saveSocket.answered();
+			this.release('changeId' in confirmation ? confirmation.changeId : confirmation.messageId);
+		});
 		this.saveSocket
-			.messages$<MeetChatSaveConfirmation>(MeetChatSaveMessageType.SAVED)
-			.subscribe(({ messageId }) => {
+			.messages$<MeetChatReactionMissing>(MeetChatSaveMessageType.MISSING)
+			.subscribe(({ changeId }) => {
 				this.saveSocket.answered();
-				this.release(messageId);
+				this.park(changeId);
 			});
 	}
 
@@ -288,7 +367,7 @@ export class ChatService {
 				const saves = this.savesChat();
 				const identity = this.participantService.getMyIdentity()!;
 
-				const sendToServer = saves && this.unconfirmed.length === 0;
+				const sendToServer = saves && this.serverIsIdle();
 
 				if (saves) {
 					this.keepUntilConfirmed({ messageId, text: plainTextMessage });
@@ -323,27 +402,107 @@ export class ChatService {
 		}
 	}
 
+	/** The reactions of a message, in the order each was first added. */
+	reactionsOf(message: ChatMessage): readonly MeetChatMessageReaction[] {
+		const key = keyOf(message);
+
+		return (key !== undefined && this.reactionMap().get(key)) || NO_REACTIONS;
+	}
+
+	/** Whether the participant can react to the message: it has a sender and they may write in the chat. */
+	canReactTo({ messageId, identity }: ChatMessage): boolean {
+		return this.canSend() && messageId !== undefined && identity !== undefined;
+	}
+
+	/** Whether the participant has reacted to the message with the reaction. */
+	hasReacted(message: ChatMessage, reaction: MeetReaction): boolean {
+		const me = this.participantService.getMyIdentity();
+
+		return this.reactionsOf(message).some(
+			(entry) => entry.reaction === reaction && entry.participants.some(({ identity }) => identity === me)
+		);
+	}
+
+	/** Reacts with the reaction, or removes the participant's own when they already have it. */
+	toggleReaction(message: ChatMessage, reaction: MeetReaction): Promise<void> {
+		return this.react(message, reaction, this.hasReacted(message, reaction));
+	}
+
 	/**
-	 * Delivers the messages still unconfirmed, the newest {@link MAX_FORWARDED_CHAT_MESSAGES}, to a participant
-	 * who starts reading the chat, since they never received them.
+	 * Adds a reaction change another participant made, to the message it names once the chat shows it. A change
+	 * that is not well formed, or names a message the chat does not show, is dropped.
+	 *
+	 * @param change What the text stream of the change carried
+	 * @param reactor The participant the stream came from, who is the one reacting
+	 * @param forwarded Whether the change came forwarded because it was still unconfirmed when this participant
+	 * started reading
+	 */
+	addRemoteReaction(change: unknown, reactor: ChatSender, forwarded = false): void {
+		if (!isReactionChange(change)) return;
+
+		this.receiveReaction({
+			change,
+			participant: reactionParticipant(reactor.identity, reactor.name),
+			quiet: forwarded
+		});
+	}
+
+	/**
+	 * Adds, or with `remove` removes, the participant's reaction to a message and does nothing when that
+	 * changes nothing. The participants holding `chatRead` get the change as a text stream; in a meeting that saves
+	 * its chat it also goes to the server, which confirms it once stored.
+	 */
+	async react(message: ChatMessage, reaction: MeetReaction, remove: boolean): Promise<void> {
+		if (!this.canReactTo(message)) return;
+
+		const change: MeetChatReactionChange = {
+			messageId: message.messageId!,
+			sender: message.identity!,
+			reaction,
+			remove
+		};
+
+		if (!this.applyReaction(change, this.localReactor(), false)) return;
+
+		const pending: PendingReaction = { ...change, changeId: crypto.randomUUID() };
+		const sendToServer = this.savesChat() && this.keepChange(pending);
+
+		if (this.savesChat()) this.hasSent.set(true);
+
+		try {
+			await this.sendReaction(change, this.readers());
+		} catch (error) {
+			this.log.w('Could not deliver a reaction to the participants:', error);
+		}
+
+		if (sendToServer) this.sendCopy(pending);
+	}
+
+	/**
+	 * Delivers the messages and reaction changes still unconfirmed, the newest {@link MAX_FORWARDED_CHAT_MESSAGES}
+	 * of each, to a participant who starts reading the chat, since they never received them.
 	 */
 	async forwardUnconfirmedTo(identity: string): Promise<void> {
 		if (!this.showsHistory()) return;
 
-		for (const { messageId, text } of this.unconfirmed.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
-			try {
+		const forwarded = { [MeetChatStreamAttribute.FORWARDED]: 'true' };
+		const messages = this.unconfirmed.filter((item): item is UnconfirmedMessage => !isPendingReaction(item));
+		const changes = this.unconfirmedChanges();
+
+		try {
+			for (const { messageId, text } of messages.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
 				await this.participantService.sendText(text, {
 					topic: DataTopic.CHAT,
 					destinationIdentities: [identity],
-					attributes: {
-						[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
-						[MeetChatStreamAttribute.FORWARDED]: 'true'
-					}
+					attributes: { [MeetChatStreamAttribute.MESSAGE_ID]: messageId, ...forwarded }
 				});
-			} catch (error) {
-				this.log.w('Could not forward a chat message to a participant who started reading:', error);
-				return;
 			}
+
+			for (const change of changes.slice(-MAX_FORWARDED_CHAT_MESSAGES)) {
+				await this.sendReaction(change, [identity], forwarded);
+			}
+		} catch (error) {
+			this.log.w('Could not forward a chat message to a participant who started reading:', error);
 		}
 	}
 
@@ -380,7 +539,7 @@ export class ChatService {
 		const epoch = this.epoch;
 
 		try {
-			const missed = await this.loadMissed(gap);
+			const { missed, fetched, reactions } = await this.loadMissed(gap);
 
 			if (epoch !== this.epoch) return;
 
@@ -389,10 +548,14 @@ export class ChatService {
 
 				return [...shown.slice(0, at), ...this.notShown(missed, shown), ...shown.slice(at)];
 			});
+			this.serveReactions(fetched, reactions);
+			this.reapplyOwnChanges(fetched);
 		} catch (error) {
 			this.log.w('Could not load the chat messages missed while disconnected:', error);
 		} finally {
 			if (this.gap === gap) this.gap = undefined;
+
+			if (epoch === this.epoch) this.settleWaiting();
 		}
 	}
 
@@ -400,6 +563,9 @@ export class ChatService {
 	clear(): void {
 		this.epoch++;
 		this.messages.set([]);
+		this.reactionMap.set(new Map());
+		this.waiting = [];
+		this.firstPageLoaded = false;
 		this.newMessages.set(0);
 		this.nextPageToken.set(undefined);
 		this.loadingPage.set(false);
@@ -427,7 +593,11 @@ export class ChatService {
 		if (this.gap || !this.showsHistory()) return;
 
 		const identity = this.participantService.getMyIdentity();
-		const unconfirmed = new Set(this.unconfirmed.map(({ messageId }) => messageKey(identity, messageId)));
+		const unconfirmed = new Set(
+			this.unconfirmed
+				.filter((item) => !isPendingReaction(item))
+				.map(({ messageId }) => messageKey(identity, messageId))
+		);
 		const shown = this.messages();
 
 		this.gap = {
@@ -488,11 +658,19 @@ export class ChatService {
 		for (const message of held) this.receive(message, true);
 	}
 
-	private async deliver(text: string, messageId: string, sendToServer: boolean) {
-		const readers = this.participantService
+	private readers(): string[] {
+		return this.participantService
 			.remoteParticipants()
 			.filter((participant) => participant.canReadChat)
 			.map((participant) => participant.identity);
+	}
+
+	private localReactor(): MeetChatMessageReactionParticipant {
+		return reactionParticipant(this.participantService.getMyIdentity()!, this.participantService.getMyName());
+	}
+
+	private async deliver(text: string, messageId: string, sendToServer: boolean) {
+		const readers = this.readers();
 
 		if (readers.length > 0) {
 			await this.participantService.sendText(text, {
@@ -505,19 +683,77 @@ export class ChatService {
 		if (sendToServer) this.sendCopy({ messageId, text });
 	}
 
-	private sendCopy({ messageId, text }: UnconfirmedMessage) {
-		this.saveSocket.send(MeetChatSaveMessageType.SAVE, { messageId, text } satisfies MeetChatSaveRequest);
+	private async sendReaction(
+		{ messageId, sender, reaction, remove }: MeetChatReactionChange,
+		identities: string[],
+		attributes?: Record<string, string>
+	) {
+		if (identities.length === 0) return;
+
+		await this.participantService.sendText(
+			JSON.stringify({ messageId, sender, reaction, remove } satisfies MeetChatReactionChange),
+			{ topic: DataTopic.CHAT_REACTION, destinationIdentities: identities, ...(attributes && { attributes }) }
+		);
 	}
 
-	private keepUntilConfirmed(message: UnconfirmedMessage) {
-		this.unconfirmed.push(message);
+	private sendCopy(item: Unconfirmed) {
+		if (isPendingReaction(item)) {
+			this.saveSocket.send(MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange);
+		} else {
+			const { messageId, text } = item;
+
+			this.saveSocket.send(MeetChatSaveMessageType.SAVE, { messageId, text } satisfies MeetChatSaveRequest);
+		}
+	}
+
+	/** The reaction changes the server has not confirmed, the parked ones last. */
+	private unconfirmedChanges(): PendingReaction[] {
+		return [...this.unconfirmed.filter(isPendingReaction), ...this.parked];
+	}
+
+	/** Whether the server has no frame of this participant to answer, so the next one can go at once. */
+	private serverIsIdle(): boolean {
+		return this.unconfirmed.length === 0 && !this.probe;
+	}
+
+	private keepUntilConfirmed(item: Unconfirmed) {
+		this.unconfirmed.push(item);
 
 		if (this.unconfirmed.length === 1) this.armResend();
 	}
 
-	/** Stops keeping a message, and when it was the oldest the next one goes to the server. */
-	private release(messageId: string) {
-		const index = this.unconfirmed.findIndex((unconfirmed) => unconfirmed.messageId === messageId);
+	/**
+	 * Keeps a reaction change until the server confirms it. It waits parked, unsent, behind a change of the same
+	 * message that is parked, so the server applies them in the order they were made.
+	 *
+	 * @returns Whether the change is to be sent to the server now
+	 */
+	private keepChange(change: PendingReaction): boolean {
+		if (this.parked.some((parked) => sameTarget(parked, change))) {
+			this.parked.push(change);
+			return false;
+		}
+
+		const idle = this.serverIsIdle();
+
+		this.keepUntilConfirmed(change);
+
+		return idle;
+	}
+
+	/** Stops keeping what the server confirmed, and when it was the one on the server the next one goes. */
+	private release(id: string) {
+		const parked = this.parked.findIndex(({ changeId }) => changeId === id);
+
+		if (parked !== -1) {
+			this.parked.splice(parked, 1);
+
+			if (this.probe?.changeId === id) this.probeAnswered();
+
+			return;
+		}
+
+		const index = this.unconfirmed.findIndex((unconfirmed) => idOf(unconfirmed) === id);
 
 		if (index === -1) return;
 
@@ -525,6 +761,60 @@ export class ChatService {
 		this.armResend();
 
 		if (index === 0) this.sendOldest();
+	}
+
+	/**
+	 * The server has not stored the message of a change. The change leaves the queue, with the later changes of
+	 * that message, for the parked ones, so the participant's own messages go on; and one that was a retry
+	 * goes behind the other parked ones.
+	 */
+	private park(changeId: string) {
+		const queued = this.unconfirmed.findIndex((item) => isPendingReaction(item) && item.changeId === changeId);
+
+		if (queued !== -1) {
+			const [change] = this.unconfirmed.splice(queued, 1) as [PendingReaction];
+			const isFollower = (item: Unconfirmed): item is PendingReaction =>
+				isPendingReaction(item) && sameTarget(item, change);
+
+			this.parked.push(change, ...this.unconfirmed.filter(isFollower));
+			this.unconfirmed = this.unconfirmed.filter((item) => !isFollower(item));
+			this.armResend();
+			this.armParked();
+
+			if (queued === 0) this.sendOldest();
+		} else if (this.probe?.changeId === changeId) {
+			const target = this.probe;
+
+			this.parked = [
+				...this.parked.filter((parked) => !sameTarget(parked, target)),
+				...this.parked.filter((parked) => sameTarget(parked, target))
+			];
+			this.probeAnswered();
+		}
+	}
+
+	private probeAnswered() {
+		this.probe = undefined;
+		this.sendOldest();
+	}
+
+	private armParked() {
+		if (this.parkedTimer === undefined && this.parked.length > 0) {
+			this.parkedTimer = setTimeout(() => this.retryParked(), RESEND_AFTER_MS);
+		}
+	}
+
+	/** Sends the oldest parked change alone, when no other frame is on the server, and goes on until none is left. */
+	private retryParked() {
+		this.parkedTimer = undefined;
+		this.probe = undefined;
+
+		if (this.serverIsIdle() && this.parked.length > 0) {
+			this.probe = this.parked[0];
+			this.sendCopy(this.probe);
+		}
+
+		this.armParked();
 	}
 
 	private armResend() {
@@ -542,7 +832,7 @@ export class ChatService {
 		}
 	}
 
-	/** Sends the oldest unconfirmed message to the server only: the others already have it. */
+	/** Sends the oldest unconfirmed message or change to the server only: the others already have it. */
 	private sendOldest() {
 		const oldest = this.unconfirmed[0];
 
@@ -585,14 +875,108 @@ export class ChatService {
 	private stopSending() {
 		this.hasSent.set(false);
 		this.unconfirmed = [];
+		this.parked = [];
+		this.probe = undefined;
+		clearTimeout(this.parkedTimer);
+		this.parkedTimer = undefined;
 		this.armResend();
 	}
 
 	private async loadFirstPage() {
+		const epoch = this.epoch;
+
 		try {
 			await this.prependPage();
 		} catch (error) {
 			this.log.w('Could not load the chat history:', error);
+		} finally {
+			if (epoch === this.epoch) {
+				this.firstPageLoaded = true;
+				this.settleWaiting();
+			}
+		}
+	}
+
+	private receiveReaction(received: ReceivedReaction) {
+		const canRead = this.uiConfig.chatPanelButtonSignal();
+		const historyPending = !canRead || this.gap !== undefined || !this.firstPageLoaded;
+
+		if (this.showsHistory() && historyPending) {
+			this.waiting.push(received);
+		} else if (canRead) {
+			const { change, participant, quiet } = received;
+
+			this.applyReaction(change, participant, quiet);
+		}
+	}
+
+	/** Applies the reactions that waited for the history: to the message they name if it is shown, else dropped. */
+	private settleWaiting() {
+		const waiting = this.waiting;
+		this.waiting = [];
+
+		for (const { change, participant } of waiting) this.applyReaction(change, participant, true);
+	}
+
+	/**
+	 * Applies a change to the message it names when the chat shows it.
+	 *
+	 * @returns Whether the message's reactions changed
+	 */
+	private applyReaction(
+		{ messageId, sender, reaction, remove }: MeetChatReactionChange,
+		participant: MeetChatMessageReactionParticipant,
+		quiet: boolean
+	): boolean {
+		const target = this.messages().find(
+			(message) => message.messageId === messageId && message.identity === sender
+		);
+
+		if (!target) return false;
+
+		const key = messageKey(sender, messageId);
+		const before = this.reactionMap().get(key) ?? NO_REACTIONS;
+		const after = withReaction(before, reaction, participant, remove);
+
+		if (after === before) return false;
+
+		this.updateReactions((map) => setReactions(map, key, after));
+
+		if (!quiet)
+			this.reactionsChange.next({
+				messageId,
+				...(target.meeting && { meetingId: target.meeting.id }),
+				reactions: after
+			});
+
+		return true;
+	}
+
+	private updateReactions(edit: (map: Map<string, readonly MeetChatMessageReaction[]>) => void) {
+		this.reactionMap.update((map) => {
+			const next = new Map(map);
+
+			edit(next);
+
+			return next;
+		});
+	}
+
+	/** Gives each message the reactions the server serves for it, none when it serves none. */
+	private serveReactions(messages: ChatMessage[], served: ServedReactions) {
+		this.updateReactions((map) => {
+			for (const key of messages.map(keyOf) as string[]) setReactions(map, key, served.get(key));
+		});
+	}
+
+	/** Puts the participant's own changes that the server has not confirmed back on top of what it served. */
+	private reapplyOwnChanges(fetched: ChatMessage[]) {
+		const keys = new Set(fetched.map(keyOf));
+
+		for (const change of this.unconfirmedChanges()) {
+			if (keys.has(messageKey(change.sender, change.messageId))) {
+				this.applyReaction(change, this.localReactor(), true);
+			}
 		}
 	}
 
@@ -603,20 +987,28 @@ export class ChatService {
 		this.loadingPage.set(true);
 
 		try {
-			const { messages, next } = await this.fetchPage(pageToken);
+			const { messages, reactions, next } = await this.fetchPage(pageToken);
 
 			if (epoch !== this.epoch) return;
 
+			const earlier = this.notShown(messages, this.messages());
+
 			this.nextPageToken.set(next);
-			this.messages.update((shown) => [...this.notShown(messages, shown), ...shown]);
+			this.messages.update((shown) => [...earlier, ...shown]);
+			this.serveReactions(earlier, reactions);
 		} finally {
 			if (epoch === this.epoch) this.loadingPage.set(false);
 		}
 	}
 
-	/** The messages stored since the panel last showed what `gap` holds, newest first. */
-	private async loadMissed({ shown }: ConnectionGap): Promise<ChatMessage[]> {
+	/**
+	 * Loads the pages down to what the panel showed when `gap` began: the messages stored since, newest first,
+	 * and every message of the pages with the reactions the server serves for it.
+	 */
+	private async loadMissed({ shown }: ConnectionGap) {
 		const missed: ChatMessage[] = [];
+		const fetched: ChatMessage[] = [];
+		const reactions = new Map<string, readonly MeetChatMessageReaction[]>();
 		let token: string | undefined;
 
 		do {
@@ -624,13 +1016,15 @@ export class ChatService {
 			const known = page.messages.findIndex((message) => shown.has(keyOf(message)!));
 
 			missed.push(...(known === -1 ? page.messages : page.messages.slice(0, known)));
+			fetched.push(...page.messages);
+			page.reactions.forEach((served, key) => reactions.set(key, served));
 
-			if (known !== -1) return missed;
+			if (known !== -1) break;
 
 			token = page.next;
 		} while (token !== undefined && shown.size > 0);
 
-		return missed;
+		return { missed, fetched, reactions };
 	}
 
 	/** Of messages from the history, newest first, the ones `shown` does not hold yet, oldest first. */
@@ -660,6 +1054,14 @@ export class ChatService {
 		const myIdentity = this.participantService.getMyIdentity();
 
 		return {
+			reactions: new Map(
+				items
+					.filter(({ reactions }) => reactions?.length)
+					.map(({ participant, messageId, reactions }) => [
+						messageKey(participant.identity, messageId),
+						reactions!
+					])
+			),
 			messages: items.map(({ participant, messageId, text, sendDate, meetingId, meetingStartDate }) => ({
 				isLocal: participant.identity === myIdentity || sent.has(messageKey(participant.identity, messageId)),
 				participantName: participant.name ?? '',

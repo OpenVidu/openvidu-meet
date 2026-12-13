@@ -10,7 +10,7 @@ import {
 	MeetWaitingParticipantStatus
 } from '../response/waiting-participant-response.js';
 import { MeetParticipantInfo, MeetParticipantPayload } from '../response/participant-response.js';
-import type { MeetParticipantDeparturePayload } from '../webhook.js';
+import type { MeetChatMessageReactionsChangedPayload, MeetParticipantDeparturePayload } from '../webhook.js';
 
 /**
  * All available events that can be emitted by the embedded OpenVidu Meet application.
@@ -133,6 +133,12 @@ export enum EmbeddedEventName {
 	 * replayed: messages loaded from it emit nothing. Emitted in every room with chat, saving or not.
 	 */
 	CHAT_MESSAGE_RECEIVED = 'chatMessageReceived',
+	/**
+	 * Event emitted to a participant holding `chatRead` each time the reactions of a message their chat
+	 * shows change, their own changes included. Reactions loaded with the history emit nothing. Emitted in
+	 * every room with chat, saving or not.
+	 */
+	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged',
 	/**
 	 * Event emitted when the participant asks to close OpenVidu Meet by dismissing the post-meeting,
 	 * join, error or recording screen. The host application responds by removing the embedded
@@ -310,6 +316,12 @@ export interface EmbeddedEventPayloads {
 	 * {@link MeetChatMessage}), with `sendDate` the time the browser received it.
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_RECEIVED]: MeetChatMessage;
+	/**
+	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED} event: the message's room,
+	 * meeting and id, and all its reactions after the change (see
+	 * {@link MeetChatMessageReactionsChangedPayload}).
+	 */
+	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessageReactionsChangedPayload;
 	/**
 	 * Payload for the {@link EmbeddedEventName.JOINED} event.
 	 * @deprecated Use {@link EmbeddedEventName.MEETING_JOINED}. Removed in 3.12.0.
@@ -565,6 +577,16 @@ export interface EmbeddedChatMessageReceivedEvent {
 }
 
 /**
+ * Event message emitted when the reactions of a chat message change: the event name plus its payload,
+ * derived from {@link EmbeddedEventPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatMessageReactionsChangedEvent {
+	event: EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED;
+	payload: EmbeddedEventPayloadFor<EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED>;
+}
+
+/**
  * Event message emitted when the participant asks to close OpenVidu Meet (no payload).
  * @category Communication
  */
@@ -629,6 +651,7 @@ export type EmbeddedEvent =
 	| EmbeddedBroadcastUpdatedEvent
 	| EmbeddedBroadcastEndedEvent
 	| EmbeddedChatMessageReceivedEvent
+	| EmbeddedChatMessageReactionsChangedEvent
 	| EmbeddedCloseRequestedEvent
 	| EmbeddedJoinedEvent
 	| EmbeddedLeftEvent

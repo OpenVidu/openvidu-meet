@@ -12,6 +12,7 @@ import {
 	MeetParticipantLeftPayload,
 	MeetParticipantModerationAction,
 	MeetParticipantType,
+	MeetReaction,
 	MeetRecordingStatus,
 	MeetRoomConfigOptions,
 	MeetRoomMemberRole,
@@ -42,7 +43,12 @@ import { openWebcomponentWithAttributes } from '../helpers/webcomponent-attribut
 import {
 	askToJoin,
 	broadcastStartCommand,
+	chatMessageId,
+	chatMessageReactionsChangedLocator,
 	chatMessageReceivedLocator,
+	chatPanelRow,
+	reactFromChatPanel,
+	sendChatFromPanel,
 	broadcastStopAllCommand,
 	endMeetingCommand,
 	eventLocator,
@@ -685,6 +691,139 @@ for (const integration of INTEGRATIONS) {
 				await expect(eventLocator(late.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
 				await late.context.close();
+			});
+		});
+
+		test.describe('CHAT_MESSAGE_REACTIONS_CHANGED Event', () => {
+			/** A second embedded participant, in a browser of its own, with the chat panel open. */
+			const joinObserver = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const observerPage = await context.newPage();
+				await openMeeting(observerPage, room, options);
+				await expectEvent(observerPage, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(observerPage, 'webcomponent', '#chat-panel-btn').click();
+				await expect(meetLocator(observerPage, 'webcomponent', '#chat-container')).toBeVisible();
+				return { page: observerPage, context };
+			};
+
+			const reactionsOf = async (page: Page, messageId: string) =>
+				(
+					await eventPayloads<{ reactions: { reaction: string; participants: { name?: string }[] }[] }>(
+						page,
+						EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED
+					)
+				)
+					.filter((payload) => (payload as { messageId?: string }).messageId === messageId)
+					.map(({ reactions }) =>
+						reactions.map(({ reaction, participants }) => [reaction, participants.map(({ name }) => name)])
+					);
+
+			test('should tell both hosts the whole state of the reactions of a message, with who reacted', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+				await sendChatFromPanel(page, integration, 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await chatMessageId(bob.page, 'ready?');
+
+				await reactFromChatPanel(bob.page, 'webcomponent', 'ready?', MeetReaction.THUMBS_UP);
+
+				for (const host of [page, bob.page]) {
+					await expect(chatMessageReactionsChangedLocator(host, messageId)).toHaveCount(1, {
+						timeout: 15_000
+					});
+					expect(await eventPayloads(host, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)).toEqual([
+						{
+							roomId,
+							meetingId: expect.any(String),
+							messageId,
+							reactions: [
+								{
+									reaction: MeetReaction.THUMBS_UP,
+									participants: [{ identity: expect.any(String), name: 'Bob' }]
+								}
+							]
+						}
+					]);
+				}
+
+				await bob.context.close();
+			});
+
+			test('should tell the host the reactions left in a room that does not save its chat', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+				await sendChatFromPanel(page, integration, 'ready?');
+				const messageId = await chatMessageId(page, 'ready?');
+				await chatMessageId(bob.page, 'ready?');
+				await reactFromChatPanel(bob.page, 'webcomponent', 'ready?', MeetReaction.THUMBS_UP);
+				await reactFromChatPanel(bob.page, 'webcomponent', 'ready?', MeetReaction.RED_HEART);
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(2, { timeout: 15_000 });
+
+				await reactFromChatPanel(bob.page, 'webcomponent', 'ready?', MeetReaction.THUMBS_UP);
+
+				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(3, { timeout: 15_000 });
+				expect((await reactionsOf(page, messageId)).at(-1)).toEqual([[MeetReaction.RED_HEART, ['Bob']]]);
+
+				await bob.context.close();
+			});
+
+			test('should tell no host about a message with reactions that the panel loads from the history', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				const first = await browser.newContext();
+				const firstPage = await first.newPage();
+				firstPage.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(firstPage, roomId, { integration: 'webcomponent', role: 'moderator', name: 'Alice' });
+				await expectEvent(firstPage, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+				await sendChatFromPanel(firstPage, 'webcomponent', 'ready?');
+				await chatMessageId(bob.page, 'ready?');
+				await reactFromChatPanel(bob.page, 'webcomponent', 'ready?', MeetReaction.THUMBS_UP);
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(
+								({ reactions }) => reactions?.length
+							),
+						{ timeout: 45_000 }
+					)
+					.toEqual([1]);
+
+				await openMeeting(page, roomId, { integration, role: 'speaker', name: 'Late' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+
+				await expect(
+					chatPanelRow(page, integration, 'ready?').locator(
+						`.reaction-chip[data-reaction="${MeetReaction.THUMBS_UP}"]`
+					)
+				).toBeVisible({ timeout: 15_000 });
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)).toHaveCount(0);
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await first.close();
+				await bob.context.close();
 			});
 		});
 

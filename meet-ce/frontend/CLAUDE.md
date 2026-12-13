@@ -166,11 +166,11 @@ backend serves it at `<basePath>/`.
   livekit-client E2EE worker and the MediaPipe WASM into `src/assets/` (git-ignored, version-coupled).
   If E2EE or virtual background breaks after a dependency bump, re-run `pnpm run assets:livekit`. The
   `.tflite` selfie-segmenter model is committed because it has no npm package.
-- **Chat saving connection** (`ChatService`, `WebSocketService`): it opens at the participant's first message of the
-  meeting (or their first since `chatWrite` was given back), never at the join, and stays until they leave. A message unconfirmed for 5 seconds on an open connection, or a connection with no
+- **Chat saving connection** (`ChatService`, `WebSocketService`): it opens at the participant's first message or
+  reaction change of the meeting (or their first since `chatWrite` was given back), never at the join, and stays until they leave. A message unconfirmed for 5 seconds on an open connection, or a connection with no
   `chat.ready` 5 seconds after the browser opened it, makes `ChatService` call `WebSocketService.reopen()`; the wait
-  before each next attempt grows until `answered()` is called (on `chat.saved`, or on `chat.ready` with nothing
-  unconfirmed). Only attempts that did not open count toward the console warning. Tests that need more than 20 saved
+  before each next attempt grows until `answered()` is called (on `chat.saved` or `chat.missing`, or on `chat.ready` with nothing
+  unconfirmed). A reaction change answered `chat.missing` is parked and retried on its own 5-second timer. Only attempts that did not open count toward the console warning. Tests that need more than 20 saved
   messages of one sender spread them over two senders: the server limits a sender's burst.
 - The app build uses `preserveSymlinks: true` (pnpm workspace links); keep it.
 - Watch the initial-bundle budget (warn 4 MB / error 10 MB): eager value-imports from the meeting

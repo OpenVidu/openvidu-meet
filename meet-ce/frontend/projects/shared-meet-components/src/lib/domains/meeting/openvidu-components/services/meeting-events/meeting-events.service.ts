@@ -2,15 +2,21 @@ import { inject, Service, signal } from '@angular/core';
 import {
 	MeetBroadcastUpdatedPayload,
 	MeetChatMessage,
+	MeetChatStreamAttribute,
 	MeetRecordingStatus,
 	MeetRecordingUpdatedPayload,
 	MeetSignalPayload,
 	MeetSignalType
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
-import { MAX_CHAT_MESSAGE_LENGTH } from '../../models/chat.model';
+import { MAX_CHAT_MESSAGE_LENGTH, MAX_CHAT_REACTION_LENGTH } from '../../models/chat.model';
 import { DataTopic } from '../../models/data-topic.model';
-import { canReadChatOf, ParticipantLeftEvent, ParticipantLeftReason } from '../../models/participant.model';
+import {
+	canReadChatOf,
+	ParticipantLeftEvent,
+	ParticipantLeftReason,
+	type ParticipantModel
+} from '../../models/participant.model';
 import {
 	ConnectionQuality,
 	DataPacket_Kind,
@@ -334,33 +340,52 @@ export class MeetingEventsService {
 	}
 
 	/**
-	 * Chat travels as a text stream, not as a data packet: in an encrypted room a packet hides its recipients
-	 * from the media server, which then delivers it to everyone, while a stream keeps them visible.
+	 * Chat travels as text streams, not as data packets: in an encrypted room a packet hides its recipients
+	 * from the media server, which then delivers it to everyone, while a stream keeps them visible. A message
+	 * and a reaction to one have a topic each.
 	 */
 	private subscribeToChat(room: Room) {
-		room.registerTextStreamHandler(DataTopic.CHAT, async (reader, { identity }) => {
-			const participant = this.participantService.getRemoteParticipantByIdentity(identity);
+		this.onChatStream(room, DataTopic.CHAT, MAX_CHAT_MESSAGE_LENGTH, (text, sender, attributes) =>
+			this.chatService.addRemoteMessage(text, sender, attributes)
+		);
+		this.onChatStream(room, DataTopic.CHAT_REACTION, MAX_CHAT_REACTION_LENGTH, (text, sender, attributes) =>
+			this.chatService.addRemoteReaction(
+				safeJsonParse(text),
+				sender,
+				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
+			)
+		);
+	}
 
-			if (!participant) {
-				this.log.w('Discarding chat from unknown participant', identity);
+	private onChatStream(
+		room: Room,
+		topic: DataTopic,
+		maxLength: number,
+		handle: (text: string, sender: ParticipantModel, attributes: Record<string, string> | undefined) => void
+	) {
+		room.registerTextStreamHandler(topic, async (reader, { identity }) => {
+			const sender = this.participantService.getRemoteParticipantByIdentity(identity);
+
+			if (!sender) {
+				this.log.w(`Discarding '${topic}' from unknown participant`, identity);
 				return;
 			}
 
 			try {
-				let message = '';
+				let text = '';
 
 				for await (const chunk of reader) {
-					message += chunk;
+					text += chunk;
 
-					if (message.length > MAX_CHAT_MESSAGE_LENGTH) {
-						this.log.w('Discarding chat message over the length limit', identity);
+					if (text.length > maxLength) {
+						this.log.w(`Discarding '${topic}' over the length limit`, identity);
 						return;
 					}
 				}
 
-				this.chatService.addRemoteMessage(message, participant, reader.info.attributes);
+				handle(text, sender, reader.info.attributes);
 			} catch (err) {
-				this.log.e('Unhandled error processing chat message', err);
+				this.log.e(`Unhandled error processing '${topic}'`, err);
 			}
 		});
 	}

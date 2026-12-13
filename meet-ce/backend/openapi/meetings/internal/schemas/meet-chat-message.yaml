@@ -26,6 +26,8 @@ properties:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/meetingStartDate'
     text:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/text'
+    reactions:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/reactions'
     participant:
         type: object
         description: Who sent the message, as the media server reported them when the message was stored.

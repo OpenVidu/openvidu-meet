@@ -1,0 +1,470 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MeetReaction } from '@openvidu-meet/typings';
+import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
+import { ChatMessage } from '../../../../models/chat.model';
+import { ChatService } from '../../../../services/chat/chat.service';
+import { ChatMessageActionsComponent } from './chat-message-actions.component';
+
+const message = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
+	isLocal: false,
+	participantName: 'Alice',
+	message: 'see you at 5',
+	sentAt: 0,
+	messageId: 'm1',
+	identity: 'alice',
+	...overrides
+});
+
+describe('ChatMessageActionsComponent', () => {
+	let fixture: ComponentFixture<ChatMessageActionsComponent>;
+	let canReact: boolean;
+	let mine: Set<MeetReaction>;
+	let toggleReaction: jasmine.Spy;
+	let copy: jasmine.Spy;
+
+	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
+	const host = () => fixture.nativeElement as HTMLElement;
+
+	const render = async () => {
+		fixture.detectChanges();
+		await fixture.whenStable();
+	};
+
+	const pointer = (type: string, target: EventTarget, pointerType = 'touch') =>
+		target.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
+
+	async function create(shown: ChatMessage = message()) {
+		fixture = TestBed.createComponent(ChatMessageActionsComponent);
+		fixture.componentRef.setInput('message', shown);
+		document.body.appendChild(host());
+		await render();
+	}
+
+	beforeEach(() => {
+		canReact = true;
+		mine = new Set();
+		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
+		copy = jasmine.createSpy('copy').and.returnValue(true);
+		jasmine.clock().install();
+
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				{
+					provide: TranslateService,
+					useValue: { translate: (key: string) => key, translationsLoaded: () => 0, locale: 'en' }
+				},
+				{
+					provide: ChatService,
+					useValue: {
+						canReactTo: () => canReact,
+						hasReacted: (_: ChatMessage, reaction: MeetReaction) => mine.has(reaction),
+						toggleReaction
+					}
+				},
+				{ provide: Clipboard, useValue: { copy } }
+			]
+		});
+	});
+
+	afterEach(() => {
+		jasmine.clock().uninstall();
+		host().remove();
+	});
+
+	describe('the bar', () => {
+		it('offers the reactions and the menu to a participant who can react', async () => {
+			await create();
+
+			expect(element('.react-button')).not.toBeNull();
+			expect(element('.more-button')).not.toBeNull();
+		});
+
+		it('offers only the menu to a participant who cannot react to the message', async () => {
+			canReact = false;
+			await create();
+
+			expect(element('.react-button')).toBeNull();
+			expect(element('.more-button')).not.toBeNull();
+		});
+
+		it('stays out of sight until the pointer is over the message, the keyboard is on it or it was long-pressed', async () => {
+			await create();
+
+			expect(getComputedStyle(element('.actions')).visibility).toBe('hidden');
+
+			host().focus();
+			await render();
+			expect(getComputedStyle(element('.actions')).visibility).toBe('visible');
+
+			element('.more-button').focus();
+			await render();
+			expect(getComputedStyle(element('.actions')).visibility).toBe('visible');
+
+			element('.more-button').blur();
+			await render();
+			expect(getComputedStyle(element('.actions')).visibility).toBe('hidden');
+
+			pointer('pointerdown', host());
+			jasmine.clock().tick(500);
+			await render();
+			expect(getComputedStyle(element('.actions')).visibility).toBe('visible');
+		});
+
+		it('stays out of sight when the message got the focus from a pointer rather than from the keyboard', async () => {
+			await create();
+
+			host().focus({ focusVisible: false } as FocusOptions);
+			await render();
+
+			expect(host().matches(':focus')).toBeTrue();
+			expect(host().matches(':focus-visible')).toBeFalse();
+			expect(getComputedStyle(element('.actions')).visibility).toBe('hidden');
+		});
+
+		it('sits at the right of another participant message and at the left of an own one', async () => {
+			await create();
+			const others = getComputedStyle(element('.actions'));
+
+			expect([others.left, others.right]).not.toEqual(['8px', 'auto']);
+
+			fixture.componentRef.setInput('message', message({ isLocal: true }));
+			await render();
+			const own = getComputedStyle(element('.actions'));
+
+			expect(own.left).toBe('8px');
+		});
+	});
+
+	describe('the keyboard', () => {
+		it('is a group named after the sender and the text, or the text alone for a system message', async () => {
+			await create();
+
+			expect(host().getAttribute('role')).toBe('group');
+			expect(host().getAttribute('aria-label')).toBe('Alice: see you at 5');
+
+			fixture.componentRef.setInput(
+				'message',
+				message({ system: true, participantName: '', message: 'Welcome' })
+			);
+			await render();
+
+			expect(host().getAttribute('aria-label')).toBe('Welcome');
+		});
+
+		it('reaches the message with Tab only when it is the tab stop of the list', async () => {
+			await create();
+			expect(host().getAttribute('tabindex')).toBe('-1');
+
+			fixture.componentRef.setInput('tabStop', true);
+			await render();
+
+			expect(host().getAttribute('tabindex')).toBe('0');
+		});
+
+		it('tells when the focus gets to the message or to a button of it', async () => {
+			await create();
+			const focused = jasmine.createSpy('focused');
+			fixture.componentInstance.focused.subscribe(focused);
+
+			host().focus();
+			await render();
+			element('.more-button').focus();
+
+			expect(focused).toHaveBeenCalledTimes(2);
+		});
+
+		describe('in the list of the chat', () => {
+			let list: HTMLElement;
+			let messagesOfList: HTMLElement[];
+
+			beforeEach(async () => {
+				list = document.createElement('div');
+				list.className = 'messages-container';
+				document.body.appendChild(list);
+				const first = TestBed.createComponent(ChatMessageActionsComponent);
+				const last = TestBed.createComponent(ChatMessageActionsComponent);
+				first.componentRef.setInput('message', message({ messageId: 'm0' }));
+				last.componentRef.setInput('message', message({ messageId: 'm2' }));
+				await create();
+				host().remove();
+				list.append(first.nativeElement, host(), last.nativeElement);
+				first.detectChanges();
+				last.detectChanges();
+				messagesOfList = [first.nativeElement, host(), last.nativeElement];
+			});
+
+			afterEach(() => list.remove());
+
+			const press = (key: string, target: HTMLElement = host()) =>
+				target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+			it('moves the focus to the next message with ArrowDown and to the previous with ArrowUp', () => {
+				host().focus();
+
+				press('ArrowDown');
+				expect(document.activeElement).toBe(messagesOfList[2]);
+
+				messagesOfList[2].focus();
+				press('ArrowUp', messagesOfList[2]);
+				expect(document.activeElement).toBe(host());
+			});
+
+			it('keeps the focus, and the scroll of the list, at the first and last message', () => {
+				messagesOfList[0].focus();
+				const up = press('ArrowUp', messagesOfList[0]);
+				expect(document.activeElement).toBe(messagesOfList[0]);
+				expect(up).toBeTrue();
+
+				messagesOfList[2].focus();
+				press('ArrowDown', messagesOfList[2]);
+				expect(document.activeElement).toBe(messagesOfList[2]);
+			});
+
+			it('leaves the arrows to a button of the bar', async () => {
+				const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+				host().focus();
+				await render();
+				element('.more-button').focus();
+
+				element('.more-button').dispatchEvent(event);
+
+				expect(event.defaultPrevented).toBeFalse();
+				expect(document.activeElement).toBe(element('.more-button'));
+			});
+		});
+	});
+
+	describe('the reactions', () => {
+		const options = () => [...fixture.nativeElement.querySelectorAll('.picker-option')] as HTMLElement[];
+
+		it('unfold the eight of the meeting from the react button', async () => {
+			await create();
+			expect(element('.picker')).toBeNull();
+
+			element('.react-button').click();
+			await render();
+
+			expect(options().map((option) => option.dataset['reaction'])).toEqual(Object.values(MeetReaction));
+			expect(element('.react-button').getAttribute('aria-expanded')).toBe('true');
+		});
+
+		describe('in the list of the chat', () => {
+			const inList = (spaceAbove: number) => {
+				const list = document.createElement('div');
+				list.className = 'messages-container';
+				list.style.height = '400px';
+				list.style.overflow = 'auto';
+				list.innerHTML = `<div style="height: ${spaceAbove}px"></div>`;
+				document.body.appendChild(list);
+				list.appendChild(host());
+
+				return list;
+			};
+
+			it('open above the message when the list has room for them', async () => {
+				await create();
+				const list = inList(200);
+
+				element('.react-button').click();
+				await render();
+
+				expect(element('.picker').classList).not.toContain('below');
+				list.remove();
+			});
+
+			it('open under the message when the list has no room for them above it', async () => {
+				await create();
+				const list = inList(10);
+
+				element('.react-button').click();
+				await render();
+
+				expect(element('.picker').classList).toContain('below');
+				expect(element('.picker').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+					list.getBoundingClientRect().top
+				);
+				list.remove();
+			});
+		});
+
+		it('highlight the ones the participant used', async () => {
+			mine.add(MeetReaction.CLAPPING_HANDS);
+			await create();
+			element('.react-button').click();
+			await render();
+
+			expect(options().filter((option) => option.classList.contains('mine'))).toEqual([
+				options().find((option) => option.dataset['reaction'] === MeetReaction.CLAPPING_HANDS)!
+			]);
+		});
+
+		it('use the reaction on the message, and fold again', async () => {
+			const shown = message();
+			await create(shown);
+			element('.react-button').click();
+			await render();
+
+			options()[1].click();
+			await render();
+
+			expect(toggleReaction).toHaveBeenCalledOnceWith(shown, MeetReaction.THUMBS_DOWN);
+			expect(element('.picker')).toBeNull();
+		});
+
+		it('fold when the participant presses anywhere else, or Escape', async () => {
+			await create();
+			element('.react-button').click();
+			await render();
+
+			pointer('pointerdown', document.body, 'mouse');
+			await render();
+			expect(element('.picker')).toBeNull();
+
+			element('.react-button').click();
+			await render();
+			host().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await render();
+
+			expect(element('.picker')).toBeNull();
+		});
+
+		it('keep Escape from the panel they are in while they are open, and let it through when none is', async () => {
+			await create();
+			const escapes: Event[] = [];
+			const record = (event: Event) => escapes.push(event);
+			document.body.addEventListener('keydown', record);
+			const pressEscape = () =>
+				host().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+			element('.react-button').click();
+			await render();
+			pressEscape();
+			await render();
+			expect(escapes.length).toBe(0);
+
+			pressEscape();
+			expect(escapes.length).toBe(1);
+			document.body.removeEventListener('keydown', record);
+		});
+	});
+
+	describe('the menu', () => {
+		const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+
+		it('offers Copy and nothing else', async () => {
+			await create();
+
+			element('.more-button').click();
+			await render();
+
+			expect(menuItems().map((item) => item.textContent!.replace('content_copy', '').trim())).toEqual([
+				'PANEL.CHAT.COPY'
+			]);
+		});
+
+		it('copies the text of the message', async () => {
+			await create();
+			element('.more-button').click();
+			await render();
+
+			menuItems()[0].click();
+
+			expect(copy).toHaveBeenCalledOnceWith('see you at 5');
+		});
+
+		it('offers Copy on a message of the system too', async () => {
+			canReact = false;
+			await create(message({ identity: undefined, system: true, message: 'The meeting ends soon' }));
+			element('.more-button').click();
+			await render();
+			menuItems()[0].click();
+
+			expect(copy).toHaveBeenCalledOnceWith('The meeting ends soon');
+		});
+	});
+
+	describe('a long press', () => {
+		it('opens the bar after half a second with a finger', async () => {
+			await create();
+
+			pointer('pointerdown', host());
+			jasmine.clock().tick(499);
+			await render();
+			expect(host().classList).not.toContain('shown');
+
+			jasmine.clock().tick(1);
+			await render();
+			expect(host().classList).toContain('shown');
+		});
+
+		it('is not one when the finger lifts or the browser takes the touch to scroll', async () => {
+			await create();
+
+			pointer('pointerdown', host());
+			jasmine.clock().tick(300);
+			pointer('pointerup', host());
+			pointer('pointerdown', host());
+			jasmine.clock().tick(300);
+			pointer('pointercancel', host());
+			jasmine.clock().tick(1_000);
+			await render();
+
+			expect(host().classList).not.toContain('shown');
+		});
+
+		it('is not one with a mouse, or on a button', async () => {
+			await create();
+
+			pointer('pointerdown', host(), 'mouse');
+			pointer('pointerdown', element('.more-button'));
+			jasmine.clock().tick(1_000);
+			await render();
+
+			expect(host().classList).not.toContain('shown');
+		});
+
+		it('closes the bar when the participant touches anywhere else', async () => {
+			await create();
+			pointer('pointerdown', host());
+			jasmine.clock().tick(500);
+			await render();
+
+			pointer('pointerdown', document.body);
+			await render();
+
+			expect(host().classList).not.toContain('shown');
+		});
+
+		it('listens to the presses of the document only while the bar is on view', async () => {
+			const listen = spyOn(document, 'addEventListener').and.callThrough();
+			const unlisten = spyOn(document, 'removeEventListener').and.callThrough();
+			const listensToPresses = (spy: jasmine.Spy) =>
+				spy.calls.allArgs().filter(([type]) => type === 'pointerdown').length;
+			await create();
+			expect(listensToPresses(listen)).toBe(0);
+
+			pointer('pointerdown', host());
+			jasmine.clock().tick(500);
+			await render();
+			expect(listensToPresses(listen)).toBe(1);
+
+			pointer('pointerdown', document.body);
+			await render();
+			expect(listensToPresses(unlisten)).toBe(1);
+		});
+
+		it('keeps the browser menu from opening over the bar', async () => {
+			await create();
+			pointer('pointerdown', host());
+			jasmine.clock().tick(500);
+
+			const menu = new Event('contextmenu', { cancelable: true, bubbles: true });
+			host().dispatchEvent(menu);
+
+			expect(menu.defaultPrevented).toBeTrue();
+		});
+	});
+});

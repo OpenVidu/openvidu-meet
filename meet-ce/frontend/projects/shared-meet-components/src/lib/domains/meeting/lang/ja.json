@@ -103,7 +103,13 @@
 			"SYSTEM_MESSAGE_TITLE": "お知らせ",
 			"DIFFERENT_KEY": "別の暗号化キーで参加した人がいます。その人のメッセージは受信できず、あなたのメッセージも相手には表示されません。",
 			"MEETING_OF": "{date}の会議",
-			"BACK": "会議に戻る"
+			"BACK": "会議に戻る",
+			"MESSAGE_ACTIONS": "メッセージの操作",
+			"REACT": "リアクション",
+			"MORE_ACTIONS": "その他の操作",
+			"COPY": "コピー",
+			"REACTED_YOU": "あなた",
+			"REACTION_COUNT": "{reaction}：{count}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"

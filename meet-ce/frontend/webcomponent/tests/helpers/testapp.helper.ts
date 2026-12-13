@@ -481,6 +481,62 @@ export const chatSendMessageCommand = async (page: Page, text: string): Promise<
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
+/** Fills the message id and the reaction and clicks the testapp's `chatReactToMessage()` button. */
+export const chatReactToMessageCommand = async (
+	page: Page,
+	messageId: string,
+	reaction: string,
+	remove = false
+): Promise<void> => {
+	await showControlsPanel(page, 'commands');
+	await page.getByTestId('input-chat-react-message-id').fill(messageId);
+	await page.getByTestId('input-chat-react-reaction').fill(reaction);
+	await page.getByTestId('input-chat-react-remove').setChecked(remove);
+	await page.getByTestId('btn-chat-react-to-message').click();
+};
+
+/** Sends `text` from the chat panel of the meeting, opening it when it is closed, the way a participant does. */
+export const sendChatFromPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
+	const input = meetLocator(page, integration, '#chat-input');
+
+	if (!(await input.isVisible())) await meetLocator(page, integration, '#chat-panel-btn').click();
+
+	await input.fill(text);
+	await meetLocator(page, integration, '#send-btn').click();
+};
+
+/** The message of the open chat panel that says `text`, with its actions and its reactions. */
+export const chatPanelRow = (page: Page, integration: Integration, text: string): Locator =>
+	meetLocator(page, integration, 'ov-chat-message-actions').filter({ hasText: text });
+
+/** Reacts to the message of the open chat panel that says `text` from its action bar. */
+export const reactFromChatPanel = async (
+	page: Page,
+	integration: Integration,
+	text: string,
+	reaction: string
+): Promise<void> => {
+	const row = chatPanelRow(page, integration, text);
+
+	await row.hover();
+	await row.locator('.react-button').click();
+	await row.locator(`.picker-option[data-reaction="${reaction}"]`).click();
+};
+
+/** The `messageId` of the first `chatMessageReceived` marker whose message says `text`. */
+export const chatMessageId = async (page: Page, text: string): Promise<string> => {
+	const received = chatMessageReceivedLocator(page, text);
+	await expect(received).toHaveCount(1, { timeout: 15_000 });
+
+	return eventPayloadField(received, 'messageId');
+};
+
+/** The `.event-chatMessageReactionsChanged` markers about the message `messageId`. */
+export const chatMessageReactionsChangedLocator = (page: Page, messageId: string): Locator =>
+	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED).filter({
+		hasText: `"messageId":"${messageId}"`
+	});
+
 /** The `.event-chatMessageReceived` markers whose message says `text`. */
 export const chatMessageReceivedLocator = (page: Page, text: string): Locator =>
 	eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED).filter({ hasText: `"text":${JSON.stringify(text)}` });
