@@ -216,6 +216,11 @@ PRO lives in the private repository cloned at `./meet-pro` and runs through the 
   capability is missing from it). It prints the command of each. Those are the ones to run locally, the
   changed test files first; the whole suites run in CI on the pull request, which a draft is enough to
   start. A selected suite with no targeted test is left to CI.
+- **A local run covers only what the change touched.** A `cosmetic` or `code` change runs the tests of
+  the part it changed, never a whole test file because it belongs to the area, nor a whole suite: a
+  file `affected` lists is narrowed with `-g` (Playwright) or `-t` (Jest) to the `describe` groups and
+  tests of the changed part, and a file a filter cannot narrow is left to CI rather than run whole.
+  A brief to `test-runner` names those files and filters.
 - **`./meet.sh doctor`** tells in a second whether the OpenVidu local deployment those tests need is
   usable (containers, LAN IP, built bundles, LiveKit webhooks, Playwright browsers, who holds :6080 and
   the testapp ports), with the fix for each problem. Read its whole output, never a `tail` of it.

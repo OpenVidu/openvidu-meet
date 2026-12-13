@@ -14,6 +14,9 @@ you write is your report.
 - The caller's list, when it gives one. Otherwise `./meet.sh affected`: the integration and end-to-end
   tests the current diff can break, with the command of each. Whole suites are CI's job on the pull
   request: run one only when the caller asks for it by name.
+- Only the tests of what the change touched. Narrow each file with `-g` (Playwright) or `-t` (Jest) to
+  the `describe` groups and tests of the changed part; never run a file whole because it belongs to the
+  area. A file no filter can narrow is left to CI, and the report says so.
 - Unit suites, type-check and lint: `./meet.sh verify --only <suite>` (`./meet.sh verify --list` shows
   the ones the diff selects). Its output is already terse; the full logs are under `test-results/verify/`.
 - Run first the test files the diff itself changed (`affected` marks them `changed`): they are the
