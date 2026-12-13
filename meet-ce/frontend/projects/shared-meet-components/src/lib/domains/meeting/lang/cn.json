@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "消息不可用",
 			"QUOTE_EARLIER": "较早的消息",
 			"REACTED_YOU": "你",
-			"REACTION_COUNT": "{reaction}：{count}"
+			"REACTION_COUNT": "{reaction}：{count}",
+			"MENTION_SOMEONE": "提及某人",
+			"MENTION_MEETING_HINT": "通知会议中的所有人",
+			"MENTION_JOINED_AT": "{time} 加入",
+			"MENTION_LIST_HINT": "↑ ↓ 选择 · 按 Enter 插入",
+			"MENTIONED_YOU": "{name} 提到了你",
+			"MENTION_REPLY_PLACEHOLDER": "回复 {name}",
+			"MENTION_MARK": "你被提到了",
+			"NEW_MESSAGES_MENTIONED": "你被提到了 · {count} 条新消息"
 		},
 		"ACTIVITIES": {
 			"TITLE": "活动"

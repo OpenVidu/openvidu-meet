@@ -1,0 +1,39 @@
+description: >
+    Someone a chat message mentions: the whole meeting, or one participant. More types may be added.
+oneOf:
+    - type: object
+      title: Meeting
+      description: The whole meeting (`@meeting`).
+      required:
+          - type
+      properties:
+          type:
+              type: string
+              enum:
+                  - meeting
+              example: meeting
+    - type: object
+      title: Participant
+      description: One participant.
+      required:
+          - type
+          - participantIdentity
+          - participantName
+      properties:
+          type:
+              type: string
+              enum:
+                  - participant
+              example: participant
+          participantIdentity:
+              type: string
+              maxLength: 256
+              example: 'sara_diaz'
+              description: Identity the mentioned participant had in the meeting.
+          participantName:
+              type: string
+              maxLength: 256
+              example: 'Sara Díaz'
+              description: Display name the mentioned participant had when the message was sent.
+discriminator:
+    propertyName: type

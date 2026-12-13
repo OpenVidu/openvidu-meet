@@ -650,6 +650,26 @@ for (const integration of INTEGRATIONS) {
 				await bob.context.close();
 			});
 
+			test('should tell the host about a message that mentions the whole meeting, in a room that does not save its chat', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+
+				await sendFromChatPanel(bob.page, '@meeting we start in 5 minutes', 'webcomponent');
+
+				const received = chatMessageReceivedLocator(page, '@meeting we start in 5 minutes');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'meeting' }]);
+
+				await bob.context.close();
+			});
+
 			test('should tell both hosts about a message of an encrypted meeting with its text', async ({
 				page,
 				browser

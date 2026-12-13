@@ -65,6 +65,15 @@
 						>
 							chat
 						</mat-icon>
+						@if (hasUnreadMention()) {
+							<span
+								class="mention-mark"
+								role="img"
+								[attr.aria-label]="'PANEL.CHAT.MENTION_MARK' | translate"
+							>
+								<mat-icon aria-hidden="true">alternate_email</mat-icon>
+							</span>
+						}
 					</button>
 				}
 
@@ -132,6 +141,16 @@
 			>
 				chat
 			</mat-icon>
+			@if (hasUnreadMention()) {
+				<span
+					id="chat-mention-mark"
+					class="mention-mark"
+					role="img"
+					[attr.aria-label]="'PANEL.CHAT.MENTION_MARK' | translate"
+				>
+					<mat-icon aria-hidden="true">alternate_email</mat-icon>
+				</span>
+			}
 		</button>
 	}
 

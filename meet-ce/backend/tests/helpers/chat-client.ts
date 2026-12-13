@@ -117,6 +117,11 @@ interface EditOptions {
 	changeId?: string;
 }
 
+interface EditMessageOptions extends EditOptions {
+	/** The whole list of mentions after the edit. */
+	mentions?: MeetChatEditChange['mentions'];
+}
+
 interface ReactOptions extends EditOptions {
 	remove?: boolean;
 }
@@ -190,8 +195,8 @@ export class ChatClient {
 	}
 
 	/** Sends an edit of one of its messages the way the chat does, on the saving connection. */
-	edit(messageId: string, text: string, { changeId = randomUUID() }: EditOptions = {}): string {
-		this.saving?.edit({ changeId, messageId, text });
+	edit(messageId: string, text: string, { changeId = randomUUID(), mentions }: EditMessageOptions = {}): string {
+		this.saving?.edit({ changeId, messageId, text, mentions });
 		return changeId;
 	}
 
@@ -227,9 +232,9 @@ export class ChatClient {
 	async editUntilConfirmed(
 		messageId: string,
 		text: string,
-		{ changeId = randomUUID() }: EditOptions = {}
+		{ changeId = randomUUID(), mentions }: EditMessageOptions = {}
 	): Promise<string> {
-		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId }));
+		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId, mentions }));
 		return changeId;
 	}
 

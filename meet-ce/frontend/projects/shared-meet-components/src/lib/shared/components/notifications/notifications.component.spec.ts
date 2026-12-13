@@ -124,6 +124,102 @@ describe('NotificationsComponent', () => {
 		expect(whole.clientHeight).toBeGreaterThan(previewed.clientHeight);
 	});
 
+	it('highlights the @name of each mention in the message and shows any other markup as text', async () => {
+		notificationService.showNotification({
+			kind: 'chat-mention',
+			icon: 'chat',
+			message: '<b>@Sara Díaz</b> & @meeting, @Sara Díaz <img src=x onerror=alert(1)>',
+			mentions: [
+				{ type: 'participant', participantIdentity: 'sara', participantName: 'Sara Díaz' },
+				{ type: 'meeting' }
+			],
+			placement: 'pinned'
+		});
+		await render();
+
+		const message: HTMLElement = fixture.nativeElement.querySelector('.notification-message');
+
+		expect(Array.from(message.querySelectorAll('.mention')).map(({ textContent }) => textContent)).toEqual([
+			'@Sara Díaz',
+			'@meeting',
+			'@Sara Díaz'
+		]);
+		expect(message.querySelector('img, b')).toBeNull();
+		expect(message.textContent).toBe('<b>@Sara Díaz</b> & @meeting, @Sara Díaz <img src=x onerror=alert(1)>');
+	});
+
+	describe('with a field to reply', () => {
+		const send = jasmine.createSpy('send');
+		const input = () => fixture.nativeElement.querySelector('.notification-reply input') as HTMLInputElement;
+		const sendButton = () => fixture.nativeElement.querySelector('.notification-reply-send') as HTMLButtonElement;
+
+		const showMention = (reply = true) =>
+			notificationService.showNotification({
+				kind: 'chat-mention',
+				icon: 'chat',
+				title: 'Alice mentioned you',
+				message: '@Me look',
+				preview: true,
+				placement: 'bottom-corner',
+				action: { label: 'Open chat', run: () => {} },
+				reply: reply ? { placeholder: 'Reply to Alice', maxLength: 500, send } : undefined
+			});
+
+		beforeEach(() => {
+			send.calls.reset();
+			fixture.componentRef.setInput('placement', 'bottom-corner');
+		});
+
+		it('shows the field with its placeholder and limit, and none for a notification without a reply', async () => {
+			showMention(false);
+			await render();
+			expect(input()).toBeNull();
+
+			showMention();
+			await render();
+
+			expect(input().placeholder).toBe('Reply to Alice');
+			expect(input().maxLength).toBe(500);
+			expect(sendButton().getAttribute('aria-label')).toBe('t:NOTIFICATION.REPLY_SEND');
+		});
+
+		it('sends the text with Enter and takes the notification away', async () => {
+			showMention();
+			await render();
+
+			input().value = 'on it';
+			input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+			await render();
+
+			expect(send).toHaveBeenCalledOnceWith('on it');
+			expect(notificationService.notifications()).toEqual([]);
+		});
+
+		it('sends the text with the button', async () => {
+			showMention();
+			await render();
+
+			input().value = 'on it';
+			sendButton().click();
+			await render();
+
+			expect(send).toHaveBeenCalledOnceWith('on it');
+			expect(notificationService.notifications()).toEqual([]);
+		});
+
+		it('sends nothing for a blank text, and keeps the notification', async () => {
+			showMention();
+			await render();
+
+			input().value = '   ';
+			sendButton().click();
+			await render();
+
+			expect(send).not.toHaveBeenCalled();
+			expect(notificationService.notifications().length).toBe(1);
+		});
+	});
+
 	it('places a bottom-corner notification in the outlet that asks for that placement only, with no floating stack of its own', async () => {
 		const create = spyOn(TestBed.inject(Overlay), 'create');
 		fixture.componentRef.setInput('placement', 'bottom-corner');

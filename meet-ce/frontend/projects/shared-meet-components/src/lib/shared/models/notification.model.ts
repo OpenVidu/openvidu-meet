@@ -1,3 +1,4 @@
+import type { MeetChatMessageMention } from '@openvidu-meet/typings';
 import type { TranslateParams } from '../services/i18n/translate.service';
 import type { MeetMaterialSymbol } from '../icons/material-symbols';
 
@@ -68,6 +69,15 @@ export interface NotificationAction {
 	run: () => void;
 }
 
+/** A field to answer a notification where it stands. */
+export interface NotificationReply {
+	placeholder: NotificationText;
+	/** Longest answer, in characters. */
+	maxLength: number;
+	/** Gives the answer, which takes the notification away. */
+	send: (text: string) => void;
+}
+
 /**
  * A message shown without stopping what the reader is doing, as opposed to the overlays
  * {@link DialogOptions} describes: it waits its turn in a stack and says only what to read.
@@ -82,12 +92,16 @@ export interface NotificationOptions {
 	/** Omit for a one-liner, where the message says it all. */
 	title?: NotificationText;
 	message: NotificationText;
+	/** Whose `@name` the message highlights. */
+	mentions?: readonly MeetChatMessageMention[];
 	/** Cuts the message with an ellipsis after two lines, for text of any length that is only previewed. */
 	preview?: boolean;
 	/** Something the reader can do about it, offered as a button. Running it takes the notification away. */
 	action?: NotificationAction;
 	/** A second answer, the lesser one, offered before {@link action}. */
 	secondaryAction?: NotificationAction;
+	/** A field to answer it without opening anything else, under the message. */
+	reply?: NotificationReply;
 	/** Defaults to `neutral`. */
 	tone?: NotificationTone;
 	/** Defaults to `corner`. */

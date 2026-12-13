@@ -76,6 +76,12 @@ export interface MeetChatMessage {
 	 */
 	replyTo?: MeetChatMessageReplyTo;
 	/**
+	 * Who the message mentions, the one source of who is notified and highlighted: the text keeps each `@name`
+	 * as typed and alone mentions nobody. An edit replaces the list; absent when it mentions nobody and once the
+	 * message is deleted. See {@link MeetChatMessageMention}.
+	 */
+	mentions?: MeetChatMessageMention[];
+	/**
 	 * Timestamp when the meeting the message was sent in started (milliseconds since epoch).
 	 */
 	meetingStartDate: number;
@@ -107,6 +113,24 @@ export interface MeetChatMessageReaction {
 	 */
 	participants: MeetChatMessageReactionParticipant[];
 }
+
+/**
+ * Someone a chat message mentions: the whole meeting (`@meeting`), or one participant, named as they were when
+ * the message was sent.
+ */
+export type MeetChatMessageMention =
+	| {
+			/** Every participant of the meeting */
+			type: 'meeting';
+	  }
+	| {
+			/** One participant */
+			type: 'participant';
+			/** Identity of the mentioned participant */
+			participantIdentity: string;
+			/** Display name of the mentioned participant when the message was sent */
+			participantName: string;
+	  };
 
 /**
  * The message a chat message replies to.

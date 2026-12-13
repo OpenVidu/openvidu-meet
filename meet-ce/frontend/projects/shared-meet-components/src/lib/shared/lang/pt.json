@@ -1,88 +1,89 @@
 {
-  "NOTIFICATION": {
-    "DISMISS": "Dispensar"
-  },
-  "ERROR": {
-    "DEFAULT_TITLE": "Erro",
-    "BACK": "Voltar",
-    "BACK_TO_CONSOLE": "Voltar à Consola",
-    "ACCEPT": "Aceitar",
-    "OOPS": "Ups!",
-    "SOMETHING_WRONG": "Algo correu mal"
-  },
-  "NAVIGATION_ERROR": {
-    "EMBEDDED_ERROR": {
-      "TITLE": "Não foi possível carregar o OpenVidu Meet",
-      "MESSAGE": "Não foi possível carregar o OpenVidu Meet. Verifique a configuração de incorporação."
-    },
-    "CLOSED_ROOM": {
-      "TITLE": "Sala fechada",
-      "MESSAGE": "As reuniões nesta sala não estão disponíveis enquanto estiver fechada"
-    },
-    "MEETING_FULL": {
-      "TITLE": "Reunião cheia",
-      "MESSAGE": "Esta reunião atingiu o número máximo de participantes"
-    },
-    "ANONYMOUS_ACCESS_DISABLED": {
-      "TITLE": "Acesso anónimo desativado",
-      "MESSAGE": "O acesso anónimo para a sua função foi desativado nesta sala (e nas suas gravações)"
-    },
-    "ANONYMOUS_RECORDING_ACCESS_DISABLED": {
-      "TITLE": "Acesso anónimo desativado",
-      "MESSAGE": "O acesso anónimo a esta gravação foi desativado"
-    },
-    "INVALID_ROOM_SECRET": {
-      "TITLE": "Ligação inválida",
-      "MESSAGE": "A ligação que utilizou para aceder a esta sala (ou às suas gravações) não é válida. Peça a um moderador que partilhe a ligação correta através dos botões de partilha disponíveis"
-    },
-    "INVALID_RECORDING_SECRET": {
-      "TITLE": "Ligação inválida",
-      "MESSAGE": "A ligação que utilizou para aceder a esta gravação não é válida"
-    },
-    "INVALID_ROOM": {
-      "TITLE": "Sala inválida",
-      "MESSAGE": "A sala (ou as suas gravações) a que está a tentar aceder não existe ou foi eliminada"
-    },
-    "INVALID_RECORDING": {
-      "TITLE": "Gravação inválida",
-      "MESSAGE": "A gravação a que está a tentar aceder não existe ou foi eliminada"
-    },
-    "INVALID_MEMBER": {
-      "TITLE": "Membro inválido",
-      "MESSAGE": "Esta ligação já não é válida. Peça uma nova à pessoa que o convidou."
-    },
-    "INVALID_PARTICIPANT_DATA": {
-      "TITLE": "Dados de participante inválidos",
-      "MESSAGE": "A aplicação que abriu esta reunião enviou dados de participante inválidos. Contacte o fornecedor dessa aplicação"
-    },
-    "FORBIDDEN_ROOM_ACCESS": {
-      "TITLE": "Acesso à sala proibido",
-      "MESSAGE": "Não está autorizado a aceder a esta sala (nem às suas gravações)"
-    },
-    "FORBIDDEN_ROOM_RECORDINGS_ACCESS": {
-      "TITLE": "Acesso às gravações proibido",
-      "MESSAGE": "Não está autorizado a aceder às gravações desta sala"
-    },
-    "FORBIDDEN_RECORDING_ACCESS": {
-      "TITLE": "Acesso à gravação proibido",
-      "MESSAGE": "Não está autorizado a aceder a esta gravação"
-    },
-    "ROOM_ACCESS_REVOKED": {
-      "TITLE": "Acesso à sala revogado",
-      "MESSAGE": "As suas permissões nesta sala foram alteradas e já não tem acesso (nem às suas gravações). Contacte um moderador para obter mais informações"
-    },
-    "TOO_MANY_REQUESTS": {
-      "TITLE": "Demasiados pedidos",
-      "MESSAGE": "Fez demasiados pedidos num curto período de tempo. Aguarde um momento e tente novamente"
-    },
-    "INTERNAL_ERROR": {
-      "TITLE": "Erro interno",
-      "MESSAGE": "Ocorreu um erro inesperado, tente novamente mais tarde"
-    }
-  },
-  "LIST_FIGURES": {
-    "LABEL": "Números principais",
-    "NEXT": "Próxima:",
-    "SHARE": "{percent}% de {unit}"
-  }
+	"NOTIFICATION": {
+		"DISMISS": "Dispensar",
+		"REPLY_SEND": "Enviar resposta"
+	},
+	"ERROR": {
+		"DEFAULT_TITLE": "Erro",
+		"BACK": "Voltar",
+		"BACK_TO_CONSOLE": "Voltar à Consola",
+		"ACCEPT": "Aceitar",
+		"OOPS": "Ups!",
+		"SOMETHING_WRONG": "Algo correu mal"
+	},
+	"NAVIGATION_ERROR": {
+		"EMBEDDED_ERROR": {
+			"TITLE": "Não foi possível carregar o OpenVidu Meet",
+			"MESSAGE": "Não foi possível carregar o OpenVidu Meet. Verifique a configuração de incorporação."
+		},
+		"CLOSED_ROOM": {
+			"TITLE": "Sala fechada",
+			"MESSAGE": "As reuniões nesta sala não estão disponíveis enquanto estiver fechada"
+		},
+		"MEETING_FULL": {
+			"TITLE": "Reunião cheia",
+			"MESSAGE": "Esta reunião atingiu o número máximo de participantes"
+		},
+		"ANONYMOUS_ACCESS_DISABLED": {
+			"TITLE": "Acesso anónimo desativado",
+			"MESSAGE": "O acesso anónimo para a sua função foi desativado nesta sala (e nas suas gravações)"
+		},
+		"ANONYMOUS_RECORDING_ACCESS_DISABLED": {
+			"TITLE": "Acesso anónimo desativado",
+			"MESSAGE": "O acesso anónimo a esta gravação foi desativado"
+		},
+		"INVALID_ROOM_SECRET": {
+			"TITLE": "Ligação inválida",
+			"MESSAGE": "A ligação que utilizou para aceder a esta sala (ou às suas gravações) não é válida. Peça a um moderador que partilhe a ligação correta através dos botões de partilha disponíveis"
+		},
+		"INVALID_RECORDING_SECRET": {
+			"TITLE": "Ligação inválida",
+			"MESSAGE": "A ligação que utilizou para aceder a esta gravação não é válida"
+		},
+		"INVALID_ROOM": {
+			"TITLE": "Sala inválida",
+			"MESSAGE": "A sala (ou as suas gravações) a que está a tentar aceder não existe ou foi eliminada"
+		},
+		"INVALID_RECORDING": {
+			"TITLE": "Gravação inválida",
+			"MESSAGE": "A gravação a que está a tentar aceder não existe ou foi eliminada"
+		},
+		"INVALID_MEMBER": {
+			"TITLE": "Membro inválido",
+			"MESSAGE": "Esta ligação já não é válida. Peça uma nova à pessoa que o convidou."
+		},
+		"INVALID_PARTICIPANT_DATA": {
+			"TITLE": "Dados de participante inválidos",
+			"MESSAGE": "A aplicação que abriu esta reunião enviou dados de participante inválidos. Contacte o fornecedor dessa aplicação"
+		},
+		"FORBIDDEN_ROOM_ACCESS": {
+			"TITLE": "Acesso à sala proibido",
+			"MESSAGE": "Não está autorizado a aceder a esta sala (nem às suas gravações)"
+		},
+		"FORBIDDEN_ROOM_RECORDINGS_ACCESS": {
+			"TITLE": "Acesso às gravações proibido",
+			"MESSAGE": "Não está autorizado a aceder às gravações desta sala"
+		},
+		"FORBIDDEN_RECORDING_ACCESS": {
+			"TITLE": "Acesso à gravação proibido",
+			"MESSAGE": "Não está autorizado a aceder a esta gravação"
+		},
+		"ROOM_ACCESS_REVOKED": {
+			"TITLE": "Acesso à sala revogado",
+			"MESSAGE": "As suas permissões nesta sala foram alteradas e já não tem acesso (nem às suas gravações). Contacte um moderador para obter mais informações"
+		},
+		"TOO_MANY_REQUESTS": {
+			"TITLE": "Demasiados pedidos",
+			"MESSAGE": "Fez demasiados pedidos num curto período de tempo. Aguarde um momento e tente novamente"
+		},
+		"INTERNAL_ERROR": {
+			"TITLE": "Erro interno",
+			"MESSAGE": "Ocorreu um erro inesperado, tente novamente mais tarde"
+		}
+	},
+	"LIST_FIGURES": {
+		"LABEL": "Números principais",
+		"NEXT": "Próxima:",
+		"SHARE": "{percent}% de {unit}"
+	}
 }

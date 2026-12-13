@@ -552,13 +552,13 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: '  hello  ' });
 
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, undefined);
 			});
 
 			it('sends a text of exactly 500 characters', async () => {
 				await service.chatSendMessage({ text: 'a'.repeat(500) });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined, undefined);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -606,6 +606,69 @@ describe('EmbeddedCommandService', () => {
 			});
 		});
 
+		describe('chatSendMessage with mentions', () => {
+			const luis = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
+			const withMentions = (mentions: unknown) =>
+				service.chatSendMessage({ text: 'hi @meeting', mentions } as Parameters<
+					typeof service.chatSendMessage
+				>[0]);
+
+			it('sends the mentions with the message', async () => {
+				await withMentions([{ type: 'meeting' }, luis]);
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hi @meeting', undefined, [
+					{ type: 'meeting' },
+					luis
+				]);
+			});
+
+			it('sends them together with replyTo', async () => {
+				await service.chatSendMessage({
+					text: 'yes',
+					replyTo: { messageId: 'm1' },
+					mentions: [{ type: 'meeting' }]
+				} as Parameters<typeof service.chatSendMessage>[0]);
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'yes',
+					{ messageId: 'm1', participantIdentity: 'alice' },
+					[{ type: 'meeting' }]
+				);
+			});
+
+			it('accepts an empty list and 50 entries', async () => {
+				await withMentions([]);
+				await withMentions(Array.from({ length: 50 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+
+				expect(chatService.sendMessage).toHaveBeenCalledTimes(2);
+			});
+
+			[
+				'luis',
+				{ type: 'meeting' },
+				[{ type: 'team' }],
+				[{ type: 'participant', participantName: 'Luis' }],
+				[{ type: 'participant', participantIdentity: 'luis' }],
+				[{ type: 'participant', participantIdentity: '', participantName: 'Luis' }],
+				[{ type: 'participant', participantIdentity: 'x'.repeat(257), participantName: 'Luis' }],
+				[{ type: 'participant', participantIdentity: 'luis', participantName: 'n'.repeat(257) }],
+				[{ type: 'meeting' }, null],
+				Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })),
+				Array.from({ length: 30 }, (_, i) => ({
+					type: 'participant',
+					participantIdentity: `p${i}`,
+					participantName: 'n'.repeat(256)
+				}))
+			].forEach((mentions) => {
+				it(`rejects malformed mentions (${JSON.stringify(mentions).slice(0, 60)}) with a warning and sends nothing`, async () => {
+					await withMentions(mentions);
+
+					expect(chatService.sendMessage).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+		});
+
 		describe('chatSendMessage with replyTo', () => {
 			const replyTo = (messageId: unknown) =>
 				service.chatSendMessage({ text: 'yes, at ten', replyTo: { messageId } } as Parameters<
@@ -615,10 +678,14 @@ describe('EmbeddedCommandService', () => {
 			it('replies to the message the chat shows with that id, with its sender', async () => {
 				await replyTo('m1');
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('yes, at ten', {
-					messageId: 'm1',
-					participantIdentity: 'alice'
-				});
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'yes, at ten',
+					{
+						messageId: 'm1',
+						participantIdentity: 'alice'
+					},
+					undefined
+				);
 			});
 
 			it('rejects a message the chat does not show, with a warning', async () => {
@@ -859,19 +926,31 @@ describe('EmbeddedCommandService', () => {
 				await editTo('m1', 'see you at 6');
 
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6');
+				expect(chatService.edit).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[0],
+					'see you at 6',
+					undefined
+				);
 			});
 
 			it('trims the text and collapses its spaces, as the input does', async () => {
 				await editTo('m1', '  see  you   at 6  ');
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6');
+				expect(chatService.edit).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[0],
+					'see you at 6',
+					undefined
+				);
 			});
 
 			it('accepts a text of exactly 500 characters', async () => {
 				await editTo('m1', 'a'.repeat(500));
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'a'.repeat(500));
+				expect(chatService.edit).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[0],
+					'a'.repeat(500),
+					undefined
+				);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -939,6 +1018,63 @@ describe('EmbeddedCommandService', () => {
 			[undefined, null].forEach((options) => {
 				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
 					await service.chatEditMessage(options as never);
+
+					expect(chatService.edit).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+			});
+
+			describe('with mentions', () => {
+				const luis = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
+				const editWith = (mentions: unknown) =>
+					service.chatEditMessage({ messageId: 'm1', text: 'hi', mentions } as Parameters<
+						typeof service.chatEditMessage
+					>[0]);
+
+				it('replaces the mentions of the message with the list', async () => {
+					await editWith([luis]);
+
+					expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'hi', [luis]);
+				});
+
+				it('removes them with an empty list', async () => {
+					await editWith([]);
+
+					expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'hi', []);
+				});
+
+				it('keeps the current ones when the call leaves them out', async () => {
+					await editTo('m1', 'hi');
+
+					expect(chatService.edit.calls.mostRecent().args[2]).toBeUndefined();
+				});
+
+				['luis', [{ type: 'team' }], [{ type: 'participant', participantName: 'Luis' }], [null]].forEach(
+					(mentions) => {
+						it(`rejects malformed mentions (${JSON.stringify(mentions)}) with a warning and edits nothing`, async () => {
+							await editWith(mentions);
+
+							expect(chatService.edit).not.toHaveBeenCalled();
+							expect(logger.warn).toHaveBeenCalledTimes(1);
+						});
+					}
+				);
+
+				it('rejects a list over 50 entries', async () => {
+					await editWith(Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+
+					expect(chatService.edit).not.toHaveBeenCalled();
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				});
+
+				it('rejects a list over 8 KB as JSON', async () => {
+					await editWith(
+						Array.from({ length: 30 }, (_, i) => ({
+							type: 'participant',
+							participantIdentity: `p${i}`,
+							participantName: 'n'.repeat(256)
+						}))
+					);
 
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledTimes(1);

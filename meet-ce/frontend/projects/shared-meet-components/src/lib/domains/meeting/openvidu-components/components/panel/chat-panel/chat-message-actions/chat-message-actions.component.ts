@@ -1,7 +1,18 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { Component, computed, effect, ElementRef, inject, input, output, Renderer2, signal } from '@angular/core';
+import {
+	Component,
+	computed,
+	effect,
+	ElementRef,
+	inject,
+	input,
+	output,
+	Renderer2,
+	signal,
+	viewChild
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MeetReaction } from '@openvidu-meet/typings';
 import { ChatMessage } from '../../../../models/chat.model';
 import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
@@ -72,6 +83,7 @@ export class ChatMessageActionsComponent {
 	private readonly clipboard = inject(Clipboard);
 	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 	private readonly renderer = inject(Renderer2);
+	private readonly menuTrigger = viewChild(MatMenuTrigger);
 	private readonly pressed = signal(false);
 	/** Whether the keyboard moved the focus to the message or to something in it. */
 	private readonly keyboardFocus = signal(false);
@@ -196,9 +208,10 @@ export class ChatMessageActionsComponent {
 
 	/** Escape closes what the message opened and leaves the panel it is in alone. */
 	dismissOnEscape(event: Event): void {
-		if (!this.pickerOpen() && !this.pressed()) return;
+		if (!this.pickerOpen() && !this.pressed() && !this.menuOpen()) return;
 
 		event.stopPropagation();
+		this.menuTrigger()?.closeMenu();
 		this.dismiss();
 	}
 

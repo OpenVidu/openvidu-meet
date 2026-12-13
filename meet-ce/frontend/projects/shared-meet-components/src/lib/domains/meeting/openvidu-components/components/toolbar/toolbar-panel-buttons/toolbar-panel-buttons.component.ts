@@ -29,6 +29,8 @@ export class ToolbarPanelButtonsComponent {
 	isParticipantsOpened = input<boolean>(false);
 	isChatOpened = input<boolean>(false);
 	unreadMessages = input<number>(0);
+	/** Whether an unread message mentions the participant, which the chat button flags with a mark. */
+	hasUnreadMention = input<boolean>(false);
 	showActivitiesPanelButton = input<boolean>(true);
 	showParticipantsPanelButton = input<boolean>(true);
 	showChatPanelButton = input<boolean>(true);

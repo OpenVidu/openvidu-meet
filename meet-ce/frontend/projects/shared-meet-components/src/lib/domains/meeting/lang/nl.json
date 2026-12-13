@@ -130,7 +130,15 @@
 			"QUOTE_UNAVAILABLE": "Bericht niet beschikbaar",
 			"QUOTE_EARLIER": "Eerder bericht",
 			"REACTED_YOU": "jij",
-			"REACTION_COUNT": "{reaction}: {count}"
+			"REACTION_COUNT": "{reaction}: {count}",
+			"MENTION_SOMEONE": "Iemand vermelden",
+			"MENTION_MEETING_HINT": "Iedereen in de vergadering waarschuwen",
+			"MENTION_JOINED_AT": "Toegetreden om {time}",
+			"MENTION_LIST_HINT": "↑ ↓ om te kiezen · Enter om in te voegen",
+			"MENTIONED_YOU": "{name} heeft je genoemd",
+			"MENTION_REPLY_PLACEHOLDER": "Antwoord aan {name}",
+			"MENTION_MARK": "Je bent genoemd",
+			"NEW_MESSAGES_MENTIONED": "Je bent genoemd · {count} nieuw"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"

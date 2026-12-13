@@ -30,6 +30,8 @@ properties:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/deletedBy'
     replyTo:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/replyTo'
+    mentions:
+        $ref: '../../schemas/meet-chat-message.yaml#/properties/mentions'
     meetingStartDate:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/meetingStartDate'
     text:

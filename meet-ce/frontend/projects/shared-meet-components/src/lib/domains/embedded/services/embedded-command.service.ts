@@ -21,6 +21,7 @@ import {
 	ScreenShareService
 } from '../../meeting/openvidu-components';
 import {
+	isChatMentionList,
 	isChatTextValid,
 	MAX_CHAT_MESSAGE_LENGTH,
 	normalizeChatText
@@ -255,7 +256,12 @@ export class EmbeddedCommandService {
 				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
 			}
 
-			await this.chatService.sendMessage(text, replyTo);
+			if (message.mentions !== undefined && !isChatMentionList(message.mentions)) {
+				this.log.w('chatSendMessage() called with malformed mentions');
+				return;
+			}
+
+			await this.chatService.sendMessage(text, replyTo, message.mentions);
 		});
 	}
 
@@ -291,7 +297,7 @@ export class EmbeddedCommandService {
 
 	async chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): Promise<void> {
 		await this.run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, 'chatWrite', async () => {
-			const text = typeof options?.text === 'string' ? normalizeChatText(options.text.trim()) : '';
+			const text = typeof options?.text === 'string' ? normalizeChatText(options.text) : '';
 
 			if (!isChatTextValid(text)) {
 				this.log.w(
@@ -317,7 +323,12 @@ export class EmbeddedCommandService {
 				return;
 			}
 
-			await this.chatService.edit(own, text);
+			if (options.mentions !== undefined && !isChatMentionList(options.mentions)) {
+				this.log.w('chatEditMessage() called with malformed mentions');
+				return;
+			}
+
+			await this.chatService.edit(own, text, options.mentions);
 		});
 	}
 

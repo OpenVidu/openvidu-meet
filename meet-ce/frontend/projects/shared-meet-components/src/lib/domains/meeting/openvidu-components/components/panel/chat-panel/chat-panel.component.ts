@@ -8,6 +8,7 @@ import {
 	ElementRef,
 	inject,
 	Injector,
+	linkedSignal,
 	signal,
 	untracked,
 	viewChild,
@@ -17,20 +18,34 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MeetChatMessageReaction, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
-import { ChatMessage, MAX_CHAT_MESSAGE_LENGTH } from '../../../models/chat.model';
+import {
+	MeetChatMessageMention,
+	MeetChatMessageReaction,
+	MeetParticipantType,
+	MeetReaction
+} from '@openvidu-meet/typings';
+import {
+	ChatMessage,
+	isBoundedString,
+	MAX_CHAT_MESSAGE_LENGTH,
+	normalizeMentions,
+	textHoldsMention
+} from '../../../models/chat.model';
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
 import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../models/reaction.model';
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
+import { MentionsPipe } from '../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { RoomMemberUiUtils } from '../../../../../room-members/utils/ui';
 import { ChatService, ReplyQuote } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { E2eeService } from '../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../services/panel/panel.service';
 import { ParticipantService } from '../../../services/participant/participant.service';
+import { ParticipantModel } from '../../../models/participant.model';
 import { ParticipantAvatarComponent } from '../../participant-avatar/participant-avatar.component';
 import { ChatMessageActionsComponent } from './chat-message-actions/chat-message-actions.component';
 
@@ -44,6 +59,30 @@ interface ChatRow {
 	message: ChatMessage;
 	divider?: string;
 }
+
+/** A participant, or the whole meeting, the `@` list offers to mention. */
+interface MentionOption {
+	mention: MeetChatMessageMention;
+	name: string;
+	color?: string;
+	/** What tells it from another of the same name: its role, or when it joined. */
+	detail?: string;
+}
+
+/** What the `@` list is for: where the `@` stands in the text and what follows it up to the caret. */
+interface MentionQuery {
+	start: number;
+	text: string;
+}
+
+/** Most entries the `@` list shows. */
+const MAX_MENTION_OPTIONS = 8;
+
+/** The text without case or accents, to compare names as they are heard. */
+const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
+/** Whether the query is the start of the name or of any word of it. */
+const startsAWordOf = (name: string, query: string): boolean => ` ${folded(name)}`.includes(` ${folded(query)}`);
 
 /** How long the original of a reply stays highlighted after its quote is used. */
 const HIGHLIGHT_MS = 2_000;
@@ -64,6 +103,7 @@ const AT_END_TOLERANCE_PX = 4;
 		MatTooltipModule,
 		TranslatePipe,
 		LinkifyPipe,
+		MentionsPipe,
 		DatePipe,
 		ParticipantAvatarComponent,
 		ChatMessageActionsComponent
@@ -107,6 +147,14 @@ export class ChatPanelComponent implements AfterViewInit {
 	readonly inputFocused = signal(false);
 	/** What the input held when an edit began, to put back when it ends. */
 	private draft = '';
+	/** Where the caret is in the input, which tells whether the participant is mentioning someone. */
+	private readonly caret = signal(0);
+	/** The participants chosen from the `@` list, by identity: the message mentions those whose `@name` it still holds. */
+	private inserted = new Map<string, MeetChatMessageMention>();
+	/** What `inserted` held when an edit began, to put back when it ends. */
+	private draftInserted = new Map<string, MeetChatMessageMention>();
+	/** The `@` the participant closed the list of, with what the input held up to the caret, which stays closed while they type on. */
+	private readonly dismissed = signal<{ start: number; typed: string } | undefined>(undefined);
 	/** The input grows with its text, one line at a time, up to its max-height, and scrolls beyond it. */
 	private readonly fitInputEffect = effect(() => {
 		this.message();
@@ -174,6 +222,62 @@ export class ChatPanelComponent implements AfterViewInit {
 	readonly offersEditShortcut = computed(
 		() => !this.editing() && this.inputFocused() && this.message() === '' && this.editable().length > 0
 	);
+	/** The `@` before the caret and what follows it, when the participant is typing one. */
+	private readonly mentionQuery = computed<MentionQuery | undefined>(() => {
+		const caret = this.caret();
+		const found = /(?:^|\s)@([^@\n]*)$/.exec(this.message().slice(0, caret));
+
+		return found ? { start: caret - found[1].length - 1, text: found[1] } : undefined;
+	});
+	/** The participants who can read the chat, but oneself, with what tells equal names apart. */
+	private readonly mentionCandidates = computed<MentionOption[]>(() => {
+		this.translate.translationsLoaded();
+
+		const readers = this.participantService
+			.remoteParticipants()
+			.filter((reader) => reader.canReadChat && isBoundedString(reader.name) && isBoundedString(reader.identity));
+		const badgeKeyOf = (reader: ParticipantModel) =>
+			RoomMemberUiUtils.getParticipantBadgeTooltip(reader.getBadge());
+
+		return readers.map((reader): MentionOption => {
+			const name = reader.name!;
+			const equal = readers.filter((other) => folded(other.name!) === folded(name));
+			const roleTellsApart = new Set(equal.map(badgeKeyOf)).size > 1 && badgeKeyOf(reader) !== '';
+
+			return {
+				mention: { type: 'participant', participantIdentity: reader.identity, participantName: name },
+				name,
+				color: reader.colorProfile,
+				...(equal.length > 1 && {
+					detail: roleTellsApart ? this.translate.translate(badgeKeyOf(reader)) : this.joinedAtOf(reader)
+				})
+			};
+		});
+	});
+	/**
+	 * What the `@` list offers: the meeting and then the participants, those whose name starts, or has a word that
+	 * starts, with what follows the `@`.
+	 * @ignore
+	 */
+	readonly mentionOptions = computed<MentionOption[]>(() => {
+		const query = this.mentionQuery();
+
+		if (!query || this.isDismissed(query)) return [];
+
+		const meeting: MentionOption = { mention: { type: 'meeting' }, name: 'meeting' };
+
+		return [meeting, ...this.mentionCandidates()]
+			.filter(({ name }) => startsAWordOf(name, query.text))
+			.slice(0, MAX_MENTION_OPTIONS);
+	});
+	/**
+	 * The option of the `@` list the arrows are on, always one that exists.
+	 * @ignore
+	 */
+	readonly mentionIndex = linkedSignal<MentionOption[], number>({
+		source: this.mentionOptions,
+		computation: (options, previous) => Math.max(0, Math.min(previous?.value ?? 0, options.length - 1))
+	});
 	/**
 	 * @ignore
 	 */
@@ -182,14 +286,20 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly reactionEmoji = REACTION_EMOJI;
-	/** The messages that arrived below what the participant is reading, deleted ones included. */
-	private readonly arrivedBelow = signal<readonly ChatMessage[]>([]);
+	/** The messages that arrived below what the participant is reading, deleted ones included, and whether each mentioned them. */
+	private readonly arrivedBelow = signal<readonly { message: ChatMessage; mentioned: boolean }[]>([]);
+	private readonly standingBelow = computed(() =>
+		this.arrivedBelow().filter(({ message }) => !this.chatService.isDeleted(message))
+	);
 	/**
 	 * @ignore
 	 */
-	readonly newMessagesBelow = computed(
-		() => this.arrivedBelow().filter((message) => !this.chatService.isDeleted(message)).length
-	);
+	readonly newMessagesBelow = computed(() => this.standingBelow().length);
+	/**
+	 * Whether one of the new messages below mentioned the participant when it arrived.
+	 * @ignore
+	 */
+	readonly mentionedBelow = computed(() => this.standingBelow().some(({ mentioned }) => mentioned));
 	/**
 	 * @ignore
 	 */
@@ -270,7 +380,12 @@ export class ChatPanelComponent implements AfterViewInit {
 			if (this.isAtEnd() || added.some(({ isLocal }) => isLocal)) {
 				this.scrollToBottom();
 			} else {
-				this.arrivedBelow.update((below) => [...below, ...added.filter(({ notice }) => !notice)]);
+				this.arrivedBelow.update((below) => [
+					...below,
+					...added
+						.filter(({ notice }) => !notice)
+						.map((message) => ({ message, mentioned: this.chatService.mentionsMe(message) }))
+				]);
 			}
 		});
 	});
@@ -327,6 +442,21 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	textOf(message: ChatMessage): string {
 		return this.chatService.textOf(message);
+	}
+
+	/**
+	 * @ignore
+	 */
+	mentionsOf(message: ChatMessage): readonly MeetChatMessageMention[] | undefined {
+		return this.chatService.mentionsOf(message);
+	}
+
+	/**
+	 * Whether the message mentions the local participant, which highlights it.
+	 * @ignore
+	 */
+	mentionsMe(message: ChatMessage): boolean {
+		return this.chatService.mentionsMe(message);
 	}
 
 	/**
@@ -434,11 +564,39 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
+	 * The arrows choose from the `@` list, Enter or Tab insert the one chosen and Escape closes it.
+	 * @returns Whether the key was for the list
+	 */
+	private navigateMentions(event: KeyboardEvent): boolean {
+		const options = this.mentionOptions();
+
+		if (options.length === 0) return false;
+
+		const keys: Record<string, () => void> = {
+			ArrowDown: () => this.mentionIndex.set((this.mentionIndex() + 1) % options.length),
+			ArrowUp: () => this.mentionIndex.set((this.mentionIndex() + options.length - 1) % options.length),
+			Enter: () => this.insertMention(options[this.mentionIndex()]),
+			Tab: () => this.insertMention(options[this.mentionIndex()]),
+			Escape: () => this.closeMentions()
+		};
+
+		if (!(event.key in keys)) return false;
+
+		event.preventDefault();
+		event.stopPropagation();
+		keys[event.key]();
+
+		return true;
+	}
+
+	/**
 	 * Escape cancels an edit or a reply; the up arrow opens the last message for editing from an empty input, and the
 	 * one before it while the edit is unchanged.
 	 * @ignore
 	 */
 	onKeydown(event: KeyboardEvent): void {
+		if (this.navigateMentions(event)) return;
+
 		const editing = this.editing();
 
 		if (event.key === 'Escape' && (editing || this.replyingTo())) {
@@ -465,11 +623,19 @@ export class ChatPanelComponent implements AfterViewInit {
 	startEdit(message: ChatMessage): void {
 		if (!this.chatService.canEdit(message)) return;
 
-		if (!this.editing()) this.draft = this.message();
+		if (!this.editing()) {
+			this.draft = this.message();
+			this.draftInserted = this.inserted;
+		}
 
 		this.replyingTo.set(undefined);
 		this.editing.set(message);
-		this.message.set(this.textOf(message));
+		this.setMessage(this.textOf(message));
+		this.inserted = new Map(
+			(this.mentionsOf(message) ?? []).flatMap((mention) =>
+				mention.type === 'participant' ? [[mention.participantIdentity, mention] as const] : []
+			)
+		);
 		this.focusInput();
 	}
 
@@ -479,8 +645,10 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	endEdit(): void {
 		this.editing.set(undefined);
-		this.message.set(this.draft);
+		this.setMessage(this.draft);
+		this.inserted = this.draftInserted;
 		this.draft = '';
+		this.draftInserted = new Map();
 		this.focusInput();
 	}
 
@@ -517,8 +685,9 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (!this.canWrite() || !this.message().trim()) return;
 
 		const text = this.message();
+		const mentions = this.mentionsIn(text);
 		this.endEdit();
-		await this.chatService.edit(editing, text);
+		await this.chatService.edit(editing, text, mentions);
 	}
 
 	/**
@@ -532,11 +701,93 @@ export class ChatPanelComponent implements AfterViewInit {
 
 			await this.chatService.sendMessage(
 				this.message(),
-				original && { messageId: original.messageId!, participantIdentity: original.identity! }
+				original && { messageId: original.messageId!, participantIdentity: original.identity! },
+				this.mentionsIn(this.message())
 			);
-			this.message.set('');
+			this.setMessage('');
+			this.inserted = new Map();
 			this.replyingTo.set(undefined);
 		}
+	}
+
+	/**
+	 * Keeps what the input holds and where its caret is, which decides whether the `@` list is open.
+	 * @ignore
+	 */
+	onInput(input: HTMLTextAreaElement): void {
+		this.message.set(input.value);
+		this.syncCaret(input);
+		this.mentionIndex.set(0);
+
+		if (!this.mentionQuery()) this.dismissed.set(undefined);
+	}
+
+	/**
+	 * @ignore
+	 */
+	syncCaret(input: HTMLTextAreaElement): void {
+		this.caret.set(input.selectionStart);
+	}
+
+	/**
+	 * Types an `@` where the caret is, to start mentioning someone.
+	 * @ignore
+	 */
+	startMention(): void {
+		const text = this.message();
+		const before = text.slice(0, this.caret());
+		const separator = before === '' || /\s$/.test(before) ? '' : ' ';
+		const caret = before.length + separator.length + 1;
+
+		this.dismissed.set(undefined);
+		this.mentionIndex.set(0);
+		this.message.set(`${before}${separator}@${text.slice(this.caret())}`);
+		this.caret.set(caret);
+		this.focusInput(caret);
+	}
+
+	/**
+	 * Puts the `@` and the name of the option where the participant was typing the `@`, and remembers the mention.
+	 * @ignore
+	 */
+	insertMention({ mention, name }: MentionOption): void {
+		const query = this.mentionQuery();
+		const text = this.message();
+
+		if (!query) return;
+
+		const mentioned = `@${name} `;
+		const caret = query.start + mentioned.length;
+		const inserted = text.slice(0, query.start) + mentioned + text.slice(this.caret());
+
+		if (inserted.length > MAX_CHAT_MESSAGE_LENGTH) return;
+
+		if (mention.type === 'participant') this.inserted.set(mention.participantIdentity, mention);
+
+		this.dismissed.set({ start: query.start, typed: inserted.slice(0, caret) });
+		this.message.set(inserted);
+		this.caret.set(caret);
+		this.focusInput(caret);
+	}
+
+	/**
+	 * Closes the `@` list, which stays closed until the participant types another `@`.
+	 * @ignore
+	 */
+	closeMentions(): void {
+		const query = this.mentionQuery();
+
+		if (query) this.dismissed.set({ start: query.start, typed: this.message().slice(0, this.caret()) });
+	}
+
+	private isDismissed(query: MentionQuery): boolean {
+		const dismissed = this.dismissed();
+
+		return (
+			dismissed !== undefined &&
+			dismissed.start === query.start &&
+			this.message().slice(0, this.caret()).startsWith(dismissed.typed)
+		);
 	}
 
 	/**
@@ -615,15 +866,52 @@ export class ChatPanelComponent implements AfterViewInit {
 		);
 	}
 
-	private focusInput(): void {
+	/** The text of the input, with the caret at its end. */
+	private setMessage(text: string): void {
+		this.message.set(text);
+		this.caret.set(text.length);
+	}
+
+	/** Gives the input the focus, with the caret where it is told or at the end. */
+	private focusInput(caret?: number): void {
 		afterNextRender(
 			() => {
 				const input: HTMLTextAreaElement | undefined = this.chatInput()?.nativeElement;
+				const position = caret ?? input?.value.length ?? 0;
 
 				input?.focus({ preventScroll: true });
-				input?.setSelectionRange(input.value.length, input.value.length);
+				input?.setSelectionRange(position, position);
+				this.caret.set(position);
 			},
 			{ injector: this.injector }
+		);
+	}
+
+	/** Who the text mentions: the whole meeting when it holds `@meeting`, and each inserted participant it holds the `@name` of. */
+	private mentionsIn(text: string): MeetChatMessageMention[] {
+		const meeting: MeetChatMessageMention[] = textHoldsMention(text, { type: 'meeting' })
+			? [{ type: 'meeting' }]
+			: [];
+
+		return normalizeMentions([
+			...meeting,
+			...[...this.inserted.values()].filter((mention) => textHoldsMention(text, mention))
+		]);
+	}
+
+	/** The time of day the participant joined at, as the `@` list tells equal names apart. */
+	private joinedAtOf(participant: ParticipantModel): string | undefined {
+		const joinedAt = participant.joinedAt;
+
+		return (
+			joinedAt &&
+			this.translate.translate('PANEL.CHAT.MENTION_JOINED_AT', {
+				time: new Intl.DateTimeFormat(this.translate.locale, {
+					hour: '2-digit',
+					minute: '2-digit',
+					hourCycle: 'h23'
+				}).format(joinedAt)
+			})
 		);
 	}
 

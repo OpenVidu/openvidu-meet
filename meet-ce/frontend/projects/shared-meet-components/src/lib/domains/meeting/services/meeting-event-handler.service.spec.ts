@@ -19,6 +19,7 @@ import {
 	MeetRecordingInfo,
 	MeetRecordingStatus,
 	MeetRecordingUpdatedPayload,
+	MeetChatMessageMention,
 	MeetParticipantType,
 	MeetRoomMemberRole,
 	MeetRoomMemberUIBadge,
@@ -645,6 +646,23 @@ describe('MeetingEventHandlerService', () => {
 			expect(chatEvents()).toEqual([jasmine.objectContaining({ text: 'yes', replyTo })]);
 		});
 
+		it('names who the message mentions, the meeting included', async () => {
+			const mentions: MeetChatMessageMention[] = [
+				{ type: 'meeting' },
+				{ type: 'participant', participantIdentity: 'alice', participantName: 'Alice' }
+			];
+
+			await arrive({ messageId: 'id-1', message: '@meeting @Alice', identity: 'bob', mentions });
+
+			expect(chatEvents()).toEqual([jasmine.objectContaining({ mentions })]);
+		});
+
+		it('names no mentions for a message that mentions nobody', async () => {
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
+
+			expect(chatEvents()[0]).not.toEqual(jasmine.objectContaining({ mentions: jasmine.anything() }));
+		});
+
 		it('names no reply for a message that answers none', async () => {
 			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
 
@@ -832,6 +850,18 @@ describe('MeetingEventHandlerService', () => {
 			await update(edited({ replyTo }));
 
 			expect(updateEvents()).toEqual([jasmine.objectContaining({ replyTo })]);
+		});
+
+		it('carries the whole list of mentions after the edit, and none once the edit removed them', async () => {
+			const mentions: MeetChatMessageMention[] = [{ type: 'meeting' }];
+
+			await update(edited({}, { mentions }));
+			await update(edited());
+
+			const [withMentions, without] = updateEvents() as object[];
+
+			expect(withMentions).toEqual(jasmine.objectContaining({ mentions }));
+			expect(without).not.toEqual(jasmine.objectContaining({ mentions: jasmine.anything() }));
 		});
 
 		it('tells the host the message even when its sender is no longer in the meeting', async () => {

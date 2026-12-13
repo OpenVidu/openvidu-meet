@@ -36,6 +36,31 @@
 		pointer-events: none;
 	}
 
+	// An unread message mentions the participant: a mark on the chat button, opposite its count and ringed in the
+	// toolbar's own colour.
+	.mention-mark {
+		position: absolute;
+		top: 2px;
+		right: 2px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 18px;
+		height: 18px;
+		box-sizing: border-box;
+		border: 2px solid var(--ov-background-color);
+		border-radius: 50%;
+		background-color: var(--ov-warn-color);
+		color: var(--ov-text-on-accent-color);
+		pointer-events: none;
+
+		mat-icon {
+			width: 10px;
+			height: 10px;
+			font-size: 10px;
+		}
+	}
+
 	.active-btn,
 	::ng-deep .active-btn {
 		background-color: var(--ov-accent-action-color) !important;
