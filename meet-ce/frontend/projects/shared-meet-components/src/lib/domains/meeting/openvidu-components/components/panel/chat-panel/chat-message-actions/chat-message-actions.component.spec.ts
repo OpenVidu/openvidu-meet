@@ -403,6 +403,24 @@ describe('ChatMessageActionsComponent', () => {
 			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.COPY']);
 		});
 
+		it('closes with an Escape pressed on the message before it takes the focus, keeping it from the panel', async () => {
+			await create();
+			const escapes: Event[] = [];
+			const record = (event: Event) => escapes.push(event);
+			document.body.addEventListener('keydown', record);
+			element('.more-button').click();
+			await render();
+
+			element('.more-button').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await render();
+			jasmine.clock().tick(1_000);
+			await render();
+
+			expect(escapes.length).toBe(0);
+			expect(menuItems().length).toBe(0);
+			document.body.removeEventListener('keydown', record);
+		});
+
 		it('offers Reply, then Edit, then Copy on a message the participant can edit', async () => {
 			canEdit = true;
 			await create(message({ isLocal: true, identity: 'me' }));
