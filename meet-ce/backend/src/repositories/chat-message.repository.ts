@@ -36,9 +36,9 @@ export interface ChatMessageKey {
 function groupReactions(entries: MeetChatMessageReactionEntry[] = []): MeetChatMessageReaction[] {
 	const reactions = new Map<MeetReaction, MeetChatMessageReaction>();
 
-	for (const { reaction, identity, name } of entries) {
+	for (const { reaction, participantIdentity, participantName } of entries) {
 		const participants = reactions.get(reaction)?.participants ?? [];
-		participants.push({ identity, ...(name && { name }) });
+		participants.push({ participantIdentity, ...(participantName && { participantName }) });
 		reactions.set(reaction, { reaction, participants });
 	}
 
@@ -164,7 +164,12 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		);
 
 		return {
-			filter: { roomId, 'participant.identity': participant.identity, messageId, sendDate: { $exists: false } },
+			filter: {
+				roomId,
+				'participant.participantIdentity': participant.participantIdentity,
+				messageId,
+				sendDate: { $exists: false }
+			},
 			update: [{ $set: { ...literals, sendDate: { $toLong: '$$NOW' } } }]
 		};
 	}
@@ -178,22 +183,22 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 */
 	async updateReaction(
 		{ roomId, sender, messageId }: ChatMessageKey,
-		{ reaction, identity, name }: MeetChatMessageReactionEntry,
+		{ reaction, participantIdentity, participantName }: MeetChatMessageReactionEntry,
 		remove: boolean
 	): Promise<MeetChatMessage | undefined> {
-		const entry = { reaction, identity };
+		const entry = { reaction, participantIdentity };
 		const reacted = { $elemMatch: entry };
 		const stored = await this.model
 			.findOneAndUpdate(
 				{
 					roomId,
-					'participant.identity': sender,
+					'participant.participantIdentity': sender,
 					messageId,
 					reactionEntries: remove ? reacted : { $not: reacted }
 				},
 				remove
 					? { $pull: { reactionEntries: entry } }
-					: { $push: { reactionEntries: { ...entry, ...(name && { name }) } } },
+					: { $push: { reactionEntries: { ...entry, ...(participantName && { participantName }) } } },
 				{ returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();
@@ -206,7 +211,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 */
 	async messageExists({ roomId, sender, messageId }: ChatMessageKey): Promise<boolean> {
 		const found = await this.model
-			.exists({ roomId, 'participant.identity': sender, messageId })
+			.exists({ roomId, 'participant.participantIdentity': sender, messageId })
 			.read('primary')
 			.exec();
 

@@ -6,7 +6,7 @@ import { ChatMessageRepository } from '../../../src/repositories/chat-message.re
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
-const participant = { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER };
+const participant = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
 const messages = ['one', 'two', '$5 off'].map((text, index) => ({
 	roomId: 'room-1',
 	meetingId: 'RM_meeting-1',
@@ -57,7 +57,7 @@ describe('ChatMessageRepository.saveMany', () => {
 			updateOne: {
 				filter: {
 					roomId: 'room-1',
-					'participant.identity': 'alice',
+					'participant.participantIdentity': 'alice',
 					messageId: 'id-2',
 					sendDate: { $exists: false }
 				},
@@ -167,23 +167,26 @@ describe('ChatMessageRepository reactions', () => {
 	});
 
 	it('adds a reaction only to a message that has not got it from that participant', async () => {
-		updated({ ...stored, reactionEntries: [{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' }] });
-		const entry = { reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' };
+		updated({
+			...stored,
+			reactionEntries: [{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'bob', participantName: 'Bob' }]
+		});
+		const entry = { reaction: MeetReaction.THUMBS_UP, participantIdentity: 'bob', participantName: 'Bob' };
 
 		const message = await repository.updateReaction(key, entry, false);
 
-		const reacted = { $elemMatch: { reaction: 'thumbs_up', identity: 'bob' } };
+		const reacted = { $elemMatch: { reaction: 'thumbs_up', participantIdentity: 'bob' } };
 		const [filter, update, options] = findOneAndUpdate.mock.calls[0];
 		expect(filter).toEqual({
 			roomId: 'room-1',
-			'participant.identity': 'alice',
+			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
 			reactionEntries: { $not: reacted }
 		});
 		expect(update).toEqual({ $push: { reactionEntries: entry } });
 		expect(options).toMatchObject({ returnDocument: 'after' });
 		expect(message?.reactions).toEqual([
-			{ reaction: 'thumbs_up', participants: [{ identity: 'bob', name: 'Bob' }] }
+			{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
 		]);
 	});
 
@@ -192,15 +195,15 @@ describe('ChatMessageRepository reactions', () => {
 
 		const message = await repository.updateReaction(
 			key,
-			{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' },
+			{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'bob', participantName: 'Bob' },
 			true
 		);
 
-		const entry = { reaction: 'thumbs_up', identity: 'bob' };
+		const entry = { reaction: 'thumbs_up', participantIdentity: 'bob' };
 		const [filter, update] = findOneAndUpdate.mock.calls[0];
 		expect(filter).toEqual({
 			roomId: 'room-1',
-			'participant.identity': 'alice',
+			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
 			reactionEntries: { $elemMatch: entry }
 		});
@@ -212,7 +215,7 @@ describe('ChatMessageRepository reactions', () => {
 		updated(null);
 
 		await expect(
-			repository.updateReaction(key, { reaction: MeetReaction.RED_HEART, identity: 'bob' }, false)
+			repository.updateReaction(key, { reaction: MeetReaction.RED_HEART, participantIdentity: 'bob' }, false)
 		).resolves.toBeUndefined();
 	});
 
@@ -220,21 +223,24 @@ describe('ChatMessageRepository reactions', () => {
 		updated({
 			...stored,
 			reactionEntries: [
-				{ reaction: MeetReaction.THUMBS_UP, identity: 'bob', name: 'Bob' },
-				{ reaction: MeetReaction.RED_HEART, identity: 'carol', name: 'Carol' },
-				{ reaction: MeetReaction.THUMBS_UP, identity: 'dave' }
+				{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'bob', participantName: 'Bob' },
+				{ reaction: MeetReaction.RED_HEART, participantIdentity: 'carol', participantName: 'Carol' },
+				{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'dave' }
 			]
 		});
 
 		const message = await repository.updateReaction(
 			key,
-			{ reaction: MeetReaction.THUMBS_UP, identity: 'dave' },
+			{ reaction: MeetReaction.THUMBS_UP, participantIdentity: 'dave' },
 			false
 		);
 
 		expect(message?.reactions).toEqual([
-			{ reaction: 'thumbs_up', participants: [{ identity: 'bob', name: 'Bob' }, { identity: 'dave' }] },
-			{ reaction: 'red_heart', participants: [{ identity: 'carol', name: 'Carol' }] }
+			{
+				reaction: 'thumbs_up',
+				participants: [{ participantIdentity: 'bob', participantName: 'Bob' }, { participantIdentity: 'dave' }]
+			},
+			{ reaction: 'red_heart', participants: [{ participantIdentity: 'carol', participantName: 'Carol' }] }
 		]);
 		expect(message).not.toHaveProperty('reactionEntries');
 		expect(message).not.toHaveProperty('schemaVersion');
@@ -248,7 +254,7 @@ describe('ChatMessageRepository reactions', () => {
 
 		const message = await repository.updateReaction(
 			key,
-			{ reaction: MeetReaction.RED_HEART, identity: 'bob' },
+			{ reaction: MeetReaction.RED_HEART, participantIdentity: 'bob' },
 			true
 		);
 
@@ -266,7 +272,7 @@ describe('ChatMessageRepository reactions', () => {
 		await expect(repository.messageExists(key)).resolves.toBe(expected);
 		expect(exists.mock.calls[0][0]).toEqual({
 			roomId: 'room-1',
-			'participant.identity': 'alice',
+			'participant.participantIdentity': 'alice',
 			messageId: 'id-0'
 		});
 		expect(read).toHaveBeenCalledWith('primary');

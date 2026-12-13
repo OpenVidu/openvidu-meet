@@ -18,7 +18,7 @@ describe('chat message migrations', () => {
 			sendDate: 9000,
 			meetingStartDate: 5000,
 			text: 'hello',
-			participant: { identity: 'alice', name: 'Alice', type: MeetParticipantType.USER }
+			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
 		} as MeetChatMessageDocument;
 
 		expect(transform({ ...messageV1 })).toEqual(messageV1);
