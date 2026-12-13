@@ -22,8 +22,6 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 
 .panel-back-button,
 .panel-close-button,
-#mention-btn,
-#emoji-btn,
 #send-btn {
 	--mat-icon-button-state-layer-size: 44px;
 }
@@ -570,24 +568,32 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	flex-shrink: 0;
 }
 
-.input-container.has-banner textarea {
+.input-field {
+	display: flex;
+	flex-grow: 1;
+	align-items: flex-end;
+	min-width: 0;
+	padding-right: 4px;
+	border-radius: 22px;
+	background-color: $subtle-surface;
+}
+
+.input-container.has-banner .input-field {
 	box-shadow: inset 0 0 0 1.5px var(--ov-accent-action-color);
 }
 
-.input-container textarea {
+.input-field textarea {
 	flex-grow: 1;
 	box-sizing: border-box;
 	min-width: 0;
 	height: 44px;
 	max-height: 110px;
-	padding: 11px 16px;
+	padding: 11px 4px 11px 16px;
 	border: none;
-	border-radius: 22px;
 	outline: none;
 	resize: none;
 	overflow-y: auto;
-	background-color: $subtle-surface;
-	box-shadow: none;
+	background: transparent;
 	color: var(--ov-text-surface-color);
 	font-family: 'Roboto', 'RobotoDraft', Helvetica, Arial, sans-serif;
 	font-size: 15px;
@@ -598,9 +604,10 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	}
 }
 
-#mention-btn,
 #emoji-btn {
+	--mat-icon-button-state-layer-size: 36px;
 	flex-shrink: 0;
+	margin: 4px 0;
 	color: var(--ov-text-secondary-color);
 }
 
@@ -618,7 +625,7 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 
 .char-counter {
 	flex-shrink: 0;
-	align-self: center;
+	margin-bottom: 14px;
 	color: var(--ov-text-secondary-color);
 	font-size: 12px;
 	line-height: 16px;

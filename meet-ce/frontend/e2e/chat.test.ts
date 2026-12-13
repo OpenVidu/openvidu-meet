@@ -3414,15 +3414,6 @@ test.describe('Chat E2E Tests', () => {
 				await expect(chatInput(ana.page)).toHaveValue('@');
 			});
 
-			test('should open the list from the mention button of the input', async ({ browser }) => {
-				const { ana } = await joinAll(browser, ['ana', 'luis']);
-
-				await ana.page.locator('#mention-btn').click();
-
-				await expect(chatInput(ana.page)).toHaveValue('@');
-				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
-			});
-
 			test('should tell two participants whose names read the same apart by their role', async ({ browser }) => {
 				const { room, accessUrl: moderatorUrl } = await createRoomAndGetAnonymousAccessUrl();
 				createdRoomIds.push(room.roomId);

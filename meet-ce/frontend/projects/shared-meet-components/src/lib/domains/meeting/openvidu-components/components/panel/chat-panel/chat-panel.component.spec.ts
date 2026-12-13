@@ -1861,18 +1861,6 @@ describe('ChatPanelComponent', () => {
 				expect(options()).toEqual([]);
 			});
 
-			it('opens from the button, which types the @ where the caret is', async () => {
-				create();
-				await render();
-				await typeText('hello');
-
-				(element('#mention-btn') as HTMLButtonElement).click();
-				await render();
-
-				expect(input().value).toBe('hello @');
-				expect(options().length).toBe(3);
-			});
-
 			it('filters by the start of any word of the name, ignoring case and accents', async () => {
 				create();
 				await render();
@@ -2380,13 +2368,14 @@ describe('ChatPanelComponent', () => {
 		};
 
 		describe('the button', () => {
-			it('sits between the @ button and the send button of a participant who can write', async () => {
+			it('sits inside the input field, before the send button, of a participant who can write', async () => {
 				create();
 				await render();
 
 				const buttons = [...fixture.nativeElement.querySelectorAll('.input-container button')] as HTMLElement[];
 
-				expect(buttons.map(({ id }) => id)).toEqual(['mention-btn', 'emoji-btn', 'send-btn']);
+				expect(buttons.map(({ id }) => id)).toEqual(['emoji-btn', 'send-btn']);
+				expect(element('.input-field #emoji-btn')).not.toBeNull();
 			});
 
 			it('is not there for a participant who cannot write', async () => {

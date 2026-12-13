@@ -324,63 +324,54 @@
 				</div>
 			}
 			<div class="input-container" [class.has-banner]="target">
-				<textarea
-					#chatInput
-					[attr.maxlength]="maxMessageLength"
-					rows="1"
-					placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
-					autocomplete="off"
-					[attr.aria-controls]="mentionable.length > 0 ? 'chat-mention-list' : null"
-					[attr.aria-activedescendant]="
-						mentionable.length > 0 ? 'chat-mention-option-' + mentionIndex() : null
-					"
-					(keypress)="eventKeyPress($event)"
-					(keydown)="onKeydown($event)"
-					(keyup)="syncCaret(chatInput)"
-					(click)="syncCaret(chatInput)"
-					(focus)="inputFocused.set(true)"
-					(blur)="inputFocused.set(false); closeMentions()"
-					[value]="message()"
-					(input)="onInput(chatInput)"
-					id="chat-input"
-				></textarea>
-				<button
-					mat-icon-button
-					type="button"
-					id="mention-btn"
-					(mousedown)="$event.preventDefault()"
-					(click)="startMention()"
-					matTooltip="{{ 'PANEL.CHAT.MENTION_SOMEONE' | translate }}"
-					[attr.aria-label]="'PANEL.CHAT.MENTION_SOMEONE' | translate"
-				>
-					<mat-icon>alternate_email</mat-icon>
-				</button>
-				<button
-					#emojiBtn
-					mat-icon-button
-					type="button"
-					id="emoji-btn"
-					[class.active]="emojiPickerOpen()"
-					[attr.aria-expanded]="emojiPickerOpen()"
-					(mousedown)="$event.preventDefault()"
-					(click)="toggleEmojiPicker()"
-					matTooltip="{{ 'PANEL.CHAT.EMOJI' | translate }}"
-					[attr.aria-label]="'PANEL.CHAT.EMOJI' | translate"
-				>
-					<mat-icon class="material-symbols-outlined">mood</mat-icon>
-				</button>
-				@if (charactersUsed(); as used) {
-					<span
-						class="char-counter"
-						id="chat-char-counter"
-						role="img"
-						[class.at-limit]="counterAtLimit()"
-						[attr.aria-label]="
-							'PANEL.CHAT.CHARACTERS_USED' | translate: { used: used, max: maxMessageLength }
+				<div class="input-field">
+					<textarea
+						#chatInput
+						[attr.maxlength]="maxMessageLength"
+						rows="1"
+						placeholder="{{ 'PANEL.CHAT.PLACEHOLDER' | translate }}"
+						autocomplete="off"
+						[attr.aria-controls]="mentionable.length > 0 ? 'chat-mention-list' : null"
+						[attr.aria-activedescendant]="
+							mentionable.length > 0 ? 'chat-mention-option-' + mentionIndex() : null
 						"
-						>{{ used }} / {{ maxMessageLength }}</span
+						(keypress)="eventKeyPress($event)"
+						(keydown)="onKeydown($event)"
+						(keyup)="syncCaret(chatInput)"
+						(click)="syncCaret(chatInput)"
+						(focus)="inputFocused.set(true)"
+						(blur)="inputFocused.set(false); closeMentions()"
+						[value]="message()"
+						(input)="onInput(chatInput)"
+						id="chat-input"
+					></textarea>
+					@if (charactersUsed(); as used) {
+						<span
+							class="char-counter"
+							id="chat-char-counter"
+							role="img"
+							[class.at-limit]="counterAtLimit()"
+							[attr.aria-label]="
+								'PANEL.CHAT.CHARACTERS_USED' | translate: { used: used, max: maxMessageLength }
+							"
+							>{{ used }} / {{ maxMessageLength }}</span
+						>
+					}
+					<button
+						#emojiBtn
+						mat-icon-button
+						type="button"
+						id="emoji-btn"
+						[class.active]="emojiPickerOpen()"
+						[attr.aria-expanded]="emojiPickerOpen()"
+						(mousedown)="$event.preventDefault()"
+						(click)="toggleEmojiPicker()"
+						matTooltip="{{ 'PANEL.CHAT.EMOJI' | translate }}"
+						[attr.aria-label]="'PANEL.CHAT.EMOJI' | translate"
 					>
-				}
+						<mat-icon class="material-symbols-outlined">mood</mat-icon>
+					</button>
+				</div>
 				<button
 					mat-icon-button
 					id="send-btn"

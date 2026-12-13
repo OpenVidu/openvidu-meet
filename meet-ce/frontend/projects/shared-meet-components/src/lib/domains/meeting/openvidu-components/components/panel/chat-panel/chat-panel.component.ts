@@ -837,23 +837,6 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * Types an `@` where the caret is, to start mentioning someone.
-	 * @ignore
-	 */
-	startMention(): void {
-		const text = this.message();
-		const before = text.slice(0, this.caret());
-		const separator = before === '' || /\s$/.test(before) ? '' : ' ';
-		const caret = before.length + separator.length + 1;
-
-		this.dismissed.set(undefined);
-		this.mentionIndex.set(0);
-		this.message.set(`${before}${separator}@${text.slice(this.caret())}`);
-		this.caret.set(caret);
-		this.focusInput(caret);
-	}
-
-	/**
 	 * Puts the `@` and the name of the option where the participant was typing the `@`, and remembers the mention.
 	 * @ignore
 	 */
