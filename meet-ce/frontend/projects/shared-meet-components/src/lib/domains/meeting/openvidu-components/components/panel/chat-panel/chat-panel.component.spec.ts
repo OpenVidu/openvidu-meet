@@ -1747,6 +1747,12 @@ describe('ChatPanelComponent', () => {
 			create();
 			await render();
 
+			for (const index of [0, 1]) {
+				actions(index).nativeElement.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+			}
+
+			await render();
+
 			expect(actions(1).nativeElement.querySelector('.actions')).toBeNull();
 			expect(actions(0).nativeElement.querySelector('.actions')).not.toBeNull();
 		});
@@ -2314,7 +2320,9 @@ describe('ChatPanelComponent', () => {
 	describe('emoji', () => {
 		const input = () => element('#chat-input') as HTMLTextAreaElement;
 		const emojiButton = () => element('#emoji-btn') as HTMLButtonElement | null;
+
 		const picker = () => element('ov-chat-emoji-picker');
+
 		const counter = () => element('#chat-char-counter') as HTMLElement | null;
 		const bubbles = () => [...fixture.nativeElement.querySelectorAll('.chat-message')] as HTMLElement[];
 		const bigEmoji = () => bubbles().map((bubble) => bubble.classList.contains('only-emoji'));
@@ -2424,6 +2432,22 @@ describe('ChatPanelComponent', () => {
 
 				expect(link?.getAttribute('href')).toBe('/assets/emoji/en.json');
 				link?.remove();
+			});
+
+			it('looks for the emoji data in the browser only at the first opening in the language', async () => {
+				const databases = spyOn(indexedDB, 'databases').and.resolveTo([
+					{ name: 'emoji-picker-element-en', version: 1 }
+				]);
+				create();
+				await render();
+
+				await open();
+				emojiButton()!.click();
+				await render();
+				emojiButton()!.click();
+				await render();
+
+				expect(databases).toHaveBeenCalledTimes(1);
 			});
 		});
 

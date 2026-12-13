@@ -49,7 +49,7 @@ import { PanelService } from '../../../services/panel/panel.service';
 import { ParticipantService } from '../../../services/participant/participant.service';
 import { ParticipantModel } from '../../../models/participant.model';
 import { ParticipantAvatarComponent } from '../../participant-avatar/participant-avatar.component';
-import { emojiDataOf, preloadEmojiData } from './chat-emoji-picker/chat-emoji-data';
+import { emojiDataOf, pickerI18nOf, preloadEmojiData } from './chat-emoji-picker/chat-emoji-data';
 import { ChatEmojiPickerComponent } from './chat-emoji-picker/chat-emoji-picker.component';
 import { ChatMessageActionsComponent } from './chat-message-actions/chat-message-actions.component';
 
@@ -87,6 +87,20 @@ const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu
 
 /** Whether the query is the start of the name or of any word of it. */
 const startsAWordOf = (name: string, query: string): boolean => ` ${folded(name)}`.includes(` ${folded(query)}`);
+
+const listFormats = new Map<string, Intl.ListFormat>();
+
+/** The formatter that joins names in a language, made once per language. */
+const listFormatOf = (locale: string): Intl.ListFormat => {
+	let format = listFormats.get(locale);
+
+	if (!format) {
+		format = new Intl.ListFormat(locale, { type: 'conjunction' });
+		listFormats.set(locale, format);
+	}
+
+	return format;
+};
 
 /** From how many characters the input shows how many it holds. */
 const COUNTER_FROM = 450;
@@ -162,6 +176,8 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly emojiPickerOpen = signal(false);
+	/** The locales whose emoji data and picker strings were already asked for. */
+	private readonly preloadedEmojiLocales = new Set<string>();
 	/** How many characters the input held when the picker refused an emoji that did not fit, until the text gets shorter. */
 	private readonly refusedAt = linkedSignal<number, number | undefined>({
 		source: () => this.message().length,
@@ -366,6 +382,17 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly assets = inject(AssetsService);
 	private readonly document = inject(DOCUMENT);
 	private readonly injector = inject(Injector);
+	/** The avatar color of each participant in the meeting, by identity. */
+	private readonly avatarColors = computed(
+		() =>
+			new Map<string | undefined, string | undefined>(
+				this.participantService
+					.remoteParticipants()
+					.map(({ identity, colorProfile }) => [identity, colorProfile])
+			)
+	);
+	/** Whether each message shown is only emoji, for the text it had when last asked. */
+	private readonly onlyEmoji = new WeakMap<ChatMessage, { text: string; value: boolean }>();
 	private lastMessage?: ChatMessage;
 	/** The reply whose original is being looked for in earlier history, so as to go to it. */
 	private seeking?: ChatMessage;
@@ -474,11 +501,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	avatarColor({ identity }: ChatMessage): string {
-		const sender = this.participantService
-			.remoteParticipants()
-			.find((participant) => participant.identity === identity);
-
-		return sender?.colorProfile ?? FORMER_PARTICIPANT_AVATAR_COLOR;
+		return this.avatarColors().get(identity) ?? FORMER_PARTICIPANT_AVATAR_COLOR;
 	}
 
 	/**
@@ -583,7 +606,7 @@ export class ChatPanelComponent implements AfterViewInit {
 				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]
 				: others;
 
-		return new Intl.ListFormat(this.translate.locale, { type: 'conjunction' }).format(names);
+		return listFormatOf(this.translate.locale).format(names);
 	}
 
 	/**
@@ -601,7 +624,16 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	hasOnlyEmoji(message: ChatMessage): boolean {
-		return isOnlyEmoji(this.textOf(message));
+		const text = this.textOf(message);
+		const known = this.onlyEmoji.get(message);
+
+		if (known?.text === text) return known.value;
+
+		const value = isOnlyEmoji(text);
+
+		this.onlyEmoji.set(message, { text, value });
+
+		return value;
 	}
 
 	/**
@@ -768,7 +800,8 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * Opens the emoji picker, asking for the emoji data of the first opening in a language at once, or closes it.
+	 * Opens the emoji picker, asking at its first opening in a language for its emoji data and its strings at once, or
+	 * closes it.
 	 * @ignore
 	 */
 	toggleEmojiPicker(): void {
@@ -776,7 +809,12 @@ export class ChatPanelComponent implements AfterViewInit {
 			const { locale, url } = emojiDataOf(this.translate.selectedLanguageOption().lang, this.assets);
 
 			this.closeMentions();
-			void preloadEmojiData(locale, url, this.document);
+
+			if (!this.preloadedEmojiLocales.has(locale)) {
+				this.preloadedEmojiLocales.add(locale);
+				void pickerI18nOf(locale).catch(() => undefined);
+				void preloadEmojiData(locale, url, this.document);
+			}
 		}
 
 		this.emojiPickerOpen.update((open) => !open);

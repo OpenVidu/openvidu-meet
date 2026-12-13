@@ -39,10 +39,14 @@ describe('ChatMessageActionsComponent', () => {
 	const pointer = (type: string, target: EventTarget, pointerType = 'touch') =>
 		target.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
 
-	async function create(shown: ChatMessage = message()) {
+	/** Shows the message with the pointer over it, unless told otherwise. */
+	async function create(shown: ChatMessage = message(), { pointedAt = true } = {}) {
 		fixture = TestBed.createComponent(ChatMessageActionsComponent);
 		fixture.componentRef.setInput('message', shown);
 		document.body.appendChild(host());
+
+		if (pointedAt) pointer('pointerenter', host(), 'mouse');
+
 		await render();
 	}
 
@@ -148,6 +152,28 @@ describe('ChatMessageActionsComponent', () => {
 			jasmine.clock().tick(500);
 			await render();
 			expect(getComputedStyle(element('.actions')).visibility).toBe('visible');
+		});
+
+		it('is not rendered until the pointer is over the message or the keyboard is on it, and goes when they leave', async () => {
+			await create(message(), { pointedAt: false });
+
+			expect(element('.actions')).toBeNull();
+
+			pointer('pointerenter', host(), 'mouse');
+			await render();
+			expect(element('.actions')).not.toBeNull();
+
+			pointer('pointerleave', host(), 'mouse');
+			await render();
+			expect(element('.actions')).toBeNull();
+
+			host().focus();
+			await render();
+			expect(element('.more-button')).not.toBeNull();
+
+			host().blur();
+			await render();
+			expect(element('.actions')).toBeNull();
 		});
 
 		it('stays out of sight when the message got the focus from a pointer rather than from the keyboard', async () => {

@@ -311,6 +311,19 @@ export class ChatService {
 	/** The messages that mention the participant that arrived while the chat was closed, until it opens or they reply. */
 	private readonly unreadMentions = signal<readonly ChatMessage[]>([]);
 
+	/** The messages shown, by sender and id. */
+	private readonly messagesByKey = computed(() => {
+		const index = new Map<string, ChatMessage>();
+
+		for (const message of this.messages()) {
+			const key = keyOf(message);
+
+			if (key !== undefined && !index.has(key)) index.set(key, message);
+		}
+
+		return index;
+	});
+
 	/** The messages of the chat, in the order they are shown. */
 	readonly chatMessages = this.messages.asReadonly();
 	/** Whether a page of the history is loading, the first one included. */
@@ -1046,7 +1059,7 @@ export class ChatService {
 
 		const key = keyOf(message);
 
-		if (key !== undefined && this.messages().some((shown) => keyOf(shown) === key)) return;
+		if (key !== undefined && this.messagesByKey().has(key)) return;
 
 		const quiet = forwarded || this.gap !== undefined;
 		this.append(message, quiet);
@@ -1483,7 +1496,9 @@ export class ChatService {
 
 	/** The message of the sender the chat shows with that id. */
 	private messageOf(messageId: string, sender: string): ChatMessage | undefined {
-		return this.messages().find((message) => message.messageId === messageId && message.identity === sender);
+		const message = this.messagesByKey().get(messageKey(sender, messageId));
+
+		return message?.identity === sender ? message : undefined;
 	}
 
 	private updateReactions(edit: (map: Map<string, readonly MeetChatMessageReaction[]>) => void) {
