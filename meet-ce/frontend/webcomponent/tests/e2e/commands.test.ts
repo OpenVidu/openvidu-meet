@@ -768,6 +768,7 @@ for (const integration of INTEGRATIONS) {
 				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
 				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				return { writer, messageId };
 			};
