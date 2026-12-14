@@ -26,13 +26,19 @@ The server SHALL add a member to a room through `roomAddMember` as either a user
 
 #### Scenario: Invalid fields
 
-- **WHEN** `name` is empty or longer than 50 characters, `userId` holds characters other than lowercase letters, digits and underscores, or `baseRole` is missing or unknown
+- **WHEN** `name` is empty, longer than 50 characters or `meeting` in any case, a reserved word of the chat, `userId` holds characters other than lowercase letters, digits and underscores, or `baseRole` is missing or unknown
 - **THEN** the server answers `422`
 
 #### Scenario: Room does not exist
 
 - **WHEN** the caller adds a member to a room that does not exist
 - **THEN** the server answers `404`
+
+#### Scenario: Reserved name
+
+- **GIVEN** a room the caller manages
+- **WHEN** the caller calls `roomAddMember` with `name` "Meeting" and `baseRole` `speaker`
+- **THEN** the server answers `422` naming `name` and adds no member
 
 ### Requirement: User members
 A user member SHALL take the user's `userId` as its `memberId` and the user's name as its `name`, and its `accessUrl` SHALL be the room's shared user access URL, where the user logs in. The server SHALL answer `404` for a `userId` that names no user and `409` for a user who already is a member of the room, an admin, or the room owner.

@@ -5,11 +5,13 @@ import {
 	isChatMentionList,
 	isOnlyEmoji,
 	MAX_CHAT_MENTIONS_BYTES,
+	mentionableReaders,
 	mentionsFrom,
 	normalizeMentions,
 	sameMentions,
 	textHoldsMention,
-	withReaction
+	withReaction,
+	writeMentions
 } from './chat.model';
 
 const luis: MeetChatMessageMention = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
@@ -179,6 +181,116 @@ describe('mentions of a chat message', () => {
 
 			expect(highlightMentions('@Ana López', [ana, anaLopez])).toBe('<span class="mention">@Ana López</span>');
 		});
+	});
+});
+
+describe('writeMentions', () => {
+	const ana = { identity: 'ana', name: 'Ana López' };
+	const anaMention: MeetChatMessageMention = {
+		type: 'participant',
+		participantIdentity: 'ana',
+		participantName: 'Ana López'
+	};
+	const readers = [ana, { identity: 'guest-0a1b2c', name: 'Guest' }, { identity: 'ana-2', name: 'Ana Ruiz' }];
+
+	it('writes the identity of a reader after @ as their name and mentions them', () => {
+		expect(writeMentions('@ana, can you see it?', readers)).toEqual({
+			text: '@Ana López, can you see it?',
+			mentions: [anaMention]
+		});
+	});
+
+	it('takes the longest run of identity characters, hyphens and digits included', () => {
+		expect(writeMentions('@ana-2 and @guest-0a1b2c!', readers)).toEqual({
+			text: '@Ana Ruiz and @Guest!',
+			mentions: [
+				{ type: 'participant', participantIdentity: 'ana-2', participantName: 'Ana Ruiz' },
+				{ type: 'participant', participantIdentity: 'guest-0a1b2c', participantName: 'Guest' }
+			]
+		});
+	});
+
+	it('ends the mention at the first character an identity cannot hold', () => {
+		expect(writeMentions('@ana.', readers).text).toBe('@Ana López.');
+		expect(writeMentions('(@ana)', readers).text).toBe('(@Ana López)');
+		expect(writeMentions('@anabel', readers)).toEqual({ text: '@anabel', mentions: [] });
+	});
+
+	it('mentions the whole meeting with @meeting and keeps it as written', () => {
+		expect(writeMentions('@meeting we start in 5 minutes', readers)).toEqual({
+			text: '@meeting we start in 5 minutes',
+			mentions: [meeting]
+		});
+	});
+
+	it('mentions a participant named twice once, and writes both', () => {
+		expect(writeMentions('@ana and again @ana', readers)).toEqual({
+			text: '@Ana López and again @Ana López',
+			mentions: [anaMention]
+		});
+	});
+
+	it('leaves the identity of nobody the text can mention as written', () => {
+		expect(writeMentions('@dave, @alice', readers)).toEqual({ text: '@dave, @alice', mentions: [] });
+		expect(writeMentions('@ana', [])).toEqual({ text: '@ana', mentions: [] });
+	});
+
+	it('leaves a reader without a name as written', () => {
+		expect(writeMentions('@ana', [{ identity: 'ana' }])).toEqual({ text: '@ana', mentions: [] });
+	});
+
+	it('leaves any other @ as written, @Name and @Meeting included', () => {
+		const text = 'hi @ there, @Ana, @Meeting and a@';
+
+		expect(writeMentions(text, readers)).toEqual({ text, mentions: [] });
+	});
+
+	it('leaves an @ that touches a letter, a digit or _ before it as written, as the chat input does', () => {
+		const text = 'write to info@meeting.com, bob@ana, 2@ana, _@ana or ñ@ana';
+
+		expect(writeMentions(text, readers)).toEqual({ text, mentions: [] });
+		expect(writeMentions('(@ana) and -@ana', readers).mentions).toEqual([anaMention]);
+	});
+
+	it('writes a name that holds a $ as it is', () => {
+		expect(writeMentions('@ana', [{ identity: 'ana', name: "A$& $'" }]).text).toBe("@A$& $'");
+	});
+
+	it('returns a text longer than the one given when the name is longer than the identity', () => {
+		const written = writeMentions(`@ana ${'a'.repeat(495)}`, readers);
+
+		expect(written.text.length).toBeGreaterThan(500);
+	});
+
+	it('returns every mention of a text that names many readers, for the caller to limit', () => {
+		const many = Array.from({ length: 51 }, (_, i) => ({ identity: `u${i}`, name: `User ${i}` }));
+
+		expect(writeMentions(many.map(({ identity }) => `@${identity}`).join(' '), many).mentions.length).toBe(51);
+	});
+});
+
+describe('mentionableReaders', () => {
+	const participant = (identity: string, name: string | undefined, canReadChat: boolean) => ({
+		identity,
+		name,
+		canReadChat
+	});
+
+	it('keeps the participants with a name who hold chatRead', () => {
+		const ana = participant('ana', 'Ana', true);
+
+		expect(
+			mentionableReaders([ana, participant('pedro', 'Pedro', false), participant('nameless', undefined, true)])
+		).toEqual([ana]);
+	});
+
+	it('leaves out a name or an identity over 256 characters, which no mention can carry', () => {
+		expect(
+			mentionableReaders([
+				participant('long-name', 'n'.repeat(257), true),
+				participant('i'.repeat(257), 'Long identity', true)
+			])
+		).toEqual([]);
 	});
 });
 

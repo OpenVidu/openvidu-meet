@@ -1,6 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { EmbeddedCommandErrorCode, MeetChatMessage, MeetRecordingInfo } from '@openvidu-meet/typings';
+import {
+	EmbeddedCommandErrorCode,
+	MeetChatMessage,
+	MeetChatMessageMention,
+	MeetRecordingInfo
+} from '@openvidu-meet/typings';
 import { TestBed } from '@angular/core/testing';
 import { MeetBroadcastStatus, MeetParticipantModerationAction, MeetReaction } from '@openvidu-meet/typings';
 import {
@@ -8,6 +13,7 @@ import {
 	ChatService,
 	LocalMediaService,
 	MeetingPhaseService,
+	ParticipantService,
 	RecordingState,
 	RecordingStateInfo,
 	ScreenShareService,
@@ -27,6 +33,7 @@ import { RoomMemberContextService } from '../../room-members/services/room-membe
 import { LoggerService } from '../../../shared/services/logger.service';
 import { EmbeddedCommandService } from './embedded-command.service';
 
+type ShownMessageStub = { messageId?: string; identity?: string; system?: true; mentions?: MeetChatMessageMention[] };
 type ChatMessageStub = { messageId: string; message: string; sentAt: number; identity: string };
 
 class LoggerServiceStub {
@@ -82,8 +89,10 @@ describe('EmbeddedCommandService', () => {
 		isDeleted: (message: { messageId?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
 		meetingStartDate: ReturnType<typeof signal<number | undefined>>;
-		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
+		chatMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
+		mentionsOf: (message: { mentions?: MeetChatMessageMention[] }) => MeetChatMessageMention[] | undefined;
 	};
+	let remoteParticipants: ReturnType<typeof signal<{ identity: string; name?: string; canReadChat: boolean }[]>>;
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
 	let setRecordingStarting: jasmine.Spy;
 	let liveKitService: { isSessionActive: ReturnType<typeof signal<boolean>>; disconnect: jasmine.Spy };
@@ -105,6 +114,9 @@ describe('EmbeddedCommandService', () => {
 	let screenShareEnabled: ReturnType<typeof signal<boolean>>;
 	let waitingParticipant: { isWaiting: ReturnType<typeof signal<boolean>>; leave: jasmine.Spy };
 	let waitingAdmin: jasmine.SpyObj<WaitingParticipantsAdminService>;
+
+	const setReaders = (readers: { identity: string; name: string }[]) =>
+		remoteParticipants.set(readers.map((reader) => ({ ...reader, canReadChat: true })));
 
 	// Defaults: active session, not on the prejoin screen, every permission granted — each test narrows one axis.
 	beforeEach(() => {
@@ -171,8 +183,10 @@ describe('EmbeddedCommandService', () => {
 				{ messageId: 'm1', identity: 'alice' },
 				{ messageId: 'm2', identity: 'bob' },
 				{ messageId: 's1', system: true }
-			])
+			]),
+			mentionsOf: ({ mentions }) => mentions
 		};
+		remoteParticipants = signal([]);
 		handService.lower.and.resolveTo();
 		handService.lowerAll.and.resolveTo();
 		handService.isOwn.and.callFake(
@@ -226,6 +240,7 @@ describe('EmbeddedCommandService', () => {
 				{ provide: MeetingHandService, useValue: handService },
 				{ provide: MeetingReactionsService, useValue: reactionsService },
 				{ provide: ChatService, useValue: chatService },
+				{ provide: ParticipantService, useValue: { remoteParticipants } },
 				{
 					provide: RecordingStateService,
 					useValue: { recordingStatus, setRecordingStarting } as unknown as RecordingStateService
@@ -589,13 +604,13 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: '  hello  ' });
 
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, undefined);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, []);
 			});
 
 			it('sends a text of exactly 500 characters', async () => {
 				await service.chatSendMessage({ text: 'a'.repeat(500) });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined, undefined);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined, []);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -634,7 +649,7 @@ describe('EmbeddedCommandService', () => {
 				const mentions = [{ type: 'meeting' as const }];
 				chatService.sendMessage.and.resolveTo({ ...sentMessage, replyTo, mentions });
 
-				const result = await service.chatSendMessage({ text: 'hello', replyTo, mentions });
+				const result = await service.chatSendMessage({ text: 'hello @meeting', replyTo });
 
 				expect(result.success && result.data).toEqual(jasmine.objectContaining({ replyTo, mentions }));
 			});
@@ -692,66 +707,107 @@ describe('EmbeddedCommandService', () => {
 		});
 
 		describe('chatSendMessage with mentions', () => {
-			const luis = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
-			const withMentions = (mentions: unknown) =>
-				service.chatSendMessage({ text: 'hi @meeting', mentions } as Parameters<
-					typeof service.chatSendMessage
-				>[0]);
+			const ana = { identity: 'ana', name: 'Ana López' };
+			const anaMention = { type: 'participant', participantIdentity: 'ana', participantName: 'Ana López' };
+			const manyReaders = (count: number) =>
+				Array.from({ length: count }, (_, i) => ({ identity: `u${i}`, name: `User ${i}` }));
 
-			it('sends the mentions with the message', async () => {
-				await withMentions([{ type: 'meeting' }, luis]);
+			beforeEach(() => setReaders([ana]));
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hi @meeting', undefined, [
-					{ type: 'meeting' },
-					luis
+			it('writes the identity of a reader as their name and mentions them', async () => {
+				await service.chatSendMessage({ text: '@ana, can you see it?' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@Ana López, can you see it?', undefined, [
+					anaMention
 				]);
 			});
 
-			it('sends them together with replyTo', async () => {
-				await service.chatSendMessage({
-					text: 'yes',
-					replyTo: { messageId: 'm1' },
-					mentions: [{ type: 'meeting' }]
-				} as Parameters<typeof service.chatSendMessage>[0]);
+			it('mentions the whole meeting with @meeting, as written', async () => {
+				await service.chatSendMessage({ text: '@meeting we start in 5 minutes' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@meeting we start in 5 minutes', undefined, [
+					{ type: 'meeting' }
+				]);
+			});
+
+			it('mentions a participant named twice once', async () => {
+				await service.chatSendMessage({ text: '@ana and again @ana' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@Ana López and again @Ana López', undefined, [
+					anaMention
+				]);
+			});
+
+			['@dave look', '@alice look', 'hi @ there, @Ana'].forEach((text) => {
+				it(`leaves "${text}" as written and mentions nobody`, async () => {
+					const result = await service.chatSendMessage({ text });
+
+					expect(result.success).toBeTrue();
+					expect(chatService.sendMessage).toHaveBeenCalledOnceWith(text, undefined, []);
+				});
+			});
+
+			it('leaves the identity of a participant without chatRead as written, mentioning nobody', async () => {
+				remoteParticipants.update((participants) => [
+					...participants,
+					{ identity: 'pedro', name: 'Pedro', canReadChat: false }
+				]);
+
+				await service.chatSendMessage({ text: '@pedro look' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@pedro look', undefined, []);
+			});
+
+			it('sends the mentions together with replyTo', async () => {
+				await service.chatSendMessage({ text: '@ana yes', replyTo: { messageId: 'm1' } });
 
 				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
-					'yes',
+					'@Ana López yes',
 					{ messageId: 'm1', participantIdentity: 'alice' },
-					[{ type: 'meeting' }]
+					[anaMention]
 				);
 			});
 
-			it('accepts an empty list and 50 entries', async () => {
-				await withMentions([]);
-				await withMentions(Array.from({ length: 50 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+			it('ignores a mentions list still passed in the payload', async () => {
+				await service.chatSendMessage({ text: 'hi', mentions: [{ type: 'meeting' }] } as Parameters<
+					typeof service.chatSendMessage
+				>[0]);
 
-				expect(chatService.sendMessage).toHaveBeenCalledTimes(2);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hi', undefined, []);
 			});
 
-			[
-				'luis',
-				{ type: 'meeting' },
-				[{ type: 'team' }],
-				[{ type: 'participant', participantName: 'Luis' }],
-				[{ type: 'participant', participantIdentity: 'luis' }],
-				[{ type: 'participant', participantIdentity: '', participantName: 'Luis' }],
-				[{ type: 'participant', participantIdentity: 'x'.repeat(257), participantName: 'Luis' }],
-				[{ type: 'participant', participantIdentity: 'luis', participantName: 'n'.repeat(257) }],
-				[{ type: 'meeting' }, null],
-				Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })),
-				Array.from({ length: 30 }, (_, i) => ({
-					type: 'participant',
-					participantIdentity: `p${i}`,
-					participantName: 'n'.repeat(256)
-				}))
-			].forEach((mentions) => {
-				it(`rejects malformed mentions (${JSON.stringify(mentions).slice(0, 60)}) with a warning and sends nothing`, async () => {
-					const result = await withMentions(mentions);
+			it('accepts a text that mentions 50 participants', async () => {
+				setReaders(manyReaders(50));
 
-					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
-					expect(chatService.sendMessage).not.toHaveBeenCalled();
-					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+				await service.chatSendMessage({
+					text: manyReaders(50)
+						.map(({ identity }) => `@${identity}`)
+						.join(' ')
 				});
+
+				expect(chatService.sendMessage).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a text that mentions more than 50 participants, with a warning, and sends nothing', async () => {
+				setReaders(manyReaders(51));
+
+				const result = await service.chatSendMessage({
+					text: manyReaders(51)
+						.map(({ identity }) => `@${identity}`)
+						.join(' ')
+				});
+
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+
+			it('rejects a text of 500 characters that is longer once its mentions are written as names', async () => {
+				const result = await service.chatSendMessage({ text: `@ana ${'a'.repeat(495)}` });
+
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 		});
 
@@ -770,7 +826,7 @@ describe('EmbeddedCommandService', () => {
 						messageId: 'm1',
 						participantIdentity: 'alice'
 					},
-					undefined
+					[]
 				);
 			});
 
@@ -785,7 +841,7 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
 					'yes',
 					{ messageId: 'm1', participantIdentity: 'bob' },
-					undefined
+					[]
 				);
 			});
 
@@ -1173,31 +1229,19 @@ describe('EmbeddedCommandService', () => {
 
 				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.edit).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[0],
-					'see you at 6',
-					undefined
-				);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6', []);
 			});
 
 			it('trims the text and collapses its spaces, as the input does', async () => {
 				await editTo('m1', '  see  you   at 6  ');
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[0],
-					'see you at 6',
-					undefined
-				);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6', []);
 			});
 
 			it('accepts a text of exactly 500 characters', async () => {
 				await editTo('m1', 'a'.repeat(500));
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[0],
-					'a'.repeat(500),
-					undefined
-				);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'a'.repeat(500), []);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -1284,63 +1328,85 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			describe('with mentions', () => {
-				const luis = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
-				const editWith = (mentions: unknown) =>
-					service.chatEditMessage({ messageId: 'm1', text: 'hi', mentions } as Parameters<
-						typeof service.chatEditMessage
-					>[0]);
+				const luis: MeetChatMessageMention = {
+					type: 'participant',
+					participantIdentity: 'luis',
+					participantName: 'Luis Pérez'
+				};
+				const sara: MeetChatMessageMention = {
+					type: 'participant',
+					participantIdentity: 'sara',
+					participantName: 'Sara Díaz'
+				};
 
-				it('replaces the mentions of the message with the list', async () => {
-					await editWith([luis]);
-
-					expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'hi', [luis]);
-				});
-
-				it('removes them with an empty list', async () => {
-					await editWith([]);
-
-					expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'hi', []);
-				});
-
-				it('keeps the current ones when the call leaves them out', async () => {
-					await editTo('m1', 'hi');
-
-					expect(chatService.edit.calls.mostRecent().args[2]).toBeUndefined();
-				});
-
-				['luis', [{ type: 'team' }], [{ type: 'participant', participantName: 'Luis' }], [null]].forEach(
-					(mentions) => {
-						it(`rejects malformed mentions (${JSON.stringify(mentions)}) with a warning and edits nothing`, async () => {
-							const result = await editWith(mentions);
-
-							expect(result).toEqual(failedWith(INVALID_PARAMETERS));
-							expect(chatService.edit).not.toHaveBeenCalled();
-							expect(logger.warn).toHaveBeenCalledOnceWith(
-								jasmine.stringContaining('chatEditMessage() called')
-							);
-						});
-					}
-				);
-
-				it('rejects a list over 50 entries', async () => {
-					const result = await editWith(
-						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
+				beforeEach(() => {
+					setReaders([{ identity: 'sara', name: 'Sara Díaz' }]);
+					chatService.chatMessages.update((shown) =>
+						shown.map((message) =>
+							message.messageId === 'm1' ? { ...message, mentions: [luis] } : message
+						)
 					);
+				});
+
+				it('replaces the mentions with the identities the new text names', async () => {
+					await editTo('m1', '@sara can you check?');
+
+					expect(chatService.edit).toHaveBeenCalledOnceWith(
+						chatService.chatMessages()[0],
+						'@Sara Díaz can you check?',
+						[sara]
+					);
+				});
+
+				it('keeps the earlier mentions whose name the text still holds, and adds the new ones', async () => {
+					await editTo('m1', '@Luis Pérez and @sara, check it today?');
+
+					expect(chatService.edit).toHaveBeenCalledOnceWith(
+						chatService.chatMessages()[0],
+						'@Luis Pérez and @Sara Díaz, check it today?',
+						[luis, sara]
+					);
+				});
+
+				it('keeps them when the text names nobody else', async () => {
+					await editTo('m1', '@Luis Pérez can you check it today?');
+
+					expect(chatService.edit.calls.mostRecent().args[2]).toEqual([luis]);
+				});
+
+				it('mentions the whole meeting with @meeting', async () => {
+					await editTo('m1', '@meeting see you at 6');
+
+					expect(chatService.edit.calls.mostRecent().args[2]).toEqual([{ type: 'meeting' }]);
+				});
+
+				it('ignores a mentions list still passed in the payload', async () => {
+					await service.chatEditMessage({
+						messageId: 'm1',
+						text: 'hi',
+						mentions: [{ type: 'meeting' }]
+					} as Parameters<typeof service.chatEditMessage>[0]);
+
+					expect(chatService.edit.calls.mostRecent().args[2]).toEqual([]);
+				});
+
+				it('rejects a text of 500 characters that is longer once its mentions are written as names', async () => {
+					setReaders([{ identity: 'ana', name: 'Ana López' }]);
+
+					const result = await editTo('m1', `@ana ${'a'.repeat(495)}`);
 
 					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
 
-				it('rejects a list over 8 KB as JSON', async () => {
-					await editWith(
-						Array.from({ length: 30 }, (_, i) => ({
-							type: 'participant',
-							participantIdentity: `p${i}`,
-							participantName: 'n'.repeat(256)
-						}))
-					);
+				it('rejects a text that mentions more than 50 participants', async () => {
+					const readers = Array.from({ length: 51 }, (_, i) => ({ identity: `u${i}`, name: `User ${i}` }));
+					setReaders(readers);
 
+					const result = await editTo('m1', readers.map(({ identity }) => `@${identity}`).join(' '));
+
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});

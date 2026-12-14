@@ -96,6 +96,7 @@
     "ERRORS": {
       "FIELD_REQUIRED": "Dit veld is vereist",
       "PATTERN": "Alleen kleine letters, cijfers en underscores zijn toegestaan",
+      "RESERVED": "„meeting” is een gereserveerd woord en kan niet worden gebruikt",
       "MAX_LENGTH_PREFIX": "Mag niet langer zijn dan ",
       "MAX_LENGTH_SUFFIX": " tekens",
       "ROOM_ID_REQUIRED": "Kamer-ID is vereist",

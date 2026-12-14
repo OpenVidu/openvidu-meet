@@ -1,4 +1,3 @@
-import { MeetChatMessageMention } from '../database/chat-message.entity.js';
 import { MeetReaction } from '../reaction.js';
 import { MeetBroadcastStartOptions, MeetBroadcastStopOptions } from '../request/broadcast-request.js';
 import { MeetParticipantMuteOptions, MeetWaitingParticipantDecisionOptions } from '../request/meeting-request.js';
@@ -138,9 +137,9 @@ export enum EmbeddedCommandName {
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
 	 * Sends a chat message to the whole meeting as the local participant, as a reply to the message
-	 * `replyTo` names when it is given, and resolves with the sent message as `data`. The participants and the
-	 * meeting `mentions` lists are notified. Fails with `invalid_parameters` when the text is blank or longer than
-	 * 500 characters, when `mentions` is malformed or over 50 entries or 8 KB as JSON, or when `replyTo` names a
+	 * `replyTo` names when it is given, and resolves with the sent message as `data`. Whom its text mentions is
+	 * notified. Fails with `invalid_parameters` when the text is blank or longer than 500 characters, as written or
+	 * once its mentions are written as names, when it mentions over 50 participants, or when `replyTo` names a
 	 * system or a deleted message; with `not_found` when `replyTo` names no message the chat shows, one two shown
 	 * messages share without a `participantIdentity`, or a sender who did not send it; with `not_available` when
 	 * the room's chat is disabled; with `permission_denied` when the participant does not also hold `chatRead`.
@@ -160,11 +159,12 @@ export enum EmbeddedCommandName {
 	/**
 	 * Replaces the text of one of the local participant's own messages the chat shows, as if they edited it:
 	 * one sent with their current identity (a user's or identified guest's of any meeting, an anonymous
-	 * participant's only from their current join), and its mentions when `mentions` is given. An edit notifies
-	 * nobody, and an unchanged text and mentions change nothing and succeed. Fails with `not_found` for a message
-	 * the chat does not show; with `permission_denied` for another participant's message or when the participant
-	 * does not also hold `chatRead`; with `invalid_parameters` for a system or a deleted message, a blank text or one
-	 * longer than 500 characters, malformed `mentions` or a list over 50 entries or 8 KB as JSON; with
+	 * participant's only from their current join). The message mentions whom the new text mentions and keeps each
+	 * earlier mention whose `@` and name the new text still holds. An edit notifies nobody, and an unchanged text
+	 * changes nothing and succeeds. Fails with `not_found` for a message the chat does not show; with
+	 * `permission_denied` for another participant's message or when the participant does not also hold `chatRead`;
+	 * with `invalid_parameters` for a system or a deleted message, a blank text or one longer than 500 characters,
+	 * as written or once its mentions are written as names, or one that mentions over 50 participants; with
 	 * `not_available` when the room's chat is disabled.
 	 * @permission chatWrite
 	 */
@@ -361,14 +361,17 @@ export interface EmbeddedCommandPayloads {
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
 	 * `text` is trimmed and holds 1 to 500 characters; to send it as a reply, `replyTo` with the
 	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it) and, optionally, the
-	 * `participantIdentity` of its sender, which tells apart two senders' messages with the same `messageId`; and, to
-	 * mention someone, `mentions`, at most 50 and 8 KB as JSON, which alone decide who is notified: the text
-	 * mentions nobody.
+	 * `participantIdentity` of its sender, which tells apart two senders' messages with the same `messageId`.
+	 *
+	 * The text mentions a participant by an `@` with no letter, digit or `_` right before it, followed by their
+	 * `participantIdentity` (as the `participantJoined` event gives it), which Meet writes as `@` and their name: the
+	 * identity is the longest run of lowercase letters, digits, `_` and `-` after the `@`, and it mentions only another
+	 * participant in the meeting who holds `chatRead`. `@meeting` mentions the whole meeting. Any other `@` stays as
+	 * written and mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
 		text: string;
 		replyTo?: { messageId: string; participantIdentity?: string };
-		mentions?: MeetChatMessageMention[];
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the
@@ -384,14 +387,12 @@ export interface EmbeddedCommandPayloads {
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_EDIT_MESSAGE} command: the `messageId` of the message
-	 * (as the `chatMessageReceived` event gives it), its new `text`, trimmed, of 1 to 500 characters, and
-	 * `mentions`, at most 50 and 8 KB as JSON, which replace the message's mentions; left out, they stay as
-	 * they are.
+	 * (as the `chatMessageReceived` event gives it) and its new `text`, trimmed, of 1 to 500 characters, which
+	 * mentions as the text of {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} does.
 	 */
 	[EmbeddedCommandName.CHAT_EDIT_MESSAGE]: {
 		messageId: string;
 		text: string;
-		mentions?: MeetChatMessageMention[];
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_DELETE_MESSAGE} command: the `messageId` of the message

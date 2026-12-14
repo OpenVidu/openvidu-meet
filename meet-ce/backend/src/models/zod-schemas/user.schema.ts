@@ -1,6 +1,7 @@
 import type { MeetUserOptions } from '@openvidu-meet/typings';
 import { MEET_USER_SORT_FIELDS, MeetUserRole, SortOrder, TextMatchMode } from '@openvidu-meet/typings';
 import { z } from 'zod';
+import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import { invalidRegexPatternReason } from '../../utils/string-match-filter.utils.js';
 import { maxItemsSchema } from './pagination.schema.js';
 
@@ -9,7 +10,10 @@ export const UserOptionsSchema: z.ZodType<MeetUserOptions> = z.object({
 		.string()
 		.min(5, 'userId must be at least 5 characters long')
 		.max(20, 'userId cannot exceed 20 characters')
-		.regex(/^[a-z0-9_]+$/, 'userId must contain only lowercase letters, numbers, and underscores'),
+		.regex(/^[a-z0-9_]+$/, 'userId must contain only lowercase letters, numbers, and underscores')
+		.refine((userId) => userId !== INTERNAL_CONFIG.RESERVED_NAME, {
+			error: `userId cannot be '${INTERNAL_CONFIG.RESERVED_NAME}', a reserved word of the chat`
+		}),
 	name: z.string().min(1, 'name is required and cannot be empty').max(50, 'name cannot exceed 50 characters'),
 	role: z.enum(MeetUserRole),
 	password: z.string().min(5, 'password must be at least 5 characters long')

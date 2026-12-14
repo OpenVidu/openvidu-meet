@@ -134,6 +134,7 @@
       "MIN_LENGTH": "Minimum",
       "MIN_LENGTH_SUFFIX": "characters required",
       "PATTERN": "Only lowercase letters, numbers and underscores allowed",
+      "RESERVED": "\"meeting\" is a reserved word and cannot be used",
       "MAX_LENGTH": "Maximum",
       "MAX_LENGTH_SUFFIX": "characters allowed",
       "CURRENT_PASSWORD_REQUIRED": "Current password is required",

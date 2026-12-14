@@ -134,6 +134,7 @@
       "MIN_LENGTH": "Minimum",
       "MIN_LENGTH_SUFFIX": "caractères requis",
       "PATTERN": "Seuls les lettres minuscules, les chiffres et les tirets bas sont autorisés",
+      "RESERVED": "« meeting » est un mot réservé et ne peut pas être utilisé",
       "MAX_LENGTH": "Maximum",
       "MAX_LENGTH_SUFFIX": "caractères autorisés",
       "CURRENT_PASSWORD_REQUIRED": "Le mot de passe actuel est obligatoire",

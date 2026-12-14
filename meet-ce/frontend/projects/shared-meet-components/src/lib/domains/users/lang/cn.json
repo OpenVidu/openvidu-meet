@@ -134,6 +134,7 @@
       "MIN_LENGTH": "至少",
       "MIN_LENGTH_SUFFIX": "个字符",
       "PATTERN": "仅允许小写字母、数字和下划线",
+      "RESERVED": "“meeting”是保留字，不能使用",
       "MAX_LENGTH": "最多",
       "MAX_LENGTH_SUFFIX": "个字符",
       "CURRENT_PASSWORD_REQUIRED": "当前密码为必填项",

@@ -134,6 +134,7 @@
       "MIN_LENGTH": "न्यूनतम",
       "MIN_LENGTH_SUFFIX": "वर्ण आवश्यक",
       "PATTERN": "केवल छोटे अक्षर, संख्याएं और अंडरस्कोर की अनुमति है",
+      "RESERVED": "\"meeting\" एक आरक्षित शब्द है और इसका उपयोग नहीं किया जा सकता",
       "MAX_LENGTH": "अधिकतम",
       "MAX_LENGTH_SUFFIX": "वर्ण की अनुमति है",
       "CURRENT_PASSWORD_REQUIRED": "वर्तमान पासवर्ड आवश्यक है",

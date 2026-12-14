@@ -96,6 +96,7 @@
     "ERRORS": {
       "FIELD_REQUIRED": "この項目は必須です",
       "PATTERN": "小文字、数字、アンダースコアのみ使用できます",
+      "RESERVED": "「meeting」は予約語のため使用できません",
       "MAX_LENGTH_PREFIX": "次の文字数を超えることはできません： ",
       "MAX_LENGTH_SUFFIX": " 文字",
       "ROOM_ID_REQUIRED": "ルーム ID は必須です",
