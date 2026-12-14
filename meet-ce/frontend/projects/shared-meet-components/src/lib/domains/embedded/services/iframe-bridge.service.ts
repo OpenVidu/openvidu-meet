@@ -297,27 +297,27 @@ export class IframeBridgeService {
 			}
 
 			case EmbeddedCommandName.CHAT_SEND_MESSAGE: {
-				const payload = 'payload' in message ? message.payload : undefined;
+				const payload = ('payload' in message ? message.payload : undefined) as Parameters<
+					typeof commandService.chatSendMessage
+				>[0];
 
-				if (!payload || !('message' in payload)) {
-					this.log.e('chatSendMessage command received without a message');
-					return;
-				}
-
-				await commandService.chatSendMessage(payload.message);
+				await commandService.chatSendMessage(payload);
 				break;
 			}
 
 			case EmbeddedCommandName.CHAT_REACT_TO_MESSAGE: {
-				const { messageId, reaction, remove } = (('payload' in message ? message.payload : undefined) ??
-					{}) as Partial<EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>>;
+				const { messageId, participantIdentity, reaction, remove } = (('payload' in message
+					? message.payload
+					: undefined) ?? {}) as Partial<
+					EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+				>;
 
 				if (!messageId || !reaction) {
 					this.log.e('chatReactToMessage command received without a messageId and a reaction');
 					return;
 				}
 
-				await commandService.chatReactToMessage({ messageId, reaction, remove });
+				await commandService.chatReactToMessage({ messageId, participantIdentity, reaction, remove });
 				break;
 			}
 
@@ -335,16 +335,15 @@ export class IframeBridgeService {
 			}
 
 			case EmbeddedCommandName.CHAT_DELETE_MESSAGE: {
-				const { messageId } = (('payload' in message ? message.payload : undefined) ?? {}) as Partial<
-					EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
-				>;
+				const { messageId, participantIdentity } = (('payload' in message ? message.payload : undefined) ??
+					{}) as Partial<EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>>;
 
 				if (!messageId) {
 					this.log.e('chatDeleteMessage command received without a messageId');
 					return;
 				}
 
-				await commandService.chatDeleteMessage({ messageId });
+				await commandService.chatDeleteMessage({ messageId, participantIdentity });
 				break;
 			}
 

@@ -475,31 +475,35 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 };
 
 /**
- * Fills the text and, when given, the message to reply to and the mentions as JSON text (sent as typed, so a malformed
- * value can be tried), and clicks the testapp's `chatSendMessage()` button.
+ * Fills the text and, when given, the message to reply to with its sender and the mentions as JSON text (sent as typed,
+ * so a malformed value can be tried), and clicks the testapp's `chatSendMessage()` button.
  */
 export const chatSendMessageCommand = async (
 	page: Page,
 	text: string,
 	replyToMessageId = '',
-	mentions = ''
+	mentions = '',
+	replyToSenderIdentity = ''
 ): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
 	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
+	await page.getByTestId('input-chat-reply-sender-identity').fill(replyToSenderIdentity);
 	await page.getByTestId('input-chat-mentions').fill(mentions);
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
-/** Fills the message id and the reaction and clicks the testapp's `chatReactToMessage()` button. */
+/** Fills the message id with, when given, its sender, and the reaction and clicks the testapp's `chatReactToMessage()` button. */
 export const chatReactToMessageCommand = async (
 	page: Page,
 	messageId: string,
 	reaction: string,
-	remove = false
+	remove = false,
+	senderIdentity = ''
 ): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-react-message-id').fill(messageId);
+	await page.getByTestId('input-chat-react-sender-identity').fill(senderIdentity);
 	await page.getByTestId('input-chat-react-reaction').fill(reaction);
 	await page.getByTestId('input-chat-react-remove').setChecked(remove);
 	await page.getByTestId('btn-chat-react-to-message').click();
@@ -522,10 +526,11 @@ export const chatEditMessageCommand = async (
 	await page.getByTestId('btn-chat-edit-message').click();
 };
 
-/** Fills the message id and clicks the testapp's `chatDeleteMessage()` button. */
-export const chatDeleteMessageCommand = async (page: Page, messageId: string): Promise<void> => {
+/** Fills the message id and, when given, its sender, and clicks the testapp's `chatDeleteMessage()` button. */
+export const chatDeleteMessageCommand = async (page: Page, messageId: string, senderIdentity = ''): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-delete-message-id').fill(messageId);
+	await page.getByTestId('input-chat-delete-sender-identity').fill(senderIdentity);
 	await page.getByTestId('btn-chat-delete-message').click();
 };
 
@@ -620,6 +625,27 @@ export const chatMessageId = async (page: Page, text: string): Promise<string> =
 	await expect(received).toHaveCount(1, { timeout: 15_000 });
 
 	return eventPayloadField(received, 'messageId');
+};
+
+/** What an element's command resolved with, as the testapp's console logs it. */
+export type CommandResult =
+	{ success: true; data?: any } | { success: false; error: { code: string; message: string } };
+
+/** The console's lines with the result of `command`, newest first. */
+export const commandResultLocator = (page: Page, command: string): Locator =>
+	page.getByTestId('event-log-entry').filter({
+		has: page.locator('.ta-log-entry__name', { hasText: new RegExp(`^${command} result$`) })
+	});
+
+/** Runs `run`, which calls `command` through the testapp, and returns the result the element resolved with. */
+export const resultOf = async (page: Page, command: string, run: () => Promise<void>): Promise<CommandResult> => {
+	const lines = commandResultLocator(page, command);
+	const before = await lines.count();
+
+	await run();
+	await expect(lines).toHaveCount(before + 1, { timeout: 15_000 });
+
+	return JSON.parse((await lines.first().locator('.ta-log-entry__detail').textContent()) ?? '{}');
 };
 
 /** The `.event-chatMessageReactionsChanged` markers about the message `messageId`. */

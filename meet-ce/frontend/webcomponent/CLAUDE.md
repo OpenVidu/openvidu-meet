@@ -40,8 +40,9 @@ The loader registers `<openvidu-meet>` immediately without loading Angular. On f
 `connectedCallback` it sets `globalThis.__OV_MEET_SKIP_AUTODEFINE__`, `import()`s the ESM (which then
 registers the real element as `openvidu-meet-impl`), and delegates to an inner `<openvidu-meet-impl>`:
 attributes/properties are mirrored, imperative calls made before load are rejected with a console
-warning (no command can run before the device setup screen), and events are re-dispatched on the outer
-element. The wrapper rejects them the same way while the Angular component does not exist yet.
+warning and resolve `not_available` (no command can run before the device setup screen), and events are
+re-dispatched on the outer element. The wrapper rejects them the same way while the Angular component does
+not exist yet (`src/command-rejection.ts`).
 
 - The ESM is imported from the sibling of the loader's own `src` (`document.currentScript`) and, if
   that fails, from `<meet server>/v1/openvidu-meet.esm.js` derived from `room-url` / `recording-url`
@@ -74,7 +75,8 @@ element. The wrapper rejects them the same way while the Angular component does 
   same way: the first report this client hears of a recording is always `recordingStarted`, for a late
   joiner too, and `recordingEnded` carries the final state.
 - Methods: every command runs through `EmbeddedCommandService.run()`, which enforces the permission
-  and which commands work from the prejoin screen. `src/app/custom-element/wrapper.ts` adds the
+  and which commands work from the prejoin screen, and each method returns the promise of its
+  `EmbeddedCommandResult`, which always resolves. `src/app/custom-element/wrapper.ts` adds the
   `on()` / `once()` / `off()` listener API and keeps the 3.8.0 method names as aliases that forward
   to the canonical method, so `src/app/app.ts` and `EmbeddedCommandService` only declare canonical
   names. The iframe bridge accepts both wire names through `resolveEmbeddedCommandName()` and applies
@@ -120,8 +122,8 @@ pnpm run test:e2e          # Playwright, project `webcomponent`
   contract (stable names + `.sha256` sidecars, exercised hermetically via `MEET_WC_DIST_DIR` /
   `MEET_BACKEND_PUBLIC_DIR`): framework-agnostic logic. The Angular shell is covered by e2e instead
   of a TestBed. Config: `jest.config.mjs` (ts-jest ESM, typings mapped to source, SCSS stubbed).
-- **E2E** (`tests/e2e/`): `attributes`, `bundle-caching`, `commands`, `events`, `room`,
-  `identified-guest-state`, `webhooks`. They load the real bundle into the **testapp** (see
+- **E2E** (`tests/e2e/`): `attributes`, `bundle-caching`, `command-results`, `commands`, `events`,
+  `room`, `identified-guest-state`, `webhooks`. They load the real bundle into the **testapp** (see
   `testapp/CLAUDE.md`) and require a full environment; endpoints in `tests/config.ts`, overridable by
   env:
   - backend `http://localhost:6080/meet` (`MEET_API_URL`, `MEET_API_KEY`)

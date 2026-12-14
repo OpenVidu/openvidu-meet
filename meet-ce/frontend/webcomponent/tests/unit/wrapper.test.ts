@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type {
+	EmbeddedCommandResult,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantMuteOptions
 } from '@openvidu-meet/typings';
-import { MeetParticipantModerationAction } from '@openvidu-meet/typings';
+import { EmbeddedCommandErrorCode, MeetParticipantModerationAction } from '@openvidu-meet/typings';
 import { createOpenViduMeetElementClass } from '../../src/app/custom-element/wrapper';
 
 // Minimal stand-in for the Angular Elements base class produced by `createCustomElement()`.
@@ -66,35 +67,46 @@ interface TestableElement extends FakeNgElementBase {
 	once(eventName: string, callback: (detail: unknown) => void): TestableElement;
 	off(eventName: string, callback?: (detail: unknown) => void): TestableElement;
 	_listeners: { size: number };
-	meetingEnd(): void;
-	meetingLeave(): void;
-	participantKick(participantIdentity: string): void;
-	participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): void;
-	participantMuteAll(media: MeetParticipantMuteOptions): void;
-	participantUpdateRole(participantIdentity: string, action: MeetParticipantModerationAction): void;
-	mediaToggleAudio(active?: boolean): void;
-	mediaToggleVideo(active?: boolean): void;
-	mediaToggleScreenShare(active?: boolean): void;
-	recordingStart(): void;
-	recordingStop(): void;
-	participantRaiseHand(): void;
-	participantLowerHand(participantIdentity?: string): void;
-	participantLowerAllHands(): void;
-	participantSendReaction(reaction: string): void;
-	chatSendMessage(message: { text: string; replyTo?: { messageId: string }; mentions?: unknown[] }): void;
-	chatReactToMessage(options: { messageId: string; reaction: string; remove?: boolean }): void;
-	chatEditMessage(options: { messageId: string; text: string; mentions?: unknown[] }): void;
-	chatDeleteMessage(options: { messageId: string }): void;
-	broadcastStart(options?: MeetBroadcastStartOptions): void;
-	broadcastStop(options: MeetBroadcastStopOptions): void;
-	broadcastStopAll(): void;
-	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void;
-	waitingParticipantAdmitAll(): void;
-	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): void;
-	waitingParticipantRejectAll(): void;
-	endMeeting(): void;
-	leaveRoom(): void;
-	kickParticipant(participantIdentity: string): void;
+	meetingEnd(): Promise<EmbeddedCommandResult>;
+	meetingLeave(): Promise<EmbeddedCommandResult>;
+	participantKick(participantIdentity: string): Promise<EmbeddedCommandResult>;
+	participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult>;
+	participantMuteAll(media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult>;
+	participantUpdateRole(
+		participantIdentity: string,
+		action: MeetParticipantModerationAction
+	): Promise<EmbeddedCommandResult>;
+	mediaToggleAudio(active?: boolean): Promise<EmbeddedCommandResult>;
+	mediaToggleVideo(active?: boolean): Promise<EmbeddedCommandResult>;
+	mediaToggleScreenShare(active?: boolean): Promise<EmbeddedCommandResult>;
+	recordingStart(): Promise<EmbeddedCommandResult>;
+	recordingStop(): Promise<EmbeddedCommandResult>;
+	participantRaiseHand(): Promise<EmbeddedCommandResult>;
+	participantLowerHand(participantIdentity?: string): Promise<EmbeddedCommandResult>;
+	participantLowerAllHands(): Promise<EmbeddedCommandResult>;
+	participantSendReaction(reaction: string): Promise<EmbeddedCommandResult>;
+	chatSendMessage(message: {
+		text: string;
+		replyTo?: { messageId: string; participantIdentity?: string };
+		mentions?: unknown[];
+	}): Promise<EmbeddedCommandResult>;
+	chatReactToMessage(options: {
+		messageId: string;
+		reaction: string;
+		remove?: boolean;
+	}): Promise<EmbeddedCommandResult>;
+	chatEditMessage(options: { messageId: string; text: string; mentions?: unknown[] }): Promise<EmbeddedCommandResult>;
+	chatDeleteMessage(options: { messageId: string }): Promise<EmbeddedCommandResult>;
+	broadcastStart(options?: MeetBroadcastStartOptions): Promise<EmbeddedCommandResult>;
+	broadcastStop(options: MeetBroadcastStopOptions): Promise<EmbeddedCommandResult>;
+	broadcastStopAll(): Promise<EmbeddedCommandResult>;
+	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult>;
+	waitingParticipantAdmitAll(): Promise<EmbeddedCommandResult>;
+	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult>;
+	waitingParticipantRejectAll(): Promise<EmbeddedCommandResult>;
+	endMeeting(): Promise<EmbeddedCommandResult>;
+	leaveRoom(): Promise<EmbeddedCommandResult>;
+	kickParticipant(participantIdentity: string): Promise<EmbeddedCommandResult>;
 }
 
 const createElement = (): TestableElement => document.createElement(TAG) as TestableElement;
@@ -308,7 +320,11 @@ describe('openvidu-meet custom element', () => {
 		const start: MeetBroadcastStartOptions = { destinationIds: ['dest-a'] };
 		const stop: MeetBroadcastStopOptions = { broadcastId: 'bc1' };
 		const decision: MeetWaitingParticipantDecisionOptions = { participantIdentity: 'zoe' };
-		const commands: [keyof ComponentInstance, (el: TestableElement) => void, unknown[]][] = [
+		const commands: [
+			keyof ComponentInstance,
+			(el: TestableElement) => Promise<EmbeddedCommandResult>,
+			unknown[]
+		][] = [
 			['meetingEnd', (el) => el.meetingEnd(), []],
 			['meetingLeave', (el) => el.meetingLeave(), []],
 			['participantKick', (el) => el.participantKick('participant-1'), ['participant-1']],
@@ -372,14 +388,28 @@ describe('openvidu-meet custom element', () => {
 			expect(instance[name]).toHaveBeenCalledWith(...args);
 		});
 
+		it.each(commands)('%s() returns the result the Angular component resolves with', async (name, call) => {
+			const [el, instance] = withComponent();
+			const result = { success: true };
+			(instance[name] as jest.Mock<() => Promise<unknown>>).mockResolvedValue(result);
+
+			await expect(call(el)).resolves.toBe(result);
+		});
+
 		it.each(commands)(
-			'%s() is rejected with a warning while the Angular component instance is missing',
-			(name, call) => {
+			'%s() resolves not_available with a warning while the Angular component instance is missing',
+			async (name, call) => {
 				const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 				const el = createElement();
 				el.ngElementStrategy = undefined;
 
-				expect(() => call(el)).not.toThrow();
+				await expect(call(el)).resolves.toEqual({
+					success: false,
+					error: {
+						code: EmbeddedCommandErrorCode.NOT_AVAILABLE,
+						message: expect.stringContaining(`${name} rejected`)
+					}
+				});
 				expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${name} rejected`));
 			}
 		);
@@ -391,15 +421,30 @@ describe('openvidu-meet custom element', () => {
 		it('endMeeting() reaches the component through meetingEnd()', () => {
 			const [el, instance] = withComponent();
 
-			el.endMeeting();
+			void el.endMeeting();
 
 			expect(instance.meetingEnd).toHaveBeenCalledTimes(1);
+		});
+
+		it('resolve with the result of their canonical command', async () => {
+			const [el, instance] = withComponent();
+			const refusal = {
+				success: false,
+				error: { code: EmbeddedCommandErrorCode.PERMISSION_DENIED, message: 'meetingEnd rejected' }
+			};
+			(instance.meetingEnd as jest.Mock<() => Promise<unknown>>).mockResolvedValue(refusal);
+			(instance.meetingLeave as jest.Mock<() => Promise<unknown>>).mockResolvedValue({ success: true });
+			(instance.participantKick as jest.Mock<() => Promise<unknown>>).mockResolvedValue(refusal);
+
+			await expect(el.endMeeting()).resolves.toBe(refusal);
+			await expect(el.leaveRoom()).resolves.toEqual({ success: true });
+			await expect(el.kickParticipant('participant-1')).resolves.toBe(refusal);
 		});
 
 		it('leaveRoom() reaches the component through meetingLeave()', () => {
 			const [el, instance] = withComponent();
 
-			el.leaveRoom();
+			void el.leaveRoom();
 
 			expect(instance.meetingLeave).toHaveBeenCalledTimes(1);
 		});
@@ -407,21 +452,23 @@ describe('openvidu-meet custom element', () => {
 		it('kickParticipant() reaches the component through participantKick(), identity intact', () => {
 			const [el, instance] = withComponent();
 
-			el.kickParticipant('participant-1');
+			void el.kickParticipant('participant-1');
 
 			expect(instance.participantKick).toHaveBeenCalledWith('participant-1');
 		});
 
-		it('are rejected with a warning under the canonical name when the Angular component instance is not yet available', () => {
+		it('are rejected with a warning and resolve not_available under the canonical name when the Angular component instance is not yet available', async () => {
 			const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 			const el = createElement();
 			el.ngElementStrategy = undefined;
 
-			expect(() => {
-				el.endMeeting();
-				el.leaveRoom();
-				el.kickParticipant('participant-1');
-			}).not.toThrow();
+			const results = await Promise.all([el.endMeeting(), el.leaveRoom(), el.kickParticipant('participant-1')]);
+
+			expect(results.map((result) => !result.success && result.error.code)).toEqual([
+				EmbeddedCommandErrorCode.NOT_AVAILABLE,
+				EmbeddedCommandErrorCode.NOT_AVAILABLE,
+				EmbeddedCommandErrorCode.NOT_AVAILABLE
+			]);
 			expect(warn.mock.calls.map(([message]) => message)).toEqual([
 				expect.stringContaining('meetingEnd rejected'),
 				expect.stringContaining('meetingLeave rejected'),

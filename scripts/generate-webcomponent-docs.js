@@ -219,8 +219,15 @@ class WebComponentDocGenerator {
 
             // Handle multi-line comments
             if (line.startsWith('/**')) {
-                inComment = true;
                 commentLines = [];
+                const singleLine = line.match(/^\/\*\*\s*(.*?)\s*\*\/$/);
+
+                if (singleLine) {
+                    if (singleLine[1]) commentLines.push(singleLine[1]);
+                } else {
+                    inComment = true;
+                }
+
                 continue;
             }
 
@@ -403,7 +410,8 @@ class WebComponentDocGenerator {
         const commandEnum = enums.find(e => e.name === 'EmbeddedCommandName');
         if (!commandEnum) return '';
 
-        let markdown = '| Method | Description | Permission | Restriction |\n';
+        let markdown = this.generateResultIntro(enums.find(e => e.name === 'EmbeddedCommandErrorCode'));
+        markdown += '| Method | Description | Permission | Restriction |\n';
         markdown += '|--------|-------------|------------|-------------|\n';
 
         for (const item of commandEnum.items) {
@@ -428,6 +436,27 @@ class WebComponentDocGenerator {
         }
 
         return markdown;
+    }
+
+    /**
+     * The text above the commands table: every method returns a promise that always resolves with an
+     * `EmbeddedCommandResult`, and the codes of a failure, read from `EmbeddedCommandErrorCode`.
+     */
+    generateResultIntro(errorCodeEnum) {
+        if (!errorCodeEnum) throw new Error('EmbeddedCommandErrorCode is not defined in commands.ts');
+
+        const codes = errorCodeEnum.items.map(item => `| \`${item.value}\` | ${item.description} |`).join('\n');
+
+        return (
+            'Every method returns `Promise<EmbeddedCommandResult>`, which always resolves and never rejects: ' +
+            '`{ success: true }` when the command is done, or `{ success: false, error: { code, message } }` ' +
+            'when it is not. `error.message` is a text for developers, with no compatibility promise. ' +
+            'The promise settles once the action is done in the browser, without waiting for anything to be ' +
+            'stored. A host that ignores the result keeps working. Commands posted to an iframe get no reply.\n\n' +
+            '| Error code | Meaning |\n' +
+            '|------------|---------|\n' +
+            `${codes}\n\n`
+        );
     }
 
     /**
@@ -760,7 +789,7 @@ class WebComponentDocGenerator {
         console.log('- Only public/non-private elements included');
         console.log('- Deprecated aliases included in the tables, marked with a "Deprecated" badge');
         console.log('- Three separate markdown files generated');
-        console.log('- Tables only, no additional content');
+        console.log('- Tables, with the result every command returns above the commands table');
 
         if (this.excluded.length > 0) {
             console.log(`\n🚫 Excluded from the tables (${this.excluded.length}):`);

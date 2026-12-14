@@ -3,6 +3,7 @@ import {
 	deprecatedEmbeddedEventAliasOf,
 	EMBEDDED_COMMAND_ALIASES,
 	EMBEDDED_EVENT_ALIASES,
+	EmbeddedCommandErrorCode,
 	EmbeddedCommandName,
 	EmbeddedEventName,
 	resolveEmbeddedCommandName
@@ -148,5 +149,13 @@ describe('Embedded event names', () => {
 
 	it('should report no alias for a name that is already deprecated', () => {
 		expect(deprecatedEmbeddedEventAliasOf(EmbeddedEventName.JOINED)).toBeUndefined();
+	});
+});
+
+describe('Embedded command result codes', () => {
+	it('should expose exactly the error codes a command result carries', () => {
+		expect(Object.values(EmbeddedCommandErrorCode).sort()).toEqual(
+			['failed', 'invalid_parameters', 'not_available', 'not_found', 'permission_denied'].sort()
+		);
 	});
 });

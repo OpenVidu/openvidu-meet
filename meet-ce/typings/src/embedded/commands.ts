@@ -138,19 +138,22 @@ export enum EmbeddedCommandName {
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
 	 * Sends a chat message to the whole meeting as the local participant, as a reply to the message
-	 * `replyTo` names when it is given. Rejected when the text is blank or longer than 500 characters,
-	 * when the room's chat is disabled, when the participant does not also hold `chatRead`, or when
-	 * `replyTo` names no message the chat shows, one two shown messages share, a system or a deleted one,
-	 * or when `mentions` is malformed or over 50 entries or 8 KB as JSON. The participants and the meeting
-	 * `mentions` lists are notified.
+	 * `replyTo` names when it is given, and resolves with the sent message as `data`. The participants and the
+	 * meeting `mentions` lists are notified. Fails with `invalid_parameters` when the text is blank or longer than
+	 * 500 characters, when `mentions` is malformed or over 50 entries or 8 KB as JSON, or when `replyTo` names a
+	 * system or a deleted message; with `not_found` when `replyTo` names no message the chat shows, one two shown
+	 * messages share without a `participantIdentity`, or a sender who did not send it; with `not_available` when
+	 * the room's chat is disabled; with `permission_denied` when the participant does not also hold `chatRead`.
 	 * @permission chatWrite
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
 	/**
 	 * Adds, or with `remove` removes, the local participant's reaction to a message the chat shows, as if
-	 * they used it. Doing what is already done changes nothing. Rejected for a message the chat does not
-	 * show or a system message, a value that is not one of the meeting's reactions, when the room's chat is
-	 * disabled, or when the participant does not also hold `chatRead`.
+	 * they used it. Doing what is already done changes nothing and succeeds. Fails with `not_found` for a message
+	 * the chat does not show, one two shown messages share without a `participantIdentity`, or a sender who did not
+	 * send it; with `invalid_parameters` for a system or a deleted message or a value that is not one of the
+	 * meeting's reactions; with `not_available` when the room's chat is disabled; with `permission_denied` when the
+	 * participant does not also hold `chatRead`.
 	 * @permission chatWrite
 	 */
 	CHAT_REACT_TO_MESSAGE = 'chatReactToMessage',
@@ -158,18 +161,22 @@ export enum EmbeddedCommandName {
 	 * Replaces the text of one of the local participant's own messages the chat shows, as if they edited it:
 	 * one sent with their current identity (a user's or identified guest's of any meeting, an anonymous
 	 * participant's only from their current join), and its mentions when `mentions` is given. An edit notifies
-	 * nobody, and an unchanged text and mentions change nothing. Rejected for any other message, a blank text or
-	 * one longer than 500 characters, malformed `mentions` or a list over 50 entries or 8 KB as JSON, when the
-	 * room's chat is disabled, or when the participant does not also hold `chatRead`.
+	 * nobody, and an unchanged text and mentions change nothing and succeed. Fails with `not_found` for a message
+	 * the chat does not show; with `permission_denied` for another participant's message or when the participant
+	 * does not also hold `chatRead`; with `invalid_parameters` for a system or a deleted message, a blank text or one
+	 * longer than 500 characters, malformed `mentions` or a list over 50 entries or 8 KB as JSON; with
+	 * `not_available` when the room's chat is disabled.
 	 * @permission chatWrite
 	 */
 	CHAT_EDIT_MESSAGE = 'chatEditMessage',
 	/**
 	 * Deletes, without asking, a message the chat shows, as if the local participant deleted it: one of their
 	 * own sent with their current identity, or another participant's when they also hold `chatAdmin`. A
-	 * message already deleted changes nothing. Rejected for an unknown or system message, a `messageId` two
-	 * shown messages share, another participant's message without `chatAdmin`, when the room's chat is
-	 * disabled, or when the participant does not also hold `chatRead`.
+	 * message already deleted changes nothing and succeeds. Fails with `not_found` for a message the chat does not
+	 * show, one two shown messages share without a `participantIdentity`, or a sender who did not send it; with
+	 * `invalid_parameters` for a system message; with `permission_denied` for another participant's message without
+	 * `chatAdmin` or when the participant does not also hold `chatRead`; with `not_available` when the room's chat
+	 * is disabled.
 	 * @permission chatWrite
 	 */
 	CHAT_DELETE_MESSAGE = 'chatDeleteMessage',
@@ -191,6 +198,38 @@ export enum EmbeddedCommandName {
 	 */
 	KICK_PARTICIPANT = 'kickParticipant'
 }
+
+/**
+ * Code of a command that the `<openvidu-meet>` element rejected or that failed, in {@link EmbeddedCommandResult}.
+ * The list can grow; a host should treat an unknown code as {@link EmbeddedCommandErrorCode.FAILED}.
+ * @category Communication
+ */
+export enum EmbeddedCommandErrorCode {
+	/** The local participant lacks the permission the command needs, or the server refused it for that reason. */
+	PERMISSION_DENIED = 'permission_denied',
+	/**
+	 * The command cannot run now: Meet has not started, the meeting phase does not allow it, or the room has
+	 * the feature it acts on switched off.
+	 */
+	NOT_AVAILABLE = 'not_available',
+	/** A parameter is missing, malformed or outside its type, or names something the command cannot act on. */
+	INVALID_PARAMETERS = 'invalid_parameters',
+	/** What the command names does not exist, or there is nothing for it to act on. */
+	NOT_FOUND = 'not_found',
+	/** The server or the action failed. */
+	FAILED = 'failed'
+}
+
+/**
+ * What a method of the `<openvidu-meet>` element resolves with once its command is done in the browser (sent to
+ * the media server, or answered by the server); it never waits for anything to be stored. The promise always
+ * resolves and never rejects. `data` is present only where the command says so, such as the sent message of
+ * {@link EmbeddedCommandName.CHAT_SEND_MESSAGE}; `error.message` is a text for developers, with no compatibility
+ * promise. Commands posted to an iframe get no reply.
+ * @category Communication
+ */
+export type EmbeddedCommandResult<T = void> =
+	{ success: true; data?: T } | { success: false; error: { code: EmbeddedCommandErrorCode; message: string } };
 
 /**
  * Type definitions for command payloads.
@@ -321,20 +360,25 @@ export interface EmbeddedCommandPayloads {
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
 	 * `text` is trimmed and holds 1 to 500 characters; to send it as a reply, `replyTo` with the
-	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it); and, to
+	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it) and, optionally, the
+	 * `participantIdentity` of its sender, which tells apart two senders' messages with the same `messageId`; and, to
 	 * mention someone, `mentions`, at most 50 and 8 KB as JSON, which alone decide who is notified: the text
 	 * mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
-		message: { text: string; replyTo?: { messageId: string }; mentions?: MeetChatMessageMention[] };
+		text: string;
+		replyTo?: { messageId: string; participantIdentity?: string };
+		mentions?: MeetChatMessageMention[];
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the
-	 * message (as the `chatMessageReceived` event gives it), the reaction, and `remove` `true` to remove it
-	 * (`false` by default).
+	 * message (as the `chatMessageReceived` event gives it), optionally the `participantIdentity` of its sender,
+	 * which tells apart two senders' messages with the same `messageId`, the reaction, and `remove` `true` to
+	 * remove it (`false` by default).
 	 */
 	[EmbeddedCommandName.CHAT_REACT_TO_MESSAGE]: {
 		messageId: string;
+		participantIdentity?: string;
 		reaction: MeetReaction;
 		remove?: boolean;
 	};
@@ -351,10 +395,12 @@ export interface EmbeddedCommandPayloads {
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_DELETE_MESSAGE} command: the `messageId` of the message
-	 * (as the `chatMessageReceived` event gives it).
+	 * (as the `chatMessageReceived` event gives it) and, optionally, the `participantIdentity` of its sender,
+	 * which tells apart two senders' messages with the same `messageId`.
 	 */
 	[EmbeddedCommandName.CHAT_DELETE_MESSAGE]: {
 		messageId: string;
+		participantIdentity?: string;
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.END_MEETING} command.

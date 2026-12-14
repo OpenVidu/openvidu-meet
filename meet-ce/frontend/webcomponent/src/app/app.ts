@@ -35,12 +35,14 @@ import {
 import {
 	EmbeddedCommandName,
 	EmbeddedCommandPayloadFor,
+	EmbeddedCommandResult,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	LeftEventReason,
 	type EmbeddedEvent,
 	type MeetBroadcastStartOptions,
 	type MeetBroadcastStopOptions,
+	type MeetChatMessage,
 	type MeetWaitingParticipantDecisionOptions,
 	type MeetParticipantModerationAction,
 	type MeetParticipantMuteOptions,
@@ -320,109 +322,118 @@ export class App {
 	// ── Imperative host API ──────────────────────────────────────────────────
 	// Canonical names only. The deprecated spellings live on the custom-element wrapper
 	// (`custom-element/wrapper.ts`), which is the actual public surface, and forward here.
-	meetingEnd(): Promise<void> {
+	meetingEnd(): Promise<EmbeddedCommandResult> {
 		return this.commandService.meetingEnd();
 	}
 
-	meetingLeave(): Promise<void> {
+	meetingLeave(): Promise<EmbeddedCommandResult> {
 		return this.commandService.meetingLeave();
 	}
 
-	participantKick(participantIdentity: string): Promise<void> {
+	participantKick(participantIdentity: string): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantKick(participantIdentity);
 	}
 
-	participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): Promise<void> {
+	participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantMute(participantIdentity, media);
 	}
 
-	participantMuteAll(media: MeetParticipantMuteOptions): Promise<void> {
+	participantMuteAll(media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantMuteAll(media);
 	}
 
-	participantUpdateRole(participantIdentity: string, action: MeetParticipantModerationAction): Promise<void> {
+	participantUpdateRole(
+		participantIdentity: string,
+		action: MeetParticipantModerationAction
+	): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantUpdateRole(participantIdentity, action);
 	}
 
-	mediaToggleAudio(active?: boolean): Promise<void> {
+	mediaToggleAudio(active?: boolean): Promise<EmbeddedCommandResult> {
 		return this.commandService.mediaToggleAudio(active);
 	}
 
-	mediaToggleVideo(active?: boolean): Promise<void> {
+	mediaToggleVideo(active?: boolean): Promise<EmbeddedCommandResult> {
 		return this.commandService.mediaToggleVideo(active);
 	}
 
-	mediaToggleScreenShare(active?: boolean): Promise<void> {
+	mediaToggleScreenShare(active?: boolean): Promise<EmbeddedCommandResult> {
 		return this.commandService.mediaToggleScreenShare(active);
 	}
 
-	recordingStart(): Promise<void> {
+	recordingStart(): Promise<EmbeddedCommandResult> {
 		return this.commandService.recordingStart();
 	}
 
-	recordingStop(): Promise<void> {
+	recordingStop(): Promise<EmbeddedCommandResult> {
 		return this.commandService.recordingStop();
 	}
 
-	participantRaiseHand(): Promise<void> {
+	participantRaiseHand(): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantRaiseHand();
 	}
 
-	participantLowerHand(participantIdentity?: string): Promise<void> {
+	participantLowerHand(participantIdentity?: string): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantLowerHand(participantIdentity);
 	}
 
-	participantLowerAllHands(): Promise<void> {
+	participantLowerAllHands(): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantLowerAllHands();
 	}
 
-	participantSendReaction(reaction: MeetReaction): Promise<void> {
+	participantSendReaction(reaction: MeetReaction): Promise<EmbeddedCommandResult> {
 		return this.commandService.participantSendReaction(reaction);
 	}
 
 	chatSendMessage(
-		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']
-	): Promise<void> {
+		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>
+	): Promise<EmbeddedCommandResult<MeetChatMessage>> {
 		return this.commandService.chatSendMessage(message);
 	}
 
-	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): Promise<void> {
+	chatReactToMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+	): Promise<EmbeddedCommandResult> {
 		return this.commandService.chatReactToMessage(options);
 	}
 
-	chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): Promise<void> {
+	chatEditMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>
+	): Promise<EmbeddedCommandResult> {
 		return this.commandService.chatEditMessage(options);
 	}
 
-	chatDeleteMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>): Promise<void> {
+	chatDeleteMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
+	): Promise<EmbeddedCommandResult> {
 		return this.commandService.chatDeleteMessage(options);
 	}
 
-	broadcastStart(options?: MeetBroadcastStartOptions): Promise<void> {
+	broadcastStart(options?: MeetBroadcastStartOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.broadcastStart(options);
 	}
 
-	broadcastStop(options: MeetBroadcastStopOptions): Promise<void> {
+	broadcastStop(options: MeetBroadcastStopOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.broadcastStop(options);
 	}
 
-	broadcastStopAll(): Promise<void> {
+	broadcastStopAll(): Promise<EmbeddedCommandResult> {
 		return this.commandService.broadcastStopAll();
 	}
 
-	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): Promise<void> {
+	waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.waitingParticipantAdmit(options);
 	}
 
-	waitingParticipantAdmitAll(): Promise<void> {
+	waitingParticipantAdmitAll(): Promise<EmbeddedCommandResult> {
 		return this.commandService.waitingParticipantAdmitAll();
 	}
 
-	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): Promise<void> {
+	waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
 		return this.commandService.waitingParticipantReject(options);
 	}
 
-	waitingParticipantRejectAll(): Promise<void> {
+	waitingParticipantRejectAll(): Promise<EmbeddedCommandResult> {
 		return this.commandService.waitingParticipantRejectAll();
 	}
 

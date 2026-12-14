@@ -1,6 +1,6 @@
 import { EmbeddedAttribute, EmbeddedCommandName, EmbeddedEventName } from '@openvidu-meet/typings';
 import { computeServerUrl } from 'projects/shared-meet-components/src/lib/shared/utils/url.utils';
-import { warnCommandRejected } from './command-rejection';
+import { rejectCommand } from './command-rejection';
 import { EventListeners } from './event-listeners';
 
 /**
@@ -304,16 +304,13 @@ for (const prop of PROPERTIES) {
 }
 
 // No command can run before the device setup screen, so one called before the impl exists is rejected
-// at once, under the name it was called with: resolving a deprecated alias is the impl's job.
+// at once with `not_available`, under the name it was called with: resolving a deprecated alias is the impl's job.
 for (const method of METHODS) {
 	Object.defineProperty(OpenViduMeetLoader.prototype, method, {
 		configurable: true,
 		enumerable: false,
 		value(this: OpenViduMeetLoader, ...args: unknown[]): unknown {
-			if (!this._impl) {
-				warnCommandRejected(method);
-				return undefined;
-			}
+			if (!this._impl) return rejectCommand(method);
 
 			return (this._impl[method] as (...a: unknown[]) => unknown)(...args);
 		}
