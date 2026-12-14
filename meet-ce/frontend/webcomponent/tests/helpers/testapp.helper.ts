@@ -585,14 +585,15 @@ export const replyFromChatPanel = async (
 export const chatReplyQuote = (page: Page, integration: Integration, replyText: string): Locator =>
 	chatPanelRow(page, integration, replyText).locator('.reply-quote');
 
-/** Deletes the message of the open chat panel that says `text` from its menu, confirming the dialog. */
+/** Deletes the message of the open chat panel that says `text` from its menu, confirming the question in the panel. */
 export const deleteFromChatPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
 	const row = chatPanelRow(page, integration, text);
 
 	await row.hover();
 	await row.locator('.more-button').click();
 	await meetLocator(page, integration, '.delete-action').click();
-	await meetLocator(page, integration, 'mat-dialog-container .confirm-button').click();
+	await meetLocator(page, integration, '#chat-container .delete-confirm .confirm-button').click();
+	await expect(meetLocator(page, integration, '#chat-container .delete-confirm')).toHaveCount(0);
 };
 
 /** The deleted lines of the open chat panel. */

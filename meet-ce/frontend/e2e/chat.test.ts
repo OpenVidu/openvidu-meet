@@ -2583,6 +2583,7 @@ test.describe('Chat E2E Tests', () => {
 
 				await deleteFromMenu(alice.page, 'ready?');
 				await expect(deleteDialog(alice.page)).toContainText('This cannot be undone.');
+				await expect(alice.page.locator('mat-dialog-container')).toHaveCount(0);
 				await confirmDeletion(alice.page);
 
 				for (const { page } of [alice, bob]) {
@@ -2592,7 +2593,7 @@ test.describe('Chat E2E Tests', () => {
 				}
 			});
 
-			test('should delete nothing when the dialog is cancelled', async ({ browser }) => {
+			test('should delete nothing when the confirmation is cancelled', async ({ browser }) => {
 				const { alice, bob } = await joinPairWithMessage(browser);
 
 				await deleteFromMenu(alice.page, 'ready?');
