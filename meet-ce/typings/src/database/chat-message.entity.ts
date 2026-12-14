@@ -45,23 +45,23 @@ export interface MeetChatMessage {
 	 */
 	channel: 'all';
 	/**
-	 * Timestamp of the message (milliseconds since epoch): when the server stored it in the REST
-	 * response and the webhook of a room that saves its chat (saved messages are ordered by it), the
-	 * server's time in a room that does not save, and the time the browser received it in the embedded
-	 * event.
+	 * Timestamp of the message (milliseconds since epoch): the time the sender's browser stamped when it sent
+	 * it, kept when the message is delivered again, and the same in the REST response, the webhook and the
+	 * embedded event when the sender's clock is right. Otherwise each surface bounds it on its own between the
+	 * meeting's start and the server's time (an embedded event may carry up to 5 seconds past it), so a sender's
+	 * clock ahead or behind does not move it outside the meeting. A system message carries the server's time. Saved
+	 * messages are listed in the order the server stored them, which this date can differ from.
 	 */
 	sendDate: number;
 	/**
 	 * Timestamp of the last edit of the text (milliseconds since epoch), absent when the message was never
-	 * edited: when the server stored the edit in the REST response and the webhook of a room that saves its
-	 * chat, and the time the browser applied it in the embedded event and in a room that does not save.
+	 * edited: the time the editing browser stamped, bounded like `sendDate` but from the message's `sendDate`.
 	 */
 	editDate?: number;
 	/**
-	 * Timestamp of the deletion (milliseconds since epoch), absent while the message is not deleted: when the
-	 * server stored it in the REST response and the webhook of a room that saves its chat, and the time the
-	 * browser applied it in the embedded event and in a room that does not save. A deleted message has `text`
-	 * `""` and neither `reactions` nor `editDate`.
+	 * Timestamp of the deletion (milliseconds since epoch), absent while the message is not deleted: the time the
+	 * deleting browser stamped, bounded like `sendDate` but from the message's `sendDate`. A deleted message has
+	 * `text` `""` and neither `reactions` nor `editDate`.
 	 */
 	deleteDate?: number;
 	/**

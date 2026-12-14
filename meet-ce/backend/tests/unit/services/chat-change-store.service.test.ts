@@ -144,10 +144,18 @@ describe('ChatChangeStoreService', () => {
 		it('replaces the text on the message of the authenticated participant, confirms it and sends the webhook with the message stored', async () => {
 			await expect(service.edit(meeting, alice, edit)).resolves.toBe('confirmed');
 
-			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', []);
+			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', [], undefined);
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledTimes(1);
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledWith(edited);
 			expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
+		});
+
+		it('hands the edit date its author stamped to the repository, which bounds it, and leaves a date that is not an integer to the server', async () => {
+			await service.edit(meeting, alice, { ...edit, editDate: 9400 });
+			await service.edit(meeting, alice, { ...edit, editDate: '9400' });
+
+			expect(chatMessageRepository.updateContent).toHaveBeenNthCalledWith(1, key, 'see you at 6', [], 9400);
+			expect(chatMessageRepository.updateContent).toHaveBeenNthCalledWith(2, key, 'see you at 6', [], undefined);
 		});
 
 		describe('mentions', () => {
@@ -159,13 +167,23 @@ describe('ChatChangeStoreService', () => {
 
 				await editWith(mentions);
 
-				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', mentions);
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(
+					key,
+					'see you at 6',
+					mentions,
+					undefined
+				);
 			});
 
 			it('stores the well-formed entries only, duplicates collapsed', async () => {
 				await editWith([sara, { type: 'participant' }, { ...sara }, null]);
 
-				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', [sara]);
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(
+					key,
+					'see you at 6',
+					[sara],
+					undefined
+				);
 			});
 
 			it.each([
@@ -176,7 +194,7 @@ describe('ChatChangeStoreService', () => {
 			])('stores none for %s, which removes the ones the message has', async (_, mentions) => {
 				await editWith(mentions);
 
-				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', []);
+				expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, 'see you at 6', [], undefined);
 			});
 
 			it('sends the webhook of an edit that only changes the mentions, and none for the same text and mentions sent again', async () => {
@@ -195,7 +213,8 @@ describe('ChatChangeStoreService', () => {
 			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(
 				{ ...key, sender: 'bob' },
 				'see you at 6',
-				[]
+				[],
+				undefined
 			);
 		});
 
@@ -246,7 +265,7 @@ describe('ChatChangeStoreService', () => {
 
 			await service.edit(meeting, alice, { ...edit, text });
 
-			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, text, []);
+			expect(chatMessageRepository.updateContent).toHaveBeenCalledWith(key, text, [], undefined);
 		});
 
 		it.each([
@@ -267,7 +286,7 @@ describe('ChatChangeStoreService', () => {
 		it('deletes the message of the authenticated participant as them, confirms it and sends the webhook with the message stored', async () => {
 			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('confirmed');
 
-			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, alice);
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, alice, undefined);
 			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledTimes(1);
 			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledWith(deleted);
 			expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
@@ -275,21 +294,30 @@ describe('ChatChangeStoreService', () => {
 			expect(livekitService.findParticipant).not.toHaveBeenCalled();
 		});
 
+		it('hands the deletion date its author stamped to the repository, which bounds it, and leaves a date that is not an integer to the server', async () => {
+			await service.delete(meeting, alice, { ...deletion, deleteDate: 9700 });
+			await service.delete(meeting, alice, { ...deletion, deleteDate: 'now' });
+
+			expect(chatMessageRepository.markDeleted).toHaveBeenNthCalledWith(1, key, alice, 9700);
+			expect(chatMessageRepository.markDeleted).toHaveBeenNthCalledWith(2, key, alice, undefined);
+		});
+
 		it("deletes another participant's message when LiveKit lists the participant holding chatAdmin, recording who deleted it", async () => {
 			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('confirmed');
 
 			expect(livekitService.findParticipant).toHaveBeenCalledWith('room-1', 'bob');
-			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, bob);
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, bob, undefined);
 			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledTimes(1);
 		});
 
 		it('keeps no name for a deleting participant who has none', async () => {
 			await service.delete(meeting, { ...bob, participantName: undefined }, deletion);
 
-			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(key, {
-				participantIdentity: 'bob',
-				type: MeetParticipantType.USER
-			});
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(
+				key,
+				{ participantIdentity: 'bob', type: MeetParticipantType.USER },
+				undefined
+			);
 		});
 
 		it.each([

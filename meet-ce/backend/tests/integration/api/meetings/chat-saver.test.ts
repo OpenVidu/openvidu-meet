@@ -95,7 +95,7 @@ describe('Chat saver Tests', () => {
 		return replica;
 	};
 
-	const stored = (roomId: string) => MeetChatMessageModel.find({ roomId }).sort({ sendDate: 1, _id: 1 }).lean();
+	const stored = (roomId: string) => MeetChatMessageModel.find({ roomId }).sort({ storedDate: 1, _id: 1 }).lean();
 
 	const connectClient = async (jwt: string, savingReplica?: WebSocketReplica) => {
 		const client = await ChatClient.connect(jwt, savingReplica);
@@ -353,6 +353,140 @@ describe('Chat saver Tests', () => {
 
 		const historyOf = async (roomId: string, token: string) =>
 			(await listChatMessages(roomId, token)).body.items as MeetChatMessage[];
+
+		describe('dates', () => {
+			/** Sends `hello`, dated by `stamp` from the time once the meeting started, and waits for its webhook. */
+			const sentMessage = async (stamp: (now: number) => unknown = (now) => now) => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const alice = await joinMeeting(room, 'Alice');
+				const sendDate = stamp(Date.now());
+				const messageId = await alice.client.sendUntilConfirmed('hello', { attributes: { sendDate } });
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{
+						roomId
+					}
+				);
+				return { room, roomId, alice, messageId, sendDate, sent: webhook.body.data as MeetChatMessage };
+			};
+
+			it('serves the send date its sender stamped, the same in the webhook and in the history of whoever joins later', async () => {
+				const { room, roomId, sent, sendDate } = await sentMessage();
+				const carol = await joinMeeting(room, 'Carol');
+
+				expect(sent.sendDate).toBe(sendDate);
+				expect((await historyOf(roomId, carol.token))[0].sendDate).toBe(sendDate);
+			});
+
+			it('serves the edit date its author stamped in the webhook, not earlier than the send date of the message', async () => {
+				const { room, roomId, alice, messageId, sendDate } = await sentMessage();
+				const editDate = Date.now() + 1;
+
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6', { editDate });
+
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, {
+					roomId
+				});
+				const carol = await joinMeeting(room, 'Carol');
+				expect((webhook.body.data as MeetChatMessage).editDate).toBe(editDate);
+				expect((await historyOf(roomId, carol.token))[0].editDate).toBe(editDate);
+				expect(editDate).toBeGreaterThanOrEqual(sendDate as number);
+			});
+
+			it('keeps the edit date of an author whose clock is behind the send date of the message at that send date', async () => {
+				const { roomId, alice, messageId, sent } = await sentMessage();
+
+				await alice.client.editUntilConfirmed(messageId, 'see you at 6', {
+					editDate: sent.sendDate - 3_600_000
+				});
+
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, {
+					roomId
+				});
+				expect((webhook.body.data as MeetChatMessage).editDate).toBe(sent.sendDate);
+			});
+
+			it("serves the deletion date its author stamped in the webhook, and no later than the server's time when the clock is ahead", async () => {
+				const { roomId, alice, messageId } = await sentMessage();
+
+				await alice.client.deleteUntilConfirmed(alice.client.identity, messageId, {
+					deleteDate: Date.now() + 600_000
+				});
+
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_DELETED, {
+					roomId
+				});
+				const { deleteDate, sendDate } = webhook.body.data as MeetChatMessage;
+				expect(deleteDate).toBeGreaterThanOrEqual(sendDate);
+				expect(deleteDate).toBeLessThanOrEqual(Date.now());
+			});
+
+			it('stores the time of the server when the sender clock is ahead, whichever surface reads it', async () => {
+				const before = Date.now();
+				const { room, roomId, sent } = await sentMessage((now) => now + 600_000);
+				const carol = await joinMeeting(room, 'Carol');
+
+				expect(sent.sendDate).toBeGreaterThanOrEqual(before);
+				expect(sent.sendDate).toBeLessThanOrEqual(Date.now());
+				expect((await historyOf(roomId, carol.token))[0].sendDate).toBe(sent.sendDate);
+			});
+
+			it("stores the meeting's start when the sender clock reads an hour less, whichever surface reads it", async () => {
+				const { room, roomId, sent } = await sentMessage((now) => now - 3_600_000);
+				const carol = await joinMeeting(room, 'Carol');
+
+				expect(sent.sendDate).toBe(sent.meetingStartDate);
+				expect((await historyOf(roomId, carol.token))[0].sendDate).toBe(sent.meetingStartDate);
+			});
+
+			it.each([
+				['a string', 'yesterday'],
+				['a fraction', 1.5],
+				['no date', undefined]
+			])('stores the time of the server when the client sends %s as the date', async (_, sendDate) => {
+				const before = Date.now();
+				const { sent } = await sentMessage(() => sendDate);
+
+				expect(sent.sendDate).toBeGreaterThanOrEqual(before);
+				expect(sent.sendDate).toBeLessThanOrEqual(Date.now());
+			});
+
+			it('lists the messages in the order the server stored them when the clock of the second sender is behind', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const bob = await joinMeeting(room, 'Bob');
+				const alice = await joinMeeting(room, 'Alice');
+				await bob.client.sendUntilConfirmed('first', { attributes: { sendDate: Date.now() } });
+				await alice.client.sendUntilConfirmed('second', { attributes: { sendDate: Date.now() - 300_000 } });
+				const carol = await joinMeeting(room, 'Carol');
+
+				const history = await historyOf(roomId, carol.token);
+				expect(history.map(({ text }) => text)).toEqual(['second', 'first']);
+				expect(history[0].sendDate).toBeLessThan(history[1].sendDate);
+			});
+
+			it('dates a system message with the time of the server when it sends it', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				await joinMeeting(room, 'Reader');
+
+				const before = Date.now();
+				const response = await sendChatSystemMessage(roomId, { text: 'notice' });
+
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{
+						roomId
+					}
+				);
+				expect(response.body.sendDate).toBeGreaterThanOrEqual(before);
+				expect(response.body.sendDate).toBeLessThanOrEqual(Date.now());
+				expect((webhook.body.data as MeetChatMessage).sendDate).toBe(response.body.sendDate);
+			});
+		});
 
 		describe('reactions', () => {
 			const reactionWebhooksOf = (roomId: string) =>
@@ -2424,6 +2558,23 @@ describe('Chat saver Tests', () => {
 				).toEqual([
 					['one', 'alice'],
 					['two', 'bob']
+				]);
+			});
+
+			it('stores the date each sender stamped, whichever replica stores the message', async () => {
+				const roomId = await startMeeting();
+				const [a, b] = [await newReplica(), await newReplica()];
+				const alice = await joinAs(roomId, 'alice');
+				const bob = await joinAs(roomId, 'bob');
+				await alice.openSaving(a);
+				await bob.openSaving(b);
+				const now = Date.now();
+				await alice.sendUntilConfirmed('one', { attributes: { sendDate: now - 5000 } });
+				await bob.sendUntilConfirmed('two', { attributes: { sendDate: now - 4000 } });
+
+				expect((await stored(roomId)).map(({ text, sendDate }) => [text, sendDate])).toEqual([
+					['one', now - 5000],
+					['two', now - 4000]
 				]);
 			});
 

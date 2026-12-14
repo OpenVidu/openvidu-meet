@@ -259,6 +259,26 @@ describe('Meetings API Tests', () => {
 				expect(response.body.items[0]).not.toHaveProperty('reactions');
 			});
 
+			it('should date a message stored at schema version 2 by its send date, and list it after the ones stored later', async () => {
+				const reader = await joinMeeting(roomData, 'Reader');
+				const { roomId } = roomData.room;
+				const meetingId = await meetingSid(roomId);
+				const legacy = { ...message(roomId, meetingId, 'legacy'), sendDate: Date.now() - 60_000 };
+				await MeetChatMessageModel.collection.insertOne({ ...legacy, schemaVersion: 2 });
+
+				await container.get(MigrationService).runMigrations();
+				await chatMessageRepository.save(message(roomId, meetingId, 'later'));
+
+				const migrated = await MeetChatMessageModel.collection.findOne({ messageId: legacy.messageId });
+				expect(migrated).toMatchObject({
+					schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION,
+					storedDate: legacy.sendDate
+				});
+				const response = await listChatMessages(roomId, reader.token);
+				expect(response.body.items.map(({ text }: { text: string }) => text)).toEqual(['later', 'legacy']);
+				expect(response.body.items[0]).not.toHaveProperty('storedDate');
+			});
+
 			it('should answer 400 for a page token the server did not issue', async () => {
 				const reader = await joinMeeting(roomData, 'Reader');
 

@@ -1277,6 +1277,33 @@ test.describe('Chat E2E Tests', () => {
 				{ intervals: [100] }
 			);
 
+		test.describe('Message dates', () => {
+			const clockTime = (date: Date) => date.toTimeString().slice(0, 5);
+
+			test('should show no participant a message dated in the future when its sender clock is ahead', async ({
+				browser
+			}) => {
+				const aheadByTenMinutes = Date.now() + 10 * 60_000;
+				const alice = await join(browser, accessUrl, 'alice', {
+					before: (page) => page.clock.install({ time: aheadByTenMinutes })
+				});
+				const bob = await join(browser, accessUrl, 'bob');
+				await Promise.all([waitForRemoteStream(alice.page, 1), waitForRemoteStream(bob.page, 1)]);
+				await Promise.all([toggleChatPanel(alice.page), toggleChatPanel(bob.page)]);
+
+				const before = clockTime(new Date());
+				await sendChatMessage(alice.page, 'hello');
+				await expectChatMessageTexts(bob.page, ['hello']);
+				const after = clockTime(new Date());
+
+				for (const { page } of [alice, bob]) {
+					await expect(page.locator('.message-time').first()).toHaveText(
+						new RegExp(`(${[...new Set([before, after])].join('|')})`)
+					);
+				}
+			});
+		});
+
 		test.describe('Saving connection opened at the first message', () => {
 			/** Routes the saving connections of a page through `handle`, which gets each one with its number, and counts them. */
 			const routeSavingConnections = async (

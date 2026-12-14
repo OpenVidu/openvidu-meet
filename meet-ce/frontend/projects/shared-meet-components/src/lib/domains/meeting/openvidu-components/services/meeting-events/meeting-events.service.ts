@@ -350,8 +350,8 @@ export class MeetingEventsService {
 	 * a reaction to one, an edit of one and a deletion of one have a topic each.
 	 */
 	private subscribeToChat(room: Room) {
-		this.onChatStream(room, DataTopic.CHAT, MAX_CHAT_MESSAGE_LENGTH, (text, sender, attributes) =>
-			this.chatService.addRemoteMessage(text, sender, attributes)
+		this.onChatStream(room, DataTopic.CHAT, MAX_CHAT_MESSAGE_LENGTH, (text, sender, attributes, streamDate) =>
+			this.chatService.addRemoteMessage(text, sender, attributes, streamDate)
 		);
 		this.onChatStream(room, DataTopic.CHAT_REACTION, MAX_CHAT_REACTION_LENGTH, (text, sender, attributes) =>
 			this.chatService.addRemoteReaction(
@@ -360,18 +360,20 @@ export class MeetingEventsService {
 				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
 			)
 		);
-		this.onChatStream(room, DataTopic.CHAT_EDIT, MAX_CHAT_EDIT_LENGTH, (text, sender, attributes) =>
+		this.onChatStream(room, DataTopic.CHAT_EDIT, MAX_CHAT_EDIT_LENGTH, (text, sender, attributes, streamDate) =>
 			this.chatService.addRemoteEdit(
 				safeJsonParse(text),
 				sender,
-				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
+				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
+				streamDate
 			)
 		);
-		this.onChatStream(room, DataTopic.CHAT_DELETE, MAX_CHAT_DELETE_LENGTH, (text, sender, attributes) =>
+		this.onChatStream(room, DataTopic.CHAT_DELETE, MAX_CHAT_DELETE_LENGTH, (text, sender, attributes, streamDate) =>
 			this.chatService.addRemoteDelete(
 				safeJsonParse(text),
 				sender,
-				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
+				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
+				streamDate
 			)
 		);
 	}
@@ -380,7 +382,12 @@ export class MeetingEventsService {
 		room: Room,
 		topic: DataTopic,
 		maxLength: number,
-		handle: (text: string, sender: ParticipantModel, attributes: Record<string, string> | undefined) => void
+		handle: (
+			text: string,
+			sender: ParticipantModel,
+			attributes: Record<string, string> | undefined,
+			streamDate: number
+		) => void
 	) {
 		room.registerTextStreamHandler(topic, async (reader, { identity }) => {
 			const sender = this.participantService.getRemoteParticipantByIdentity(identity);
@@ -402,7 +409,7 @@ export class MeetingEventsService {
 					}
 				}
 
-				handle(text, sender, reader.info.attributes);
+				handle(text, sender, reader.info.attributes, reader.info.timestamp);
 			} catch (err) {
 				this.log.e(`Unhandled error processing '${topic}'`, err);
 			}

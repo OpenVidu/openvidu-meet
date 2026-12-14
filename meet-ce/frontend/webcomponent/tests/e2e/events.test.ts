@@ -3,8 +3,11 @@ import {
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	LeftEventReason,
+	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetBroadcastInfo,
 	MeetBroadcastStatus,
+	MeetChatHistory,
+	MeetChatMessage,
 	MeetEventOrigin,
 	MeetWaitingParticipant,
 	MeetWaitingParticipantStatus,
@@ -81,6 +84,9 @@ import {
 import { getWebhookFromStorage, webhooksFromStorage } from '../helpers/ui-utils.helper';
 
 const LEAVE_REDIRECT_URL = `${MEET_TESTAPP_URL.replace(/\/$/, '')}/?left`;
+
+/** The connection a participant's browser opens to have its chat messages saved. */
+const CHAT_SAVING_CONNECTION = new RegExp(`/internal-api/v1/ws\\?.*${MEET_CHAT_SAVE_CREDENTIAL}=`);
 
 /** The realtime connection of a waiting screen to Meet. */
 const REALTIME_CHANNEL = /\/internal-api\/v1\/ws\?/;
@@ -1117,6 +1123,186 @@ for (const integration of INTEGRATIONS) {
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
 				await first.close();
+			});
+		});
+
+		test.describe('Dates of chat messages', () => {
+			const MINUTE = 60_000;
+
+			/** A second embedded participant, in a browser of its own, with the chat panel open. */
+			const joinObserver = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2],
+				before?: (page: Page) => Promise<unknown>
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const observerPage = await context.newPage();
+				await before?.(observerPage);
+				await openMeeting(observerPage, room, options);
+				await expectEvent(observerPage, EmbeddedEventName.MEETING_JOINED);
+				return { page: observerPage, context };
+			};
+
+			const clockTime = (date: Date) => date.toTimeString().slice(0, 5);
+
+			/** The `sendDate` of the message `text` in each of the hosts, which are the same. */
+			const sendDateOf = async (hosts: Page[], text: string): Promise<number> => {
+				const sendDates: number[] = [];
+
+				for (const host of hosts) {
+					await chatMessageId(host, text);
+					const [message] = await eventPayloads<MeetChatMessage>(
+						host,
+						EmbeddedEventName.CHAT_MESSAGE_RECEIVED
+					);
+					sendDates.push(message.sendDate);
+				}
+
+				expect(new Set(sendDates).size).toBe(1);
+
+				return sendDates[0];
+			};
+
+			const storedDates = async (token: () => string | undefined, pick: (message: MeetChatMessage) => unknown) =>
+				(await getChatHistory(roomId, token()!).catch(() => [])).map(pick);
+
+			const webhookDates = async (
+				page: Page,
+				event: MeetWebhookEventType,
+				pick: (message: MeetChatMessage) => unknown
+			) => (await webhooksFromStorage(page, roomId, event)).map(({ data }) => pick(data as MeetChatMessage));
+
+			test('should give both hosts, the webhook and the history the same sendDate for a message, and the same editDate for its edit', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				page.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+
+				await sendChatFromPanel(page, integration, 'see you at 5');
+				const sendDate = await sendDateOf([page, bob.page], 'see you at 5');
+
+				await expect
+					.poll(
+						() =>
+							storedDates(
+								() => roomMemberToken,
+								({ sendDate }) => sendDate
+							),
+						{ timeout: 45_000 }
+					)
+					.toEqual([sendDate]);
+				await expect
+					.poll(
+						() =>
+							webhookDates(page, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, ({ sendDate }) => sendDate),
+						{
+							timeout: 15_000
+						}
+					)
+					.toEqual([sendDate]);
+
+				await editFromChatPanel(page, integration, 'see you at 5', 'see you at 6');
+				const messageId = await chatMessageId(page, 'see you at 5');
+				const editDates: number[] = [];
+
+				for (const host of [page, bob.page]) {
+					await expect(chatMessageUpdatedLocator(host, messageId)).toHaveCount(1, { timeout: 15_000 });
+					const [updated] = await eventPayloads<MeetChatMessage>(
+						host,
+						EmbeddedEventName.CHAT_MESSAGE_UPDATED
+					);
+					expect(updated.sendDate).toBe(sendDate);
+					editDates.push(updated.editDate!);
+				}
+
+				const [editDate] = editDates;
+				expect(editDates).toEqual([editDate, editDate]);
+				expect(editDate).toBeGreaterThanOrEqual(sendDate);
+				await expect
+					.poll(
+						() =>
+							storedDates(
+								() => roomMemberToken,
+								({ editDate }) => editDate
+							),
+						{ timeout: 45_000 }
+					)
+					.toEqual([editDate]);
+				await expect
+					.poll(
+						() => webhookDates(page, MeetWebhookEventType.CHAT_MESSAGE_UPDATED, ({ editDate }) => editDate),
+						{
+							timeout: 15_000
+						}
+					)
+					.toEqual([editDate]);
+
+				await bob.context.close();
+			});
+
+			test('should give a message delivered again to a participant who joins the date of its sender, not the time the browser of the joiner receives it', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: savedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING } }
+				});
+				createdRoomIds.push(savedRoomId);
+				await page.routeWebSocket(CHAT_SAVING_CONNECTION, () => undefined);
+				await openMeeting(page, savedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const sentBefore = clockTime(new Date());
+				await sendChatFromPanel(page, integration, 'hello');
+				const sentAfter = clockTime(new Date());
+				await chatMessageId(page, 'hello');
+
+				const carol = await joinObserver(
+					browser,
+					savedRoomId,
+					{ role: 'speaker', name: 'Carol' },
+					(carolPage) => carolPage.clock.install({ time: Date.now() + 10 * MINUTE })
+				);
+				await meetLocator(carol.page, 'webcomponent', '#chat-panel-btn').click();
+
+				const row = chatPanelRow(carol.page, 'webcomponent', 'hello');
+				await expect(row).toBeVisible({ timeout: 15_000 });
+				await expect(row.locator('.message-time')).toHaveText(
+					new RegExp(`${[...new Set([sentAfter, sentBefore])].join('|')}`)
+				);
+
+				await carol.context.close();
+			});
+
+			test('should give a system message the same sendDate in the answer, the webhook and the host', async ({
+				page
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+
+				const { sendDate } = await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
+
+				await expect(chatMessageReceivedLocator(page, 'The session ends in 5 minutes')).toHaveCount(1, {
+					timeout: 15_000
+				});
+				const [received] = await eventPayloads<MeetChatMessage>(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED);
+				expect(received.sendDate).toBe(sendDate);
+				await expect
+					.poll(
+						() =>
+							webhookDates(page, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, ({ sendDate }) => sendDate),
+						{
+							timeout: 15_000
+						}
+					)
+					.toEqual([sendDate]);
 			});
 		});
 

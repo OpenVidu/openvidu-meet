@@ -325,7 +325,7 @@ export interface EmbeddedEventPayloads {
 	[EmbeddedEventName.BROADCAST_ENDED]: MeetBroadcastInfo;
 	/**
 	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_RECEIVED} event: the message (see
-	 * {@link MeetChatMessage}), with `sendDate` the time the browser received it.
+	 * {@link MeetChatMessage}).
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_RECEIVED]: MeetChatMessage;
 	/**
@@ -336,12 +336,12 @@ export interface EmbeddedEventPayloads {
 	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessageReactionsChangedPayload;
 	/**
 	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_UPDATED} event: the edited message (see
-	 * {@link MeetChatMessage}), with its new `text` and `editDate` the time the browser applied the edit.
+	 * {@link MeetChatMessage}), with its new `text` and `editDate`.
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_UPDATED]: MeetChatMessage;
 	/**
 	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_DELETED} event: the deleted message (see
-	 * {@link MeetChatMessage}), with `text` `""`, `deletedBy` and `deleteDate` the time the browser applied it.
+	 * {@link MeetChatMessage}), with `text` `""`, `deletedBy` and `deleteDate`.
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_DELETED]: MeetChatMessage;
 	/**

@@ -66,6 +66,8 @@ const RESEND_AFTER_MS = 5_000;
 /** Failed attempts in a row to open the saving connection after which the console says where it could not connect. */
 const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
 const HISTORY_PAGE_SIZE = 20;
+/** How far above its estimate of the server's time a browser leaves a date unchanged: the estimate lags by a request's latency. */
+const DATE_TOLERANCE_MS = 5_000;
 /** The newest unconfirmed messages a participant who starts reading the chat gets from their sender. */
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
 
@@ -113,6 +115,7 @@ interface LoadedPage extends Served {
 interface UnconfirmedMessage {
 	messageId: string;
 	text: string;
+	sendDate: number;
 	replyTo?: MeetChatMessageReplyTo;
 	mentions?: MeetChatMessageMention[];
 }
@@ -203,8 +206,9 @@ const replyAttributesOf = ({ messageId, participantIdentity }: MeetChatMessageRe
 });
 
 /** The attributes of the text stream a message travels in. */
-const attributesOf = ({ messageId, replyTo, mentions }: UnconfirmedMessage): Record<string, string> => ({
+const attributesOf = ({ messageId, sendDate, replyTo, mentions }: UnconfirmedMessage): Record<string, string> => ({
 	[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
+	[MeetChatStreamAttribute.SEND_DATE]: String(sendDate),
 	...(replyTo && replyAttributesOf(replyTo)),
 	...(mentions?.length ? { [MeetChatStreamAttribute.MENTIONS]: JSON.stringify(mentions) } : {})
 });
@@ -222,6 +226,12 @@ const replyToOf = (attributes: Record<string, string>): MeetChatMessageReplyTo |
 /** The mentions a text stream carries, when its attributes hold a well-formed list of them. */
 const mentionsOfAttributes = (attributes: Record<string, string>): MeetChatMessageMention[] | undefined =>
 	mentionsFrom(safeJsonParse(attributes[MeetChatStreamAttribute.MENTIONS]));
+
+/** A date a stream or a change carries, as a number or a decimal string, or `fallback` when it holds none. */
+const dateOf = (value: unknown, fallback: number): number =>
+	(typeof value === 'number' || typeof value === 'string') && value !== '' && Number.isFinite(Number(value))
+		? Number(value)
+		: fallback;
 
 const NO_REACTIONS: readonly MeetChatMessageReaction[] = [];
 
@@ -507,15 +517,21 @@ export class ChatService {
 	 * @param message
 	 * @param sender
 	 * @param attributes The attributes of the text stream the message came in
+	 * @param streamDate The time the stream header carries, the date of a message whose sender sent none
 	 */
-	addRemoteMessage(message: string, sender: ChatSender, attributes: Record<string, string> = {}): void {
+	addRemoteMessage(
+		message: string,
+		sender: ChatSender,
+		attributes: Record<string, string> = {},
+		streamDate = Date.now()
+	): void {
 		const replyTo = replyToOf(attributes);
 		const mentions = mentionsOfAttributes(attributes);
 		const received: ChatMessage = {
 			isLocal: false,
 			participantName: sender.name || sender.identity || 'Unknown',
 			message,
-			sentAt: Date.now(),
+			sentAt: this.bounded(dateOf(attributes[MeetChatStreamAttribute.SEND_DATE], streamDate)),
 			messageId: attributes[MeetChatStreamAttribute.MESSAGE_ID],
 			identity: sender.identity,
 			type: sender.type,
@@ -531,9 +547,9 @@ export class ChatService {
 	 * or from the history. As for {@link addRemoteMessage}, a participant whose chat is not shown yet gets it
 	 * when it appears.
 	 */
-	addSystemMessage({ messageId, text }: MeetChatMessage): void {
+	addSystemMessage({ messageId, text, sendDate }: MeetChatMessage): void {
 		this.receive(
-			{ isLocal: false, participantName: '', message: text, sentAt: Date.now(), messageId, system: true },
+			{ isLocal: false, participantName: '', message: text, sentAt: sendDate, messageId, system: true },
 			false
 		);
 	}
@@ -559,6 +575,7 @@ export class ChatService {
 				const sent: UnconfirmedMessage = {
 					messageId,
 					text: plainTextMessage,
+					sendDate: Date.now(),
 					...(replyTo && { replyTo }),
 					...(mentioned && { mentions: mentioned })
 				};
@@ -583,7 +600,7 @@ export class ChatService {
 						isLocal: true,
 						participantName: this.participantService.getMyName()!,
 						message: plainTextMessage,
-						sentAt: Date.now(),
+						sentAt: this.bounded(sent.sendDate),
 						messageId,
 						identity,
 						type: this.participantService.getMyType(),
@@ -773,7 +790,9 @@ export class ChatService {
 		const { messageId, identity: sender } = message;
 		const mentioned = mentionsFrom(mentions) ?? [];
 
-		if (!this.applyEdit(messageId!, sender!, normalized, mentioned, false)) return;
+		const editDate = Date.now();
+
+		if (!this.applyEdit(messageId!, sender!, normalized, mentioned, editDate, false)) return;
 
 		await this.publish(
 			{
@@ -781,6 +800,7 @@ export class ChatService {
 				messageId: messageId!,
 				text: normalized,
 				mentions: mentioned,
+				editDate,
 				sender: sender!
 			},
 			'an edit'
@@ -797,9 +817,14 @@ export class ChatService {
 
 		const { messageId, identity: sender } = message;
 
-		if (!this.applyDelete(messageId!, sender!, this.localParticipantInfo(), false)) return;
+		const deleteDate = Date.now();
 
-		await this.publish({ changeId: crypto.randomUUID(), messageId: messageId!, sender: sender! }, 'a deletion');
+		if (!this.applyDelete(messageId!, sender!, this.localParticipantInfo(), deleteDate, false)) return;
+
+		await this.publish(
+			{ changeId: crypto.randomUUID(), messageId: messageId!, sender: sender!, deleteDate },
+			'a deletion'
+		);
 	}
 
 	/**
@@ -829,14 +854,16 @@ export class ChatService {
 	 * @param editor The participant the stream came from, who is the one editing
 	 * @param forwarded Whether the edit came forwarded because it was still unconfirmed when this participant
 	 * started reading
+	 * @param streamDate The time the stream header carries, the date of an edit its editor sent none for
 	 */
-	addRemoteEdit(change: unknown, editor: ChatSender, forwarded = false): void {
+	addRemoteEdit(change: unknown, editor: ChatSender, forwarded = false, streamDate = Date.now()): void {
 		if (!isEditChange(change)) return;
 
 		const mentions = mentionsFrom(change.mentions) ?? [];
+		const editDate = dateOf(change.editDate, streamDate);
 
 		this.receiveChange(
-			(quiet) => this.applyEdit(change.messageId, editor.identity, change.text, mentions, quiet),
+			(quiet) => this.applyEdit(change.messageId, editor.identity, change.text, mentions, editDate, quiet),
 			forwarded
 		);
 	}
@@ -850,13 +877,18 @@ export class ChatService {
 	 * @param deleter The participant the stream came from, who is the one deleting
 	 * @param forwarded Whether the deletion came forwarded because it was still unconfirmed when this participant
 	 * started reading
+	 * @param streamDate The time the stream header carries, the date of a deletion its deleter sent none for
 	 */
-	addRemoteDelete(change: unknown, deleter: ChatSender, forwarded = false): void {
+	addRemoteDelete(change: unknown, deleter: ChatSender, forwarded = false, streamDate = Date.now()): void {
 		if (!isDeleteChange(change) || (change.sender !== deleter.identity && !deleter.canAdminChat)) return;
 
 		const deletedBy = participantInfo(deleter.identity, deleter.name, deleter.type);
+		const deleteDate = dateOf(change.deleteDate, streamDate);
 
-		this.receiveChange((quiet) => this.applyDelete(change.messageId, change.sender, deletedBy, quiet), forwarded);
+		this.receiveChange(
+			(quiet) => this.applyDelete(change.messageId, change.sender, deletedBy, deleteDate, quiet),
+			forwarded
+		);
 	}
 
 	/**
@@ -1142,12 +1174,17 @@ export class ChatService {
 						{
 							messageId: change.messageId,
 							text: change.text,
-							mentions: change.mentions
+							mentions: change.mentions,
+							editDate: change.editDate
 						} satisfies MeetChatEditChange
 					]
 				: [
 						DataTopic.CHAT_DELETE,
-						{ messageId: change.messageId, sender: change.sender } satisfies MeetChatDeleteChange
+						{
+							messageId: change.messageId,
+							sender: change.sender,
+							deleteDate: change.deleteDate
+						} satisfies MeetChatDeleteChange
 					];
 
 		await this.participantService.sendText(JSON.stringify(body), {
@@ -1163,13 +1200,14 @@ export class ChatService {
 		} else if (isReaction(item)) {
 			this.saveSocket.send(MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange);
 		} else if (isEdit(item)) {
-			const { changeId, messageId, text, mentions } = item;
+			const { changeId, messageId, text, mentions, editDate } = item;
 
 			this.saveSocket.send(MeetChatSaveMessageType.EDIT, {
 				changeId,
 				messageId,
 				text,
-				mentions
+				mentions,
+				editDate
 			} satisfies MeetChatEditChange);
 		} else {
 			this.saveSocket.send(MeetChatSaveMessageType.DELETE, item satisfies MeetChatDeleteChange);
@@ -1430,6 +1468,7 @@ export class ChatService {
 		sender: string,
 		text: string,
 		mentions: MeetChatMessageMention[],
+		editDate: number,
 		quiet: boolean
 	): boolean {
 		const target = this.messageOf(messageId, sender);
@@ -1438,7 +1477,7 @@ export class ChatService {
 
 		if (this.textOf(target) === text && sameMentions(this.mentionsOf(target), mentions)) return false;
 
-		const editedAt = Date.now();
+		const editedAt = this.bounded(editDate, target.sentAt);
 		const mentioned = mentions.length > 0 ? mentions : undefined;
 
 		this.editMap.update((map) =>
@@ -1472,6 +1511,7 @@ export class ChatService {
 		messageId: string,
 		sender: string,
 		deletedBy: MeetChatMessageParticipant,
+		deleteDate: number,
 		quiet: boolean
 	): boolean {
 		const target = this.messageOf(messageId, sender);
@@ -1479,7 +1519,7 @@ export class ChatService {
 		if (!target || this.isDeleted(target)) return false;
 
 		const key = messageKey(sender, messageId);
-		const deletion = { deletedAt: Date.now(), deletedBy };
+		const deletion = { deletedAt: this.bounded(deleteDate, target.sentAt), deletedBy };
 
 		this.deleteMap.update((map) => new Map(map).set(key, deletion));
 		this.reactionMap.update((map) => without(map, key));
@@ -1492,6 +1532,17 @@ export class ChatService {
 		if (!quiet) this.messageDelete.next({ message: target, deletion });
 
 		return true;
+	}
+
+	/**
+	 * A date no earlier than `notBefore`, the meeting's start by default, and no later than this browser's estimate
+	 * of the server's time, which it leaves unchanged when it is at most {@link DATE_TOLERANCE_MS} above.
+	 */
+	private bounded(date: number, notBefore = this.meetingStartDate() ?? date): number {
+		const serverNow = Date.now() + this.roomMemberContext.serverTimeSkewMs();
+		const atLeast = Math.max(date, notBefore);
+
+		return atLeast > serverNow + DATE_TOLERANCE_MS ? serverNow : atLeast;
 	}
 
 	/** The message of the sender the chat shows with that id. */
@@ -1533,11 +1584,11 @@ export class ChatService {
 			if (isReaction(change)) {
 				if (!this.applyReaction(change, this.localReactor(), true)) this.dropIfDeleted(change);
 			} else if (isEdit(change)) {
-				if (!this.applyEdit(change.messageId, change.sender, change.text, change.mentions, true)) {
-					this.dropIfDeleted(change);
-				}
+				const { messageId, sender, text, mentions, editDate } = change;
+
+				if (!this.applyEdit(messageId, sender, text, mentions, editDate, true)) this.dropIfDeleted(change);
 			} else {
-				this.applyDelete(change.messageId, change.sender, this.localParticipantInfo(), true);
+				this.applyDelete(change.messageId, change.sender, this.localParticipantInfo(), change.deleteDate, true);
 			}
 		}
 	}

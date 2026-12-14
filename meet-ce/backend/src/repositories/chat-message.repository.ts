@@ -26,15 +26,26 @@ import { BaseRepository } from './base.repository.js';
 const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 /**
- * A chat message as the server receives it, without reactions. Its `sendDate` is the time MongoDB stores it at.
+ * A chat message as the server receives it, without reactions. Its `sendDate` is the one its sender's browser
+ * stamped, or the time MongoDB stores it at when it has none.
  */
-export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate' | 'reactions'>;
+export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate' | 'reactions'> & { sendDate?: number };
 
 /** The message a change names: its sender and its id, in a room. */
 export interface ChatMessageKey {
 	roomId: string;
 	sender: string;
 	messageId: string;
+}
+
+const NOW_MILLIS = { $toLong: '$$NOW' };
+
+/**
+ * The expression of a date a client stamped: not earlier than `lowerBound` (an expression), not later than MongoDB's
+ * time, and MongoDB's time when the client stamped none.
+ */
+function boundedDate(date: number | undefined, lowerBound: unknown): unknown {
+	return date === undefined ? NOW_MILLIS : { $min: [{ $max: [{ $literal: date }, lowerBound] }, NOW_MILLIS] };
 }
 
 /**
@@ -62,8 +73,9 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	protected toDomain(dbObject: MeetChatMessageDocument): MeetChatMessage {
-		const { schemaVersion, reactionEntries, ...message } = dbObject;
+		const { schemaVersion, storedDate, reactionEntries, ...message } = dbObject;
 		void schemaVersion;
+		void storedDate;
 		const reactions = groupReactions(reactionEntries);
 		return reactions.length > 0 ? { ...message, reactions } : message;
 	}
@@ -73,8 +85,9 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Stores a message with MongoDB's time as its `sendDate`, once per sender and message id: a message
-	 * already stored is left as it was, `sendDate` included, and counts as stored.
+	 * Stores a message, once per sender and message id, with its bounded `sendDate` (`boundedDate`, between the
+	 * meeting's start and MongoDB's time) and MongoDB's time as its `storedDate`: a message already stored is left as
+	 * it was, dates included, and counts as stored.
 	 *
 	 * @returns The message as stored when this call stored it, undefined when it was already stored
 	 * @throws Any failure other than the message already being stored
@@ -164,8 +177,9 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * since a pipeline reads a string that starts with `$` (a text such as `$5 off`, a display name) as a field path.
 	 */
 	private toUpsert(message: ChatMessageToSave) {
-		const { roomId, participant, messageId } = message;
-		const values = { ...message, schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION };
+		const { sendDate, ...fields } = message;
+		const { roomId, participant, messageId, meetingStartDate } = fields;
+		const values = { ...fields, schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION };
 		const literals = Object.fromEntries(
 			Object.entries(values).map(([field, value]) => [field, { $literal: value }])
 		);
@@ -177,7 +191,15 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 				messageId,
 				sendDate: { $exists: false }
 			},
-			update: [{ $set: { ...literals, sendDate: { $toLong: '$$NOW' } } }]
+			update: [
+				{
+					$set: {
+						...literals,
+						sendDate: boundedDate(sendDate, { $literal: meetingStartDate }),
+						storedDate: NOW_MILLIS
+					}
+				}
+			]
 		};
 	}
 
@@ -216,8 +238,8 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 
 	/**
 	 * Replaces the text and the mentions of a stored message (the whole list, `mentions` unset when it is empty) and
-	 * records MongoDB's time as its `editDate`, in one atomic update whose filter an edit that would change nothing
-	 * does not match.
+	 * records its bounded `editDate` (`boundedDate`, between the message's `sendDate` and MongoDB's time), in one
+	 * atomic update whose filter an edit that would change nothing does not match.
 	 *
 	 * @returns The message after the edit, undefined when it does not exist or already has that text and mentions
 	 * @throws Any failure to write
@@ -225,7 +247,8 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	async updateContent(
 		{ roomId, sender, messageId }: ChatMessageKey,
 		text: string,
-		mentions: MeetChatMessageMention[]
+		mentions: MeetChatMessageMention[],
+		editDate?: number
 	): Promise<MeetChatMessage | undefined> {
 		const hasMentions = mentions.length > 0;
 		const stored = await this.model
@@ -238,7 +261,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					$or: [{ text: { $ne: text } }, { mentions: hasMentions ? { $ne: mentions } : { $exists: true } }]
 				},
 				[
-					{ $set: { text: { $literal: text }, editDate: { $toLong: '$$NOW' } } },
+					{ $set: { text: { $literal: text }, editDate: boundedDate(editDate, '$sendDate') } },
 					hasMentions ? { $set: { mentions: { $literal: mentions } } } : { $unset: 'mentions' }
 				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
@@ -249,15 +272,17 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Empties a stored message, drops its reactions, edit mark, reply and mentions and records MongoDB's time as its `deleteDate` and
-	 * who deleted it, in one atomic update whose filter an already deleted message does not match.
+	 * Empties a stored message, drops its reactions, edit mark, reply and mentions and records its bounded `deleteDate`
+	 * (`boundedDate`, between the message's `sendDate` and MongoDB's time) and who deleted it, in one atomic update
+	 * whose filter an already deleted message does not match.
 	 *
 	 * @returns The message after the deletion, undefined when it does not exist or was already deleted
 	 * @throws Any failure to write
 	 */
 	async markDeleted(
 		{ roomId, sender, messageId }: ChatMessageKey,
-		deletedBy: MeetChatMessageParticipant
+		deletedBy: MeetChatMessageParticipant,
+		deleteDate?: number
 	): Promise<MeetChatMessage | undefined> {
 		const stored = await this.model
 			.findOneAndUpdate(
@@ -266,7 +291,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					{
 						$set: {
 							text: '',
-							deleteDate: { $toLong: '$$NOW' },
+							deleteDate: boundedDate(deleteDate, '$sendDate'),
 							deletedBy: { $literal: deletedBy }
 						}
 					},
@@ -303,7 +328,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		meetingId: string,
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany({ roomId, meetingId }, { ...options, sortField: 'sendDate', sortOrder: SortOrder.DESC });
+		return this.findMany({ roomId, meetingId }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
 	}
 
 	/**
@@ -316,7 +341,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		roomId: string,
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany({ roomId }, { ...options, sortField: 'sendDate', sortOrder: SortOrder.DESC });
+		return this.findMany({ roomId }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
 	}
 
 	/**
