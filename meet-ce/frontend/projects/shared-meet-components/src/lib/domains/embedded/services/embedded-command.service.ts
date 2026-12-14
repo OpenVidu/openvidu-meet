@@ -1,9 +1,13 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import {
+	EmbeddedCommandErrorCode,
 	EmbeddedCommandName,
 	EmbeddedCommandPayloadFor,
+	EmbeddedCommandResult,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
+	MeetChatMessage,
 	MeetChatMessageReplyTo,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantModerationAction,
@@ -30,6 +34,8 @@ import { RecordingService as RecordingStateService } from '../../meeting/openvid
 import { BroadcastService } from '../../meeting/services/broadcast.service';
 import { MeetingContextService } from '../../meeting/services/meeting-context.service';
 import { MeetingHandService } from '../../meeting/services/meeting-hand.service';
+import { MeetingStateService } from '../../meeting/services/meeting-state.service';
+import { toEmbeddedChatMessage } from '../../meeting/utils/embedded-chat-message.utils';
 import { MeetingModerationService } from '../../meeting/services/meeting-moderation.service';
 import { MeetingReactionsService } from '../../meeting/services/meeting-reactions.service';
 import { WaitingParticipantsAdminService } from '../../meeting/waiting-participants/waiting-participants-admin.service';
@@ -47,6 +53,46 @@ const PREVIEW_CAPABLE_COMMANDS: ReadonlySet<EmbeddedCommandName> = new Set([
 	EmbeddedCommandName.MEDIA_TOGGLE_VIDEO
 ]);
 
+type RoomFeature = 'recording' | 'broadcast' | 'raiseHand' | 'reactions';
+
+/** The room feature a command acts on: the command fails with `not_available` while the room has it switched off. */
+const FEATURE_OF_COMMAND: Partial<Record<EmbeddedCommandName, RoomFeature>> = {
+	[EmbeddedCommandName.RECORDING_START]: 'recording',
+	[EmbeddedCommandName.RECORDING_STOP]: 'recording',
+	[EmbeddedCommandName.BROADCAST_START]: 'broadcast',
+	[EmbeddedCommandName.BROADCAST_STOP]: 'broadcast',
+	[EmbeddedCommandName.BROADCAST_STOP_ALL]: 'broadcast',
+	[EmbeddedCommandName.PARTICIPANT_RAISE_HAND]: 'raiseHand',
+	[EmbeddedCommandName.PARTICIPANT_LOWER_HAND]: 'raiseHand',
+	[EmbeddedCommandName.PARTICIPANT_LOWER_ALL_HANDS]: 'raiseHand',
+	[EmbeddedCommandName.PARTICIPANT_SEND_REACTION]: 'reactions'
+};
+
+const { PERMISSION_DENIED, NOT_AVAILABLE, INVALID_PARAMETERS, NOT_FOUND, FAILED } = EmbeddedCommandErrorCode;
+
+/** The code of a failed server request, by its status. */
+const ERROR_CODE_BY_STATUS: Partial<Record<number, EmbeddedCommandErrorCode>> = {
+	400: INVALID_PARAMETERS,
+	403: PERMISSION_DENIED,
+	404: NOT_FOUND,
+	422: INVALID_PARAMETERS
+};
+
+/** A command ended with a code: thrown by {@link EmbeddedCommandService.reject}, resolved as its failed result. */
+class CommandRejection extends Error {
+	constructor(
+		readonly code: EmbeddedCommandErrorCode,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+const failure = (code: EmbeddedCommandErrorCode, message: string): EmbeddedCommandResult<never> => ({
+	success: false,
+	error: { code, message }
+});
+
 /**
  * Meeting-domain command bridge for the `<openvidu-meet>` webcomponent and the iframe `postMessage`
  * bridge. Both transports call these methods, so every command is accepted or rejected identically
@@ -56,6 +102,7 @@ const PREVIEW_CAPABLE_COMMANDS: ReadonlySet<EmbeddedCommandName> = new Set([
 export class EmbeddedCommandService {
 	private readonly meetingModerationService = inject(MeetingModerationService);
 	private readonly meetingContextService = inject(MeetingContextService);
+	private readonly meetingState = inject(MeetingStateService);
 	private readonly roomMemberContextService = inject(RoomMemberContextService);
 	private readonly meetingLiveKitService = inject(MeetingLiveKitService);
 	private readonly localMedia = inject(LocalMediaService);
@@ -73,21 +120,16 @@ export class EmbeddedCommandService {
 	private readonly log = inject(LoggerService).get('EmbeddedCommandService');
 	private lastRecordingStart: Promise<void> | undefined;
 
-	async meetingEnd(): Promise<void> {
-		await this.run(EmbeddedCommandName.MEETING_END, 'meetingEnd', async () => {
-			const roomId = this.meetingContextService.roomId();
-
-			if (!roomId) {
-				this.log.w('meetingEnd() called but room id is undefined');
-				return;
-			}
+	async meetingEnd(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.MEETING_END, 'meetingEnd', async () => {
+			const roomId = this.requireRoomId('meetingEnd');
 
 			await this.meetingModerationService.endMeeting(roomId);
 		});
 	}
 
-	async meetingLeave(): Promise<void> {
-		await this.run(EmbeddedCommandName.MEETING_LEAVE, null, async () => {
+	async meetingLeave(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.MEETING_LEAVE, null, async () => {
 			if (this.waitingParticipant.isWaiting()) {
 				this.waitingParticipant.leave();
 			} else {
@@ -96,83 +138,74 @@ export class EmbeddedCommandService {
 		});
 	}
 
-	async participantKick(participantIdentity: string): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_KICK, 'participantKick', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async participantKick(participantIdentity: string): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_KICK, 'participantKick', async () => {
+			this.requireParticipantIdentity('participantKick', participantIdentity);
 
-			if (!participantIdentity || !roomId) {
-				this.log.w('participantKick() called without a participant identity or room id');
-				return;
-			}
+			const roomId = this.requireRoomId('participantKick');
 
 			await this.meetingModerationService.kickParticipant(roomId, participantIdentity);
 		});
 	}
 
-	async participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_MUTE, 'participantMute', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async participantMute(
+		participantIdentity: string,
+		media: MeetParticipantMuteOptions
+	): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_MUTE, 'participantMute', async () => {
+			this.requireParticipantIdentity('participantMute', participantIdentity);
 
-			if (!participantIdentity || !roomId) {
-				this.log.w('participantMute() called without a participant identity or room id');
-				return;
-			}
+			const roomId = this.requireRoomId('participantMute');
 
 			await this.meetingModerationService.muteParticipant(roomId, participantIdentity, media);
 		});
 	}
 
-	async participantMuteAll(media: MeetParticipantMuteOptions): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_MUTE_ALL, 'participantMute', async () => {
-			const roomId = this.meetingContextService.roomId();
-
-			if (!roomId) {
-				this.log.w('participantMuteAll() called but room id is undefined');
-				return;
-			}
+	async participantMuteAll(media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_MUTE_ALL, 'participantMute', async () => {
+			const roomId = this.requireRoomId('participantMuteAll');
 
 			await this.meetingModerationService.muteAllParticipants(roomId, media);
 		});
 	}
 
-	async participantUpdateRole(participantIdentity: string, action: MeetParticipantModerationAction): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_UPDATE_ROLE, 'participantPromote', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async participantUpdateRole(
+		participantIdentity: string,
+		action: MeetParticipantModerationAction
+	): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_UPDATE_ROLE, 'participantPromote', async () => {
+			this.requireParticipantIdentity('participantUpdateRole', participantIdentity);
 
-			if (!participantIdentity || !roomId) {
-				this.log.w('participantUpdateRole() called without a participant identity or room id');
-				return;
-			}
+			const roomId = this.requireRoomId('participantUpdateRole');
 
 			await this.meetingModerationService.changeParticipantRole(roomId, participantIdentity, action);
 		});
 	}
 
-	async mediaToggleAudio(active?: boolean): Promise<void> {
-		await this.run(EmbeddedCommandName.MEDIA_TOGGLE_AUDIO, 'mediaPublishAudio', () =>
+	async mediaToggleAudio(active?: boolean): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.MEDIA_TOGGLE_AUDIO, 'mediaPublishAudio', () =>
 			this.localMedia.setMicrophoneEnabled(this.resolveToggle(active, this.localMedia.microphone.enabled()))
 		);
 	}
 
-	async mediaToggleVideo(active?: boolean): Promise<void> {
-		await this.run(EmbeddedCommandName.MEDIA_TOGGLE_VIDEO, 'mediaPublishVideo', () =>
+	async mediaToggleVideo(active?: boolean): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.MEDIA_TOGGLE_VIDEO, 'mediaPublishVideo', () =>
 			this.localMedia.setCameraEnabled(this.resolveToggle(active, this.localMedia.camera.enabled()))
 		);
 	}
 
-	async mediaToggleScreenShare(active?: boolean): Promise<void> {
-		await this.run(EmbeddedCommandName.MEDIA_TOGGLE_SCREEN_SHARE, 'mediaShareScreen', () =>
+	async mediaToggleScreenShare(active?: boolean): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.MEDIA_TOGGLE_SCREEN_SHARE, 'mediaShareScreen', () =>
 			this.screenShare.setEnabled(this.resolveToggle(active, this.screenShare.enabled()))
 		);
 	}
 
-	async recordingStart(): Promise<void> {
-		await this.run(EmbeddedCommandName.RECORDING_START, 'recordingControl', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async recordingStart(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.RECORDING_START, 'recordingControl', async () => {
+			const roomId = this.requireRoomId('recordingStart');
 
-			if (!roomId) {
-				this.log.w('recordingStart() called but room id is undefined');
-				return;
+			if (this.meetingContextService.recordingConfig()?.autoStart) {
+				this.reject(NOT_AVAILABLE, 'recordingStart() called but the room starts recording on its own');
 			}
 
 			this.lastRecordingStart = this.startRecording(roomId);
@@ -180,193 +213,279 @@ export class EmbeddedCommandService {
 		});
 	}
 
-	async recordingStop(): Promise<void> {
-		await this.run(EmbeddedCommandName.RECORDING_STOP, 'recordingControl', async () => {
+	async recordingStop(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.RECORDING_STOP, 'recordingControl', async () => {
 			// A stop sent right after a start must name the recording that start is creating.
 			await this.lastRecordingStart?.catch(() => undefined);
 			const recordingId = this.recordingState.recordingStatus().id;
 
-			if (!recordingId) {
-				this.log.w('recordingStop() called but no recording is in progress');
-				return;
-			}
+			if (!recordingId) this.reject(NOT_FOUND, 'recordingStop() called but no recording is in progress');
 
 			await this.recordingService.stopRecording(recordingId);
 		});
 	}
 
-	async participantRaiseHand(): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_RAISE_HAND, null, () => this.handService.raise());
+	async participantRaiseHand(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_RAISE_HAND, null, () => this.handService.raise());
 	}
 
-	async participantLowerHand(participantIdentity?: string): Promise<void> {
+	async participantLowerHand(participantIdentity?: string): Promise<EmbeddedCommandResult> {
 		const permission = this.handService.isOwn(participantIdentity) ? null : 'participantLowerHand';
-		await this.run(EmbeddedCommandName.PARTICIPANT_LOWER_HAND, permission, () =>
+		return this.run(EmbeddedCommandName.PARTICIPANT_LOWER_HAND, permission, () =>
 			this.handService.lower(participantIdentity)
 		);
 	}
 
-	async participantLowerAllHands(): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_LOWER_ALL_HANDS, 'participantLowerHand', () =>
+	async participantLowerAllHands(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_LOWER_ALL_HANDS, 'participantLowerHand', () =>
 			this.handService.lowerAll()
 		);
 	}
 
-	async participantSendReaction(reaction: MeetReaction): Promise<void> {
-		await this.run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, 'participantSendReaction', async () => {
+	async participantSendReaction(reaction: MeetReaction): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, 'participantSendReaction', async () => {
 			if (!Object.values(MeetReaction).includes(reaction)) {
-				this.log.w(`participantSendReaction() called with '${reaction}', which is not a reaction`);
-				return;
+				this.reject(
+					INVALID_PARAMETERS,
+					`participantSendReaction() called with '${reaction}', which is not a reaction`
+				);
 			}
 
-			this.reactionsService.send(reaction);
+			this.requireRoomId('participantSendReaction');
+
+			await this.reactionsService.send(reaction);
 		});
 	}
 
 	async chatSendMessage(
-		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']
-	): Promise<void> {
-		await this.run(EmbeddedCommandName.CHAT_SEND_MESSAGE, 'chatWrite', async () => {
+		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>
+	): Promise<EmbeddedCommandResult<MeetChatMessage>> {
+		return this.run<MeetChatMessage>(EmbeddedCommandName.CHAT_SEND_MESSAGE, 'chatWrite', async () => {
 			const text = typeof message?.text === 'string' ? message.text.trim() : '';
 
 			if (!text || text.length > MAX_CHAT_MESSAGE_LENGTH) {
-				this.log.w(
+				this.reject(
+					INVALID_PARAMETERS,
 					`chatSendMessage() called with a text that is blank or over ${MAX_CHAT_MESSAGE_LENGTH} characters`
 				);
-				return;
 			}
 
-			if (!this.chatService.canSend()) {
-				this.log.w('chatSendMessage() called but the chat is disabled or the participant cannot read it');
-				return;
+			const replyToId =
+				message.replyTo === undefined
+					? undefined
+					: this.requireMessageId('chatSendMessage', message.replyTo?.messageId);
+
+			if (message.mentions !== undefined && !isChatMentionList(message.mentions)) {
+				this.reject(INVALID_PARAMETERS, 'chatSendMessage() called with malformed mentions');
 			}
+
+			this.assertChatUsable('chatSendMessage');
 
 			let replyTo: MeetChatMessageReplyTo | undefined;
 
-			if (message.replyTo !== undefined) {
-				const original = this.shownMessage(message.replyTo?.messageId);
+			if (replyToId !== undefined) {
+				const original = this.shownMessage(replyToId, message.replyTo?.participantIdentity);
 
-				if (!original || !this.chatService.canReplyTo(original)) {
-					this.log.w(
-						`chatSendMessage() called with a replyTo of '${message.replyTo?.messageId}', which does not name one message of the chat to reply to`
+				if (!original) {
+					this.reject(
+						NOT_FOUND,
+						`chatSendMessage() called with a replyTo of '${replyToId}', which does not name one message of the chat`
 					);
-					return;
+				}
+
+				if (!this.chatService.canReplyTo(original)) {
+					this.reject(
+						INVALID_PARAMETERS,
+						`chatSendMessage() called with a replyTo of '${original.messageId}', a message that cannot be replied to`
+					);
 				}
 
 				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
 			}
 
-			if (message.mentions !== undefined && !isChatMentionList(message.mentions)) {
-				this.log.w('chatSendMessage() called with malformed mentions');
-				return;
-			}
+			const sent = await this.chatService.sendMessage(text, replyTo, message.mentions);
+			const data =
+				sent &&
+				(await toEmbeddedChatMessage(
+					sent,
+					this.meetingState.lkRoom(),
+					this.meetingContextService.roomId(),
+					this.chatService.meetingStartDate()
+				));
 
-			await this.chatService.sendMessage(text, replyTo, message.mentions);
+			if (!data) this.reject(FAILED, 'chatSendMessage() sent the message but could not describe it');
+
+			return { success: true, data };
 		});
 	}
 
 	async chatReactToMessage(
 		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
-	): Promise<void> {
-		await this.run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, 'chatWrite', async () => {
+	): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, 'chatWrite', async () => {
 			const reaction = options?.reaction;
 
 			if (!Object.values(MeetReaction).includes(reaction)) {
-				this.log.w(`chatReactToMessage() called with '${reaction}', which is not a reaction`);
-				return;
-			}
-
-			if (!this.chatService.canSend()) {
-				this.log.w('chatReactToMessage() called but the chat is disabled or the participant cannot read it');
-				return;
-			}
-
-			const messageId = options.messageId;
-			const shown = this.shownMessage(messageId);
-
-			if (!shown || !this.chatService.canReactTo(shown)) {
-				this.log.w(
-					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat to react to`
+				this.reject(
+					INVALID_PARAMETERS,
+					`chatReactToMessage() called with '${reaction}', which is not a reaction`
 				);
-				return;
+			}
+
+			const messageId = this.requireMessageId('chatReactToMessage', options.messageId);
+
+			this.assertChatUsable('chatReactToMessage');
+
+			const shown = this.shownMessage(messageId, options.participantIdentity);
+
+			if (!shown) {
+				this.reject(
+					NOT_FOUND,
+					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat`
+				);
+			}
+
+			if (!this.chatService.canReactTo(shown)) {
+				this.reject(
+					INVALID_PARAMETERS,
+					`chatReactToMessage() called with '${messageId}', a message that cannot be reacted to`
+				);
 			}
 
 			await this.chatService.react(shown, reaction, options.remove === true);
 		});
 	}
 
-	async chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): Promise<void> {
-		await this.run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, 'chatWrite', async () => {
+	async chatEditMessage(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>
+	): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, 'chatWrite', async () => {
 			const text = typeof options?.text === 'string' ? normalizeChatText(options.text) : '';
 
 			if (!isChatTextValid(text)) {
-				this.log.w(
+				this.reject(
+					INVALID_PARAMETERS,
 					`chatEditMessage() called with a text that is blank or over ${MAX_CHAT_MESSAGE_LENGTH} characters`
 				);
-				return;
 			}
 
-			if (!this.chatService.canSend()) {
-				this.log.w('chatEditMessage() called but the chat is disabled or the participant cannot read it');
-				return;
-			}
+			const messageId = this.requireMessageId('chatEditMessage', options.messageId);
 
-			const messageId = options.messageId;
-			const own = this.chatService
-				.chatMessages()
-				.find((message) => message.messageId === messageId && this.chatService.canEdit(message));
+			this.assertChatUsable('chatEditMessage');
 
-			if (!own) {
-				this.log.w(
-					`chatEditMessage() called with '${messageId}', which does not name a message of the participant`
+			const shown = this.shownMessages(messageId);
+			const target = shown.find((message) => this.chatService.canEdit(message)) ?? shown[0];
+
+			if (!target) {
+				this.reject(
+					NOT_FOUND,
+					`chatEditMessage() called with '${messageId}', which does not name a message of the chat`
 				);
-				return;
+			}
+
+			if (!this.chatService.canEdit(target)) {
+				this.reject(
+					target.system || this.chatService.isDeleted(target) ? INVALID_PARAMETERS : PERMISSION_DENIED,
+					`chatEditMessage() called with '${messageId}', a message the participant cannot edit`
+				);
 			}
 
 			if (options.mentions !== undefined && !isChatMentionList(options.mentions)) {
-				this.log.w('chatEditMessage() called with malformed mentions');
-				return;
+				this.reject(INVALID_PARAMETERS, 'chatEditMessage() called with malformed mentions');
 			}
 
-			await this.chatService.edit(own, text, options.mentions);
+			await this.chatService.edit(target, text, options.mentions);
 		});
 	}
 
 	async chatDeleteMessage(
 		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
-	): Promise<void> {
-		await this.run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, 'chatWrite', async () => {
-			if (!this.chatService.canSend()) {
-				this.log.w('chatDeleteMessage() called but the chat is disabled or the participant cannot read it');
-				return;
-			}
+	): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, 'chatWrite', async () => {
+			const messageId = this.requireMessageId('chatDeleteMessage', options?.messageId);
 
-			const messageId = options?.messageId;
-			const shown = this.shownMessage(messageId);
+			this.assertChatUsable('chatDeleteMessage');
 
-			if (!shown || shown.system) {
-				this.log.w(
+			const shown = this.shownMessage(messageId, options?.participantIdentity);
+
+			if (!shown) {
+				this.reject(
+					NOT_FOUND,
 					`chatDeleteMessage() called with '${messageId}', which does not name one message of the chat`
 				);
-				return;
+			}
+
+			if (shown.system) {
+				this.reject(
+					INVALID_PARAMETERS,
+					`chatDeleteMessage() called with '${messageId}', a system message that cannot be deleted`
+				);
 			}
 
 			if (this.chatService.isDeleted(shown)) return;
 
 			if (!this.chatService.canDelete(shown)) {
-				this.log.w(`chatDeleteMessage() called with '${messageId}', a message the participant cannot delete`);
-				return;
+				this.reject(
+					PERMISSION_DENIED,
+					`chatDeleteMessage() called with '${messageId}', a message the participant cannot delete`
+				);
 			}
 
 			await this.chatService.delete(shown);
 		});
 	}
 
-	/** The one message the chat shows with that id, if there is exactly one. */
-	private shownMessage(messageId: unknown) {
-		const shown = this.chatService.chatMessages().filter((message) => message.messageId === messageId);
+	private requireRoomId(command: string): string {
+		const roomId = this.meetingContextService.roomId();
 
-		return typeof messageId === 'string' && shown.length === 1 ? shown[0] : undefined;
+		if (!roomId) this.reject(NOT_AVAILABLE, `${command}() called but room id is undefined`);
+
+		return roomId;
+	}
+
+	private requireParticipantIdentity(command: string, participantIdentity: unknown): string {
+		if (typeof participantIdentity !== 'string' || !participantIdentity) {
+			this.reject(INVALID_PARAMETERS, `${command}() called without a participant identity`);
+		}
+
+		return participantIdentity;
+	}
+
+	private requireMessageId(command: string, messageId: unknown): string {
+		if (typeof messageId !== 'string' || !messageId) {
+			this.reject(INVALID_PARAMETERS, `${command}() called without a message id`);
+		}
+
+		return messageId;
+	}
+
+	/** Rejects the command when the chat is off in the room or the participant cannot read it. */
+	private assertChatUsable(command: string): void {
+		if (this.chatService.canSend()) return;
+
+		if (this.roomMemberContextService.hasPermission('chatRead')) {
+			this.reject(NOT_AVAILABLE, `${command}() called but the chat is disabled in this room`);
+		}
+
+		this.reject(PERMISSION_DENIED, `${command}() called but the participant lacks the 'chatRead' permission`);
+	}
+
+	/** The messages the chat shows with that id and, when given, that sender. */
+	private shownMessages(messageId: string, participantIdentity?: string) {
+		return this.chatService
+			.chatMessages()
+			.filter(
+				(message) =>
+					message.messageId === messageId &&
+					(participantIdentity === undefined || message.identity === participantIdentity)
+			);
+	}
+
+	/** The one message the chat shows with that id and, when given, that sender, if there is exactly one. */
+	private shownMessage(messageId: string, participantIdentity?: string) {
+		const shown = this.shownMessages(messageId, participantIdentity);
+
+		return shown.length === 1 ? shown[0] : undefined;
 	}
 
 	private async startRecording(roomId: string): Promise<void> {
@@ -374,68 +493,63 @@ export class EmbeddedCommandService {
 		this.recordingState.setRecordingStarting(recordingId);
 	}
 
-	async broadcastStart(options: MeetBroadcastStartOptions = {}): Promise<void> {
-		await this.run(EmbeddedCommandName.BROADCAST_START, 'broadcastControl', async () => {
-			const roomId = this.meetingContextService.roomId();
-
-			if (!roomId) {
-				this.log.w('broadcastStart() called but room id is undefined');
-				return;
-			}
+	async broadcastStart(options: MeetBroadcastStartOptions = {}): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.BROADCAST_START, 'broadcastControl', async () => {
+			const roomId = this.requireRoomId('broadcastStart');
 
 			await this.broadcastService.request({ ...options, action: 'start', roomId });
 		});
 	}
 
-	async broadcastStop({ broadcastId }: MeetBroadcastStopOptions): Promise<void> {
-		await this.run(EmbeddedCommandName.BROADCAST_STOP, 'broadcastControl', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async broadcastStop({ broadcastId }: MeetBroadcastStopOptions): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.BROADCAST_STOP, 'broadcastControl', async () => {
+			if (!broadcastId) this.reject(INVALID_PARAMETERS, 'broadcastStop() called without a broadcast id');
 
-			if (!roomId || !broadcastId) {
-				this.log.w('broadcastStop() called without a broadcast id');
-				return;
-			}
+			const roomId = this.requireRoomId('broadcastStop');
 
 			await this.broadcastService.request({ action: 'stop', roomId, broadcastId });
 		});
 	}
 
-	async broadcastStopAll(): Promise<void> {
-		await this.run(EmbeddedCommandName.BROADCAST_STOP_ALL, 'broadcastControl', async () => {
-			const roomId = this.meetingContextService.roomId();
+	async broadcastStopAll(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.BROADCAST_STOP_ALL, 'broadcastControl', async () => {
+			const roomId = this.requireRoomId('broadcastStopAll');
 			const running = this.broadcastState.inProgress().filter(({ status }) => isBroadcastRunning(status));
 
-			if (!roomId || (running.length === 0 && !this.broadcastState.isStartPending())) {
-				this.log.w('broadcastStopAll() called but no broadcast is running or starting');
-				return;
+			if (running.length === 0 && !this.broadcastState.isStartPending()) {
+				this.reject(NOT_FOUND, 'broadcastStopAll() called but no broadcast is running or starting');
 			}
 
 			await this.broadcastService.request({ action: 'stop', roomId });
 		});
 	}
 
-	async waitingParticipantAdmit({ participantIdentity }: MeetWaitingParticipantDecisionOptions): Promise<void> {
-		await this.run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, 'waitingParticipantAdmin', async () => {
-			await this.waitingAdmin.admit(participantIdentity);
-		});
+	async waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, 'waitingParticipantAdmin', () =>
+			this.waitingAdmin.admit(
+				this.requireParticipantIdentity('waitingParticipantAdmit', options?.participantIdentity)
+			)
+		);
 	}
 
-	async waitingParticipantAdmitAll(): Promise<void> {
-		await this.run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT_ALL, 'waitingParticipantAdmin', async () => {
-			await this.waitingAdmin.admitAll();
-		});
+	async waitingParticipantAdmitAll(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT_ALL, 'waitingParticipantAdmin', () =>
+			this.waitingAdmin.admitAll()
+		);
 	}
 
-	async waitingParticipantReject({ participantIdentity }: MeetWaitingParticipantDecisionOptions): Promise<void> {
-		await this.run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT, 'waitingParticipantAdmin', async () => {
-			await this.waitingAdmin.reject(participantIdentity);
-		});
+	async waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT, 'waitingParticipantAdmin', () =>
+			this.waitingAdmin.reject(
+				this.requireParticipantIdentity('waitingParticipantReject', options?.participantIdentity)
+			)
+		);
 	}
 
-	async waitingParticipantRejectAll(): Promise<void> {
-		await this.run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT_ALL, 'waitingParticipantAdmin', async () => {
-			await this.waitingAdmin.rejectAll();
-		});
+	async waitingParticipantRejectAll(): Promise<EmbeddedCommandResult> {
+		return this.run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT_ALL, 'waitingParticipantAdmin', () =>
+			this.waitingAdmin.rejectAll()
+		);
 	}
 
 	/** Anything other than an actual boolean (e.g. a webcomponent attribute string) means "toggle". */
@@ -443,14 +557,34 @@ export class EmbeddedCommandService {
 		return typeof active === 'boolean' ? active : !currentlyEnabled;
 	}
 
-	private async run(
+	private async run<T = void>(
 		command: EmbeddedCommandName,
 		permission: keyof MeetRoomMemberPermissions | null,
-		action: () => Promise<void>
-	): Promise<void> {
+		action: () => Promise<EmbeddedCommandResult<T> | void>
+	): Promise<EmbeddedCommandResult<T>> {
+		try {
+			this.assertAllowed(command, permission);
+
+			return (await action()) ?? { success: true };
+		} catch (error) {
+			if (error instanceof CommandRejection) return failure(error.code, error.message);
+
+			this.log.e(`Error running ${command}:`, error);
+
+			return failure(
+				(error instanceof HttpErrorResponse && ERROR_CODE_BY_STATUS[error.status]) || FAILED,
+				`Error running ${command}: ${(error as Error)?.message ?? error}`
+			);
+		}
+	}
+
+	/** Rejects the command when the participant lacks its permission, the meeting phase or the room's features do not allow it. */
+	private assertAllowed(command: EmbeddedCommandName, permission: keyof MeetRoomMemberPermissions | null): void {
 		if (permission && !this.roomMemberContextService.hasPermission(permission)) {
-			this.log.w(`${command} rejected: local participant lacks the '${permission}' permission`);
-			return;
+			this.reject(
+				PERMISSION_DENIED,
+				`${command} rejected: local participant lacks the '${permission}' permission`
+			);
 		}
 
 		const allowed =
@@ -458,30 +592,47 @@ export class EmbeddedCommandService {
 			(PREVIEW_CAPABLE_COMMANDS.has(command) && this.meetingPhase.isPreviewing()) ||
 			(command === EmbeddedCommandName.MEETING_LEAVE && this.waitingParticipant.isWaiting());
 
-		if (!allowed) {
-			this.log.w(`${command} rejected: not available in the current meeting phase`);
-			return;
-		}
+		if (!allowed) this.reject(NOT_AVAILABLE, `${command} rejected: not available in the current meeting phase`);
 
-		try {
-			await action();
-		} catch (error) {
-			this.log.e(`Error running ${command}:`, error);
+		const feature = FEATURE_OF_COMMAND[command];
+
+		if (feature && !this.isFeatureOn(feature)) {
+			this.reject(NOT_AVAILABLE, `${command} rejected: ${feature} is switched off in this room`);
 		}
 	}
 
+	private isFeatureOn(feature: RoomFeature): boolean {
+		switch (feature) {
+			case 'recording':
+				return !!this.meetingContextService.recordingConfig()?.enabled;
+			case 'broadcast':
+				return !!this.meetingContextService.broadcastConfig()?.enabled;
+			case 'raiseHand':
+				return this.meetingContextService.meetingUI().showRaiseHand;
+			case 'reactions':
+				return this.meetingContextService.meetingUI().showReactions;
+		}
+	}
+
+	/** Logs the rejection of a command in the console and ends it with that code. */
+	private reject(code: EmbeddedCommandErrorCode, message: string): never {
+		this.log.w(message);
+
+		throw new CommandRejection(code, message);
+	}
+
 	/** @deprecated Renamed to {@link EmbeddedCommandService.meetingEnd}. Removed in 3.12.0. */
-	endMeeting(): Promise<void> {
+	endMeeting(): Promise<EmbeddedCommandResult> {
 		return this.meetingEnd();
 	}
 
 	/** @deprecated Renamed to {@link EmbeddedCommandService.meetingLeave}. Removed in 3.12.0. */
-	leaveRoom(): Promise<void> {
+	leaveRoom(): Promise<EmbeddedCommandResult> {
 		return this.meetingLeave();
 	}
 
 	/** @deprecated Renamed to {@link EmbeddedCommandService.participantKick}. Removed in 3.12.0. */
-	kickParticipant(participantIdentity: string): Promise<void> {
+	kickParticipant(participantIdentity: string): Promise<EmbeddedCommandResult> {
 		return this.participantKick(participantIdentity);
 	}
 }

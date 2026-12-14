@@ -18,7 +18,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Chat reactions:** Added the `chatMessageReactionsChanged` webhook and embedded event, sent when a participant adds or removes a reaction on a chat message, and the `chatReactToMessage` command of the [embedded API][3.11-embedded]. Chat messages of the history and the API carry their `reactions`.
 - **Chat editing:** Added the `chatMessageUpdated` webhook, sent for each edit stored in a room that saves its chat, and the `chatMessageUpdated` event and `chatEditMessage` command of the [embedded API][3.11-embedded]. Chat messages of the history and the API carry their `editDate` once edited.
 - **Chat deleting:** Added the `chatMessageDeleted` webhook, sent for each deletion stored in a room that saves its chat, and the `chatMessageDeleted` event and `chatDeleteMessage` command of the [embedded API][3.11-embedded]. The new `chatAdmin` permission, on for the moderator role, lets a participant delete other participants' chat messages. Chat messages of the history and the API carry their `deleteDate` and `deletedBy` once deleted.
-- **Chat replies:** Chat messages of the history, the API and the `chatMessageReceived` webhook and embedded event carry `replyTo` (the `messageId` and `participantIdentity` of the message they answer), and the `chatSendMessage` command of the [embedded API][3.11-embedded] accepts `replyTo` with the `messageId` to answer. The `chatSendMessage` REST operation sends no replies.
+- **Chat replies:** Chat messages of the history, the API and the `chatMessageReceived` webhook and embedded event carry `replyTo` (the `messageId` and `participantIdentity` of the message they answer), and the `chatSendMessage` command of the [embedded API][3.11-embedded] accepts `replyTo` with the `messageId` and, optionally, the `participantIdentity` of the message to answer; `chatReactToMessage` and `chatDeleteMessage` accept that `participantIdentity` too. The `chatSendMessage` REST operation sends no replies.
 - **Chat mentions:** Chat messages of the history, the API and the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events carry `mentions` (`{ type: 'meeting' }` or `{ type: 'participant', participantIdentity, participantName }`), and the `chatSendMessage` and `chatEditMessage` commands of the [embedded API][3.11-embedded] accept `mentions`. The `chatSendMessage` REST operation sends no mentions.
 
 #### UI
@@ -38,6 +38,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 - **Cross-origin access:** The server exposes `Content-Disposition` and `ETag` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
 - **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before the participant's camera and microphone are sent, and a device that cannot be sent is reported with `origin` `system`.
+- **Command results:** Every command method of the `<openvidu-meet>` element returns a promise that always resolves with `{ success: true }` or `{ success: false, error: { code, message } }`, and `chatSendMessage` resolves with the message it sent. See the [embedded API][3.11-embedded].
 
 #### UI
 

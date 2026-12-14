@@ -25,7 +25,11 @@ test('a change to the embedded recording events lists the embedded specs and no 
 	];
 
 	assert.equal(targets(files, 'backend-integration'), undefined);
-	assert.deepEqual(targets(files, 'wc-e2e'), { 'events.test.ts': true, 'commands.test.ts': true });
+	assert.deepEqual(targets(files, 'wc-e2e'), {
+		'events.test.ts': true,
+		'commands.test.ts': true,
+		'command-results.test.ts': true
+	});
 	assert.deepEqual(targets(files, 'frontend-e2e'), {
 		'recordings.test.ts': true,
 		'permissions.test.ts': ['Recordings']

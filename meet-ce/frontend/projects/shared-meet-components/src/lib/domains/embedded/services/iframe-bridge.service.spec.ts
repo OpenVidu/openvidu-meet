@@ -1,6 +1,7 @@
 import { ApplicationInitStatus, provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+	EmbeddedCommandErrorCode,
 	EmbeddedCommandName,
 	EmbeddedEventName,
 	LeftEventReason,
@@ -269,6 +270,21 @@ describe('IframeBridgeService', () => {
 			postFromHost({ command: EmbeddedCommandName.PARTICIPANT_KICK, payload: { participantIdentity: IDENTITY } });
 
 			expect(commandService.participantKick).toHaveBeenCalledOnceWith(IDENTITY);
+		});
+
+		it('posts no reply to a command, whether it runs or is rejected', async () => {
+			startBridge();
+			postMessageSpy.calls.reset();
+			const rejection = { code: EmbeddedCommandErrorCode.PERMISSION_DENIED, message: 'rejected' };
+
+			commandService.participantKick.and.resolveTo({ success: true });
+			postFromHost({ command: EmbeddedCommandName.PARTICIPANT_KICK, payload: { participantIdentity: IDENTITY } });
+			commandService.participantKick.and.resolveTo({ success: false, error: rejection });
+			postFromHost({ command: EmbeddedCommandName.PARTICIPANT_KICK, payload: { participantIdentity: IDENTITY } });
+			await new Promise((resolve) => setTimeout(resolve));
+
+			expect(commandService.participantKick).toHaveBeenCalledTimes(2);
+			expect(postMessageSpy).not.toHaveBeenCalled();
 		});
 
 		it('ignores PARTICIPANT_KICK without a participant identity', () => {
@@ -628,29 +644,35 @@ describe('IframeBridgeService', () => {
 	});
 
 	describe('chat commands', () => {
-		it('forwards CHAT_SEND_MESSAGE with its message', () => {
+		it('forwards CHAT_SEND_MESSAGE with its payload as the message', () => {
 			startBridge();
 
-			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message: { text: 'hello' } } });
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { text: 'hello' } });
 
 			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith({ text: 'hello' });
 		});
 
-		it('forwards CHAT_SEND_MESSAGE with the message it replies to', () => {
+		it('forwards CHAT_SEND_MESSAGE with the message it replies to and its sender', () => {
 			startBridge();
-			const message = { text: 'yes', replyTo: { messageId: 'm1' } };
+			const message = { text: 'yes', replyTo: { messageId: 'm1', participantIdentity: 'alice' } };
 
-			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: message });
 
 			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message);
 		});
 
-		it('ignores CHAT_SEND_MESSAGE without a message', () => {
+		it('leaves CHAT_SEND_MESSAGE without a text, or wrapped in a message, to the command service, posting no reply', async () => {
 			startBridge();
 
 			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE });
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message: { text: 'hello' } } });
+			await new Promise((resolve) => setTimeout(resolve));
 
-			expect(commandService.chatSendMessage).not.toHaveBeenCalled();
+			expect(commandService.chatSendMessage.calls.allArgs() as unknown[]).toEqual([
+				[undefined],
+				[{ message: { text: 'hello' } }]
+			]);
+			expect(postMessageSpy).not.toHaveBeenCalled();
 		});
 
 		it('forwards CHAT_REACT_TO_MESSAGE with its message id, reaction and remove flag', () => {
@@ -663,8 +685,25 @@ describe('IframeBridgeService', () => {
 
 			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
 				messageId: 'm1',
+				participantIdentity: undefined,
 				reaction: MeetReaction.THUMBS_UP,
 				remove: true
+			});
+		});
+
+		it('forwards CHAT_REACT_TO_MESSAGE with the identity of the sender of the message', () => {
+			startBridge();
+
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
+				payload: { messageId: 'm1', participantIdentity: 'alice', reaction: MeetReaction.THUMBS_UP }
+			});
+
+			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
+				messageId: 'm1',
+				participantIdentity: 'alice',
+				reaction: MeetReaction.THUMBS_UP,
+				remove: undefined
 			});
 		});
 
@@ -713,7 +752,7 @@ describe('IframeBridgeService', () => {
 			startBridge();
 			const message = { text: '@meeting hi', mentions: [{ type: 'meeting' as const }] };
 
-			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: { message } });
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: message });
 
 			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message);
 		});
@@ -735,7 +774,24 @@ describe('IframeBridgeService', () => {
 
 			postFromHost({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE, payload: { messageId: 'm1' } });
 
-			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({ messageId: 'm1' });
+			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({
+				messageId: 'm1',
+				participantIdentity: undefined
+			});
+		});
+
+		it('forwards CHAT_DELETE_MESSAGE with the identity of the sender of the message', () => {
+			startBridge();
+
+			postFromHost({
+				command: EmbeddedCommandName.CHAT_DELETE_MESSAGE,
+				payload: { messageId: 'm1', participantIdentity: 'alice' }
+			});
+
+			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({
+				messageId: 'm1',
+				participantIdentity: 'alice'
+			});
 		});
 
 		it('ignores CHAT_DELETE_MESSAGE without a message id', () => {

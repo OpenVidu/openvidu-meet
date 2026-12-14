@@ -2,6 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import {
 	EmbeddedCommandName,
 	EmbeddedCommandPayloadFor,
+	EmbeddedCommandResult,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
@@ -54,10 +55,14 @@ export class MeetCommandsService {
 	readonly chatText = signal('');
 	/** Message `chatSendMessage()` replies to, by its `messageId`; blank sends no reply. */
 	readonly chatReplyMessageId = signal('');
+	/** Sender of the message `chatSendMessage()` replies to, as its `replyTo.participantIdentity`; blank names none. */
+	readonly chatReplySenderIdentity = signal('');
 	/** JSON list of mentions `chatSendMessage()` sends; blank sends none, text that is not JSON is sent as typed. */
 	readonly chatMentions = signal('');
 	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
 	readonly chatReactMessageId = signal('');
+	/** Sender of the message `chatReactToMessage()` reacts to; blank names none. */
+	readonly chatReactSenderIdentity = signal('');
 	/** Reaction `chatReactToMessage()` adds or removes, typed freely so a value that is not one can be sent. */
 	readonly chatReaction = signal<string>(MeetReaction.THUMBS_UP);
 	/** Whether `chatReactToMessage()` removes the reaction instead of adding it. */
@@ -70,6 +75,8 @@ export class MeetCommandsService {
 	readonly chatEditMentions = signal('');
 	/** Message `chatDeleteMessage()` deletes, by its `messageId`. */
 	readonly chatDeleteMessageId = signal('');
+	/** Sender of the message `chatDeleteMessage()` deletes; blank names none. */
+	readonly chatDeleteSenderIdentity = signal('');
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -120,6 +127,7 @@ export class MeetCommandsService {
 
 	meetingEnd(): void {
 		this.dispatch(
+			'meetingEnd',
 			() => this.iframeHost.meetingEnd(),
 			(element) => element.meetingEnd()
 		);
@@ -128,6 +136,7 @@ export class MeetCommandsService {
 
 	meetingLeave(): void {
 		this.dispatch(
+			'meetingLeave',
 			() => this.iframeHost.meetingLeave(),
 			(element) => element.meetingLeave()
 		);
@@ -142,6 +151,7 @@ export class MeetCommandsService {
 		if (!identity) return;
 
 		this.dispatch(
+			'participantKick',
 			() => this.iframeHost.participantKick(identity),
 			(element) => element.participantKick(identity)
 		);
@@ -154,6 +164,7 @@ export class MeetCommandsService {
 		if (!identity) return;
 
 		this.dispatch(
+			'participantUpdateRole',
 			() => this.iframeHost.participantUpdateRole(identity, action),
 			(element) => element.participantUpdateRole(identity, action)
 		);
@@ -167,6 +178,7 @@ export class MeetCommandsService {
 		if (!identity || !media) return;
 
 		this.dispatch(
+			'participantMute',
 			() => this.iframeHost.participantMute(identity, media),
 			(element) => element.participantMute(identity, media)
 		);
@@ -179,6 +191,7 @@ export class MeetCommandsService {
 		if (!media) return;
 
 		this.dispatch(
+			'participantMuteAll',
 			() => this.iframeHost.participantMuteAll(media),
 			(element) => element.participantMuteAll(media)
 		);
@@ -190,6 +203,7 @@ export class MeetCommandsService {
 	mediaToggleAudio(): void {
 		const active = toOptionalBoolean(this.mediaActive());
 		this.dispatch(
+			'mediaToggleAudio',
 			() => this.iframeHost.mediaToggleAudio(active),
 			(element) => element.mediaToggleAudio(active)
 		);
@@ -199,6 +213,7 @@ export class MeetCommandsService {
 	mediaToggleVideo(): void {
 		const active = toOptionalBoolean(this.mediaActive());
 		this.dispatch(
+			'mediaToggleVideo',
 			() => this.iframeHost.mediaToggleVideo(active),
 			(element) => element.mediaToggleVideo(active)
 		);
@@ -208,6 +223,7 @@ export class MeetCommandsService {
 	mediaToggleScreenShare(): void {
 		const active = toOptionalBoolean(this.mediaActive());
 		this.dispatch(
+			'mediaToggleScreenShare',
 			() => this.iframeHost.mediaToggleScreenShare(active),
 			(element) => element.mediaToggleScreenShare(active)
 		);
@@ -218,6 +234,7 @@ export class MeetCommandsService {
 
 	recordingStart(): void {
 		this.dispatch(
+			'recordingStart',
 			() => this.iframeHost.recordingStart(),
 			(element) => element.recordingStart()
 		);
@@ -226,6 +243,7 @@ export class MeetCommandsService {
 
 	recordingStop(): void {
 		this.dispatch(
+			'recordingStop',
 			() => this.iframeHost.recordingStop(),
 			(element) => element.recordingStop()
 		);
@@ -236,6 +254,7 @@ export class MeetCommandsService {
 
 	participantRaiseHand(): void {
 		this.dispatch(
+			'participantRaiseHand',
 			() => this.iframeHost.participantRaiseHand(),
 			(element) => element.participantRaiseHand()
 		);
@@ -246,6 +265,7 @@ export class MeetCommandsService {
 	participantLowerHand(): void {
 		const identity = this.participantIdentity().trim() || undefined;
 		this.dispatch(
+			'participantLowerHand',
 			() => this.iframeHost.participantLowerHand(identity),
 			(element) => element.participantLowerHand(identity)
 		);
@@ -254,6 +274,7 @@ export class MeetCommandsService {
 
 	participantLowerAllHands(): void {
 		this.dispatch(
+			'participantLowerAllHands',
 			() => this.iframeHost.participantLowerAllHands(),
 			(element) => element.participantLowerAllHands()
 		);
@@ -269,6 +290,7 @@ export class MeetCommandsService {
 
 		const options: MeetWaitingParticipantDecisionOptions = { participantIdentity };
 		this.dispatch(
+			'waitingParticipantAdmit',
 			() => this.iframeHost.waitingParticipantAdmit(options),
 			(element) => element.waitingParticipantAdmit(options)
 		);
@@ -277,6 +299,7 @@ export class MeetCommandsService {
 
 	waitingParticipantAdmitAll(): void {
 		this.dispatch(
+			'waitingParticipantAdmitAll',
 			() => this.iframeHost.waitingParticipantAdmitAll(),
 			(element) => element.waitingParticipantAdmitAll()
 		);
@@ -290,6 +313,7 @@ export class MeetCommandsService {
 
 		const options: MeetWaitingParticipantDecisionOptions = { participantIdentity };
 		this.dispatch(
+			'waitingParticipantReject',
 			() => this.iframeHost.waitingParticipantReject(options),
 			(element) => element.waitingParticipantReject(options)
 		);
@@ -298,6 +322,7 @@ export class MeetCommandsService {
 
 	waitingParticipantRejectAll(): void {
 		this.dispatch(
+			'waitingParticipantRejectAll',
 			() => this.iframeHost.waitingParticipantRejectAll(),
 			(element) => element.waitingParticipantRejectAll()
 		);
@@ -308,6 +333,7 @@ export class MeetCommandsService {
 
 	participantSendReaction(reaction: MeetReaction): void {
 		this.dispatch(
+			'participantSendReaction',
 			() => this.iframeHost.participantSendReaction(reaction),
 			(element) => element.participantSendReaction(reaction)
 		);
@@ -318,13 +344,14 @@ export class MeetCommandsService {
 
 	chatSendMessage(): void {
 		const replyTo = this.chatReplyMessageId();
-		const message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message'] = {
+		const message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE> = {
 			text: this.chatText(),
-			...(replyTo && { replyTo: { messageId: replyTo } }),
+			...(replyTo && { replyTo: { messageId: replyTo, ...this.senderOf(this.chatReplySenderIdentity()) } }),
 			...this.mentionsOf(this.chatMentions())
 		};
 
 		this.dispatch(
+			'chatSendMessage',
 			() => this.iframeHost.chatSendMessage(message),
 			(element) => element.chatSendMessage(message)
 		);
@@ -342,14 +369,21 @@ export class MeetCommandsService {
 		}
 	}
 
+	/** The `participantIdentity` a field gives a command, left out when blank. */
+	private senderOf(field: string): { participantIdentity?: string } {
+		return field.trim() ? { participantIdentity: field.trim() } : {};
+	}
+
 	chatReactToMessage(): void {
 		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE> = {
 			messageId: this.chatReactMessageId(),
+			...this.senderOf(this.chatReactSenderIdentity()),
 			reaction: this.chatReaction() as MeetReaction,
 			remove: this.chatReactRemove()
 		};
 
 		this.dispatch(
+			'chatReactToMessage',
 			() => this.iframeHost.chatReactToMessage(options),
 			(element) => element.chatReactToMessage(options)
 		);
@@ -364,6 +398,7 @@ export class MeetCommandsService {
 		};
 
 		this.dispatch(
+			'chatEditMessage',
 			() => this.iframeHost.chatEditMessage(options),
 			(element) => element.chatEditMessage(options)
 		);
@@ -372,10 +407,12 @@ export class MeetCommandsService {
 
 	chatDeleteMessage(): void {
 		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE> = {
-			messageId: this.chatDeleteMessageId()
+			messageId: this.chatDeleteMessageId(),
+			...this.senderOf(this.chatDeleteSenderIdentity())
 		};
 
 		this.dispatch(
+			'chatDeleteMessage',
 			() => this.iframeHost.chatDeleteMessage(options),
 			(element) => element.chatDeleteMessage(options)
 		);
@@ -395,6 +432,7 @@ export class MeetCommandsService {
 	broadcastStart(): void {
 		const options = this.broadcastStartOptions();
 		this.dispatch(
+			'broadcastStart',
 			() => this.iframeHost.broadcastStart(options),
 			(element) => element.broadcastStart(options)
 		);
@@ -411,6 +449,7 @@ export class MeetCommandsService {
 
 		const options = { broadcastId };
 		this.dispatch(
+			'broadcastStop',
 			() => this.iframeHost.broadcastStop(options),
 			(element) => element.broadcastStop(options)
 		);
@@ -419,6 +458,7 @@ export class MeetCommandsService {
 
 	broadcastStopAll(): void {
 		this.dispatch(
+			'broadcastStopAll',
 			() => this.iframeHost.broadcastStopAll(),
 			(element) => element.broadcastStopAll()
 		);
@@ -432,6 +472,7 @@ export class MeetCommandsService {
 	/** @deprecated Sends the 3.8.0 `endMeeting` command. Removed in 3.12.0. */
 	legacyEndMeeting(): void {
 		this.dispatch(
+			'endMeeting',
 			() => this.iframeHost.legacyEndMeeting(),
 			(element) => element.endMeeting()
 		);
@@ -441,6 +482,7 @@ export class MeetCommandsService {
 	/** @deprecated Sends the 3.8.0 `leaveRoom` command. Removed in 3.12.0. */
 	legacyLeaveRoom(): void {
 		this.dispatch(
+			'leaveRoom',
 			() => this.iframeHost.legacyLeaveRoom(),
 			(element) => element.leaveRoom()
 		);
@@ -454,6 +496,7 @@ export class MeetCommandsService {
 		if (!identity) return;
 
 		this.dispatch(
+			'kickParticipant',
 			() => this.iframeHost.legacyKickParticipant(identity),
 			(element) => element.kickParticipant(identity)
 		);
@@ -545,14 +588,19 @@ export class MeetCommandsService {
 		return media;
 	}
 
-	private dispatch(onIframe: () => void, onElement: (element: OpenViduMeetElement) => void): void {
+	/** Sends the command through the mounted transport; the element's result is logged, the iframe's command has none. */
+	private dispatch(
+		command: string,
+		onIframe: () => void,
+		onElement: (element: OpenViduMeetElement) => Promise<EmbeddedCommandResult<unknown>>
+	): void {
 		if (this.integration === 'iframe') {
 			onIframe();
 			return;
 		}
 
 		if (this.element) {
-			onElement(this.element);
+			void onElement(this.element).then((result) => this.log.result(command, result));
 		}
 	}
 }

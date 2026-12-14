@@ -28,8 +28,8 @@ export class MeetingReactionsService {
 
 	private readonly _live = signal<ReadonlyMap<string, LiveReaction>>(new Map());
 	private readonly expiries = new Map<string, ReturnType<typeof setTimeout>>();
-	/** The last pick not sent yet, which goes once the second after the previous send ends. */
-	private pending?: MeetReaction;
+	/** The last pick not sent yet, which goes once the second after the previous send ends, with who waits for it. */
+	private pending?: { reaction: MeetReaction; waiting: Array<{ resolve(): void; reject(reason: unknown): void }> };
 	private sending = false;
 
 	/** The reaction each participant has on screen, by identity. */
@@ -57,18 +57,28 @@ export class MeetingReactionsService {
 	 * Shows a reaction of the local participant at once and sends it. At most one goes to the server
 	 * every {@link REACTION_COOLDOWN_MS}: the picks made in between replace each other on screen, and
 	 * only the last is sent, when that time ends. A reaction the server rejects leaves the screen.
+	 *
+	 * @returns A promise that resolves when the server accepted the reaction, or rejects when it did not. A pick
+	 * replaced by a later one settles with that one's outcome.
 	 */
-	send(reaction: MeetReaction): void {
+	send(reaction: MeetReaction): Promise<void> {
 		const roomId = this.meetingContext.roomId();
 		const identity = this.meetingState.localParticipant()?.identity;
 
-		if (!roomId) return;
+		if (!roomId) return Promise.resolve();
 
 		if (identity !== undefined) this.show(identity, reaction);
 
-		this.pending = reaction;
+		const delivered = new Promise<void>((resolve, reject) => {
+			this.pending = { reaction, waiting: [...(this.pending?.waiting ?? []), { resolve, reject }] };
+		});
+
+		// The picker does not wait for the server, so a refusal must not surface as an unhandled rejection there.
+		delivered.catch(() => undefined);
 
 		if (!this.sending) void this.sendPending(roomId, identity);
+
+		return delivered;
 	}
 
 	/** Shows a reaction the server relayed. The local participant's own is already on screen since its pick. */
@@ -108,6 +118,7 @@ export class MeetingReactionsService {
 		}
 
 		this.expiries.clear();
+		this.pending?.waiting.forEach(({ reject }) => reject(new Error('The participant left the meeting')));
 		this.pending = undefined;
 		this._live.set(new Map());
 	}
@@ -117,9 +128,16 @@ export class MeetingReactionsService {
 
 		try {
 			while (this.pending) {
-				const next = this.pending;
+				const { reaction, waiting } = this.pending;
 				this.pending = undefined;
-				await Promise.all([this.deliver(roomId, identity, next), delay(REACTION_COOLDOWN_MS)]);
+
+				const delivered = this.deliver(roomId, identity, reaction);
+
+				delivered.then(
+					() => waiting.forEach(({ resolve }) => resolve()),
+					(error) => waiting.forEach(({ reject }) => reject(error))
+				);
+				await Promise.allSettled([delivered, delay(REACTION_COOLDOWN_MS)]);
 			}
 		} finally {
 			this.sending = false;
@@ -137,6 +155,8 @@ export class MeetingReactionsService {
 			this.log.e('Error sending a reaction:', error);
 
 			if (identity !== undefined && this.live().get(identity)?.reaction === reaction) this.forget(identity);
+
+			throw error;
 		}
 	}
 }
