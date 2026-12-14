@@ -13,8 +13,6 @@ export interface DialogOptions {
 	message: string;
 	confirmText?: string;
 	cancelText?: string;
-	/** Draws the confirm button as the danger action it is. */
-	destructive?: boolean;
 	confirmCallback?: () => void;
 	cancelCallback?: () => void;
 	// Action buttons visibility

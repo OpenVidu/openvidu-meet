@@ -551,11 +551,10 @@ export const editMessageTo = async (page: Page, text: string, newText: string): 
 	await chatInput(page).press('Enter');
 };
 
-/** Deletes the message with this text from its menu, confirming the dialog. */
+/** Deletes the message whose own text is exactly this one, not a reply that quotes it, confirming the question. */
 export const deleteMessageWithText = async (page: Page, text: string): Promise<void> => {
 	await chooseFromMenuOf(page, text, 'delete-action');
-	await page.locator('mat-dialog-container .confirm-button').click();
-	await expect(page.locator('mat-dialog-container')).toHaveCount(0);
+	await confirmDeletion(page);
 };
 
 /** The chat input of the open panel. */
@@ -592,23 +591,23 @@ export const expectNotEdited = async (page: Page, text: string): Promise<void> =
 	await expect(editedMark(page, text)).toHaveCount(0);
 };
 
-/** The dialog that asks before a message is deleted. */
-export const deleteDialog = (page: Page) => page.locator('mat-dialog-container');
+/** The question, inside the chat panel, that asks before a message is deleted. */
+export const deleteDialog = (page: Page) => page.locator('#chat-container .delete-confirm');
 
-/** Chooses Delete in the menu of the message with this text, which opens the confirmation dialog. */
+/** Chooses Delete in the menu of the message with this text, which asks for confirmation inside the chat panel. */
 export const deleteFromMenu = async (page: Page, text: string): Promise<void> => {
 	await openMessageMenu(page, text);
 	await page.locator('.mat-mdc-menu-panel .delete-action').click();
 	await expect(deleteDialog(page)).toContainText('Delete this message?');
 };
 
-/** Answers the confirmation dialog with Delete. */
+/** Answers the confirmation with Delete. */
 export const confirmDeletion = async (page: Page): Promise<void> => {
 	await deleteDialog(page).locator('.confirm-button').click();
 	await expect(deleteDialog(page)).toHaveCount(0);
 };
 
-/** Deletes the message with this text from its menu, confirming the dialog. */
+/** Deletes the message with this text from its menu, confirming the question. */
 export const deleteMessage = async (page: Page, text: string): Promise<void> => {
 	await deleteFromMenu(page, text);
 	await confirmDeletion(page);

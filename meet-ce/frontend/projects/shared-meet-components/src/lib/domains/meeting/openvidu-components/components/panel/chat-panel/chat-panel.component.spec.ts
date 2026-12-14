@@ -14,8 +14,6 @@ import { TranslateService } from '../../../../../../shared/services/i18n/transla
 import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
 import { ChatMessage } from '../../../models/chat.model';
-import { DialogService } from '../../../../../../shared/services/dialog.service';
-import { DialogOptions } from '../../../../../../shared/models/notification.model';
 import { ChatService, ReplyQuote } from '../../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../../services/config/meeting-ui-config.service';
 import { MeetingThemeService } from '../../../services/theme/meeting-theme.service';
@@ -68,7 +66,6 @@ describe('ChatPanelComponent', () => {
 	let deletions: WritableSignal<Record<string, 'author' | 'moderator'>>;
 	let canDelete: boolean;
 	let deleteMessage: jasmine.Spy;
-	let showDialog: jasmine.Spy<(options: DialogOptions) => void>;
 	let hasEarlier: WritableSignal<boolean>;
 	let sendMessage: jasmine.Spy;
 
@@ -110,7 +107,6 @@ describe('ChatPanelComponent', () => {
 		deletions = signal({});
 		canDelete = true;
 		deleteMessage = jasmine.createSpy('delete').and.resolveTo();
-		showDialog = jasmine.createSpy('showDialog');
 		hasEarlier = signal(false);
 		sendMessage = jasmine.createSpy('sendMessage').and.resolveTo();
 
@@ -214,7 +210,6 @@ describe('ChatPanelComponent', () => {
 						getMyIdentity: () => 'me'
 					}
 				},
-				{ provide: DialogService, useValue: { showDialog } },
 				{ provide: MeetingUiConfigService, useValue: { chatInputEnabledSignal: canWrite } }
 			]
 		});
@@ -1827,44 +1822,85 @@ describe('ChatPanelComponent', () => {
 			]);
 		});
 
-		it('asks for confirmation, in a destructive dialog, when the menu asks to delete, and deletes nothing yet', async () => {
+		const confirmation = () => element('#chat-container .delete-confirm');
+
+		it('asks for confirmation inside the chat panel when the menu asks to delete, and deletes nothing yet', async () => {
 			create();
 			await render();
 
 			actions(1).componentInstance.deleteRequested.emit();
+			await render();
 
-			expect(showDialog).toHaveBeenCalledTimes(1);
-			expect(showDialog.calls.mostRecent().args[0]).toEqual(
-				jasmine.objectContaining({
-					title: 'PANEL.CHAT.DELETE_TITLE',
-					message: 'PANEL.CHAT.DELETE_BODY',
-					confirmText: 'PANEL.CHAT.DELETE',
-					cancelText: 'PANEL.CHAT.DELETE_CANCEL',
-					destructive: true
-				})
-			);
+			expect(confirmation()).not.toBeNull();
+			expect(confirmation().getAttribute('role')).toBe('alertdialog');
+			expect(element('#delete-confirm-title').textContent).toContain('PANEL.CHAT.DELETE_TITLE');
+			expect(element('#delete-confirm-body').textContent).toContain('PANEL.CHAT.DELETE_BODY');
+			expect(confirmation().querySelector('.cancel-button')!.textContent).toContain('PANEL.CHAT.DELETE_CANCEL');
+			expect(confirmation().querySelector('.confirm-button')!.textContent).toContain('PANEL.CHAT.DELETE');
+			expect(element('#chat-container .delete-confirm-scrim')).not.toBeNull();
+			expect(document.activeElement).toBe(confirmation().querySelector('.confirm-button'));
 			expect(deleteMessage).not.toHaveBeenCalled();
 		});
 
-		it('deletes the message once the dialog is confirmed', async () => {
+		it('deletes the message once Delete is chosen, and closes the question', async () => {
 			create();
 			await render();
 			actions(1).componentInstance.deleteRequested.emit();
+			await render();
 
-			showDialog.calls.mostRecent().args[0].confirmCallback!();
+			(confirmation().querySelector('.confirm-button') as HTMLButtonElement).click();
+			await render();
 
 			expect(deleteMessage).toHaveBeenCalledOnceWith(messages()[1]);
+			expect(confirmation()).toBeNull();
 		});
 
-		it('deletes nothing when the dialog is cancelled', async () => {
+		for (const [how, answer] of [
+			['Cancel', () => (confirmation().querySelector('.cancel-button') as HTMLButtonElement).click()],
+			['a click outside the question', () => element('#chat-container .delete-confirm-scrim').click()]
+		] as const) {
+			it(`deletes nothing when answered with ${how}`, async () => {
+				create();
+				await render();
+				actions(1).componentInstance.deleteRequested.emit();
+				await render();
+
+				answer();
+				await render();
+
+				expect(deleteMessage).not.toHaveBeenCalled();
+				expect(confirmation()).toBeNull();
+				expect(document.activeElement).toBe(element('#chat-input'));
+			});
+		}
+
+		it('closes the question when the message is deleted by someone else while it is open', async () => {
 			create();
 			await render();
 			actions(1).componentInstance.deleteRequested.emit();
+			await render();
 
-			const { cancelCallback } = showDialog.calls.mostRecent().args[0];
-			cancelCallback?.();
+			deletions.set({ [messages()[1].messageId!]: 'moderator' });
+			await render();
+
+			expect(confirmation()).toBeNull();
+			expect(deleteMessage).not.toHaveBeenCalled();
+		});
+
+		it('closes only the question on Escape, keeping the panel open', async () => {
+			create();
+			await render();
+			actions(1).componentInstance.deleteRequested.emit();
+			await render();
+			const reachedPanel = jasmine.createSpy('reachedPanel');
+			fixture.nativeElement.addEventListener('keydown', reachedPanel);
+
+			confirmation().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await render();
 
 			expect(deleteMessage).not.toHaveBeenCalled();
+			expect(confirmation()).toBeNull();
+			expect(reachedPanel).not.toHaveBeenCalled();
 		});
 
 		it('shows a message its sender deleted as a line that says so, in place of the text and the reactions', async () => {

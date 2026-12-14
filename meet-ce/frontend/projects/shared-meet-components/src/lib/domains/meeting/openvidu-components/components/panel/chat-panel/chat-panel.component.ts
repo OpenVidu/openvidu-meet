@@ -1,3 +1,4 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import { DatePipe, DOCUMENT } from '@angular/common';
 import {
 	afterNextRender,
@@ -39,7 +40,6 @@ import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { MentionsPipe } from '../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { AssetsService } from '../../../../../../shared/services/assets.service';
-import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { RoomMemberUiUtils } from '../../../../../room-members/utils/ui';
 import { ChatService, ReplyQuote } from '../../../services/chat/chat.service';
@@ -118,6 +118,7 @@ const AT_END_TOLERANCE_PX = 4;
 @Component({
 	selector: 'ov-chat-panel',
 	imports: [
+		A11yModule,
 		MatButtonModule,
 		MatIconModule,
 		MatProgressSpinnerModule,
@@ -161,6 +162,11 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly replyingTo = signal<ChatMessage | undefined>(undefined);
+	/**
+	 * The message the panel asks about deleting, if any.
+	 * @ignore
+	 */
+	readonly pendingDeletion = signal<ChatMessage | undefined>(undefined);
 	/**
 	 * The original of a reply that is highlighted for a moment.
 	 * @ignore
@@ -378,7 +384,6 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly e2eeService = inject(E2eeService);
 	private readonly participantService = inject(ParticipantService);
 	private readonly translate = inject(TranslateService);
-	private readonly dialogService = inject(DialogService);
 	private readonly assets = inject(AssetsService);
 	private readonly document = inject(DOCUMENT);
 	private readonly injector = inject(Injector);
@@ -475,6 +480,13 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (target && !this.chatService.canReplyTo(target)) untracked(() => this.replyingTo.set(undefined));
 	});
 
+	/** The question about deleting ends when its message can no longer be deleted, because someone else deleted it first or `chatWrite` was taken away. */
+	private readonly deleteGuardEffect = effect(() => {
+		const target = this.pendingDeletion();
+
+		if (target && !this.chatService.canDelete(target)) untracked(() => this.pendingDeletion.set(undefined));
+	});
+
 	/**
 	 * A reaction under the message the participant is reading at the end of the list grows the list down: the
 	 * end stays in view, and nothing is counted as new.
@@ -557,18 +569,34 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * Asks before deleting a message, which cannot be undone.
+	 * Asks, inside the panel, before deleting a message, which cannot be undone.
 	 * @ignore
 	 */
-	confirmDelete(message: ChatMessage): void {
-		this.dialogService.showDialog({
-			title: this.translate.translate('PANEL.CHAT.DELETE_TITLE'),
-			message: this.translate.translate('PANEL.CHAT.DELETE_BODY'),
-			confirmText: this.translate.translate('PANEL.CHAT.DELETE'),
-			cancelText: this.translate.translate('PANEL.CHAT.DELETE_CANCEL'),
-			destructive: true,
-			confirmCallback: () => void this.chatService.delete(message)
-		});
+	askToDelete(message: ChatMessage): void {
+		this.pendingDeletion.set(message);
+	}
+
+	/**
+	 * @ignore
+	 */
+	deleteConfirmed(): void {
+		const message = this.pendingDeletion();
+
+		this.pendingDeletion.set(undefined);
+
+		if (message) void this.chatService.delete(message);
+
+		this.focusInput();
+	}
+
+	/**
+	 * Closes the question without deleting; Escape closes only the question, not the panel.
+	 * @ignore
+	 */
+	cancelDeletion(event?: Event): void {
+		event?.stopPropagation();
+		this.pendingDeletion.set(undefined);
+		this.focusInput();
 	}
 
 	/**

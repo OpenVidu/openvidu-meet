@@ -102,7 +102,7 @@
 						(focused)="focusedMessage.set(data)"
 						(replyRequested)="startReply(data)"
 						(editRequested)="startEdit(data)"
-						(deleteRequested)="confirmDelete(data)"
+						(deleteRequested)="askToDelete(data)"
 					>
 						<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
 							@if (!data.isLocal) {
@@ -398,6 +398,37 @@
 		<div class="read-only-notice" id="chat-read-only-notice">
 			<mat-icon>lock</mat-icon>
 			<p>{{ 'PANEL.CHAT.WRITE_DISABLED' | translate }}</p>
+		</div>
+	}
+
+	@if (pendingDeletion()) {
+		<div class="delete-confirm-scrim" (click)="cancelDeletion()"></div>
+		<div
+			class="delete-confirm"
+			role="alertdialog"
+			aria-modal="true"
+			aria-labelledby="delete-confirm-title"
+			aria-describedby="delete-confirm-body"
+			cdkTrapFocus
+			[cdkTrapFocusAutoCapture]="true"
+			(keydown.escape)="cancelDeletion($event)"
+		>
+			<h4 class="delete-confirm-title" id="delete-confirm-title">{{ 'PANEL.CHAT.DELETE_TITLE' | translate }}</h4>
+			<p class="delete-confirm-body" id="delete-confirm-body">{{ 'PANEL.CHAT.DELETE_BODY' | translate }}</p>
+			<div class="delete-confirm-actions">
+				<button mat-button type="button" class="cancel-button" (click)="cancelDeletion()">
+					{{ 'PANEL.CHAT.DELETE_CANCEL' | translate }}
+				</button>
+				<button
+					mat-flat-button
+					type="button"
+					class="confirm-button"
+					cdkFocusInitial
+					(click)="deleteConfirmed()"
+				>
+					{{ 'PANEL.CHAT.DELETE' | translate }}
+				</button>
+			</div>
 		</div>
 	}
 </div>
