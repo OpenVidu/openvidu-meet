@@ -737,3 +737,48 @@ export const mentionSpans = (page: Page, text: string) => messageRow(page, text)
 export const openMentionFromNotice = async (page: Page): Promise<void> => {
 	await mentionNotice(page).locator('.notification-action').click();
 };
+
+/** The emoji button of the chat input. */
+export const emojiButton = (page: Page) => page.locator('#emoji-btn');
+
+/** The emoji picker above the chat input, when it is open. */
+export const emojiPicker = (page: Page) => page.locator('ov-chat-emoji-picker emoji-picker');
+
+/** The button of the picker's grid, or of its search results, with this emoji. */
+export const emojiOf = (page: Page, emoji: string) =>
+	emojiPicker(page).locator(`.tabpanel button.emoji:text-is("${emoji}")`);
+
+/** The characters counter of the chat input, which shows from 450 characters. */
+export const charactersCounter = (page: Page) => page.locator('#chat-char-counter');
+
+/** Opens the emoji picker with its button and waits for it to show its emoji. */
+export const openEmojiPicker = async (page: Page): Promise<void> => {
+	await emojiButton(page).click();
+	await expect(emojiPicker(page).locator('.tabpanel button.emoji').first()).toBeVisible();
+};
+
+/** Picks an emoji of the open picker, looking it up by `query` in the search field when it is not on screen. */
+export const pickEmoji = async (page: Page, emoji: string, query?: string): Promise<void> => {
+	if (query) {
+		await emojiPicker(page).locator('input.search').fill(query);
+		await expect(emojiPicker(page).locator('[role="option"]').first()).toBeVisible();
+	}
+
+	await emojiOf(page, emoji).first().click();
+};
+
+/** Opens the chat from the toolbar, or from the menu of a screen too narrow to hold the toolbar button. */
+export const openChatFromAnyScreen = async (page: Page): Promise<void> => {
+	if (await page.locator('#chat-panel-btn').isVisible()) {
+		await toggleChatPanel(page);
+		return;
+	}
+
+	await page.locator('.fab-menu-trigger').click();
+	await page.locator('.panel-menu-item', { hasText: 'chat' }).click();
+	await expect(page.locator('#chat-container')).toBeVisible();
+};
+
+/** Whether the screen is one whose main pointer is coarse and cannot hover, as a phone's. */
+export const hasTouchScreen = (page: Page): Promise<boolean> =>
+	page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches);

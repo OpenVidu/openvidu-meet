@@ -62,6 +62,41 @@ export const normalizeChatText = (text: string): string => text.trim().replace(/
  */
 export const isChatTextValid = (text: string): boolean => text.trim() !== '' && text.length <= MAX_CHAT_MESSAGE_LENGTH;
 
+const MAX_BIG_EMOJI = 3;
+let emojiTools: { segmenter: Intl.Segmenter; emoji: RegExp } | null | undefined;
+
+const getEmojiTools = () => {
+	if (emojiTools === undefined) {
+		try {
+			emojiTools = { segmenter: new Intl.Segmenter(), emoji: new RegExp('^\\p{RGI_Emoji}$', 'v') };
+		} catch {
+			emojiTools = null;
+		}
+	}
+
+	return emojiTools;
+};
+
+/**
+ * Whether the text is one to three emoji and nothing else, spaces aside, which a message shows at double size. A flag,
+ * a keycap, a family and a skin tone are one emoji each; a text-style `©` is not an emoji. Always false in a browser
+ * that cannot tell graphemes or emoji apart.
+ * @internal
+ */
+export const isOnlyEmoji = (text: string): boolean => {
+	const tools = getEmojiTools();
+
+	if (!tools) return false;
+
+	let count = 0;
+
+	for (const { segment } of tools.segmenter.segment(text.replace(/\s/g, ''))) {
+		if (++count > MAX_BIG_EMOJI || !tools.emoji.test(segment)) return false;
+	}
+
+	return count > 0;
+};
+
 /**
  * @internal
  */

@@ -517,6 +517,17 @@ describe('ChatSaveRealtimeHandler', () => {
 			expect(sent).toEqual([]);
 		});
 
+		it('ignores a frame of a type it does not know even when it carries a change id', async () => {
+			const { connection, sent } = await connectionOf();
+
+			await handler.onMessage(connection, 'chat.bogus', deletion);
+
+			expect(chatChangeStore.react).not.toHaveBeenCalled();
+			expect(chatChangeStore.edit).not.toHaveBeenCalled();
+			expect(chatChangeStore.delete).not.toHaveBeenCalled();
+			expect(sent).toEqual([]);
+		});
+
 		it('ignores an edit that arrives while the previous change is being stored, and confirms the first', async () => {
 			let settle: (outcome: 'confirmed') => void = () => {};
 			chatChangeStore.edit.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)));

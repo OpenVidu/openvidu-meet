@@ -138,7 +138,10 @@
 			"MENTIONED_YOU": "{name} mentioned you",
 			"MENTION_REPLY_PLACEHOLDER": "Reply to {name}",
 			"MENTION_MARK": "You were mentioned",
-			"NEW_MESSAGES_MENTIONED": "You were mentioned · {count} new"
+			"NEW_MESSAGES_MENTIONED": "You were mentioned · {count} new",
+			"EMOJI": "Choose an emoji",
+			"CHARACTERS_USED": "{used} of {max} characters used",
+			"EMOJI_UNAVAILABLE": "Emoji could not be loaded"
 		},
 		"PARTICIPANTS": {
 			"TITLE": "Participants",

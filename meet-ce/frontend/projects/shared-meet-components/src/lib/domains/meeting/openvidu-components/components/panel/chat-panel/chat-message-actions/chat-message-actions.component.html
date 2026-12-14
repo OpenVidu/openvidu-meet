@@ -1,6 +1,6 @@
 <ng-content />
 
-@if (!deleted()) {
+@if (!deleted() && (hovered() || shown())) {
 	<div class="actions" role="toolbar" [attr.aria-label]="'PANEL.CHAT.MESSAGE_ACTIONS' | translate">
 		@if (canReply()) {
 			<button
@@ -36,6 +36,30 @@
 			<mat-icon class="material-symbols-outlined">more_vert</mat-icon>
 		</button>
 	</div>
+	<mat-menu #menu="matMenu">
+		@if (canReply()) {
+			<button mat-menu-item class="reply-action" (click)="reply()">
+				<mat-icon class="material-symbols-outlined">reply</mat-icon>
+				<span>{{ 'PANEL.CHAT.REPLY' | translate }}</span>
+			</button>
+		}
+		@if (canEdit()) {
+			<button mat-menu-item class="edit-action" (click)="edit()">
+				<mat-icon class="material-symbols-outlined">edit</mat-icon>
+				<span>{{ 'PANEL.CHAT.EDIT' | translate }}</span>
+			</button>
+		}
+		<button mat-menu-item class="copy-action" (click)="copy()">
+			<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
+			<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>
+		</button>
+		@if (canDelete()) {
+			<button mat-menu-item class="delete-action" (click)="delete()">
+				<mat-icon class="material-symbols-outlined">delete</mat-icon>
+				<span>{{ 'PANEL.CHAT.DELETE' | translate }}</span>
+			</button>
+		}
+	</mat-menu>
 }
 
 @if (pickerOpen() && !deleted()) {
@@ -55,28 +79,3 @@
 		}
 	</div>
 }
-
-<mat-menu #menu="matMenu">
-	@if (canReply()) {
-		<button mat-menu-item class="reply-action" (click)="reply()">
-			<mat-icon class="material-symbols-outlined">reply</mat-icon>
-			<span>{{ 'PANEL.CHAT.REPLY' | translate }}</span>
-		</button>
-	}
-	@if (canEdit()) {
-		<button mat-menu-item class="edit-action" (click)="edit()">
-			<mat-icon class="material-symbols-outlined">edit</mat-icon>
-			<span>{{ 'PANEL.CHAT.EDIT' | translate }}</span>
-		</button>
-	}
-	<button mat-menu-item class="copy-action" (click)="copy()">
-		<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
-		<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>
-	</button>
-	@if (canDelete()) {
-		<button mat-menu-item class="delete-action" (click)="delete()">
-			<mat-icon class="material-symbols-outlined">delete</mat-icon>
-			<span>{{ 'PANEL.CHAT.DELETE' | translate }}</span>
-		</button>
-	}
-</mat-menu>

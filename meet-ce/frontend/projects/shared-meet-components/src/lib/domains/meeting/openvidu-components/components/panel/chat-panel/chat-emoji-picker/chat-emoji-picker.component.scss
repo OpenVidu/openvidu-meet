@@ -1,0 +1,43 @@
+ov-chat-emoji-picker {
+	position: absolute;
+	right: 12px;
+	bottom: 0;
+	left: 12px;
+	z-index: 2;
+	display: block;
+	height: min(340px, 100%);
+	overflow: hidden;
+	border: 1px solid var(--ov-border-color);
+	border-radius: var(--ov-surface-radius);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+ov-chat-emoji-picker emoji-picker {
+	--background: var(--ov-surface-color);
+	--border-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
+	--border-size: 1px;
+	--button-hover-background: color-mix(in srgb, var(--ov-text-surface-color) 10%, var(--ov-surface-color));
+	--button-active-background: color-mix(in srgb, var(--ov-accent-action-color) 30%, var(--ov-surface-color));
+	--category-font-color: var(--ov-text-secondary-color);
+	--category-font-size: 0.8125rem;
+	--indicator-color: var(--ov-accent-action-color);
+	--input-border-color: var(--ov-border-color);
+	--input-border-radius: var(--ov-input-radius);
+	--input-font-color: var(--ov-text-surface-color);
+	--input-font-size: 0.875rem;
+	--input-placeholder-color: var(--ov-text-secondary-color);
+	--outline-color: var(--ov-accent-action-color);
+	--emoji-size: 1.375rem;
+	--emoji-padding: 0.3125rem;
+	--num-columns: 9;
+
+	width: 100%;
+	height: 100%;
+}
+
+ov-chat-emoji-picker .emoji-picker-error {
+	margin: 0;
+	padding: 16px;
+	color: var(--ov-text-secondary-color);
+	font-size: 0.875rem;
+}

@@ -3,6 +3,7 @@ $divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-su
 $success-text: color-mix(in srgb, var(--ov-success-color) 55%, var(--ov-text-surface-color));
 $warn-text: color-mix(in srgb, var(--ov-warn-color) 45%, var(--ov-text-surface-color));
 $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-text-surface-color));
+$error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
 
 .panel-header-container {
 	height: 56px;
@@ -21,7 +22,6 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 
 .panel-back-button,
 .panel-close-button,
-#mention-btn,
 #send-btn {
 	--mat-icon-button-state-layer-size: 44px;
 }
@@ -388,6 +388,17 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	background-color: color-mix(in srgb, var(--ov-accent-action-color) 26%, var(--ov-surface-color));
 }
 
+// A message of one to three emoji shows them at double size, without a bubble.
+.message .chat-message.only-emoji {
+	padding: 2px 0;
+	background-color: transparent;
+
+	p {
+		font-size: 28px;
+		line-height: 36px;
+	}
+}
+
 .new-messages-button {
 	position: absolute;
 	bottom: 12px;
@@ -557,24 +568,32 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	flex-shrink: 0;
 }
 
-.input-container.has-banner textarea {
+.input-field {
+	display: flex;
+	flex-grow: 1;
+	align-items: flex-end;
+	min-width: 0;
+	padding-right: 4px;
+	border-radius: 22px;
+	background-color: $subtle-surface;
+}
+
+.input-container.has-banner .input-field {
 	box-shadow: inset 0 0 0 1.5px var(--ov-accent-action-color);
 }
 
-.input-container textarea {
+.input-field textarea {
 	flex-grow: 1;
 	box-sizing: border-box;
 	min-width: 0;
 	height: 44px;
 	max-height: 110px;
-	padding: 11px 16px;
+	padding: 11px 4px 11px 16px;
 	border: none;
-	border-radius: 22px;
 	outline: none;
 	resize: none;
 	overflow-y: auto;
-	background-color: $subtle-surface;
-	box-shadow: none;
+	background: transparent;
 	color: var(--ov-text-surface-color);
 	font-family: 'Roboto', 'RobotoDraft', Helvetica, Arial, sans-serif;
 	font-size: 15px;
@@ -585,9 +604,37 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 	}
 }
 
-#mention-btn {
+#emoji-btn {
+	--mat-icon-button-state-layer-size: 36px;
 	flex-shrink: 0;
+	margin: 4px 0;
 	color: var(--ov-text-secondary-color);
+}
+
+#emoji-btn.active {
+	color: $accent-text;
+}
+
+// A phone has the emoji of its own keyboard: no button where the main pointer is coarse and the screen's shorter side is under 600px.
+@media (hover: none) and (pointer: coarse) and (max-width: 599px),
+	(hover: none) and (pointer: coarse) and (max-height: 599px) {
+	#emoji-btn {
+		display: none;
+	}
+}
+
+.char-counter {
+	flex-shrink: 0;
+	margin-bottom: 14px;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+
+	&.at-limit {
+		color: $error-text;
+		font-weight: 500;
+	}
 }
 
 #send-btn {

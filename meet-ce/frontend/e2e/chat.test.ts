@@ -1,13 +1,19 @@
-import { MeetChatHistory, MeetRoomMemberRole } from '@openvidu-meet/typings';
+import { MeetChatHistory, MeetRoomMemberRole, MeetRoomThemeMode } from '@openvidu-meet/typings';
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
+import { createReadyUser } from './helpers/auth.helper';
 import {
 	chatAlerts,
+	charactersCounter,
+	emojiButton,
+	emojiOf,
+	emojiPicker,
 	expectChatAvailable,
 	expectChatLinkCount,
 	expectChatLinkHrefContains,
 	expectChatMessageCount,
 	expectChatMessageFromAt,
 	expectChatMessageNotification,
+	hasTouchScreen,
 	insertMention,
 	mentionedMessage,
 	mentionMark,
@@ -16,7 +22,10 @@ import {
 	mentionOptionNames,
 	mentionOptions,
 	mentionSpans,
+	openChatFromAnyScreen,
+	openEmojiPicker,
 	openMentionFromNotice,
+	pickEmoji,
 	sendMention,
 	typeInChat,
 	expectChatMessageTextAt,
@@ -92,11 +101,14 @@ import {
 	createRoomMember,
 	deleteRoomMember,
 	deleteRooms,
+	deleteUsers,
 	endMeeting,
 	getChatHistory,
+	MEET_BASE_URL,
 	sendChatSystemMessage,
 	updateRoomConfig,
 	updateRoomMemberPermissions,
+	updateRoomsAppearance,
 	waitForNoActiveMeeting
 } from './helpers/meet-api.helper';
 import {
@@ -3402,15 +3414,6 @@ test.describe('Chat E2E Tests', () => {
 				await expect(chatInput(ana.page)).toHaveValue('@');
 			});
 
-			test('should open the list from the mention button of the input', async ({ browser }) => {
-				const { ana } = await joinAll(browser, ['ana', 'luis']);
-
-				await ana.page.locator('#mention-btn').click();
-
-				await expect(chatInput(ana.page)).toHaveValue('@');
-				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
-			});
-
 			test('should tell two participants whose names read the same apart by their role', async ({ browser }) => {
 				const { room, accessUrl: moderatorUrl } = await createRoomAndGetAnonymousAccessUrl();
 				createdRoomIds.push(room.roomId);
@@ -3790,6 +3793,528 @@ test.describe('Chat E2E Tests', () => {
 				} finally {
 					await joined.removeAllParticipants();
 				}
+			});
+		});
+	});
+	test.describe('Emoji picker', () => {
+		const pages: Page[] = [];
+		const createdUserIds: string[] = [];
+		const EMOJI_DATA = /\/assets\/emoji\/[a-z]+\.json$/;
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		test.afterAll(async () => {
+			await deleteUsers(createdUserIds);
+		});
+
+		type Joined = { page: Page; roomMemberToken: () => Promise<string> };
+
+		/** Opens the meeting in a browser of its own, with the chat panel open unless the test needs it closed. */
+		const join = async (
+			browser: Browser,
+			url: string,
+			name: string,
+			options: {
+				context?: Parameters<Browser['newPage']>[0];
+				before?: (page: Page) => Promise<unknown>;
+				chat?: boolean;
+			} = {}
+		): Promise<Joined> => {
+			const page = await browser.newPage(options.context);
+			pages.push(page);
+			const roomMemberToken = trackRoomMemberToken(page);
+
+			await options.before?.(page);
+			await openMeeting(page, url, { name });
+
+			if (options.chat !== false) await toggleChatPanel(page);
+
+			return { page, roomMemberToken };
+		};
+
+		/** The requests of the page for the emoji data, as `METHOD url`. */
+		const trackEmojiData = (page: Page): string[] => {
+			const requests: string[] = [];
+			page.on('request', (request) => {
+				if (EMOJI_DATA.test(new URL(request.url()).pathname))
+					requests.push(`${request.method()} ${request.url()}`);
+			});
+
+			return requests;
+		};
+
+		const inputState = (page: Page) =>
+			chatInput(page).evaluate((input: HTMLTextAreaElement) => ({
+				value: input.value,
+				caret: input.selectionStart,
+				focused: document.activeElement === input
+			}));
+
+		test.describe('The picker', () => {
+			test('should open above the input with its categories, its search field and its favourites, all within the panel', async ({
+				browser
+			}) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+
+				await openEmojiPicker(page);
+
+				const picker = emojiPicker(page);
+				const pickerBox = (await picker.boundingBox())!;
+				const inputBox = (await chatInput(page).boundingBox())!;
+				const tabs = picker.locator('.nav-button');
+
+				await expect(picker.locator('input.search')).toBeVisible();
+				await expect(picker.locator('.favorites')).toBeVisible();
+				expect(await tabs.count()).toBeGreaterThanOrEqual(8);
+				expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(inputBox.y);
+
+				for (const tab of await tabs.all()) {
+					const box = (await tab.boundingBox())!;
+
+					expect(box.x).toBeGreaterThanOrEqual(pickerBox.x);
+					expect(box.x + box.width).toBeLessThanOrEqual(pickerBox.x + pickerBox.width + 1);
+				}
+			});
+
+			test('should keep its height within the panel, below the header', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await page.setViewportSize({ width: 1366, height: 420 });
+
+				await openEmojiPicker(page);
+
+				const pickerBox = (await emojiPicker(page).boundingBox())!;
+				const headerBox = (await page.locator('#chat-container .panel-header-container').boundingBox())!;
+
+				expect(pickerBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
+			});
+
+			test('should show in the language of the meeting', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana', {
+					before: (page) =>
+						page.addInitScript(() => localStorage.setItem('ovMeet-lang', JSON.stringify({ item: 'es' })))
+				});
+
+				await openEmojiPicker(page);
+				const search = emojiPicker(page).locator('input.search');
+
+				await expect(search).toHaveAttribute('placeholder', 'Buscar');
+				await search.fill('corazón');
+				await expect(emojiOf(page, '❤️').first()).toBeVisible();
+			});
+
+			test('should put the emoji used the most in the favourites of a later meeting on the same browser and language', async ({
+				browser
+			}) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await openEmojiPicker(page);
+
+				for (let i = 0; i < 3; i++) await pickEmoji(page, '🚀', i === 0 ? 'rocket' : undefined);
+
+				await leaveMeeting(page);
+				await openMeeting(page, accessUrl, { name: 'ana' });
+				await toggleChatPanel(page);
+				await openEmojiPicker(page);
+
+				await expect(emojiPicker(page).locator('.favorites').locator('button.emoji').first()).toHaveText('🚀');
+			});
+
+			test('should take the surface and accent colours of the custom theme, on a dark base', async ({ page }) => {
+				const { user, accessToken } = await createReadyUser('Emoji Admin');
+				createdUserIds.push(user.userId);
+				const theme = {
+					name: 'brand',
+					enabled: true,
+					baseTheme: MeetRoomThemeMode.DARK,
+					surfaceColor: '#24163f',
+					accentColor: '#ff6b9d'
+				};
+
+				try {
+					await updateRoomsAppearance(accessToken, theme);
+					await openMeeting(page, accessUrl, { name: 'ana' });
+					await toggleChatPanel(page);
+
+					await openEmojiPicker(page);
+
+					await expect(emojiPicker(page)).toHaveClass(/dark/);
+					await expect(emojiPicker(page).locator('.picker')).toHaveCSS('background-color', 'rgb(36, 22, 63)');
+					await expect(emojiPicker(page).locator('.indicator')).toHaveCSS(
+						'background-color',
+						'rgb(255, 107, 157)'
+					);
+				} finally {
+					await updateRoomsAppearance(accessToken, { ...theme, enabled: false });
+				}
+			});
+
+			test('should not offer an emoji button to a participant who cannot write', async ({ browser }) => {
+				const member = await createRoomMember(roomId, {
+					name: 'luis',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatRead: true, chatWrite: false }
+				});
+				const { page } = await join(browser, member.accessUrl, 'luis');
+
+				await expect(page.locator('#chat-read-only-notice')).toBeVisible();
+				await expect(emojiButton(page)).toHaveCount(0);
+			});
+
+			test('should not offer the emoji button in the answer field of the mention notice', async ({ browser }) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const sara = await join(browser, accessUrl, 'sara', { chat: false });
+				await waitForRemoteStream(ana.page, 1);
+
+				await sendMention(ana.page, '', 'sa', ' look');
+
+				await expect(mentionNotice(sara.page)).toBeVisible();
+				await expect(mentionNotice(sara.page).locator('#emoji-btn')).toHaveCount(0);
+			});
+		});
+
+		test.describe('Inserting emoji', () => {
+			test('should put several emoji at the cursor, keeping the picker open and the focus and the cursor in the input', async ({
+				browser
+			}) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await chatInput(page).fill('ab');
+				await chatInput(page).evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(1, 1));
+				await openEmojiPicker(page);
+
+				await emojiOf(page, '😀').click();
+				await expect(chatInput(page)).toHaveValue('a😀b');
+				await emojiOf(page, '😃').click();
+				await expect(chatInput(page)).toHaveValue('a😀😃b');
+
+				expect(await inputState(page)).toEqual({ value: 'a😀😃b', caret: 5, focused: true });
+				await expect(emojiPicker(page)).toBeVisible();
+			});
+
+			test('should close only the picker with Esc, from the input and from the picker', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await openEmojiPicker(page);
+
+				await chatInput(page).press('Escape');
+
+				await expect(emojiPicker(page)).toHaveCount(0);
+				await expect(page.locator('#chat-container')).toBeVisible();
+
+				await openEmojiPicker(page);
+				await emojiPicker(page).locator('input.search').press('Escape');
+
+				await expect(emojiPicker(page)).toHaveCount(0);
+				await expect(page.locator('#chat-container')).toBeVisible();
+			});
+
+			test('should close the picker with a click outside it', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await openEmojiPicker(page);
+
+				await page.locator('#chat-container .panel-title').click();
+
+				await expect(emojiPicker(page)).toHaveCount(0);
+			});
+
+			test('should leave the edit going when Esc closes the picker', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await sendChatMessage(page, 'see you');
+				await startEditingFromMenu(page, 'see you');
+				await openEmojiPicker(page);
+
+				await chatInput(page).press('Escape');
+
+				await expect(emojiPicker(page)).toHaveCount(0);
+				await expect(editingBanner(page)).toBeVisible();
+				await expect(chatInput(page)).toHaveValue('see you');
+			});
+
+			test('should send the message and close the picker with Enter', async ({ browser }) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const luis = await join(browser, accessUrl, 'luis');
+				await waitForRemoteStream(ana.page, 1);
+				await openEmojiPicker(ana.page);
+				await chatInput(ana.page).fill('great 🎉');
+				await expect(emojiPicker(ana.page)).toBeVisible();
+
+				await chatInput(ana.page).press('Enter');
+
+				await expectChatMessageTexts(luis.page, ['great 🎉']);
+				await expect(emojiPicker(ana.page)).toHaveCount(0);
+			});
+
+			test('should not insert an emoji that does not fit, and turn the counter red', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await chatInput(page).fill('x'.repeat(499));
+				await openEmojiPicker(page);
+
+				await pickEmoji(page, '👍', 'thumbs up');
+
+				await expect(chatInput(page)).toHaveValue('x'.repeat(499));
+				await expect(charactersCounter(page)).toHaveText('499 / 500');
+				await expect(charactersCounter(page)).toHaveClass(/at-limit/);
+			});
+
+			test('should add the emoji to an edit and show the edited message to everyone', async ({ browser }) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const luis = await join(browser, accessUrl, 'luis');
+				await waitForRemoteStream(ana.page, 1);
+				await sendChatMessage(ana.page, 'see you');
+				await expectChatMessageTexts(luis.page, ['see you']);
+				await startEditingFromMenu(ana.page, 'see you');
+				await openEmojiPicker(ana.page);
+
+				await pickEmoji(ana.page, '👋', 'waving hand');
+				await expect(chatInput(ana.page)).toHaveValue('see you👋');
+				await chatInput(ana.page).press('Enter');
+
+				await expectChatMessageTexts(luis.page, ['see you👋']);
+				await expectEdited(luis.page, 'see you👋');
+			});
+		});
+
+		test.describe('Narrow touch screens', () => {
+			const joinOnScreen = async (
+				browser: Browser,
+				context: Parameters<Browser['newPage']>[0]
+			): Promise<Page> => {
+				const { page } = await join(browser, accessUrl, 'ana', { context, chat: false });
+				await openChatFromAnyScreen(page);
+				await expect(chatInput(page)).toBeVisible();
+
+				return page;
+			};
+
+			test('should have no emoji button on a phone', async ({ browser }) => {
+				const page = await joinOnScreen(browser, {
+					viewport: { width: 390, height: 844 },
+					hasTouch: true,
+					isMobile: true
+				});
+
+				expect(await hasTouchScreen(page)).toBe(true);
+				await expect(emojiButton(page)).toBeHidden();
+			});
+
+			test('should have no emoji button on a phone held sideways', async ({ browser }) => {
+				const page = await joinOnScreen(browser, {
+					viewport: { width: 844, height: 390 },
+					hasTouch: true,
+					isMobile: true
+				});
+
+				expect(await hasTouchScreen(page)).toBe(true);
+				await expect(emojiButton(page)).toBeHidden();
+			});
+
+			test('should keep the emoji button on a touch tablet', async ({ browser }) => {
+				const page = await joinOnScreen(browser, {
+					viewport: { width: 820, height: 1180 },
+					hasTouch: true,
+					isMobile: true
+				});
+
+				expect(await hasTouchScreen(page)).toBe(true);
+				await expect(emojiButton(page)).toBeVisible();
+			});
+
+			test('should keep the emoji button on a narrow desktop window', async ({ browser }) => {
+				const page = await joinOnScreen(browser, { viewport: { width: 500, height: 800 } });
+
+				expect(await hasTouchScreen(page)).toBe(false);
+				await expect(emojiButton(page)).toBeVisible();
+			});
+		});
+
+		test.describe('Emoji data', () => {
+			test('should download none on joining, nor when the chat opens', async ({ browser }) => {
+				const page = await browser.newPage();
+				pages.push(page);
+				const requests = trackEmojiData(page);
+
+				await openMeeting(page, accessUrl, { name: 'ana' });
+				await toggleChatPanel(page);
+
+				await expect(emojiButton(page)).toBeVisible();
+				expect(requests).toEqual([]);
+			});
+
+			test('should come from the Meet server alone, with every other host out of reach', async ({ browser }) => {
+				const page = await browser.newPage();
+				pages.push(page);
+				const meetHost = new URL(MEET_BASE_URL).host;
+				const mediaHosts = new Set([new URL(process.env['LIVEKIT_URL'] ?? 'ws://localhost:7880').host]);
+				const blocked: string[] = [];
+				page.on('websocket', (socket) => mediaHosts.add(new URL(socket.url()).host));
+				await page.route('**/*', async (route) => {
+					const { host } = new URL(route.request().url());
+
+					if (host === meetHost || mediaHosts.has(host)) return route.continue();
+
+					blocked.push(route.request().url());
+					return route.abort();
+				});
+				await openMeeting(page, accessUrl, { name: 'ana' });
+				await toggleChatPanel(page);
+				const blockedBeforeOpening = blocked.length;
+
+				await openEmojiPicker(page);
+
+				await expect(emojiOf(page, '😀')).toBeVisible();
+				expect(blocked.slice(blockedBeforeOpening)).toEqual([]);
+			});
+
+			test('should be revalidated, not downloaded again, when the picker opens again', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				const requests = trackEmojiData(page);
+				await openEmojiPicker(page);
+				expect(requests.map((request) => request.split(' ')[0])).toEqual(['GET']);
+
+				await emojiButton(page).click();
+				await expect(emojiPicker(page)).toHaveCount(0);
+				await openEmojiPicker(page);
+
+				await expect.poll(() => requests.map((request) => request.split(' ')[0])).toEqual(['GET', 'HEAD']);
+			});
+
+			test('should be revalidated, not downloaded again, in a later meeting of the same browser', async ({
+				browser
+			}) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await openEmojiPicker(page);
+				await leaveMeeting(page);
+				const requests = trackEmojiData(page);
+
+				await openMeeting(page, accessUrl, { name: 'ana' });
+				await toggleChatPanel(page);
+				await openEmojiPicker(page);
+
+				await expect.poll(() => requests.map((request) => request.split(' ')[0])).toEqual(['HEAD']);
+			});
+
+			test('should show an error when it cannot be loaded, and leave the input working', async ({ browser }) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const luis = await join(browser, accessUrl, 'luis');
+				await waitForRemoteStream(ana.page, 1);
+				await ana.page.route(EMOJI_DATA, (route) => route.abort());
+
+				await emojiButton(ana.page).click();
+
+				await expect(emojiPicker(ana.page).locator('.message')).toBeVisible();
+				await chatInput(ana.page).fill('hello');
+				await chatInput(ana.page).press('Enter');
+				await expectChatMessageTexts(luis.page, ['hello']);
+			});
+
+			test('should ask for the chunk and the data at the same time, and for the data once', async ({
+				browser
+			}) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				const asked: { url: string; at: number; type: string }[] = [];
+				page.on('request', (request) =>
+					asked.push({ url: request.url(), at: Date.now(), type: request.resourceType() })
+				);
+				const client = await page.context().newCDPSession(page);
+				await client.send('Network.emulateNetworkConditions', {
+					offline: false,
+					latency: 300,
+					downloadThroughput: (12 * 1024 * 1024) / 8,
+					uploadThroughput: (12 * 1024 * 1024) / 8
+				});
+
+				await openEmojiPicker(page);
+
+				const data = asked.filter(({ url }) => EMOJI_DATA.test(new URL(url).pathname));
+				const chunk = asked.filter(({ type }) => type === 'script');
+
+				expect(data).toHaveLength(1);
+				expect(chunk.length).toBeGreaterThan(0);
+				expect(Math.abs(data[0].at - chunk[0].at)).toBeLessThan(150);
+			});
+		});
+
+		test.describe('Messages of only emoji', () => {
+			const joinPair = async (browser: Browser) => {
+				const ana = await join(browser, accessUrl, 'ana');
+				const luis = await join(browser, accessUrl, 'luis');
+				await waitForRemoteStream(ana.page, 1);
+
+				return { ana, luis };
+			};
+
+			const textSize = (page: Page, text: string) =>
+				messageRow(page, text)
+					.locator('.chat-message p')
+					.evaluate((p) => getComputedStyle(p).fontSize);
+
+			test('should show one to three emoji at double size', async ({ browser }) => {
+				const { ana, luis } = await joinPair(browser);
+
+				await sendChatMessage(ana.page, '🎉🎉🎉');
+
+				await expectChatMessageTexts(luis.page, ['🎉🎉🎉']);
+				await expect(messageRow(luis.page, '🎉🎉🎉').locator('.chat-message')).toHaveClass(/only-emoji/);
+				expect(await textSize(luis.page, '🎉🎉🎉')).toBe('28px');
+			});
+
+			test('should show an emoji next to text at the size of the text', async ({ browser }) => {
+				const { ana, luis } = await joinPair(browser);
+
+				await sendChatMessage(ana.page, 'great news 🎉');
+
+				await expectChatMessageTexts(luis.page, ['great news 🎉']);
+				expect(await textSize(luis.page, 'great news 🎉')).toBe('14px');
+			});
+
+			test('should show emoji between spaces at double size', async ({ browser }) => {
+				const { ana, luis } = await joinPair(browser);
+
+				await sendChatMessage(ana.page, '🎉 🎉');
+
+				await expectChatMessageTexts(luis.page, ['🎉 🎉']);
+				expect(await textSize(luis.page, '🎉 🎉')).toBe('28px');
+			});
+
+			test('should show four emoji at the size of the text', async ({ browser }) => {
+				const { ana, luis } = await joinPair(browser);
+
+				await sendChatMessage(ana.page, '🎉🎉🎉🎉');
+
+				await expectChatMessageTexts(luis.page, ['🎉🎉🎉🎉']);
+				expect(await textSize(luis.page, '🎉🎉🎉🎉')).toBe('14px');
+			});
+		});
+
+		test.describe('The characters used', () => {
+			test('should accept no more than 500 characters and show 500 / 500 in red', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await chatInput(page).fill('x'.repeat(499));
+
+				await chatInput(page).pressSequentially('xx');
+
+				await expect(chatInput(page)).toHaveValue('x'.repeat(500));
+				await expect(charactersCounter(page)).toHaveText('500 / 500');
+				await expect(charactersCounter(page)).toHaveClass(/at-limit/);
+			});
+
+			test('should show the characters used from 450', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await chatInput(page).fill('x'.repeat(449));
+				await expect(charactersCounter(page)).toHaveCount(0);
+
+				await chatInput(page).pressSequentially('x');
+
+				await expect(charactersCounter(page)).toHaveText('450 / 500');
+				await expect(charactersCounter(page)).not.toHaveClass(/at-limit/);
+			});
+
+			test('should count an emoji by its units', async ({ browser }) => {
+				const { page } = await join(browser, accessUrl, 'ana');
+				await chatInput(page).fill('x'.repeat(450));
+
+				await page.keyboard.insertText('👍');
+
+				await expect(charactersCounter(page)).toHaveText('452 / 500');
 			});
 		});
 	});

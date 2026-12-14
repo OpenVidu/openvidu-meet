@@ -1,5 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetReaction } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
@@ -25,6 +25,8 @@ describe('ChatMessageActionsComponent', () => {
 	let deletedTextKey: string | undefined;
 	let editedText: string | undefined;
 	let mine: Set<MeetReaction>;
+	let translationsLoaded: WritableSignal<number>;
+	let translated: boolean;
 	let toggleReaction: jasmine.Spy;
 	let copy: jasmine.Spy;
 
@@ -39,10 +41,14 @@ describe('ChatMessageActionsComponent', () => {
 	const pointer = (type: string, target: EventTarget, pointerType = 'touch') =>
 		target.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
 
-	async function create(shown: ChatMessage = message()) {
+	/** Shows the message with the pointer over it, unless told otherwise. */
+	async function create(shown: ChatMessage = message(), { pointedAt = true } = {}) {
 		fixture = TestBed.createComponent(ChatMessageActionsComponent);
 		fixture.componentRef.setInput('message', shown);
 		document.body.appendChild(host());
+
+		if (pointedAt) pointer('pointerenter', host(), 'mouse');
+
 		await render();
 	}
 
@@ -53,6 +59,8 @@ describe('ChatMessageActionsComponent', () => {
 		deletedTextKey = undefined;
 		editedText = undefined;
 		mine = new Set();
+		translationsLoaded = signal(0);
+		translated = false;
 		toggleReaction = jasmine.createSpy('toggleReaction').and.resolveTo();
 		copy = jasmine.createSpy('copy').and.returnValue(true);
 		jasmine.clock().install();
@@ -62,7 +70,11 @@ describe('ChatMessageActionsComponent', () => {
 				provideZonelessChangeDetection(),
 				{
 					provide: TranslateService,
-					useValue: { translate: (key: string) => key, translationsLoaded: () => 0, locale: 'en' }
+					useValue: {
+						translate: (key: string) => (translated ? `${key} translated` : key),
+						translationsLoaded: () => translationsLoaded(),
+						locale: 'en'
+					}
 				},
 				{
 					provide: ChatService,
@@ -150,6 +162,28 @@ describe('ChatMessageActionsComponent', () => {
 			expect(getComputedStyle(element('.actions')).visibility).toBe('visible');
 		});
 
+		it('is not rendered until the pointer is over the message or the keyboard is on it, and goes when they leave', async () => {
+			await create(message(), { pointedAt: false });
+
+			expect(element('.actions')).toBeNull();
+
+			pointer('pointerenter', host(), 'mouse');
+			await render();
+			expect(element('.actions')).not.toBeNull();
+
+			pointer('pointerleave', host(), 'mouse');
+			await render();
+			expect(element('.actions')).toBeNull();
+
+			host().focus();
+			await render();
+			expect(element('.more-button')).not.toBeNull();
+
+			host().blur();
+			await render();
+			expect(element('.actions')).toBeNull();
+		});
+
 		it('stays out of sight when the message got the focus from a pointer rather than from the keyboard', async () => {
 			await create();
 
@@ -159,6 +193,17 @@ describe('ChatMessageActionsComponent', () => {
 			expect(host().matches(':focus')).toBeTrue();
 			expect(host().matches(':focus-visible')).toBeFalse();
 			expect(getComputedStyle(element('.actions')).visibility).toBe('hidden');
+		});
+
+		it('stays shown while the focus moves from the message to a button of it', async () => {
+			await create();
+			host().focus();
+			await render();
+
+			host().dispatchEvent(new FocusEvent('focusout', { relatedTarget: element('.more-button'), bubbles: true }));
+			await render();
+
+			expect(host().classList).toContain('shown');
 		});
 
 		it('sits at the right of another participant message and at the left of an own one', async () => {
@@ -249,6 +294,13 @@ describe('ChatMessageActionsComponent', () => {
 				expect(document.activeElement).toBe(host());
 			});
 
+			it('keeps the browser from scrolling the list when the focus moves to another message', () => {
+				host().focus();
+
+				expect(press('ArrowDown')).toBeFalse();
+				expect(press('ArrowUp')).toBeFalse();
+			});
+
 			it('keeps the focus, and the scroll of the list, at the first and last message', () => {
 				messagesOfList[0].focus();
 				const up = press('ArrowUp', messagesOfList[0]);
@@ -312,6 +364,18 @@ describe('ChatMessageActionsComponent', () => {
 				list.remove();
 			});
 
+			it('open above the message when the list has exactly the room they need', async () => {
+				await create();
+				const list = inList(70);
+
+				element('.react-button').click();
+				await render();
+
+				expect(host().getBoundingClientRect().top - list.getBoundingClientRect().top).toBe(70);
+				expect(element('.picker').classList).not.toContain('below');
+				list.remove();
+			});
+
 			it('open under the message when the list has no room for them above it', async () => {
 				await create();
 				const list = inList(10);
@@ -349,6 +413,17 @@ describe('ChatMessageActionsComponent', () => {
 
 			expect(toggleReaction).toHaveBeenCalledOnceWith(shown, MeetReaction.THUMBS_DOWN);
 			expect(element('.picker')).toBeNull();
+		});
+
+		it('stay open when the participant presses inside the message', async () => {
+			await create();
+			element('.react-button').click();
+			await render();
+
+			pointer('pointerdown', element('.picker'), 'mouse');
+			await render();
+
+			expect(element('.picker')).not.toBeNull();
 		});
 
 		it('fold when the participant presses anywhere else, or Escape', async () => {
@@ -569,6 +644,16 @@ describe('ChatMessageActionsComponent', () => {
 			expect(host().getAttribute('aria-label')).toBe('Alice: PANEL.CHAT.DELETED');
 		});
 
+		it('names the message again once the translations load', async () => {
+			await create();
+
+			translated = true;
+			translationsLoaded.set(1);
+			await render();
+
+			expect(host().getAttribute('aria-label')).toBe('Alice: PANEL.CHAT.DELETED translated');
+		});
+
 		it('stays a stop of the list for the arrow keys', async () => {
 			await create();
 			fixture.componentRef.setInput('tabStop', true);
@@ -579,6 +664,66 @@ describe('ChatMessageActionsComponent', () => {
 	});
 
 	describe('a long press', () => {
+		const longPress = async () => {
+			pointer('pointerdown', host());
+			jasmine.clock().tick(500);
+			await render();
+		};
+
+		it('brings the message to the middle of the list on request', async () => {
+			await create();
+			const scrollIntoView = spyOn(host(), 'scrollIntoView');
+
+			fixture.componentInstance.scrollIntoView();
+
+			expect(scrollIntoView).toHaveBeenCalledOnceWith({ block: 'center' });
+		});
+
+		[
+			['Reply', 'reply-action'],
+			['Edit', 'edit-action'],
+			['Copy', 'copy-action'],
+			['Delete', 'delete-action']
+		].forEach(([label, action]) => {
+			it(`closes the bar when ${label} is chosen from the menu`, async () => {
+				canEdit = true;
+				canDelete = true;
+				await create(message({ isLocal: true, identity: 'me' }));
+				await longPress();
+				element('.more-button').click();
+				await render();
+
+				(document.querySelector(`.${action}`) as HTMLElement).click();
+				fixture.componentInstance.menuOpen.set(false);
+				host().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+				await render();
+
+				expect(host().classList).not.toContain('shown');
+			});
+		});
+
+		it('is not one when the finger touches again before the first press is over', async () => {
+			await create();
+
+			pointer('pointerdown', host());
+			jasmine.clock().tick(200);
+			pointer('pointerdown', host());
+			pointer('pointerup', host());
+			jasmine.clock().tick(500);
+			await render();
+
+			expect(host().classList).not.toContain('shown');
+		});
+
+		it('leaves the browser menu alone when the message was not pressed', async () => {
+			await create();
+
+			const menu = new Event('contextmenu', { cancelable: true, bubbles: true });
+			host().dispatchEvent(menu);
+
+			expect(menu.defaultPrevented).toBeFalse();
+		});
+
 		it('opens the bar after half a second with a finger', async () => {
 			await create();
 

@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import {
 	afterNextRender,
 	AfterViewInit,
@@ -27,6 +27,7 @@ import {
 import {
 	ChatMessage,
 	isBoundedString,
+	isOnlyEmoji,
 	MAX_CHAT_MESSAGE_LENGTH,
 	normalizeMentions,
 	textHoldsMention
@@ -37,6 +38,7 @@ import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../models/reaction.mod
 import { LinkifyPipe } from '../../../pipes/linkify.pipe';
 import { MentionsPipe } from '../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
+import { AssetsService } from '../../../../../../shared/services/assets.service';
 import { DialogService } from '../../../../../../shared/services/dialog.service';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { RoomMemberUiUtils } from '../../../../../room-members/utils/ui';
@@ -47,6 +49,8 @@ import { PanelService } from '../../../services/panel/panel.service';
 import { ParticipantService } from '../../../services/participant/participant.service';
 import { ParticipantModel } from '../../../models/participant.model';
 import { ParticipantAvatarComponent } from '../../participant-avatar/participant-avatar.component';
+import { emojiDataOf, pickerI18nOf, preloadEmojiData } from './chat-emoji-picker/chat-emoji-data';
+import { ChatEmojiPickerComponent } from './chat-emoji-picker/chat-emoji-picker.component';
 import { ChatMessageActionsComponent } from './chat-message-actions/chat-message-actions.component';
 
 /** Avatar color of a sender who is no longer in the meeting. */
@@ -84,6 +88,23 @@ const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu
 /** Whether the query is the start of the name or of any word of it. */
 const startsAWordOf = (name: string, query: string): boolean => ` ${folded(name)}`.includes(` ${folded(query)}`);
 
+const listFormats = new Map<string, Intl.ListFormat>();
+
+/** The formatter that joins names in a language, made once per language. */
+const listFormatOf = (locale: string): Intl.ListFormat => {
+	let format = listFormats.get(locale);
+
+	if (!format) {
+		format = new Intl.ListFormat(locale, { type: 'conjunction' });
+		listFormats.set(locale, format);
+	}
+
+	return format;
+};
+
+/** From how many characters the input shows how many it holds. */
+const COUNTER_FROM = 450;
+
 /** How long the original of a reply stays highlighted after its quote is used. */
 const HIGHLIGHT_MS = 2_000;
 
@@ -106,7 +127,8 @@ const AT_END_TOLERANCE_PX = 4;
 		MentionsPipe,
 		DatePipe,
 		ParticipantAvatarComponent,
-		ChatMessageActionsComponent
+		ChatMessageActionsComponent,
+		ChatEmojiPickerComponent
 	],
 	templateUrl: './chat-panel.component.html',
 	styleUrls: ['../panel.component.scss', './chat-panel.component.scss']
@@ -120,6 +142,10 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly chatInput = viewChild<ElementRef>('chatInput');
+	/**
+	 * @ignore
+	 */
+	readonly emojiButton = viewChild('emojiBtn', { read: ElementRef<HTMLElement> });
 	private readonly shownMessages = viewChildren(ChatMessageActionsComponent);
 	/**
 	 * @ignore
@@ -145,6 +171,19 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly inputFocused = signal(false);
+	/**
+	 * Whether the emoji picker is open.
+	 * @ignore
+	 */
+	readonly emojiPickerOpen = signal(false);
+	/** The locales whose emoji data and picker strings were already asked for. */
+	private readonly preloadedEmojiLocales = new Set<string>();
+	/** How many characters the input held when the picker refused an emoji that did not fit, until the text gets shorter. */
+	private readonly refusedAt = linkedSignal<number, number | undefined>({
+		source: () => this.message().length,
+		computation: (length, previous) =>
+			previous?.value !== undefined && length >= previous.value ? previous.value : undefined
+	});
 	/** What the input held when an edit began, to put back when it ends. */
 	private draft = '';
 	/** Where the caret is in the input, which tells whether the participant is mentioning someone. */
@@ -174,6 +213,20 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	readonly maxMessageLength = MAX_CHAT_MESSAGE_LENGTH;
+	/**
+	 * How many characters the input holds, shown from {@link COUNTER_FROM}.
+	 * @ignore
+	 */
+	readonly charactersUsed = computed(() =>
+		this.message().length >= COUNTER_FROM ? this.message().length : undefined
+	);
+	/**
+	 * Whether the input is full, or the picker refused an emoji that did not fit and the text has not got shorter.
+	 * @ignore
+	 */
+	readonly counterAtLimit = computed(
+		() => this.message().length >= MAX_CHAT_MESSAGE_LENGTH || this.refusedAt() !== undefined
+	);
 	/**
 	 * @ignore
 	 */
@@ -326,7 +379,20 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly participantService = inject(ParticipantService);
 	private readonly translate = inject(TranslateService);
 	private readonly dialogService = inject(DialogService);
+	private readonly assets = inject(AssetsService);
+	private readonly document = inject(DOCUMENT);
 	private readonly injector = inject(Injector);
+	/** The avatar color of each participant in the meeting, by identity. */
+	private readonly avatarColors = computed(
+		() =>
+			new Map<string | undefined, string | undefined>(
+				this.participantService
+					.remoteParticipants()
+					.map(({ identity, colorProfile }) => [identity, colorProfile])
+			)
+	);
+	/** Whether each message shown is only emoji, for the text it had when last asked. */
+	private readonly onlyEmoji = new WeakMap<ChatMessage, { text: string; value: boolean }>();
 	private lastMessage?: ChatMessage;
 	/** The reply whose original is being looked for in earlier history, so as to go to it. */
 	private seeking?: ChatMessage;
@@ -390,6 +456,11 @@ export class ChatPanelComponent implements AfterViewInit {
 		});
 	});
 
+	/** The `@` list and the emoji picker are never open together, and the picker goes when writing is taken away. */
+	private readonly closePickerEffect = effect(() => {
+		if (this.mentionOptions().length > 0 || !this.canWrite()) untracked(() => this.emojiPickerOpen.set(false));
+	});
+
 	/** An edit ends when its message can no longer be edited, because `chatWrite` or `chatRead` was taken away. */
 	private readonly editGuardEffect = effect(() => {
 		const target = this.editing();
@@ -430,11 +501,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	 * @ignore
 	 */
 	avatarColor({ identity }: ChatMessage): string {
-		const sender = this.participantService
-			.remoteParticipants()
-			.find((participant) => participant.identity === identity);
-
-		return sender?.colorProfile ?? FORMER_PARTICIPANT_AVATAR_COLOR;
+		return this.avatarColors().get(identity) ?? FORMER_PARTICIPANT_AVATAR_COLOR;
 	}
 
 	/**
@@ -539,7 +606,7 @@ export class ChatPanelComponent implements AfterViewInit {
 				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]
 				: others;
 
-		return new Intl.ListFormat(this.translate.locale, { type: 'conjunction' }).format(names);
+		return listFormatOf(this.translate.locale).format(names);
 	}
 
 	/**
@@ -550,6 +617,23 @@ export class ChatPanelComponent implements AfterViewInit {
 			reaction: this.translate.translate(REACTION_NAME_KEYS[reaction]),
 			count: participants.length
 		});
+	}
+
+	/**
+	 * Whether the message is only emoji, which show at double size.
+	 * @ignore
+	 */
+	hasOnlyEmoji(message: ChatMessage): boolean {
+		const text = this.textOf(message);
+		const known = this.onlyEmoji.get(message);
+
+		if (known?.text === text) return known.value;
+
+		const value = isOnlyEmoji(text);
+
+		this.onlyEmoji.set(message, { text, value });
+
+		return value;
 	}
 
 	/**
@@ -590,11 +674,13 @@ export class ChatPanelComponent implements AfterViewInit {
 	}
 
 	/**
-	 * Escape cancels an edit or a reply; the up arrow opens the last message for editing from an empty input, and the
-	 * one before it while the edit is unchanged.
+	 * Escape cancels an edit or a reply, unless the emoji picker is open, which closes first; the up arrow opens the
+	 * last message for editing from an empty input, and the one before it while the edit is unchanged.
 	 * @ignore
 	 */
 	onKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape' && this.emojiPickerOpen()) return;
+
 		if (this.navigateMentions(event)) return;
 
 		const editing = this.editing();
@@ -686,6 +772,7 @@ export class ChatPanelComponent implements AfterViewInit {
 
 		const text = this.message();
 		const mentions = this.mentionsIn(text);
+		this.emojiPickerOpen.set(false);
 		this.endEdit();
 		await this.chatService.edit(editing, text, mentions);
 	}
@@ -699,6 +786,8 @@ export class ChatPanelComponent implements AfterViewInit {
 		if (this.message()) {
 			const original = this.replyingTo();
 
+			this.emojiPickerOpen.set(false);
+
 			await this.chatService.sendMessage(
 				this.message(),
 				original && { messageId: original.messageId!, participantIdentity: original.identity! },
@@ -708,6 +797,62 @@ export class ChatPanelComponent implements AfterViewInit {
 			this.inserted = new Map();
 			this.replyingTo.set(undefined);
 		}
+	}
+
+	/**
+	 * Opens the emoji picker, asking at its first opening in a language for its emoji data and its strings at once, or
+	 * closes it.
+	 * @ignore
+	 */
+	toggleEmojiPicker(): void {
+		if (!this.emojiPickerOpen()) {
+			const { locale, url } = emojiDataOf(this.translate.selectedLanguageOption().lang, this.assets);
+
+			this.closeMentions();
+
+			if (!this.preloadedEmojiLocales.has(locale)) {
+				this.preloadedEmojiLocales.add(locale);
+				void pickerI18nOf(locale).catch(() => undefined);
+				void preloadEmojiData(locale, url, this.document);
+			}
+		}
+
+		this.emojiPickerOpen.update((open) => !open);
+	}
+
+	/**
+	 * Escape closes the emoji picker, wherever in the panel the focus is, without closing the panel or ending an edit
+	 * or a reply.
+	 * @ignore
+	 */
+	closeEmojiPicker(event: Event): void {
+		if (!this.emojiPickerOpen()) return;
+
+		event.stopPropagation();
+		this.emojiPickerOpen.set(false);
+		this.chatInput()?.nativeElement.focus({ preventScroll: true });
+	}
+
+	/**
+	 * Puts a picked emoji over the selection of the input, where the caret is, when it fits whole, and gives the focus
+	 * back to the input with the caret after it. One that does not fit turns the counter red.
+	 * @ignore
+	 */
+	insertEmoji(emoji: string): void {
+		const input: HTMLTextAreaElement | undefined = this.chatInput()?.nativeElement;
+
+		if (!input) return;
+
+		const { value, selectionStart, selectionEnd } = input;
+
+		if (value.length - (selectionEnd - selectionStart) + emoji.length > MAX_CHAT_MESSAGE_LENGTH) {
+			this.refusedAt.set(value.length);
+			return;
+		}
+
+		input.setRangeText(emoji, selectionStart, selectionEnd, 'end');
+		input.focus({ preventScroll: true });
+		this.onInput(input);
 	}
 
 	/**
@@ -727,23 +872,6 @@ export class ChatPanelComponent implements AfterViewInit {
 	 */
 	syncCaret(input: HTMLTextAreaElement): void {
 		this.caret.set(input.selectionStart);
-	}
-
-	/**
-	 * Types an `@` where the caret is, to start mentioning someone.
-	 * @ignore
-	 */
-	startMention(): void {
-		const text = this.message();
-		const before = text.slice(0, this.caret());
-		const separator = before === '' || /\s$/.test(before) ? '' : ' ';
-		const caret = before.length + separator.length + 1;
-
-		this.dismissed.set(undefined);
-		this.mentionIndex.set(0);
-		this.message.set(`${before}${separator}@${text.slice(this.caret())}`);
-		this.caret.set(caret);
-		this.focusInput(caret);
 	}
 
 	/**

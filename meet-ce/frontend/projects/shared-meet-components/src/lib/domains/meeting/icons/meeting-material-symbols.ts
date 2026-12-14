@@ -48,6 +48,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'meeting_room',
 	'mic',
 	'mic_off',
+	'mood',
 	'more_vert',
 	'network_check',
 	'network_wifi_2_bar',

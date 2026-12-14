@@ -405,6 +405,23 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
 			});
 
+			it('delivers an edit with a text of 500 characters and 50 mentions, whose stream is longer than a message and its mentions', async () => {
+				const mentions = Array.from({ length: 50 }, (_, i) => ({
+					type: 'participant',
+					participantIdentity: `p${i}`,
+					participantName: 'n'.repeat(100)
+				}));
+				const longBody = JSON.stringify({ messageId: 'm1', text: 'a'.repeat(500), mentions });
+
+				await onEdit(stream(longBody), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
+					JSON.parse(longBody),
+					storedParticipant,
+					false
+				);
+			});
+
 			it('discards an edit longer than one can be', async () => {
 				await onEdit(stream('a'.repeat(MAX_CHAT_EDIT_LENGTH), 'a'), { identity: storedParticipant.identity });
 

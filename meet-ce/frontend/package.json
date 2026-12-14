@@ -35,6 +35,8 @@
 		"@livekit/track-processors": "0.8.3",
 		"@openvidu-meet/shared-components": "workspace:*",
 		"@openvidu-meet/typings": "workspace:*",
+		"emoji-picker-element": "1.30.0",
+		"emoji-picker-element-data": "1.9.0",
 		"jwt-decode": "4.0.0",
 		"linkify-string": "4.4.0",
 		"linkifyjs": "4.4.0",

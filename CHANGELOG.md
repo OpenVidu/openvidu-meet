@@ -29,13 +29,14 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Chat deleting:** Participants with `chatWrite` delete their own chat messages from the message menu, and those with `chatAdmin` delete anyone's, after a confirmation. A deleted message stays as a line that says who deleted it, a participant or a moderator, without its text or reactions. In a room that saves its chat the deletion shows to people who join later. The room wizard and the member form gain the `chatAdmin` toggle.
 - **Chat replies:** Participants with `chatWrite` reply to chat messages from the message bar or menu; the reply shows a quote of the original above its text, and using the quote scrolls to the original, loading earlier messages if needed, and highlights it. The quote shows the original's current text, "Deleted message" or "Message not available". Replies work in every chat, also in rooms that do not save it.
 - **Chat mentions:** Participants with `chatWrite` type `@` in the chat input to mention a participant of the meeting or the whole meeting with `@meeting`. A mention highlights the message and the name in it for the mentioned participant and, with the chat closed, raises a "mentioned you" notice with a field to reply without opening the chat and a mention mark on the chat button.
+- **Chat emoji:** Participants with `chatWrite` add emoji from a picker with every Unicode emoji, search, skin tone and favourites, opened from the chat input; its data is served by the Meet server and downloaded the first time it opens. A message of one to three emoji shows them at double size, and a counter shows from 450 of the 500 characters, where an emoji counts its text units. Narrow touch screens have no picker button.
 - **System messages:** Messages sent through the API show in the chat as a centred notice without a sender name, and raise a "Notice" notification with a preview while the chat panel is closed.
 
 ### Improved
 
 #### Integration
 
-- **Cross-origin access:** The server exposes `Content-Disposition` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
+- **Cross-origin access:** The server exposes `Content-Disposition` and `ETag` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
 - **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before the participant's camera and microphone are sent, and a device that cannot be sent is reported with `origin` `system`.
 
 #### UI

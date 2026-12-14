@@ -2,6 +2,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import {
 	Component,
 	computed,
+	DestroyRef,
 	effect,
 	ElementRef,
 	inject,
@@ -87,6 +88,11 @@ export class ChatMessageActionsComponent {
 	private readonly pressed = signal(false);
 	/** Whether the keyboard moved the focus to the message or to something in it. */
 	private readonly keyboardFocus = signal(false);
+	/**
+	 * Whether the pointer is over the message, which renders the bar: the list renders no bar for the messages nobody
+	 * points at. Kept by listeners of its own so that pointing at a message refreshes only that message.
+	 */
+	readonly hovered = signal(false);
 	private pressTimer?: ReturnType<typeof setTimeout>;
 
 	/** Only while the bar is on view does a press elsewhere matter. */
@@ -114,6 +120,16 @@ export class ChatMessageActionsComponent {
 	readonly canEdit = computed(() => this.chatService.canEdit(this.message()));
 	/** Whether the bar stays on view whatever the pointer does. */
 	readonly shown = computed(() => this.pressed() || this.pickerOpen() || this.menuOpen() || this.keyboardFocus());
+
+	constructor() {
+		const host = this.host.nativeElement;
+		const stopListening = [
+			this.renderer.listen(host, 'pointerenter', () => this.hovered.set(true)),
+			this.renderer.listen(host, 'pointerleave', () => this.hovered.set(false))
+		];
+
+		inject(DestroyRef).onDestroy(() => stopListening.forEach((stop) => stop()));
+	}
 
 	hasReacted(reaction: MeetReaction): boolean {
 		return this.chatService.hasReacted(this.message(), reaction);
