@@ -73,6 +73,8 @@ describe('MeetingEventsService', () => {
 	let onDelete: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 
 	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', type: MeetParticipantType.USER };
+	const presentAtJoin = { sid: 'sid2', identity: 'speaker2', name: 'Speaker 2', type: MeetParticipantType.USER };
+	let roster: (typeof storedParticipant)[];
 
 	type Packet = { identity?: string; encryptionType?: Encryption_Type; listedSender?: { sid: string } };
 
@@ -96,6 +98,7 @@ describe('MeetingEventsService', () => {
 
 	beforeEach(() => {
 		chatService = chatServiceSpy();
+		roster = [storedParticipant];
 		recordingService = jasmine.createSpyObj<RecordingService>('RecordingService', [
 			'setRecordingStarting',
 			'setRecordingStarted',
@@ -117,7 +120,8 @@ describe('MeetingEventsService', () => {
 					provide: ParticipantService,
 					useValue: {
 						getRemoteParticipantByIdentity: (identity: string) =>
-							identity === storedParticipant.identity ? storedParticipant : undefined
+							roster.find((participant) => participant.identity === identity),
+						addRemoteParticipant: (participant: typeof storedParticipant) => roster.push(participant)
 					}
 				},
 				{ provide: DialogService, useValue: {} },
@@ -131,6 +135,7 @@ describe('MeetingEventsService', () => {
 
 		service = TestBed.inject(MeetingEventsService);
 		const room = {
+			remoteParticipants: new Map([[presentAtJoin.identity, presentAtJoin]]),
 			on(event: string, handler: (...args: never[]) => void) {
 				if (event === RoomEvent.DataReceived) onData = handler as typeof onData;
 
@@ -317,6 +322,18 @@ describe('MeetingEventsService', () => {
 				'hello',
 				storedParticipant,
 				attributes,
+				STREAM_DATE
+			);
+		});
+
+		it('delivers a chat message from a participant who was in the room before the roster lists them', async () => {
+			await onChat(stream('hello'), { identity: presentAtJoin.identity });
+
+			expect(roster).toContain(presentAtJoin);
+			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+				'hello',
+				presentAtJoin,
+				undefined,
 				STREAM_DATE
 			);
 		});

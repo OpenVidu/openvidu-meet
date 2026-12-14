@@ -390,7 +390,7 @@ export class MeetingEventsService {
 		) => void
 	) {
 		room.registerTextStreamHandler(topic, async (reader, { identity }) => {
-			const sender = this.participantService.getRemoteParticipantByIdentity(identity);
+			const sender = this.chatSenderOf(room, identity);
 
 			if (!sender) {
 				this.log.w(`Discarding '${topic}' from unknown participant`, identity);
@@ -414,6 +414,17 @@ export class MeetingEventsService {
 				this.log.e(`Unhandled error processing '${topic}'`, err);
 			}
 		});
+	}
+
+	/** A participant already in the room when this one joined can send before the participant list is filled in. */
+	private chatSenderOf(room: Room, identity: string): ParticipantModel | undefined {
+		const remote = room.remoteParticipants.get(identity);
+
+		if (remote && !this.participantService.getRemoteParticipantByIdentity(identity)) {
+			this.participantService.addRemoteParticipant(remote);
+		}
+
+		return this.participantService.getRemoteParticipantByIdentity(identity);
 	}
 
 	private handleDataEvent(topic: string | undefined, event: unknown) {
