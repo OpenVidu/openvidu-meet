@@ -74,6 +74,11 @@ export class EventLogService {
 		this.append('webhook', name, stringify(payload));
 	}
 
+	/** What a command of the element resolved with: a warning when it failed. */
+	result(command: string, result: { success: boolean }): void {
+		this.append(result.success ? 'info' : 'warning', `${command} result`, stringify(result));
+	}
+
 	/** A rejected or unsupported action, with the reason. */
 	warning(name: string, reason = ''): void {
 		this.append('warning', name, reason);

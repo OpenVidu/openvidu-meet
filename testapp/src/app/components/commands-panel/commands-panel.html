@@ -383,10 +383,10 @@
 		<div class="ta-card__header">
 			<h2>Chat</h2>
 			<span class="ta-hint"
-				>chatSendMessage() with the text typed and, to reply, the message id and, to mention, the mentions as
-				JSON, chatReactToMessage() with the message id, reaction and remove, chatEditMessage() with the message
-				id, the new text and, to replace them, the mentions as JSON, chatDeleteMessage() with the message
-				id</span
+				>chatSendMessage() with the text typed and, to reply, the message id and its sender and, to mention, the
+				mentions as JSON, chatReactToMessage() with the message id, its sender, reaction and remove,
+				chatEditMessage() with the message id, the new text and, to replace them, the mentions as JSON,
+				chatDeleteMessage() with the message id and its sender</span
 			>
 		</div>
 		<div class="ta-field">
@@ -407,6 +407,16 @@
 				placeholder="messageId (optional)"
 				data-testid="input-chat-reply-message-id"
 				[(ngModel)]="commands.chatReplyMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-reply-sender-input">Reply to sender identity</label>
+			<input
+				id="chat-reply-sender-input"
+				type="text"
+				placeholder="participantIdentity (optional)"
+				data-testid="input-chat-reply-sender-identity"
+				[(ngModel)]="commands.chatReplySenderIdentity"
 			/>
 		</div>
 		<div class="ta-field">
@@ -435,6 +445,16 @@
 				placeholder="messageId"
 				data-testid="input-chat-react-message-id"
 				[(ngModel)]="commands.chatReactMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-react-sender-input">Sender identity</label>
+			<input
+				id="chat-react-sender-input"
+				type="text"
+				placeholder="participantIdentity (optional)"
+				data-testid="input-chat-react-sender-identity"
+				[(ngModel)]="commands.chatReactSenderIdentity"
 			/>
 		</div>
 		<div class="ta-field">
@@ -511,6 +531,16 @@
 				placeholder="messageId"
 				data-testid="input-chat-delete-message-id"
 				[(ngModel)]="commands.chatDeleteMessageId"
+			/>
+		</div>
+		<div class="ta-field">
+			<label class="ta-arg-label" for="chat-delete-sender-input">Sender identity</label>
+			<input
+				id="chat-delete-sender-input"
+				type="text"
+				placeholder="participantIdentity (optional)"
+				data-testid="input-chat-delete-sender-identity"
+				[(ngModel)]="commands.chatDeleteSenderIdentity"
 			/>
 		</div>
 		<button

@@ -375,12 +375,20 @@ describe('ChatService', () => {
 			expect(service.chatMessages().map(({ sentAt }) => sentAt)).toEqual([1_000, 2_000]);
 		});
 
+		it('resolves with the message it appended to the chat', async () => {
+			const sent = await service.sendMessage('hello');
+
+			expect(sent).toBe(service.chatMessages()[0]);
+			expect(sent?.message).toBe('hello');
+		});
+
 		['', ' ', '     '].forEach((blank) => {
 			it(`does not send a message of ${blank.length} space(s)`, async () => {
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 
-				await service.sendMessage(blank);
+				const sent = await service.sendMessage(blank);
 
+				expect(sent).toBeUndefined();
 				expect(sendText).not.toHaveBeenCalled();
 				expect(service.chatMessages()).toEqual([]);
 			});

@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
 	EmbeddedAttribute,
+	EmbeddedCommandErrorCode,
 	EmbeddedCommandName,
 	EmbeddedEventName,
 	MeetWaitingParticipantStatus
@@ -64,12 +65,12 @@ type Loader = HTMLElement & {
 	on(name: string, cb: (detail: unknown) => void): Loader;
 	once(name: string, cb: (detail: unknown) => void): Loader;
 	off(name: string, cb?: (detail: unknown) => void): Loader;
-	meetingEnd(): void;
-	meetingLeave(): void;
-	participantKick(id: string): void;
-	endMeeting(): void;
-	leaveRoom(): void;
-	kickParticipant(id: string): void;
+	meetingEnd(): Promise<unknown>;
+	meetingLeave(): Promise<unknown>;
+	participantKick(id: string): Promise<unknown>;
+	endMeeting(): Promise<unknown>;
+	leaveRoom(): Promise<unknown>;
+	kickParticipant(id: string): Promise<unknown>;
 	roomUrl?: string;
 	recordingUrl?: string;
 	showOnlyRecordings?: boolean;
@@ -353,6 +354,16 @@ describe('openvidu-meet lazy loader', () => {
 				expect(impl[command]).toHaveBeenCalledTimes(1);
 			}
 		});
+
+		it('returns what the impl resolves with', async () => {
+			const el = createLoader();
+			document.body.appendChild(el);
+			await flush();
+			const result = { success: true };
+			(implOf(el).meetingEnd as jest.Mock<() => Promise<unknown>>).mockResolvedValue(result);
+
+			await expect(el.meetingEnd()).resolves.toBe(result);
+		});
 	});
 
 	describe('pre-load buffering', () => {
@@ -362,8 +373,8 @@ describe('openvidu-meet lazy loader', () => {
 			const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 			const el = createLoader();
 
-			el.meetingEnd();
-			el.participantKick('user-1');
+			void el.meetingEnd();
+			void el.participantKick('user-1');
 
 			expect(warn).toHaveBeenCalledWith(expect.stringContaining('meetingEnd rejected'));
 			expect(warn).toHaveBeenCalledWith(expect.stringContaining('participantKick rejected'));
@@ -380,9 +391,23 @@ describe('openvidu-meet lazy loader', () => {
 		it('names a deprecated command it rejects by the name it was called with', () => {
 			const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-			createLoader().leaveRoom();
+			void createLoader().leaveRoom();
 
 			expect(warn).toHaveBeenCalledWith(expect.stringContaining('leaveRoom rejected'));
+			warn.mockRestore();
+		});
+
+		it('resolves a command called before the bundle loaded with not_available, and never rejects', async () => {
+			const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+			const el = createLoader();
+
+			await expect(el.meetingLeave()).resolves.toEqual({
+				success: false,
+				error: {
+					code: EmbeddedCommandErrorCode.NOT_AVAILABLE,
+					message: expect.stringContaining('meetingLeave rejected')
+				}
+			});
 			warn.mockRestore();
 		});
 

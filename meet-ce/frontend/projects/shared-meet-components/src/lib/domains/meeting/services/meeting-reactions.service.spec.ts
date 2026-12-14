@@ -101,6 +101,51 @@ describe('MeetingReactionsService', () => {
 		expect(service.localReaction()).toBeUndefined();
 	});
 
+	it('resolves once the server accepted the reaction, not before', async () => {
+		let accept!: () => void;
+		httpService.postRequest.and.returnValue(new Promise<void>((resolve) => (accept = resolve)) as never);
+		let delivered = false;
+
+		const sending = service.send(MeetReaction.CLAPPING_HANDS).then(() => (delivered = true));
+		await settle();
+
+		expect(delivered).toBeFalse();
+
+		accept();
+		await sending;
+
+		expect(delivered).toBeTrue();
+	});
+
+	it('rejects with what the server answered when it refuses the reaction', async () => {
+		const refusal = new Error('403');
+		httpService.postRequest.and.rejectWith(refusal);
+
+		await expectAsync(service.send(MeetReaction.CLAPPING_HANDS)).toBeRejectedWith(refusal);
+	});
+
+	it('settles a pick replaced within the second with the outcome of the pick that replaced it', async () => {
+		void service.send(MeetReaction.THUMBS_UP);
+		const replaced = service.send(MeetReaction.GRINNING_FACE);
+		const replacement = service.send(MeetReaction.RED_HEART);
+		const refusal = new Error('403');
+		httpService.postRequest.and.rejectWith(refusal);
+
+		jasmine.clock().tick(REACTION_COOLDOWN_MS);
+
+		await expectAsync(replaced).toBeRejectedWith(refusal);
+		await expectAsync(replacement).toBeRejectedWith(refusal);
+	});
+
+	it('rejects a pick left waiting once the local participant leaves', async () => {
+		void service.send(MeetReaction.THUMBS_UP);
+		const waiting = service.send(MeetReaction.RED_HEART);
+
+		service.clear();
+
+		await expectAsync(waiting).toBeRejected();
+	});
+
 	it('keeps the clock of the local reaction when the server relays it back', () => {
 		void service.send(MeetReaction.CLAPPING_HANDS);
 		const shownAt = service.localReaction()?.shownAt;

@@ -546,8 +546,13 @@ export class ChatService {
 	 * @param message The message text to send
 	 * @param replyTo The message it replies to, if any
 	 * @param mentions Who it mentions, if anyone
+	 * @returns The message appended to the chat, `undefined` when the text is blank
 	 */
-	async sendMessage(message: string, replyTo?: MeetChatMessageReplyTo, mentions?: MeetChatMessageMention[]) {
+	async sendMessage(
+		message: string,
+		replyTo?: MeetChatMessageReplyTo,
+		mentions?: MeetChatMessageMention[]
+	): Promise<ChatMessage | undefined> {
 		const plainTextMessage = normalizeChatText(message);
 
 		if (plainTextMessage !== '') {
@@ -578,27 +583,29 @@ export class ChatService {
 					throw error;
 				}
 
-				this.append(
-					{
-						isLocal: true,
-						participantName: this.participantService.getMyName()!,
-						message: plainTextMessage,
-						sentAt: Date.now(),
-						messageId,
-						identity,
-						type: this.participantService.getMyType(),
-						...(replyTo && { replyTo }),
-						...(mentioned && { mentions: mentioned })
-					},
-					false
-				);
+				const appended: ChatMessage = {
+					isLocal: true,
+					participantName: this.participantService.getMyName()!,
+					message: plainTextMessage,
+					sentAt: Date.now(),
+					messageId,
+					identity,
+					type: this.participantService.getMyType(),
+					...(replyTo && { replyTo }),
+					...(mentioned && { mentions: mentioned })
+				};
+				this.append(appended, false);
 
 				if (saves) await this.rememberSent(messageId, identity);
+
+				return appended;
 			} catch (error) {
 				this.log.e('Error sending chat message:', error);
 				throw error;
 			}
 		}
+
+		return undefined;
 	}
 
 	/** The reactions of a message, in the order each was first added. */

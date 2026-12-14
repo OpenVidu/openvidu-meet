@@ -88,7 +88,7 @@ export const AREAS = {
 			'meet-ce/frontend/webcomponent/tests/helpers/**',
 			'testapp/**'
 		],
-		wc: ['events.test.ts', 'commands.test.ts']
+		wc: ['events.test.ts', 'commands.test.ts', 'command-results.test.ts']
 	},
 	'embedded-attributes': {
 		specs: [],

@@ -21,8 +21,7 @@ import {
 	MeetRecordingUpdatedPayload,
 	MeetRoomMemberRole,
 	MeetSignalType,
-	participantRoleOf,
-	participantTypeOf
+	participantRoleOf
 } from '@openvidu-meet/typings';
 import type { EmbeddedParticipantHandChangedEvent } from '@openvidu-meet/typings';
 import type { NotificationOptions } from '../../../shared/models/notification.model';
@@ -79,6 +78,7 @@ import {
 	toEmbeddedParticipantInfo,
 	toEmbeddedParticipantPayload
 } from '../utils/embedded-participant.utils';
+import { toEmbeddedChatMessage } from '../utils/embedded-chat-message.utils';
 import { toMediaStatusChangedEvent } from '../utils/media-status-event.utils';
 import { hasReachedMeetingEnd, parseMeetingEndDate, parseMeetingStartDate } from '../utils/room-metadata.utils';
 import { MeetingContextService } from './meeting-context.service';
@@ -735,53 +735,17 @@ export class MeetingEventHandlerService {
 	}
 
 	/** Tells the host about a chat message that is new to the local participant (embedded modes only). */
-	private async emitChatMessageReceived({
-		messageId,
-		message,
-		sentAt,
-		identity,
-		system,
-		replyTo,
-		mentions
-	}: ChatMessage): Promise<void> {
-		const room = this.meetingState.lkRoom();
-		const meetingStartDate = this.chatService.meetingStartDate();
-		const sender = [room?.localParticipant, ...(room?.remoteParticipants.values() ?? [])].find(
-			(participant) => participant?.identity === identity
+	private async emitChatMessageReceived(message: ChatMessage): Promise<void> {
+		if (!this.runtimeConfigService.isEmbeddedMode()) return;
+
+		const payload = await toEmbeddedChatMessage(
+			message,
+			this.meetingState.lkRoom(),
+			this.meetingContext.roomId(),
+			this.chatService.meetingStartDate()
 		);
-		const participant = sender
-			? {
-					participantIdentity: sender.identity,
-					participantName: sender.name,
-					type: participantTypeOf(parseParticipantMetadata(sender.metadata) ?? {})
-				}
-			: system && { type: 'system' as const };
 
-		if (
-			!this.runtimeConfigService.isEmbeddedMode() ||
-			!room ||
-			!messageId ||
-			!participant ||
-			meetingStartDate === undefined
-		) {
-			return;
-		}
-
-		this.eventBus.emit({
-			event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED,
-			payload: {
-				messageId,
-				roomId: this.meetingContext.roomId() ?? '',
-				meetingId: await room.getSid(),
-				channel: 'all',
-				sendDate: sentAt,
-				meetingStartDate,
-				text: message,
-				participant,
-				...(replyTo && { replyTo }),
-				...(mentions && { mentions })
-			}
-		});
+		if (payload) this.eventBus.emit({ event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED, payload });
 	}
 
 	/** Tells the host the reactions of a chat message changed (embedded modes only). */

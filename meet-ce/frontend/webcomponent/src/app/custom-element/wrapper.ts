@@ -1,16 +1,18 @@
 import {
 	EmbeddedCommandName,
 	EmbeddedCommandPayloadFor,
+	EmbeddedCommandResult,
 	EmbeddedEventName,
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
+	MeetChatMessage,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantModerationAction,
 	MeetParticipantMuteOptions,
 	MeetReaction
 } from '@openvidu-meet/typings';
-import { warnCommandRejected } from '../../command-rejection';
+import { rejectCommand } from '../../command-rejection';
 import { EventListeners } from '../../event-listeners';
 import type { App } from '../app';
 
@@ -49,112 +51,140 @@ export function createOpenViduMeetElementClass(
 			return this;
 		}
 
-		meetingEnd(): void {
-			this._run(EmbeddedCommandName.MEETING_END, (app) => app.meetingEnd());
+		meetingEnd(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.MEETING_END, (app) => app.meetingEnd());
 		}
 
-		meetingLeave(): void {
-			this._run(EmbeddedCommandName.MEETING_LEAVE, (app) => app.meetingLeave());
+		meetingLeave(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.MEETING_LEAVE, (app) => app.meetingLeave());
 		}
 
-		participantKick(participantIdentity: string): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_KICK, (app) => app.participantKick(participantIdentity));
+		participantKick(participantIdentity: string): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_KICK, (app) => app.participantKick(participantIdentity));
 		}
 
-		participantMute(participantIdentity: string, media: MeetParticipantMuteOptions): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_MUTE, (app) => app.participantMute(participantIdentity, media));
+		participantMute(
+			participantIdentity: string,
+			media: MeetParticipantMuteOptions
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_MUTE, (app) =>
+				app.participantMute(participantIdentity, media)
+			);
 		}
 
-		participantMuteAll(media: MeetParticipantMuteOptions): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_MUTE_ALL, (app) => app.participantMuteAll(media));
+		participantMuteAll(media: MeetParticipantMuteOptions): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_MUTE_ALL, (app) => app.participantMuteAll(media));
 		}
 
-		participantUpdateRole(participantIdentity: string, action: MeetParticipantModerationAction): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_UPDATE_ROLE, (app) =>
+		participantUpdateRole(
+			participantIdentity: string,
+			action: MeetParticipantModerationAction
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_UPDATE_ROLE, (app) =>
 				app.participantUpdateRole(participantIdentity, action)
 			);
 		}
 
-		mediaToggleAudio(active?: boolean): void {
-			this._run(EmbeddedCommandName.MEDIA_TOGGLE_AUDIO, (app) => app.mediaToggleAudio(active));
+		mediaToggleAudio(active?: boolean): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.MEDIA_TOGGLE_AUDIO, (app) => app.mediaToggleAudio(active));
 		}
 
-		mediaToggleVideo(active?: boolean): void {
-			this._run(EmbeddedCommandName.MEDIA_TOGGLE_VIDEO, (app) => app.mediaToggleVideo(active));
+		mediaToggleVideo(active?: boolean): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.MEDIA_TOGGLE_VIDEO, (app) => app.mediaToggleVideo(active));
 		}
 
-		mediaToggleScreenShare(active?: boolean): void {
-			this._run(EmbeddedCommandName.MEDIA_TOGGLE_SCREEN_SHARE, (app) => app.mediaToggleScreenShare(active));
+		mediaToggleScreenShare(active?: boolean): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.MEDIA_TOGGLE_SCREEN_SHARE, (app) =>
+				app.mediaToggleScreenShare(active)
+			);
 		}
 
-		recordingStart(): void {
-			this._run(EmbeddedCommandName.RECORDING_START, (app) => app.recordingStart());
+		recordingStart(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.RECORDING_START, (app) => app.recordingStart());
 		}
 
-		recordingStop(): void {
-			this._run(EmbeddedCommandName.RECORDING_STOP, (app) => app.recordingStop());
+		recordingStop(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.RECORDING_STOP, (app) => app.recordingStop());
 		}
 
-		participantRaiseHand(): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_RAISE_HAND, (app) => app.participantRaiseHand());
+		participantRaiseHand(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_RAISE_HAND, (app) => app.participantRaiseHand());
 		}
 
-		participantLowerHand(participantIdentity?: string): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_LOWER_HAND, (app) =>
+		participantLowerHand(participantIdentity?: string): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_LOWER_HAND, (app) =>
 				app.participantLowerHand(participantIdentity)
 			);
 		}
 
-		participantLowerAllHands(): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_LOWER_ALL_HANDS, (app) => app.participantLowerAllHands());
+		participantLowerAllHands(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_LOWER_ALL_HANDS, (app) => app.participantLowerAllHands());
 		}
 
-		participantSendReaction(reaction: MeetReaction): void {
-			this._run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, (app) => app.participantSendReaction(reaction));
+		participantSendReaction(reaction: MeetReaction): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.PARTICIPANT_SEND_REACTION, (app) =>
+				app.participantSendReaction(reaction)
+			);
 		}
 
-		chatSendMessage(message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>['message']): void {
-			this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
+		chatSendMessage(
+			message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>
+		): Promise<EmbeddedCommandResult<MeetChatMessage>> {
+			return this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
 		}
 
-		chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void {
-			this._run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, (app) => app.chatReactToMessage(options));
+		chatReactToMessage(
+			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, (app) => app.chatReactToMessage(options));
 		}
 
-		chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): void {
-			this._run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, (app) => app.chatEditMessage(options));
+		chatEditMessage(
+			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.CHAT_EDIT_MESSAGE, (app) => app.chatEditMessage(options));
 		}
 
-		chatDeleteMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>): void {
-			this._run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, (app) => app.chatDeleteMessage(options));
+		chatDeleteMessage(
+			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE>
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.CHAT_DELETE_MESSAGE, (app) => app.chatDeleteMessage(options));
 		}
 
-		broadcastStart(options?: MeetBroadcastStartOptions): void {
-			this._run(EmbeddedCommandName.BROADCAST_START, (app) => app.broadcastStart(options));
+		broadcastStart(options?: MeetBroadcastStartOptions): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.BROADCAST_START, (app) => app.broadcastStart(options));
 		}
 
-		broadcastStop(options: MeetBroadcastStopOptions): void {
-			this._run(EmbeddedCommandName.BROADCAST_STOP, (app) => app.broadcastStop(options));
+		broadcastStop(options: MeetBroadcastStopOptions): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.BROADCAST_STOP, (app) => app.broadcastStop(options));
 		}
 
-		broadcastStopAll(): void {
-			this._run(EmbeddedCommandName.BROADCAST_STOP_ALL, (app) => app.broadcastStopAll());
+		broadcastStopAll(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.BROADCAST_STOP_ALL, (app) => app.broadcastStopAll());
 		}
 
-		waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): void {
-			this._run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, (app) => app.waitingParticipantAdmit(options));
+		waitingParticipantAdmit(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT, (app) =>
+				app.waitingParticipantAdmit(options)
+			);
 		}
 
-		waitingParticipantAdmitAll(): void {
-			this._run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT_ALL, (app) => app.waitingParticipantAdmitAll());
+		waitingParticipantAdmitAll(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.WAITING_PARTICIPANT_ADMIT_ALL, (app) =>
+				app.waitingParticipantAdmitAll()
+			);
 		}
 
-		waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): void {
-			this._run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT, (app) => app.waitingParticipantReject(options));
+		waitingParticipantReject(options: MeetWaitingParticipantDecisionOptions): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT, (app) =>
+				app.waitingParticipantReject(options)
+			);
 		}
 
-		waitingParticipantRejectAll(): void {
-			this._run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT_ALL, (app) => app.waitingParticipantRejectAll());
+		waitingParticipantRejectAll(): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.WAITING_PARTICIPANT_REJECT_ALL, (app) =>
+				app.waitingParticipantRejectAll()
+			);
 		}
 
 		// ── Deprecated method aliases ────────────────────────────────────────
@@ -162,31 +192,29 @@ export function createOpenViduMeetElementClass(
 		// through the canonical method so both spellings share exactly one path.
 
 		/** @deprecated Renamed to `meetingEnd()`. Removed in 3.12.0. */
-		endMeeting(): void {
-			this.meetingEnd();
+		endMeeting(): Promise<EmbeddedCommandResult> {
+			return this.meetingEnd();
 		}
 
 		/** @deprecated Renamed to `meetingLeave()`. Removed in 3.12.0. */
-		leaveRoom(): void {
-			this.meetingLeave();
+		leaveRoom(): Promise<EmbeddedCommandResult> {
+			return this.meetingLeave();
 		}
 
 		/** @deprecated Renamed to `participantKick()`. Removed in 3.12.0. */
-		kickParticipant(participantIdentity: string): void {
-			this.participantKick(participantIdentity);
+		kickParticipant(participantIdentity: string): Promise<EmbeddedCommandResult> {
+			return this.participantKick(participantIdentity);
 		}
 
-		/** Runs a command on the component, or rejects it with a warning while Meet has not started. */
-		private _run(command: EmbeddedCommandName, call: (app: App) => void): void {
+		/** Runs a command on the component, or resolves it `not_available` while Meet has not started. */
+		private _run<T = void>(
+			command: EmbeddedCommandName,
+			call: (app: App) => Promise<EmbeddedCommandResult<T>>
+		): Promise<EmbeddedCommandResult<T>> {
 			// Accesses Angular Elements internal strategy to reach the component instance.
 			const app = (this as any).ngElementStrategy?.componentRef?.instance as App | undefined;
 
-			if (!app) {
-				warnCommandRejected(command);
-				return;
-			}
-
-			call(app);
+			return app ? call(app) : rejectCommand(command);
 		}
 	}
 

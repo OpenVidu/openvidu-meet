@@ -1,5 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { MeetRecordingInfo } from '@openvidu-meet/typings';
+import { EmbeddedCommandErrorCode, MeetChatMessage, MeetRecordingInfo } from '@openvidu-meet/typings';
 import { TestBed } from '@angular/core/testing';
 import { MeetBroadcastStatus, MeetParticipantModerationAction, MeetReaction } from '@openvidu-meet/typings';
 import {
@@ -17,6 +18,7 @@ import { BroadcastService } from '../../meeting/services/broadcast.service';
 import { MeetingContextService } from '../../meeting/services/meeting-context.service';
 import { MeetingHandService } from '../../meeting/services/meeting-hand.service';
 import { MeetingModerationService } from '../../meeting/services/meeting-moderation.service';
+import { MeetingStateService } from '../../meeting/services/meeting-state.service';
 import { MeetingReactionsService } from '../../meeting/services/meeting-reactions.service';
 import { WaitingParticipantsAdminService } from '../../meeting/waiting-participants/waiting-participants-admin.service';
 import { WaitingParticipantService } from '../../meeting/waiting-participants/waiting-participant.service';
@@ -24,6 +26,8 @@ import { RecordingService } from '../../recordings/services/recording.service';
 import { RoomMemberContextService } from '../../room-members/services/room-member-context.service';
 import { LoggerService } from '../../../shared/services/logger.service';
 import { EmbeddedCommandService } from './embedded-command.service';
+
+type ChatMessageStub = { messageId: string; message: string; sentAt: number; identity: string };
 
 class LoggerServiceStub {
 	readonly warn = jasmine.createSpy('warn');
@@ -39,6 +43,11 @@ const IDENTITY = 'participant-1';
 const RECORDING_ID = 'rec-1';
 const STARTED_RECORDING_ID = 'rec-new';
 const BROADCAST_ID = 'bc1';
+
+const { PERMISSION_DENIED, NOT_AVAILABLE, INVALID_PARAMETERS, NOT_FOUND, FAILED } = EmbeddedCommandErrorCode;
+const succeeded = { success: true } as const;
+const failedWith = (code: EmbeddedCommandErrorCode) =>
+	({ success: false, error: { code, message: jasmine.any(String) as unknown as string } }) as const;
 
 /**
  * The command × phase × permission matrix of the embedded command bridge. Both transports (the
@@ -72,6 +81,7 @@ describe('EmbeddedCommandService', () => {
 		canReplyTo: (message: { identity?: string; messageId?: string }) => boolean;
 		isDeleted: (message: { messageId?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
+		meetingStartDate: ReturnType<typeof signal<number | undefined>>;
 		chatMessages: ReturnType<typeof signal<{ messageId?: string; identity?: string; system?: true }[]>>;
 	};
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
@@ -85,6 +95,11 @@ describe('EmbeddedCommandService', () => {
 	let deletedIds: Set<string>;
 	let logger: LoggerServiceStub;
 	let roomId: ReturnType<typeof signal<string | undefined>>;
+	let recordingConfig: ReturnType<typeof signal<{ enabled: boolean; autoStart?: string | null }>>;
+	let meetingUI: ReturnType<typeof signal<{ showRaiseHand: boolean; showReactions: boolean }>>;
+	let broadcastConfig: ReturnType<typeof signal<{ enabled: boolean }>>;
+	let sentMessage: ChatMessageStub;
+	let room: ReturnType<typeof signal<unknown>>;
 	let microphoneEnabled: ReturnType<typeof signal<boolean>>;
 	let cameraEnabled: ReturnType<typeof signal<boolean>>;
 	let screenShareEnabled: ReturnType<typeof signal<boolean>>;
@@ -132,9 +147,16 @@ describe('EmbeddedCommandService', () => {
 		]);
 		handService.raise.and.resolveTo();
 		reactionsService = jasmine.createSpyObj<MeetingReactionsService>('MeetingReactionsService', ['send']);
+		reactionsService.send.and.resolveTo();
 		deletedIds = new Set();
+		sentMessage = { messageId: 'sent-1', message: 'hello', sentAt: 5000, identity: 'alice' };
+		room = signal({
+			localParticipant: { identity: 'alice', name: 'Alice', metadata: '' },
+			remoteParticipants: new Map(),
+			getSid: async () => 'meeting-1'
+		});
 		chatService = {
-			sendMessage: jasmine.createSpy('sendMessage').and.resolveTo(),
+			sendMessage: jasmine.createSpy('sendMessage').and.callFake(async () => sentMessage),
 			react: jasmine.createSpy('react').and.resolveTo(),
 			edit: jasmine.createSpy('edit').and.resolveTo(),
 			delete: jasmine.createSpy('delete').and.resolveTo(),
@@ -144,6 +166,7 @@ describe('EmbeddedCommandService', () => {
 			canReplyTo: ({ identity, messageId }) => identity !== undefined && !deletedIds.has(messageId!),
 			isDeleted: ({ messageId }) => deletedIds.has(messageId!),
 			canSend: signal(true),
+			meetingStartDate: signal<number | undefined>(1000),
 			chatMessages: signal([
 				{ messageId: 'm1', identity: 'alice' },
 				{ messageId: 'm2', identity: 'bob' },
@@ -176,6 +199,9 @@ describe('EmbeddedCommandService', () => {
 		runningBroadcasts = signal([{ broadcastId: BROADCAST_ID, status: MeetBroadcastStatus.ACTIVE }]);
 		hasPermission = jasmine.createSpy('hasPermission').and.returnValue(true);
 		roomId = signal<string | undefined>(ROOM_ID);
+		recordingConfig = signal<{ enabled: boolean; autoStart?: string | null }>({ enabled: true });
+		meetingUI = signal({ showRaiseHand: true, showReactions: true });
+		broadcastConfig = signal({ enabled: true });
 		waitingParticipant = { isWaiting: signal(false), leave: jasmine.createSpy('leave') };
 		waitingAdmin = jasmine.createSpyObj<WaitingParticipantsAdminService>('WaitingParticipantsAdminService', [
 			'admit',
@@ -211,8 +237,14 @@ describe('EmbeddedCommandService', () => {
 				},
 				{
 					provide: MeetingContextService,
-					useValue: { roomId } as unknown as MeetingContextService
+					useValue: {
+						roomId,
+						recordingConfig,
+						broadcastConfig,
+						meetingUI
+					} as unknown as MeetingContextService
 				},
+				{ provide: MeetingStateService, useValue: { lkRoom: room } as unknown as MeetingStateService },
 				{ provide: BroadcastService, useValue: broadcastService },
 				{
 					provide: WaitingParticipantService,
@@ -258,9 +290,10 @@ describe('EmbeddedCommandService', () => {
 			liveKitService.isSessionActive.set(false);
 			phase.set('loading');
 
-			await service.mediaToggleAudio(true);
+			const result = await service.mediaToggleAudio(true);
 
 			expect(localMedia.setMicrophoneEnabled).not.toHaveBeenCalled();
+			expect(result).toEqual(failedWith(NOT_AVAILABLE));
 		});
 
 		it('rejects mediaToggleVideo when neither the session nor the prejoin screen is active', async () => {
@@ -295,8 +328,11 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects the meeting commands, even with their permission', async () => {
-				await service.participantKick(IDENTITY);
-				await service.mediaToggleScreenShare(true);
+				const kick = await service.participantKick(IDENTITY);
+				const share = await service.mediaToggleScreenShare(true);
+
+				expect(kick).toEqual(failedWith(NOT_AVAILABLE));
+				expect(share).toEqual(failedWith(NOT_AVAILABLE));
 
 				expect(moderationService.kickParticipant).not.toHaveBeenCalled();
 				expect(screenShare.setEnabled).not.toHaveBeenCalled();
@@ -441,10 +477,11 @@ describe('EmbeddedCommandService', () => {
 		it('rejects meetingEnd without the meetingEnd permission', async () => {
 			hasPermission.and.returnValue(false);
 
-			await service.meetingEnd();
+			const result = await service.meetingEnd();
 
 			expect(hasPermission).toHaveBeenCalledWith('meetingEnd');
 			expect(moderationService.endMeeting).not.toHaveBeenCalled();
+			expect(result).toEqual(failedWith(PERMISSION_DENIED));
 		});
 
 		it('rejects participantKick without the participantKick permission', async () => {
@@ -564,16 +601,50 @@ describe('EmbeddedCommandService', () => {
 			it('rejects it without chatWrite', async () => {
 				hasPermission.and.returnValue(false);
 
-				await service.chatSendMessage({ text: 'hello' });
+				const result = await service.chatSendMessage({ text: 'hello' });
 
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
+			});
+
+			it('resolves with the sent message, in the shape of the chatMessageReceived payload', async () => {
+				const result = await service.chatSendMessage({ text: 'hello' });
+
+				expect(result).toEqual({
+					success: true,
+					data: {
+						messageId: 'sent-1',
+						roomId: ROOM_ID,
+						meetingId: 'meeting-1',
+						channel: 'all',
+						sendDate: 5000,
+						meetingStartDate: 1000,
+						text: 'hello',
+						participant: {
+							participantIdentity: 'alice',
+							participantName: 'Alice',
+							type: jasmine.any(String)
+						}
+					} as unknown as MeetChatMessage
+				});
+			});
+
+			it('resolves with the reply and the mentions the message was sent with', async () => {
+				const replyTo = { messageId: 'm2', participantIdentity: 'bob' };
+				const mentions = [{ type: 'meeting' as const }];
+				chatService.sendMessage.and.resolveTo({ ...sentMessage, replyTo, mentions });
+
+				const result = await service.chatSendMessage({ text: 'hello', replyTo, mentions });
+
+				expect(result.success && result.data).toEqual(jasmine.objectContaining({ replyTo, mentions }));
 			});
 
 			it('rejects it with no active session', async () => {
 				liveKitService.isSessionActive.set(false);
 
-				await service.chatSendMessage({ text: 'hello' });
+				const result = await service.chatSendMessage({ text: 'hello' });
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledWith(
 					'chatSendMessage rejected: not available in the current meeting phase'
@@ -581,26 +652,40 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects a text over 500 characters with a warning', async () => {
-				await service.chatSendMessage({ text: 'a'.repeat(501) });
+				const result = await service.chatSendMessage({ text: 'a'.repeat(501) });
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			['', '   ', undefined, 42].forEach((text) => {
 				it(`rejects a blank or missing text (${JSON.stringify(text)}) with a warning`, async () => {
-					await service.chatSendMessage({ text } as unknown as { text: string });
+					const result = await service.chatSendMessage({ text } as unknown as { text: string });
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
 			});
 
-			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+			it('rejects it with a warning as not available when the chat is disabled', async () => {
 				chatService.canSend.set(false);
 
-				await service.chatSendMessage({ text: 'hello' });
+				const result = await service.chatSendMessage({ text: 'hello' });
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+
+			it('rejects it with a warning as permission denied when the participant lacks chatRead', async () => {
+				hasPermission.and.callFake((permission: string) => permission !== 'chatRead');
+				chatService.canSend.set(false);
+
+				const result = await service.chatSendMessage({ text: 'hello' });
+
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
@@ -661,8 +746,9 @@ describe('EmbeddedCommandService', () => {
 				}))
 			].forEach((mentions) => {
 				it(`rejects malformed mentions (${JSON.stringify(mentions).slice(0, 60)}) with a warning and sends nothing`, async () => {
-					await withMentions(mentions);
+					const result = await withMentions(mentions);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
@@ -688,9 +774,44 @@ describe('EmbeddedCommandService', () => {
 				);
 			});
 
-			it('rejects a message the chat does not show, with a warning', async () => {
-				await replyTo('unknown');
+			it('replies to the message of the sender named, when two senders share its id', async () => {
+				chatService.chatMessages.update((messages) => [...messages, { messageId: 'm1', identity: 'bob' }]);
 
+				await service.chatSendMessage({
+					text: 'yes',
+					replyTo: { messageId: 'm1', participantIdentity: 'bob' }
+				});
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'yes',
+					{ messageId: 'm1', participantIdentity: 'bob' },
+					undefined
+				);
+			});
+
+			it('fails, never succeeding without the message, when the sent message cannot be described', async () => {
+				room.set(undefined);
+
+				const result = await service.chatSendMessage({ text: 'hello' });
+
+				expect(result).toEqual(failedWith(FAILED));
+			});
+
+			it('rejects a message sent by another participant than the one named, with a warning', async () => {
+				const result = await service.chatSendMessage({
+					text: 'yes',
+					replyTo: { messageId: 'm1', participantIdentity: 'bob' }
+				});
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+
+			it('rejects a message the chat does not show, with a warning', async () => {
+				const result = await replyTo('unknown');
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
@@ -698,15 +819,17 @@ describe('EmbeddedCommandService', () => {
 			it('rejects a message shown twice, with a warning', async () => {
 				chatService.chatMessages.update((messages) => [...messages, { messageId: 'm1', identity: 'bob' }]);
 
-				await replyTo('m1');
+				const result = await replyTo('m1');
 
+				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			it('rejects a system message, with a warning', async () => {
-				await replyTo('s1');
+				const result = await replyTo('s1');
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
@@ -714,24 +837,27 @@ describe('EmbeddedCommandService', () => {
 			it('rejects a deleted message, with a warning', async () => {
 				deletedIds.add('m1');
 
-				await replyTo('m1');
+				const result = await replyTo('m1');
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 			});
 
 			it('rejects a replyTo that is null, with a warning, without throwing', async () => {
-				await service.chatSendMessage({ text: 'yes', replyTo: null } as never);
+				const result = await service.chatSendMessage({ text: 'yes', replyTo: null } as never);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				expect(logger.error).not.toHaveBeenCalled();
 			});
 
-			[undefined, null, 42].forEach((messageId) => {
+			[undefined, null, 42, ''].forEach((messageId) => {
 				it(`rejects a replyTo whose messageId is ${JSON.stringify(messageId)}, with a warning`, async () => {
-					await replyTo(messageId);
+					const result = await replyTo(messageId);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.sendMessage).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
 				});
@@ -743,8 +869,9 @@ describe('EmbeddedCommandService', () => {
 				service.chatReactToMessage({ messageId, reaction, remove });
 
 			it('reacts to the message the chat shows with that id, gated on chatWrite', async () => {
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
 				expect(chatService.react).toHaveBeenCalledOnceWith(
 					chatService.chatMessages()[0],
@@ -766,16 +893,46 @@ describe('EmbeddedCommandService', () => {
 			it('rejects it without chatWrite', async () => {
 				hasPermission.and.returnValue(false);
 
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.react).not.toHaveBeenCalled();
+			});
+
+			it('reacts to the message of the sender named, when two senders share its id', async () => {
+				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
+
+				await service.chatReactToMessage({
+					messageId: 'm1',
+					participantIdentity: 'bob',
+					reaction: MeetReaction.THUMBS_UP
+				});
+
+				expect(chatService.react).toHaveBeenCalledOnceWith(
+					chatService.chatMessages()[3],
+					MeetReaction.THUMBS_UP,
+					false
+				);
+			});
+
+			it('rejects a message sent by another participant than the one named', async () => {
+				const result = await service.chatReactToMessage({
+					messageId: 'm1',
+					participantIdentity: 'bob',
+					reaction: MeetReaction.THUMBS_UP
+				});
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects it with no active session', async () => {
 				liveKitService.isSessionActive.set(false);
 
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledWith(
 					'chatReactToMessage rejected: not available in the current meeting phase'
@@ -783,16 +940,18 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects a message the chat does not show, with a warning', async () => {
-				await reactTo('unknown', MeetReaction.THUMBS_UP);
+				const result = await reactTo('unknown', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			[undefined, null].forEach((options) => {
 				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
-					await service.chatReactToMessage(options as never);
+					const result = await service.chatReactToMessage(options as never);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.react).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(
 						jasmine.stringContaining('chatReactToMessage() called')
@@ -803,22 +962,25 @@ describe('EmbeddedCommandService', () => {
 			it('rejects a call without a message id even when a shown message has none', async () => {
 				chatService.chatMessages.set([{ identity: 'alice' }]);
 
-				await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
+				const result = await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a call without a message id, with a warning', async () => {
-				await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
+				const result = await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a system message, with a warning', async () => {
-				await reactTo('s1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('s1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
@@ -826,8 +988,9 @@ describe('EmbeddedCommandService', () => {
 			it('rejects a deleted message, with a warning', async () => {
 				deletedIds.add('m1');
 
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
@@ -835,24 +998,38 @@ describe('EmbeddedCommandService', () => {
 			it('rejects an id that two shown messages share, with a warning', async () => {
 				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
 
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects a value that is not a reaction, with a warning', async () => {
-				await reactTo('m1', '👍' as MeetReaction);
+				const result = await reactTo('m1', '👍' as MeetReaction);
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
-			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+			it('rejects it with a warning as not available when the chat is disabled', async () => {
 				chatService.canSend.set(false);
 
-				await reactTo('m1', MeetReaction.THUMBS_UP);
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
+				expect(chatService.react).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
+			});
+
+			it('rejects it with a warning as permission denied when the participant lacks chatRead', async () => {
+				hasPermission.and.callFake((permission: string) => permission !== 'chatRead');
+				chatService.canSend.set(false);
+
+				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
+
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.react).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
@@ -862,8 +1039,9 @@ describe('EmbeddedCommandService', () => {
 			const remove = (messageId: string) => service.chatDeleteMessage({ messageId });
 
 			it('deletes the message the chat shows with that id, gated on chatWrite', async () => {
-				await remove('m1');
+				const result = await remove('m1');
 
+				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
 				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[0]);
 			});
@@ -871,16 +1049,43 @@ describe('EmbeddedCommandService', () => {
 			it('rejects it without chatWrite', async () => {
 				hasPermission.and.returnValue(false);
 
-				await remove('m1');
+				const result = await remove('m1');
 
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
+				expect(chatService.delete).not.toHaveBeenCalled();
+			});
+
+			it('deletes only the message of the sender named, when two senders share its id', async () => {
+				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
+
+				await service.chatDeleteMessage({ messageId: 'm1', participantIdentity: 'bob' });
+
+				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[3]);
+			});
+
+			it('rejects a message sent by another participant than the one named', async () => {
+				const result = await service.chatDeleteMessage({ messageId: 'm1', participantIdentity: 'bob' });
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
+			});
+
+			it('rejects an id that two shown messages share when no sender is named', async () => {
+				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
+
+				const result = await remove('m1');
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.delete).not.toHaveBeenCalled();
 			});
 
 			it('rejects it with no active session', async () => {
 				liveKitService.isSessionActive.set(false);
 
-				await remove('m1');
+				const result = await remove('m1');
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
 				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledWith(
 					'chatDeleteMessage rejected: not available in the current meeting phase'
@@ -890,8 +1095,9 @@ describe('EmbeddedCommandService', () => {
 			it("rejects a message the participant cannot delete, such as another participant's without chatAdmin, with a warning", async () => {
 				chatService.canDelete = ({ identity }) => identity === 'alice';
 
-				await remove('m2');
+				const result = await remove('m2');
 
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
 			});
@@ -903,9 +1109,11 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects a message the chat does not show and a system message, with a warning', async () => {
-				await remove('unknown');
-				await remove('s1');
+				const unknown = await remove('unknown');
+				const system = await remove('s1');
 
+				expect(unknown).toEqual(failedWith(NOT_FOUND));
+				expect(system).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn.calls.allArgs()).toEqual([
 					[jasmine.stringContaining('chatDeleteMessage() called')],
@@ -916,16 +1124,18 @@ describe('EmbeddedCommandService', () => {
 			it('does nothing, and says nothing, for a message that is deleted already', async () => {
 				deletedIds.add('m1');
 
-				await remove('m1');
+				const result = await remove('m1');
 
+				expect(result).toEqual(succeeded);
 				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn).not.toHaveBeenCalled();
 			});
 
 			[undefined, null].forEach((options) => {
 				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
-					await service.chatDeleteMessage(options as never);
+					const result = await service.chatDeleteMessage(options as never);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.delete).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(
 						jasmine.stringContaining('chatDeleteMessage() called')
@@ -933,11 +1143,23 @@ describe('EmbeddedCommandService', () => {
 				});
 			});
 
-			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+			it('rejects it with a warning as not available when the chat is disabled', async () => {
 				chatService.canSend.set(false);
 
-				await remove('m1');
+				const result = await remove('m1');
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
+				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
+			});
+
+			it('rejects it with a warning as permission denied when the participant lacks chatRead', async () => {
+				hasPermission.and.callFake((permission: string) => permission !== 'chatRead');
+				chatService.canSend.set(false);
+
+				const result = await remove('m1');
+
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.delete).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
 			});
@@ -947,8 +1169,9 @@ describe('EmbeddedCommandService', () => {
 			const editTo = (messageId: string, text: string) => service.chatEditMessage({ messageId, text });
 
 			it('edits the own message the chat shows with that id, gated on chatWrite', async () => {
-				await editTo('m1', 'see you at 6');
+				const result = await editTo('m1', 'see you at 6');
 
+				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
 				expect(chatService.edit).toHaveBeenCalledOnceWith(
 					chatService.chatMessages()[0],
@@ -980,16 +1203,18 @@ describe('EmbeddedCommandService', () => {
 			it('rejects it without chatWrite', async () => {
 				hasPermission.and.returnValue(false);
 
-				await editTo('m1', 'see you at 6');
+				const result = await editTo('m1', 'see you at 6');
 
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.edit).not.toHaveBeenCalled();
 			});
 
 			it('rejects it with no active session', async () => {
 				liveKitService.isSessionActive.set(false);
 
-				await editTo('m1', 'see you at 6');
+				const result = await editTo('m1', 'see you at 6');
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledWith(
 					'chatEditMessage rejected: not available in the current meeting phase'
@@ -997,8 +1222,9 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it("rejects another participant's message, with a warning", async () => {
-				await editTo('m2', 'see you at 6');
+				const result = await editTo('m2', 'see you at 6');
 
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
@@ -1006,16 +1232,19 @@ describe('EmbeddedCommandService', () => {
 			it('rejects a deleted message, with a warning', async () => {
 				deletedIds.add('m1');
 
-				await editTo('m1', 'see you at 6');
+				const result = await editTo('m1', 'see you at 6');
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 
 			it('rejects a message the chat does not show and a system message, with a warning', async () => {
-				await editTo('unknown', 'see you at 6');
-				await editTo('s1', 'see you at 6');
+				const unknown = await editTo('unknown', 'see you at 6');
+				const system = await editTo('s1', 'see you at 6');
 
+				expect(unknown).toEqual(failedWith(NOT_FOUND));
+				expect(system).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn.calls.allArgs()).toEqual([
 					[jasmine.stringContaining('chatEditMessage() called')],
@@ -1024,19 +1253,21 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects a text over 500 characters with a warning', async () => {
-				await editTo('m1', 'a'.repeat(501));
+				const result = await editTo('m1', 'a'.repeat(501));
 
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 
 			['', '   ', undefined, 42].forEach((text) => {
 				it(`rejects a blank or missing text (${JSON.stringify(text)}) with a warning`, async () => {
-					await service.chatEditMessage({ messageId: 'm1', text } as unknown as {
+					const result = await service.chatEditMessage({ messageId: 'm1', text } as unknown as {
 						messageId: string;
 						text: string;
 					});
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
@@ -1044,8 +1275,9 @@ describe('EmbeddedCommandService', () => {
 
 			[undefined, null].forEach((options) => {
 				it(`rejects a call with ${options} as options, with a warning, without throwing`, async () => {
-					await service.chatEditMessage(options as never);
+					const result = await service.chatEditMessage(options as never);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
@@ -1079,8 +1311,9 @@ describe('EmbeddedCommandService', () => {
 				['luis', [{ type: 'team' }], [{ type: 'participant', participantName: 'Luis' }], [null]].forEach(
 					(mentions) => {
 						it(`rejects malformed mentions (${JSON.stringify(mentions)}) with a warning and edits nothing`, async () => {
-							await editWith(mentions);
+							const result = await editWith(mentions);
 
+							expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 							expect(chatService.edit).not.toHaveBeenCalled();
 							expect(logger.warn).toHaveBeenCalledOnceWith(
 								jasmine.stringContaining('chatEditMessage() called')
@@ -1090,8 +1323,11 @@ describe('EmbeddedCommandService', () => {
 				);
 
 				it('rejects a list over 50 entries', async () => {
-					await editWith(Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
+					const result = await editWith(
+						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
+					);
 
+					expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 					expect(chatService.edit).not.toHaveBeenCalled();
 					expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 				});
@@ -1110,19 +1346,32 @@ describe('EmbeddedCommandService', () => {
 				});
 			});
 
-			it('rejects it with a warning when the chat is disabled or the participant cannot read it', async () => {
+			it('rejects it with a warning as not available when the chat is disabled', async () => {
 				chatService.canSend.set(false);
 
-				await editTo('m1', 'see you at 6');
+				const result = await editTo('m1', 'see you at 6');
 
+				expect(result).toEqual(failedWith(NOT_AVAILABLE));
+				expect(chatService.edit).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
+			});
+
+			it('rejects it with a warning as permission denied when the participant lacks chatRead', async () => {
+				hasPermission.and.callFake((permission: string) => permission !== 'chatRead');
+				chatService.canSend.set(false);
+
+				const result = await editTo('m1', 'see you at 6');
+
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.edit).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatEditMessage() called'));
 			});
 		});
 
 		it('rejects a reaction outside the ones the meeting offers', async () => {
-			await service.participantSendReaction('🎉' as MeetReaction);
+			const result = await service.participantSendReaction('🎉' as MeetReaction);
 
+			expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 			expect(reactionsService.send).not.toHaveBeenCalled();
 		});
 
@@ -1231,8 +1480,16 @@ describe('EmbeddedCommandService', () => {
 		it('broadcastStart is rejected when the room id is undefined', async () => {
 			roomId.set(undefined);
 
-			await service.broadcastStart();
+			const result = await service.broadcastStart();
 
+			expect(result).toEqual(failedWith(NOT_AVAILABLE));
+			expect(broadcastService.request).not.toHaveBeenCalled();
+		});
+
+		it('broadcastStop is rejected without a broadcast id', async () => {
+			const result = await service.broadcastStop({} as never);
+
+			expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 			expect(broadcastService.request).not.toHaveBeenCalled();
 		});
 
@@ -1249,11 +1506,11 @@ describe('EmbeddedCommandService', () => {
 		it('broadcastStopAll is rejected while no broadcast is running or starting', async () => {
 			runningBroadcasts.set([]);
 
-			await service.broadcastStopAll();
+			expect(await service.broadcastStopAll()).toEqual(failedWith(NOT_FOUND));
 			expect(broadcastService.request).not.toHaveBeenCalled();
 
 			startPending.set(true);
-			await service.broadcastStopAll();
+			expect(await service.broadcastStopAll()).toEqual(succeeded);
 			expect(broadcastService.request).toHaveBeenCalledOnceWith({ action: 'stop', roomId: ROOM_ID });
 		});
 
@@ -1266,8 +1523,9 @@ describe('EmbeddedCommandService', () => {
 		it('meetingEnd is rejected when the room id is undefined', async () => {
 			roomId.set(undefined);
 
-			await service.meetingEnd();
+			const result = await service.meetingEnd();
 
+			expect(result).toEqual(failedWith(NOT_AVAILABLE));
 			expect(moderationService.endMeeting).not.toHaveBeenCalled();
 		});
 
@@ -1278,8 +1536,9 @@ describe('EmbeddedCommandService', () => {
 		});
 
 		it('participantKick is rejected without a participant identity', async () => {
-			await service.participantKick('');
+			const result = await service.participantKick('');
 
+			expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 			expect(moderationService.kickParticipant).not.toHaveBeenCalled();
 		});
 
@@ -1288,9 +1547,7 @@ describe('EmbeddedCommandService', () => {
 		it('logs a warning when participantKick is rejected without a participant identity', async () => {
 			await service.participantKick('');
 
-			expect(logger.warn).toHaveBeenCalledWith(
-				'participantKick() called without a participant identity or room id'
-			);
+			expect(logger.warn).toHaveBeenCalledWith('participantKick() called without a participant identity');
 		});
 
 		it('recordingStart starts a recording of the current meeting by its room id', async () => {
@@ -1302,8 +1559,9 @@ describe('EmbeddedCommandService', () => {
 		it('recordingStart is rejected when the room id is undefined', async () => {
 			roomId.set(undefined);
 
-			await service.recordingStart();
+			const result = await service.recordingStart();
 
+			expect(result).toEqual(failedWith(NOT_AVAILABLE));
 			expect(recordingService.startRecording).not.toHaveBeenCalled();
 		});
 
@@ -1333,8 +1591,9 @@ describe('EmbeddedCommandService', () => {
 			recordingService.startRecording.and.rejectWith(new Error('recording disabled'));
 
 			await service.recordingStart();
-			await service.recordingStop();
+			const result = await service.recordingStop();
 
+			expect(result).toEqual(failedWith(NOT_FOUND));
 			expect(recordingService.stopRecording).not.toHaveBeenCalled();
 		});
 
@@ -1347,8 +1606,9 @@ describe('EmbeddedCommandService', () => {
 		it('recordingStop is rejected, with a warning, when no recording is in progress', async () => {
 			recordingStatus.set({ status: RecordingState.STOPPED, elapsed: new Date(0) });
 
-			await service.recordingStop();
+			const result = await service.recordingStop();
 
+			expect(result).toEqual(failedWith(NOT_FOUND));
 			expect(recordingService.stopRecording).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalledWith('recordingStop() called but no recording is in progress');
 		});
@@ -1364,8 +1624,9 @@ describe('EmbeddedCommandService', () => {
 		});
 
 		it('participantUpdateRole is rejected without a participant identity', async () => {
-			await service.participantUpdateRole('', MeetParticipantModerationAction.UPGRADE);
+			const result = await service.participantUpdateRole('', MeetParticipantModerationAction.UPGRADE);
 
+			expect(result).toEqual(failedWith(INVALID_PARAMETERS));
 			expect(moderationService.changeParticipantRole).not.toHaveBeenCalled();
 		});
 
@@ -1389,7 +1650,7 @@ describe('EmbeddedCommandService', () => {
 		it('mediaToggleAudio treats a non-boolean active value as omitted (toggle), not as truthy', async () => {
 			microphoneEnabled.set(true);
 
-			await (service.mediaToggleAudio as (active?: unknown) => Promise<void>)('false');
+			await (service.mediaToggleAudio as (active?: unknown) => Promise<unknown>)('false');
 
 			expect(localMedia.setMicrophoneEnabled).toHaveBeenCalledOnceWith(false);
 		});
@@ -1449,11 +1710,185 @@ describe('EmbeddedCommandService', () => {
 			expect(waitingAdmin.admitAll).not.toHaveBeenCalled();
 		});
 
+		it('rejects a decision without a participant identity as invalid parameters, with a warning', async () => {
+			expect(await service.waitingParticipantAdmit({} as never)).toEqual(failedWith(INVALID_PARAMETERS));
+			expect(await service.waitingParticipantReject({ participantIdentity: '' })).toEqual(
+				failedWith(INVALID_PARAMETERS)
+			);
+			expect(await service.waitingParticipantAdmit(undefined as never)).toEqual(failedWith(INVALID_PARAMETERS));
+			expect(waitingAdmin.admit).not.toHaveBeenCalled();
+			expect(waitingAdmin.reject).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledTimes(3);
+		});
+
 		it('logs a decision the server refused instead of propagating it to the host', async () => {
 			waitingAdmin.admitAll.and.rejectWith(new Error('409'));
 
 			await expectAsync(service.waitingParticipantAdmitAll()).toBeResolved();
 			expect(logger.error).toHaveBeenCalled();
+		});
+	});
+
+	describe('command results', () => {
+		it('resolves a command that runs with success', async () => {
+			expect(await service.participantMute(IDENTITY, { audioActive: false })).toEqual(succeeded);
+			expect(moderationService.muteParticipant).toHaveBeenCalledOnceWith(ROOM_ID, IDENTITY, {
+				audioActive: false
+			});
+		});
+
+		it('resolves a command whose action returns nothing for a toggle, a hand or a leave', async () => {
+			expect(await service.mediaToggleAudio(false)).toEqual(succeeded);
+			expect(await service.participantRaiseHand()).toEqual(succeeded);
+			expect(await service.meetingLeave()).toEqual(succeeded);
+		});
+
+		[
+			{ status: 400, code: INVALID_PARAMETERS },
+			{ status: 403, code: PERMISSION_DENIED },
+			{ status: 404, code: NOT_FOUND },
+			{ status: 422, code: INVALID_PARAMETERS },
+			{ status: 500, code: FAILED },
+			{ status: 409, code: FAILED },
+			{ status: 0, code: FAILED }
+		].forEach(({ status, code }) => {
+			it(`resolves a server answer of ${status} as ${code}, and logs the error with the command name`, async () => {
+				const refusal = new HttpErrorResponse({ status });
+				moderationService.kickParticipant.and.rejectWith(refusal);
+
+				const result = await service.participantKick(IDENTITY);
+
+				expect(result).toEqual({
+					success: false,
+					error: { code, message: jasmine.stringContaining('participantKick') }
+				});
+				expect(logger.error).toHaveBeenCalledWith(jasmine.stringContaining('participantKick'), refusal);
+			});
+		});
+
+		it('resolves an exception that is not a server answer as failed', async () => {
+			recordingService.startRecording.and.rejectWith(new Error('boom'));
+
+			const result = await service.recordingStart();
+
+			expect(result).toEqual({
+				success: false,
+				error: { code: FAILED, message: jasmine.stringContaining('boom') }
+			});
+		});
+
+		it('resolves a recording start the server answers 500 as failed', async () => {
+			recordingService.startRecording.and.rejectWith(new HttpErrorResponse({ status: 500 }));
+
+			expect(await service.recordingStart()).toEqual(failedWith(FAILED));
+		});
+
+		it('resolves with the text of the console warning as the message of a rejection', async () => {
+			hasPermission.and.returnValue(false);
+
+			const result = await service.mediaToggleAudio(false);
+
+			expect(result).toEqual({
+				success: false,
+				error: {
+					code: PERMISSION_DENIED,
+					message: "mediaToggleAudio rejected: local participant lacks the 'mediaPublishAudio' permission"
+				}
+			});
+			expect(logger.warn).toHaveBeenCalledWith((result as { error: { message: string } }).error.message);
+		});
+
+		describe('of a feature the room has switched off', () => {
+			it('rejects recordingStart and recordingStop as not available, before any request', async () => {
+				recordingConfig.set({ enabled: false });
+
+				expect(await service.recordingStart()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(await service.recordingStop()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(recordingService.startRecording).not.toHaveBeenCalled();
+				expect(recordingService.stopRecording).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledTimes(2);
+			});
+
+			it('rejects broadcastStart, broadcastStop and broadcastStopAll as not available, before any request', async () => {
+				broadcastConfig.set({ enabled: false });
+
+				expect(await service.broadcastStart()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(await service.broadcastStop({ broadcastId: BROADCAST_ID })).toEqual(failedWith(NOT_AVAILABLE));
+				expect(await service.broadcastStopAll()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(broadcastService.request).not.toHaveBeenCalled();
+			});
+
+			it('rejects the three hand commands as not available while raise hand is off, before any request', async () => {
+				meetingUI.set({ showRaiseHand: false, showReactions: true });
+
+				expect(await service.participantRaiseHand()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(await service.participantLowerHand()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(await service.participantLowerAllHands()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(handService.raise).not.toHaveBeenCalled();
+				expect(handService.lower).not.toHaveBeenCalled();
+				expect(handService.lowerAll).not.toHaveBeenCalled();
+			});
+
+			it('rejects participantSendReaction as not available while reactions are off, before any request', async () => {
+				meetingUI.set({ showRaiseHand: true, showReactions: false });
+
+				expect(await service.participantSendReaction(MeetReaction.THUMBS_UP)).toEqual(
+					failedWith(NOT_AVAILABLE)
+				);
+				expect(reactionsService.send).not.toHaveBeenCalled();
+			});
+
+			it('rejects recordingStart as not available in a room that starts recording on its own', async () => {
+				recordingConfig.set({ enabled: true, autoStart: 'when_first_participant_joins' });
+
+				expect(await service.recordingStart()).toEqual(failedWith(NOT_AVAILABLE));
+				expect(recordingService.startRecording).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('recordingStart() called'));
+			});
+
+			it('leaves the commands of the other features alone', async () => {
+				recordingConfig.set({ enabled: false });
+				broadcastConfig.set({ enabled: false });
+
+				expect(await service.participantRaiseHand()).toEqual(succeeded);
+			});
+
+			it('still rejects the participant without the permission as permission denied', async () => {
+				recordingConfig.set({ enabled: false });
+				hasPermission.and.returnValue(false);
+
+				expect(await service.recordingStart()).toEqual(failedWith(PERMISSION_DENIED));
+			});
+		});
+	});
+
+	describe('participantSendReaction', () => {
+		it('resolves once the server accepted the reaction', async () => {
+			let accept!: () => void;
+			reactionsService.send.and.returnValue(new Promise<void>((resolve) => (accept = resolve)));
+			let result: unknown;
+
+			const sending = service.participantSendReaction(MeetReaction.THUMBS_UP).then((r) => (result = r));
+			await Promise.resolve();
+
+			expect(result).toBeUndefined();
+
+			accept();
+			await sending;
+
+			expect(result).toEqual(succeeded);
+		});
+
+		[
+			{ status: 403, code: PERMISSION_DENIED },
+			{ status: 404, code: NOT_FOUND },
+			{ status: 500, code: FAILED }
+		].forEach(({ status, code }) => {
+			it(`resolves ${code} when the server answers ${status}`, async () => {
+				reactionsService.send.and.rejectWith(new HttpErrorResponse({ status }));
+
+				expect(await service.participantSendReaction(MeetReaction.THUMBS_UP)).toEqual(failedWith(code));
+			});
 		});
 	});
 
@@ -1501,9 +1936,16 @@ describe('EmbeddedCommandService', () => {
 
 	describe('deprecated aliases', () => {
 		it('endMeeting() forwards to meetingEnd()', async () => {
-			await service.endMeeting();
+			const result = await service.endMeeting();
 
+			expect(result).toEqual(succeeded);
 			expect(moderationService.endMeeting).toHaveBeenCalledOnceWith(ROOM_ID);
+		});
+
+		it('endMeeting() resolves as meetingEnd() does when the participant lacks the permission', async () => {
+			hasPermission.and.returnValue(false);
+
+			expect(await service.endMeeting()).toEqual(failedWith(PERMISSION_DENIED));
 		});
 
 		it('leaveRoom() forwards to meetingLeave()', async () => {
