@@ -351,7 +351,7 @@ In a room with end-to-end encryption enabled, a sent message SHALL reach, throug
 
 ### Requirement: Saving the room's chat
 
-While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with the time it stored it, under the settings the room had when each began. A message that is empty, only whitespace or over 500 characters SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
+While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with its date (`One date per message`), under the settings the room had when each began. A message that is empty, only whitespace or over 500 characters SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
 
 #### Scenario: Message stored
 
@@ -1159,7 +1159,7 @@ The server SHALL send the `chatMessageReceived` webhook at most once for every m
 
 ### Requirement: chatMessageReceived embedded event
 
-The embedded element SHALL dispatch `chatMessageReceived`, with the message as payload, its sender under `participant` with their `participantIdentity`, `participantName` and `type`, to a participant holding `chatRead` for every new message of the meeting in any room with chat: others' messages as they arrive, their own when sent, and system messages. `sendDate` SHALL be the time their browser received or sent it, in every room. Messages that are not new in the sense of `New-message notice` SHALL NOT be dispatched.
+The embedded element SHALL dispatch `chatMessageReceived`, with the message as payload, its sender under `participant` with their `participantIdentity`, `participantName` and `type`, to a participant holding `chatRead` for every new message of the meeting in any room with chat: others' messages as they arrive, their own when sent, and system messages. `sendDate` SHALL follow `One date per message`, in every room. Messages that are not new in the sense of `New-message notice` SHALL NOT be dispatched.
 
 #### Scenario: Message from another participant
 
@@ -1987,7 +1987,7 @@ An edited message SHALL keep its send time and its place and show "edited" by it
 
 ### Requirement: Saving edits
 
-In a meeting that saves its chat, the server SHALL store each edit a participant's client sends on its saving connection on a message of the participant it authenticated, replacing its text and recording when it stored it, and confirm it; the history SHALL serve the current text. A blank or oversized edit SHALL be confirmed unstored. Edits SHALL apply in order, count towards `Saving limit per sender`, and on a message not stored yet follow `Reaction to a message not stored yet`.
+In a meeting that saves its chat, the server SHALL store each edit a participant's client sends on its saving connection on a message of the participant it authenticated, replacing its text and recording its date (`One date per message`), and confirm it; the history SHALL serve the current text. A blank or oversized edit SHALL be confirmed unstored. Edits SHALL apply in order, count towards `Saving limit per sender`, and on a message not stored yet follow `Reaction to a message not stored yet`.
 
 #### Scenario: Joining after an edit
 
@@ -2931,3 +2931,61 @@ A message whose text is one to three emoji and nothing else, spaces aside, SHALL
 - **GIVEN** a meeting with `ana` and `luis`
 - **WHEN** `ana` sends `🎉🎉🎉🎉`
 - **THEN** `luis` sees them at the size of the text
+
+### Requirement: One date per message
+
+A message's `sendDate`, `editDate` and `deleteDate` SHALL each be the same value, in milliseconds since the epoch in UTC, on every surface unless `Message dates are bounded` changes it (embedded events, the chat panel, webhooks, the history): the date the sender's browser stamped when it sent that message, edit or deletion (`Message dates are bounded`), kept when it is delivered again to someone who joins. A system message's `sendDate` SHALL be the server's time when it sent it.
+
+#### Scenario: The same date everywhere
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived`, a meeting of a room that saves its chat and two embedded participants `bob` and `carol`, all clocks right
+- **WHEN** `alice` sends `hello`
+- **THEN** the `chatMessageReceived` events of `bob`'s and `carol`'s hosts and the webhook carry the same `sendDate`
+- **AND** a participant who joins later reads that same `sendDate` from the history
+
+#### Scenario: Date of an edit
+
+- **GIVEN** a registered webhook subscribed to `chatMessageUpdated`, a meeting of a room that saves its chat and an embedded participant `bob`
+- **WHEN** `alice` edits her message
+- **THEN** `bob`'s host and the webhook receive `chatMessageUpdated` with the same `editDate`, not earlier than the message's `sendDate`
+
+#### Scenario: Message delivered again to a participant who joins
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, whose server cannot store, where `alice` sent `hello` at 10:30
+- **WHEN** `carol` joins at 10:40 as an embedded participant and receives `hello`
+- **THEN** its `sendDate` is the one `alice`'s browser stamped at 10:30
+
+#### Scenario: System message
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived`, a meeting of a room that saves its chat and an embedded participant `bob`
+- **WHEN** the integrator sends a system message
+- **THEN** the REST answer, the webhook and `bob`'s `chatMessageReceived` carry the same `sendDate`, the server's time when it sent it
+
+#### Scenario: Two replicas
+
+- **GIVEN** two Meet replicas whose clocks differ by a second, and a meeting that saves its chat with `alice`'s saving connection held by replica A and `bob`'s by replica B
+- **WHEN** `alice` and `bob` each send a message
+- **THEN** each webhook carries the `sendDate` its sender's browser stamped, and each event of the other's host the same value
+
+### Requirement: Message dates are bounded
+
+The server SHALL store a `sendDate` no earlier than the meeting's start, an `editDate` or `deleteDate` no earlier than the message's `sendDate`, and none later than its own time when it receives it; every browser SHALL bound the dates it shows and reports in the same way, by the meeting's start and its estimate of the server's time, leaving a date up to 5 seconds later than that estimate unchanged. The history SHALL keep the order the server stored the messages in, whatever their dates.
+
+#### Scenario: Sender's clock ahead
+
+- **GIVEN** a meeting of a room that saves its chat where `alice`'s clock is 10 minutes ahead
+- **WHEN** she sends `hello`
+- **THEN** the webhook's `sendDate` is the server's time when it stored `hello`, not 10 minutes later
+- **AND** no participant sees `hello` dated in the future
+
+#### Scenario: Sender's clock behind the meeting's start
+
+- **GIVEN** a meeting of a room that saves its chat that started at 10:00, where `alice`'s clock reads one hour less
+- **WHEN** she sends `hello` at 10:30
+- **THEN** its `sendDate` is not earlier than 10:00 on any surface
+
+#### Scenario: History order with a clock behind
+
+- **GIVEN** a meeting of a room that saves its chat where `alice`'s clock is 5 minutes behind
+- **WHEN** `bob` sends `first` and then `alice` sends `second`
+- **THEN** a participant who joins sees `first` above `second`

@@ -38,16 +38,21 @@ properties:
         format: int64
         example: 1620000000000
         description: >
-            Timestamp of the message (milliseconds since epoch): when the server stored it, in the response
-            and in the webhook of a room that saves its chat (saved messages are ordered by it), and the
-            server's time in the response of a room that does not save.
+            Timestamp of the message (milliseconds since epoch): the time the sender's browser stamped when it sent
+            it, kept when the message is delivered again to a participant who joins, and the same in the response, the
+            webhook and the embedded event when the sender's clock is right. Otherwise each surface bounds it on its own:
+            the server between the meeting's start and its own time when it receives the message, and an embedded event
+            up to 5 seconds past it, so a sender's clock ahead or behind does not move it outside the meeting. A system
+            message carries the server's time. Saved messages are listed in the order the server stored them, which
+            this date can differ from.
     editDate:
         type: integer
         format: int64
         example: 1620000300000
         description: >
-            Timestamp of the last edit of the text (milliseconds since epoch): when the server stored it. Absent when
-            the message was never edited; a message of a room that saves its chat carries it in the chat history, and
+            Timestamp of the last edit of the text (milliseconds since epoch): the time the editing browser stamped,
+            bounded like `sendDate` but from the message's `sendDate`. Absent
+            when the message was never edited; a message of a room that saves its chat carries it in the chat history, and
             the [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhook reports each edit. The earlier
             text is not kept.
     deleteDate:
@@ -55,8 +60,9 @@ properties:
         format: int64
         example: 1620000600000
         description: >
-            Timestamp of the deletion (milliseconds since epoch): when the server stored it. Absent while the message
-            is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate`, no `replyTo` and no `mentions`, and a message of a
+            Timestamp of the deletion (milliseconds since epoch): the time the deleting browser stamped, the same on
+            every surface, bounded by the server between the message's `sendDate` and its own time. Absent while the
+            message is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate`, no `replyTo` and no `mentions`, and a message of a
             room that saves its chat carries it in the chat history. The
             [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports each deletion.
     deletedBy:

@@ -281,6 +281,22 @@ describe('ChatSaveRealtimeHandler', () => {
 			});
 		});
 
+		it('hands the send date of a message to the store as the client sent it', async () => {
+			const { connection } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, {
+				messageId: MESSAGE_ID,
+				text: 'hello',
+				sendDate: 7000
+			});
+
+			expect(chatMessageStore.store).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+				messageId: MESSAGE_ID,
+				text: 'hello',
+				sendDate: 7000
+			});
+		});
+
 		it('hands the mentions of a message to the store as the client sent them', async () => {
 			const { connection } = await connectionOf();
 			const mentions = [
@@ -445,6 +461,24 @@ describe('ChatSaveRealtimeHandler', () => {
 				{ messageId: MESSAGE_ID, text: 'edited' }
 			);
 			expect(sent).toEqual([{ type: MeetChatSaveMessageType.SAVED, data: { changeId: 'change-2' } }]);
+		});
+
+		it('hands the date of an edit and of a deletion to the store as the client sent it', async () => {
+			const { connection } = await connectionOf();
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, { ...edit, editDate: 9400 });
+			await handler.onMessage(connection, MeetChatSaveMessageType.DELETE, { ...deletion, deleteDate: 9700 });
+
+			expect(chatChangeStore.edit).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{ messageId: MESSAGE_ID, text: 'edited', editDate: 9400 }
+			);
+			expect(chatChangeStore.delete).toHaveBeenCalledWith(
+				connection.context.meeting,
+				connection.context.participant,
+				{ messageId: MESSAGE_ID, sender: 'bob', deleteDate: 9700 }
+			);
 		});
 
 		it('hands the mentions of an edit to the store as the client sent them', async () => {

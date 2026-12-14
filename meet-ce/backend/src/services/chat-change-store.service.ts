@@ -5,7 +5,7 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
-import { validMentions } from './chat-message-store.service.js';
+import { validDate, validMentions } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -15,10 +15,10 @@ import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 export type ChatReactionRequest = { [Field in 'messageId' | 'sender' | 'reaction' | 'remove']?: unknown };
 
 /** What a client sent as an edit, before it is checked. */
-export type ChatEditRequest = { [Field in 'messageId' | 'text' | 'mentions']?: unknown };
+export type ChatEditRequest = { [Field in 'messageId' | 'text' | 'mentions' | 'editDate']?: unknown };
 
 /** What a client sent as a deletion, before it is checked. */
-export type ChatDeleteRequest = { [Field in 'messageId' | 'sender']?: unknown };
+export type ChatDeleteRequest = { [Field in 'messageId' | 'sender' | 'deleteDate']?: unknown };
 
 /**
  * What the saving connection tells the client of a change: `confirmed` it no longer has to send it, `missing` the
@@ -93,7 +93,7 @@ export class ChatChangeStoreService {
 	async edit(
 		{ roomId }: ChatMeeting,
 		{ participantIdentity }: MeetChatMessageParticipant,
-		{ messageId, text, mentions }: ChatEditRequest
+		{ messageId, text, mentions, editDate }: ChatEditRequest
 	): Promise<ChatChangeOutcome> {
 		if (
 			typeof messageId !== 'string' ||
@@ -110,7 +110,7 @@ export class ChatChangeStoreService {
 		return this.change(
 			`an edit of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`,
 			key,
-			() => this.chatMessageRepository.updateContent(key, text, mentioned),
+			() => this.chatMessageRepository.updateContent(key, text, mentioned, validDate(editDate)),
 			(message) => this.webhookDispatcher.sendChatMessageUpdatedWebhook(message)
 		);
 	}
@@ -128,7 +128,7 @@ export class ChatChangeStoreService {
 	async delete(
 		{ roomId }: ChatMeeting,
 		participant: MeetChatMessageParticipant,
-		{ messageId, sender }: ChatDeleteRequest
+		{ messageId, sender, deleteDate }: ChatDeleteRequest
 	): Promise<ChatChangeOutcome> {
 		if (typeof messageId !== 'string' || typeof sender !== 'string') return 'confirmed';
 
@@ -150,7 +150,7 @@ export class ChatChangeStoreService {
 		return this.change(
 			description,
 			key,
-			() => this.chatMessageRepository.markDeleted(key, deletedBy),
+			() => this.chatMessageRepository.markDeleted(key, deletedBy, validDate(deleteDate)),
 			(message) => this.webhookDispatcher.sendChatMessageDeletedWebhook(message)
 		);
 	}

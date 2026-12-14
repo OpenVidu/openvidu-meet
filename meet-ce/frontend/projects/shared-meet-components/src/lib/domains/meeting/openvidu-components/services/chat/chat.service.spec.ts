@@ -44,6 +44,8 @@ import {
 } from './chat.service';
 
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
+/** A time within the meeting that a test stamps its own sends, edits and deletions with. */
+const STAMPED = MEETING_START + 60_000;
 const roomMetadata = (persist: boolean, history?: MeetChatHistory, { e2ee = false }: { e2ee?: boolean } = {}) =>
 	JSON.stringify({
 		createdBy: 'openvidu-meet',
@@ -156,6 +158,8 @@ describe('ChatService', () => {
 	const roomMemberToken = signal<string | undefined>('token-1');
 	const permissions = signal<Partial<MeetRoomMemberPermissions>>({});
 	let saveSocket: FakeSaveSocket;
+	/** How far the server's clock is ahead of this browser's, as the token's `iat` told it at the join. */
+	let serverTimeSkewMs: number;
 	/** How many messages arrived live, not loaded and not quiet. */
 	let arrivedLive: number;
 	let refreshToken: jasmine.Spy;
@@ -202,6 +206,7 @@ describe('ChatService', () => {
 		roomMemberToken.set('token-1');
 		permissions.set({});
 		saveSocket = new FakeSaveSocket();
+		serverTimeSkewMs = 0;
 		refreshToken = jasmine.createSpy('refreshToken').and.callFake(async () => {
 			roomMemberToken.set('token-2');
 			return 'token-2';
@@ -287,7 +292,13 @@ describe('ChatService', () => {
 				{ provide: ChatSaveWebSocketService, useValue: saveSocket },
 				{
 					provide: RoomMemberContextService,
-					useValue: { roomMemberToken, permissions, refreshToken, updateTokenInMeeting }
+					useValue: {
+						roomMemberToken,
+						permissions,
+						refreshToken,
+						updateTokenInMeeting,
+						serverTimeSkewMs: () => serverTimeSkewMs
+					}
 				},
 				{
 					provide: BrowserStorageService,
@@ -349,7 +360,10 @@ describe('ChatService', () => {
 			expect(sendText).toHaveBeenCalledOnceWith('hello there', {
 				topic: 'chat',
 				destinationIdentities: ['reader'],
-				attributes: { 'meet.messageId': service.chatMessages()[0].messageId! }
+				attributes: {
+					'meet.messageId': service.chatMessages()[0].messageId!,
+					'meet.sendDate': jasmine.stringMatching(/^\d+$/)
+				}
 			});
 			expect(texts()).toEqual(['hello there']);
 			expect(service.chatMessages()[0].isLocal).toBeTrue();
@@ -364,7 +378,7 @@ describe('ChatService', () => {
 			expect(texts()).toEqual(['hello @dave']);
 		});
 
-		it('stamps a message from another participant with its arrival time and an own message with its send time', async () => {
+		it('stamps a message from a participant who sent no date with its arrival time and an own message with its send time', async () => {
 			const now = spyOn(Date, 'now');
 
 			now.and.returnValue(1_000);
@@ -584,7 +598,11 @@ describe('ChatService', () => {
 				expect(sendText).toHaveBeenCalledOnceWith('pending', {
 					topic: 'chat',
 					destinationIdentities: ['carol'],
-					attributes: { 'meet.messageId': jasmine.any(String), 'meet.forwarded': 'true' }
+					attributes: {
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+						'meet.forwarded': 'true'
+					}
 				});
 			});
 
@@ -1020,7 +1038,9 @@ describe('ChatService', () => {
 
 				saveSocket.serverAccepts();
 
-				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'first' }]);
+				expect(sentToTheServer()).toEqual([
+					{ messageId: streamedIds()[0], text: 'first', sendDate: jasmine.any(Number) }
+				]);
 			});
 
 			it('stays the same connection for the next messages', async () => {
@@ -1198,7 +1218,9 @@ describe('ChatService', () => {
 
 				saveSocket.serverAccepts();
 
-				expect(sentToTheServer()).toEqual(Array(2).fill({ messageId: streamedIds()[0], text: 'hello' }));
+				expect(sentToTheServer()).toEqual(
+					Array(2).fill({ messageId: streamedIds()[0], text: 'hello', sendDate: jasmine.any(Number) })
+				);
 			});
 
 			it('is not opened again for a message that was confirmed', async () => {
@@ -1234,10 +1256,13 @@ describe('ChatService', () => {
 				expect(sendText).toHaveBeenCalledOnceWith('hello', {
 					topic: 'chat',
 					destinationIdentities: ['reader'],
-					attributes: { 'meet.messageId': streamedIds()[0] }
+					attributes: { 'meet.messageId': streamedIds()[0], 'meet.sendDate': jasmine.stringMatching(/^\d+$/) }
 				});
 				expect(saveSocket.sent).toEqual([
-					{ type: 'chat.save', data: { messageId: streamedIds()[0], text: 'hello' } }
+					{
+						type: 'chat.save',
+						data: { messageId: streamedIds()[0], text: 'hello', sendDate: jasmine.any(Number) }
+					}
 				]);
 			});
 
@@ -1248,7 +1273,9 @@ describe('ChatService', () => {
 				await service.sendMessage('hello');
 
 				expect(sendText).not.toHaveBeenCalled();
-				expect(sentToTheServer()).toEqual([{ messageId: jasmine.any(String), text: 'hello' }]);
+				expect(sentToTheServer()).toEqual([
+					{ messageId: jasmine.any(String), text: 'hello', sendDate: jasmine.any(Number) }
+				]);
 				expect(texts()).toEqual(['hello']);
 			});
 
@@ -1259,7 +1286,9 @@ describe('ChatService', () => {
 
 				saveSocket.serverAccepts();
 
-				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'hello' }]);
+				expect(sentToTheServer()).toEqual([
+					{ messageId: streamedIds()[0], text: 'hello', sendDate: jasmine.any(Number) }
+				]);
 				expect(texts()).toEqual(['hello']);
 			});
 
@@ -1285,7 +1314,9 @@ describe('ChatService', () => {
 				}
 
 				expect(saveSocket.reopen).toHaveBeenCalledTimes(2);
-				expect(sentToTheServer()).toEqual(Array(3).fill({ messageId: streamedIds()[0], text: 'hello' }));
+				expect(sentToTheServer()).toEqual(
+					Array(3).fill({ messageId: streamedIds()[0], text: 'hello', sendDate: jasmine.any(Number) })
+				);
 				expect(sendText).toHaveBeenCalledTimes(1);
 			});
 
@@ -1295,15 +1326,23 @@ describe('ChatService', () => {
 				await service.sendMessage('two');
 				await service.sendMessage('three');
 				const [one, two, three] = streamedIds();
-				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one' }]);
+				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one', sendDate: jasmine.any(Number) }]);
 
 				saveSocket.serverConfirms(one);
 				await settle();
-				expect(sentToTheServer().at(-1)).toEqual({ messageId: two, text: 'two' });
+				expect(sentToTheServer().at(-1)).toEqual({
+					messageId: two,
+					text: 'two',
+					sendDate: jasmine.any(Number)
+				});
 
 				saveSocket.serverConfirms(two);
 				await settle();
-				expect(sentToTheServer().at(-1)).toEqual({ messageId: three, text: 'three' });
+				expect(sentToTheServer().at(-1)).toEqual({
+					messageId: three,
+					text: 'three',
+					sendDate: jasmine.any(Number)
+				});
 				expect(sendText.calls.allArgs().map(([, { destinationIdentities }]) => destinationIdentities)).toEqual([
 					['reader'],
 					['reader'],
@@ -1323,8 +1362,8 @@ describe('ChatService', () => {
 				saveSocket.serverAccepts();
 
 				expect(sentToTheServer()).toEqual([
-					{ messageId: streamedIds()[0], text: 'one' },
-					{ messageId: streamedIds()[0], text: 'one' }
+					{ messageId: streamedIds()[0], text: 'one', sendDate: jasmine.any(Number) },
+					{ messageId: streamedIds()[0], text: 'one', sendDate: jasmine.any(Number) }
 				]);
 			});
 
@@ -1334,12 +1373,16 @@ describe('ChatService', () => {
 				await Promise.all([service.sendMessage('one'), service.sendMessage('two')]);
 				const [one, two] = streamedIds();
 
-				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one' }]);
+				expect(sentToTheServer()).toEqual([{ messageId: one, text: 'one', sendDate: jasmine.any(Number) }]);
 				expect(texts()).toEqual(['one', 'two']);
 
 				saveSocket.serverConfirms(one);
 
-				expect(sentToTheServer().at(-1)).toEqual({ messageId: two, text: 'two' });
+				expect(sentToTheServer().at(-1)).toEqual({
+					messageId: two,
+					text: 'two',
+					sendDate: jasmine.any(Number)
+				});
 			});
 
 			it('neither shows nor saves a message whose text stream throws', async () => {
@@ -1364,7 +1407,9 @@ describe('ChatService', () => {
 				await second;
 
 				expect(texts()).toEqual(['two']);
-				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[1], text: 'two' }]);
+				expect(sentToTheServer()).toEqual([
+					{ messageId: streamedIds()[1], text: 'two', sendDate: jasmine.any(Number) }
+				]);
 			});
 
 			it('forgets the unconfirmed messages when the participant loses chatWrite', async () => {
@@ -1554,7 +1599,9 @@ describe('ChatService', () => {
 
 				saveSocket.serverAccepts();
 
-				expect(sentToTheServer()).toEqual([{ messageId: streamedIds()[0], text: 'hello' }]);
+				expect(sentToTheServer()).toEqual([
+					{ messageId: streamedIds()[0], text: 'hello', sendDate: jasmine.any(Number) }
+				]);
 			});
 
 			it('warns once per meeting in the console, naming the address, after three failed attempts in a row', () => {
@@ -1626,7 +1673,9 @@ describe('ChatService', () => {
 
 			expect(service.savesChat()).toBeTrue();
 			expect(messageId).toEqual(jasmine.any(String));
-			expect(saveSocket.sent).toEqual(Array(2).fill({ type: 'chat.save', data: { messageId, text: 'hello' } }));
+			expect(saveSocket.sent).toEqual(
+				Array(2).fill({ type: 'chat.save', data: { messageId, text: 'hello', sendDate: jasmine.any(Number) } })
+			);
 		});
 
 		it('forwards no unconfirmed message to a participant who starts reading the chat', async () => {
@@ -1998,6 +2047,7 @@ describe('ChatService', () => {
 						destinationIdentities: ['reader'],
 						attributes: {
 							'meet.messageId': jasmine.any(String),
+							'meet.sendDate': jasmine.stringMatching(/^\d+$/),
 							'meet.mentions': JSON.stringify([luis, meeting])
 						}
 					});
@@ -2011,7 +2061,10 @@ describe('ChatService', () => {
 						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
 					);
 
-					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
+					});
 					expect(service.chatMessages()[0].mentions).toBeUndefined();
 				});
 
@@ -2026,14 +2079,20 @@ describe('ChatService', () => {
 						}))
 					);
 
-					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
+					});
 					expect(service.chatMessages()[0].mentions).toBeUndefined();
 				});
 
 				it('sends no attribute for a message without mentions', async () => {
 					await service.sendMessage('hello', undefined, []);
 
-					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({ 'meet.messageId': jasmine.any(String) });
+					expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
+					});
 					expect(service.chatMessages()[0].mentions).toBeUndefined();
 				});
 
@@ -2305,6 +2364,7 @@ describe('ChatService', () => {
 							destinationIdentities: ['reader'],
 							attributes: {
 								'meet.messageId': jasmine.any(String),
+								'meet.sendDate': jasmine.stringMatching(/^\d+$/),
 								'meet.replyToMessageId': 'm1',
 								'meet.replyToParticipantIdentity': 'alice'
 							}
@@ -2495,7 +2555,8 @@ describe('ChatService', () => {
 					expect(JSON.parse(editStreams()[0][0])).toEqual({
 						messageId: own().messageId,
 						text: '@Luis Gil hello again',
-						mentions: [luis, meeting]
+						mentions: [luis, meeting],
+						editDate: jasmine.any(Number)
 					});
 					expect(service.mentionsOf(own())).toEqual([luis, meeting]);
 				});
@@ -2577,7 +2638,12 @@ describe('ChatService', () => {
 				expect(saveSocket.sent).toEqual([
 					{
 						type: 'chat.save',
-						data: { messageId: jasmine.any(String), text: '@Luis Gil hello', mentions: [luis] }
+						data: {
+							messageId: jasmine.any(String),
+							text: '@Luis Gil hello',
+							sendDate: jasmine.any(Number),
+							mentions: [luis]
+						}
 					}
 				]);
 			});
@@ -2591,6 +2657,7 @@ describe('ChatService', () => {
 
 				expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
 					'meet.messageId': jasmine.any(String),
+					'meet.sendDate': jasmine.stringMatching(/^\d+$/),
 					'meet.mentions': JSON.stringify([luis]),
 					'meet.forwarded': 'true'
 				});
@@ -3147,7 +3214,7 @@ describe('ChatService', () => {
 					saveSocket.serverConfirmsChange(sentChanges()[0].changeId!);
 					expect(saveSocket.sent.at(-1)).toEqual({
 						type: 'chat.save',
-						data: { messageId: two, text: 'two' }
+						data: { messageId: two, text: 'two', sendDate: jasmine.any(Number) }
 					});
 				});
 
@@ -3168,7 +3235,7 @@ describe('ChatService', () => {
 						expect(saveSocket.answered).toHaveBeenCalledTimes(1);
 						expect(saveSocket.sent.at(-1)).toEqual({
 							type: 'chat.save',
-							data: { messageId: jasmine.any(String), text: 'mine' }
+							data: { messageId: jasmine.any(String), text: 'mine', sendDate: jasmine.any(Number) }
 						});
 					});
 
@@ -3223,7 +3290,7 @@ describe('ChatService', () => {
 
 						expect(saveSocket.sent.at(-1)).toEqual({
 							type: 'chat.save',
-							data: { messageId: jasmine.any(String), text: 'mine' }
+							data: { messageId: jasmine.any(String), text: 'mine', sendDate: jasmine.any(Number) }
 						});
 					});
 
@@ -3238,7 +3305,7 @@ describe('ChatService', () => {
 
 						expect(saveSocket.sent.at(-1)).toEqual({
 							type: 'chat.save',
-							data: { messageId: jasmine.any(String), text: 'mine' }
+							data: { messageId: jasmine.any(String), text: 'mine', sendDate: jasmine.any(Number) }
 						});
 					});
 
@@ -3333,7 +3400,11 @@ describe('ChatService', () => {
 								{
 									topic: 'chat',
 									destinationIdentities: ['carol'],
-									attributes: { 'meet.messageId': jasmine.any(String), 'meet.forwarded': 'true' }
+									attributes: {
+										'meet.messageId': jasmine.any(String),
+										'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+										'meet.forwarded': 'true'
+									}
 								}
 							],
 							[
@@ -3428,12 +3499,14 @@ describe('ChatService', () => {
 			});
 
 			it('tells the readers on the edit topic with the identifier and the normalized text, and sends nothing to the server', async () => {
+				spyOn(Date, 'now').and.returnValue(STAMPED);
+
 				await service.edit(own(), 'see  you at 6');
 				TestBed.tick();
 
 				expect(editStreams()).toEqual([
 					[
-						JSON.stringify(edit('see you at 6', own().messageId)),
+						JSON.stringify({ ...edit('see you at 6', own().messageId), editDate: STAMPED }),
 						{ topic: 'chat-edit', destinationIdentities: ['reader'] }
 					]
 				]);
@@ -3452,10 +3525,14 @@ describe('ChatService', () => {
 			});
 
 			it('saves a text without the spaces at its edges, and no change when only they differ', async () => {
+				spyOn(Date, 'now').and.returnValue(STAMPED);
+
 				await service.edit(own(), 'see you at 6 @dave ');
 
 				expect(service.textOf(own())).toBe('see you at 6 @dave');
-				expect(editStreams()[0][0]).toBe(JSON.stringify(edit('see you at 6 @dave', own().messageId)));
+				expect(editStreams()[0][0]).toBe(
+					JSON.stringify({ ...edit('see you at 6 @dave', own().messageId), editDate: STAMPED })
+				);
 
 				sendText.calls.reset();
 				await service.edit(own(), ' see you at 6 @dave ');
@@ -3792,13 +3869,15 @@ describe('ChatService', () => {
 							changeId: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
 							messageId: own().messageId!,
 							text: 'hello!',
-							mentions: []
+							mentions: [],
+							editDate: jasmine.any(Number)
 						}
 					]);
 					expect(JSON.parse(editStreams()[0][0])).toEqual({
 						messageId: own().messageId,
 						text: 'hello!',
-						mentions: []
+						mentions: [],
+						editDate: jasmine.any(Number)
 					});
 				});
 
@@ -3896,13 +3975,14 @@ describe('ChatService', () => {
 
 						expect(saveSocket.sent.at(-1)).toEqual({
 							type: 'chat.save',
-							data: { messageId: jasmine.any(String), text: 'next' }
+							data: { messageId: jasmine.any(String), text: 'next', sendDate: jasmine.any(Number) }
 						});
 					});
 				});
 
 				it('forwards an unconfirmed edit to a participant who starts reading the chat, after the unconfirmed messages, marked as forwarded', async () => {
 					openConnection();
+					spyOn(Date, 'now').and.returnValue(STAMPED);
 					await service.sendMessage('hello');
 					await service.edit(own(), 'hello!');
 					sendText.calls.reset();
@@ -3915,11 +3995,15 @@ describe('ChatService', () => {
 							{
 								topic: 'chat',
 								destinationIdentities: ['carol'],
-								attributes: { 'meet.messageId': own().messageId!, 'meet.forwarded': 'true' }
+								attributes: {
+									'meet.messageId': own().messageId!,
+									'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+									'meet.forwarded': 'true'
+								}
 							}
 						],
 						[
-							JSON.stringify(edit('hello!', own().messageId)),
+							JSON.stringify({ ...edit('hello!', own().messageId), editDate: STAMPED }),
 							{
 								topic: 'chat-edit',
 								destinationIdentities: ['carol'],
@@ -4017,12 +4101,14 @@ describe('ChatService', () => {
 			});
 
 			it('tells the readers on the delete topic with the identifiers, and sends nothing to the server', async () => {
+				spyOn(Date, 'now').and.returnValue(STAMPED);
+
 				await service.delete(own());
 				TestBed.tick();
 
 				expect(deleteStreams()).toEqual([
 					[
-						JSON.stringify(deletion(own().messageId, 'me')),
+						JSON.stringify({ ...deletion(own().messageId, 'me'), deleteDate: STAMPED }),
 						{ topic: 'chat-delete', destinationIdentities: ['reader'] }
 					]
 				]);
@@ -4087,7 +4173,10 @@ describe('ChatService', () => {
 
 				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
 				expect(service.deletionOf(shown('m1'))?.deletedBy.participantIdentity).toBe('me');
-				expect(JSON.parse(deleteStreams()[0][0])).toEqual(deletion('m1', 'alice'));
+				expect(JSON.parse(deleteStreams()[0][0])).toEqual({
+					...deletion('m1', 'alice'),
+					deleteDate: jasmine.any(Number)
+				});
 			});
 
 			it('applies the deletion of a message by its sender, emits it and builds who deleted it from the stream', () => {
@@ -4450,10 +4539,14 @@ describe('ChatService', () => {
 						{
 							changeId: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
 							messageId: own().messageId!,
-							sender: 'me'
+							sender: 'me',
+							deleteDate: jasmine.any(Number)
 						}
 					]);
-					expect(JSON.parse(deleteStreams()[0][0])).toEqual(deletion(own().messageId, 'me'));
+					expect(JSON.parse(deleteStreams()[0][0])).toEqual({
+						...deletion(own().messageId, 'me'),
+						deleteDate: jasmine.any(Number)
+					});
 				});
 
 				it('stops sending the deletion once the server confirms it', async () => {
@@ -4524,12 +4617,18 @@ describe('ChatService', () => {
 					TestBed.tick();
 
 					expect(sentDeletions()).toEqual([
-						{ changeId: jasmine.any(String), messageId: 'm1', sender: 'alice' }
+						{
+							changeId: jasmine.any(String),
+							messageId: 'm1',
+							sender: 'alice',
+							deleteDate: jasmine.any(Number)
+						}
 					]);
 				});
 
 				it('forwards an unconfirmed deletion to a participant who starts reading the chat, after the unconfirmed messages, marked as forwarded', async () => {
 					openConnection();
+					spyOn(Date, 'now').and.returnValue(STAMPED);
 					await service.sendMessage('hello');
 					await service.delete(own());
 					sendText.calls.reset();
@@ -4542,11 +4641,15 @@ describe('ChatService', () => {
 							{
 								topic: 'chat',
 								destinationIdentities: ['carol'],
-								attributes: { 'meet.messageId': own().messageId!, 'meet.forwarded': 'true' }
+								attributes: {
+									'meet.messageId': own().messageId!,
+									'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+									'meet.forwarded': 'true'
+								}
 							}
 						],
 						[
-							JSON.stringify(deletion(own().messageId, 'me')),
+							JSON.stringify({ ...deletion(own().messageId, 'me'), deleteDate: STAMPED }),
 							{
 								topic: 'chat-delete',
 								destinationIdentities: ['carol'],
@@ -4593,7 +4696,11 @@ describe('ChatService', () => {
 				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
 					topic: 'chat',
 					destinationIdentities: ['reader'],
-					attributes: { 'meet.messageId': jasmine.any(String), ...replyAttributes }
+					attributes: {
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+						...replyAttributes
+					}
 				});
 				expect(service.chatMessages().at(-1)!.replyTo).toEqual(original);
 			});
@@ -4692,12 +4799,18 @@ describe('ChatService', () => {
 
 				expect(sendText.calls.argsFor(0)[1].attributes).toEqual({
 					'meet.messageId': jasmine.any(String),
+					'meet.sendDate': jasmine.stringMatching(/^\d+$/),
 					...replyAttributes
 				});
 				expect(saveSocket.sent).toEqual([
 					{
 						type: 'chat.save',
-						data: { messageId: jasmine.any(String), text: 'yes, at ten', replyTo: original }
+						data: {
+							messageId: jasmine.any(String),
+							text: 'yes, at ten',
+							sendDate: jasmine.any(Number),
+							replyTo: original
+						}
 					}
 				]);
 			});
@@ -4712,7 +4825,12 @@ describe('ChatService', () => {
 				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
 					topic: 'chat',
 					destinationIdentities: ['carol'],
-					attributes: { 'meet.messageId': jasmine.any(String), ...replyAttributes, 'meet.forwarded': 'true' }
+					attributes: {
+						'meet.messageId': jasmine.any(String),
+						'meet.sendDate': jasmine.stringMatching(/^\d+$/),
+						...replyAttributes,
+						'meet.forwarded': 'true'
+					}
 				});
 			});
 
@@ -5165,7 +5283,7 @@ describe('ChatService', () => {
 					saveSocket.serverConfirmsChange('c1');
 					expect(saveSocket.sent.at(-1)).toEqual({
 						type: 'chat.save',
-						data: { messageId: 'm-1', text: 'mine' }
+						data: { messageId: 'm-1', text: 'mine', sendDate: jasmine.any(Number) }
 					});
 				});
 
@@ -5215,6 +5333,239 @@ describe('ChatService', () => {
 						error
 					);
 				});
+			});
+		});
+	});
+
+	describe('message dates', () => {
+		const NOW = MEETING_START + 600_000;
+		const MINUTE = 60_000;
+
+		const streamAttributes = () => sendText.calls.argsFor(0)[1].attributes;
+		const sentToTheServer = () => saveSocket.sent.map(({ data }) => data);
+		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
+		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const dated = (sendDate: number | string): Record<string, string> => ({
+			'meet.messageId': 'm1',
+			'meet.sendDate': String(sendDate)
+		});
+
+		beforeEach(() => {
+			jasmine.clock().install();
+			configure();
+			spyOn(Date, 'now').and.returnValue(NOW);
+			remoteParticipants = [{ identity: 'reader', canReadChat: true }];
+		});
+
+		describe('of a message received', () => {
+			beforeEach(() => start(DOES_NOT_SAVE));
+
+			it('is the one its sender stamped, not the time it arrived', () => {
+				service.addRemoteMessage('hello', alice, dated(NOW - MINUTE), NOW);
+
+				expect(shown('m1').sentAt).toBe(NOW - MINUTE);
+			});
+
+			it('is the one of the stream header when the sender sent none', () => {
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': 'm1' }, NOW - 2 * MINUTE);
+
+				expect(shown('m1').sentAt).toBe(NOW - 2 * MINUTE);
+			});
+
+			it('is the one of the stream header when the sender sent something else', () => {
+				service.addRemoteMessage('hello', alice, dated('yesterday'), NOW - 2 * MINUTE);
+
+				expect(shown('m1').sentAt).toBe(NOW - 2 * MINUTE);
+			});
+
+			it('is left unchanged up to 5 seconds above the browser estimate of the server time, and moved to it beyond', () => {
+				service.addRemoteMessage('within', alice, { ...dated(NOW + 5_000), 'meet.messageId': 'm1' });
+				service.addRemoteMessage('beyond', alice, { ...dated(NOW + 5_001), 'meet.messageId': 'm2' });
+
+				expect(shown('m1').sentAt).toBe(NOW + 5_000);
+				expect(shown('m2').sentAt).toBe(NOW);
+			});
+
+			it('is bounded by the estimate of the server time, which the clock of the browser does not set', () => {
+				serverTimeSkewMs = -5 * MINUTE;
+
+				service.addRemoteMessage('ahead', alice, { ...dated(NOW), 'meet.messageId': 'm1' });
+				service.addRemoteMessage('right', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm2' });
+
+				expect(shown('m1').sentAt).toBe(NOW - 5 * MINUTE);
+				expect(shown('m2').sentAt).toBe(NOW - 5 * MINUTE);
+			});
+
+			it('is not earlier than the start of the meeting', () => {
+				service.addRemoteMessage('hello', alice, dated(MEETING_START - 60 * MINUTE));
+
+				expect(shown('m1').sentAt).toBe(MEETING_START);
+			});
+
+			it('is the one of the signal for a system message, not the time it arrived', () => {
+				service.addSystemMessage({ ...systemMessage('maintenance'), sendDate: NOW - 7_000 });
+
+				expect(service.chatMessages()[0].sentAt).toBe(NOW - 7_000);
+			});
+
+			it('of an edit is the one its editor stamped, or the stream header when there is none', () => {
+				service.addRemoteMessage('see you at 5', alice, dated(NOW - 5 * MINUTE));
+
+				service.addRemoteEdit(
+					{ messageId: 'm1', text: 'see you at 6', editDate: NOW - MINUTE },
+					alice,
+					false,
+					NOW
+				);
+				expect(service.editedAtOf(shown('m1'))).toBe(NOW - MINUTE);
+
+				service.addRemoteEdit({ messageId: 'm1', text: 'see you at 7' }, alice, false, NOW - 30_000);
+				expect(service.editedAtOf(shown('m1'))).toBe(NOW - 30_000);
+			});
+
+			it('of an edit or a deletion is not earlier than its message, and not later than the server time', () => {
+				service.addRemoteMessage('one', alice, { ...dated(NOW - MINUTE), 'meet.messageId': 'm1' });
+				service.addRemoteMessage('two', alice, { ...dated(NOW - MINUTE), 'meet.messageId': 'm2' });
+
+				service.addRemoteEdit({ messageId: 'm1', text: 'edited', editDate: NOW - 2 * MINUTE }, alice);
+				service.addRemoteDelete({ messageId: 'm2', sender: 'alice', deleteDate: NOW + MINUTE }, alice);
+
+				expect(service.editedAtOf(shown('m1'))).toBe(NOW - MINUTE);
+				expect(service.deletionOf(shown('m2'))?.deletedAt).toBe(NOW);
+			});
+
+			it('of a deletion is the one its deleter stamped, or the stream header when there is none', () => {
+				service.addRemoteMessage('one', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm1' });
+				service.addRemoteMessage('two', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm2' });
+
+				service.addRemoteDelete(
+					{ messageId: 'm1', sender: 'alice', deleteDate: NOW - MINUTE },
+					alice,
+					false,
+					NOW
+				);
+				service.addRemoteDelete({ messageId: 'm2', sender: 'alice' }, alice, false, NOW - 30_000);
+
+				expect(service.deletionOf(shown('m1'))?.deletedAt).toBe(NOW - MINUTE);
+				expect(service.deletionOf(shown('m2'))?.deletedAt).toBe(NOW - 30_000);
+			});
+		});
+
+		describe('of a message sent', () => {
+			beforeEach(() => start(SAVES_NO_HISTORY));
+
+			it('is stamped once and travels in the stream, in the request to the server each time it is sent and in the message shown', async () => {
+				await service.sendMessage('hello');
+				const messageId = own().messageId!;
+				saveSocket.serverAccepts();
+				(Date.now as jasmine.Spy).and.returnValue(NOW + 60 * MINUTE);
+				saveSocket.isOpen = false;
+				saveSocket.serverAccepts();
+
+				expect(streamAttributes()).toEqual({
+					'meet.messageId': messageId,
+					'meet.sendDate': String(NOW)
+				});
+				expect(sentToTheServer()).toEqual(Array(2).fill({ messageId, text: 'hello', sendDate: NOW }));
+				expect(own().sentAt).toBe(NOW);
+			});
+
+			it('is stamped even when nobody reads the chat, so the server gets it', async () => {
+				remoteParticipants = [];
+
+				await service.sendMessage('hello');
+				saveSocket.serverAccepts();
+
+				expect(sendText).not.toHaveBeenCalled();
+				expect(sentToTheServer()).toEqual([jasmine.objectContaining({ text: 'hello', sendDate: NOW })]);
+			});
+
+			it('travels as stamped by a clock ahead of the server, and is shown as the server time the browser estimates', async () => {
+				serverTimeSkewMs = -5 * MINUTE;
+
+				await service.sendMessage('hello');
+
+				expect(streamAttributes()['meet.sendDate']).toBe(String(NOW));
+				expect(own().sentAt).toBe(NOW - 5 * MINUTE);
+			});
+
+			it('of an edit is stamped once and travels in the stream, in the request to the server and in the event', async () => {
+				await service.sendMessage('hello');
+				saveSocket.serverAccepts();
+				saveSocket.serverConfirms(own().messageId!);
+				const edited: ChatMessageEdited[] = [];
+				service.messageEdited$.subscribe((edit) => edited.push(edit));
+				(Date.now as jasmine.Spy).and.returnValue(NOW + MINUTE);
+
+				await service.edit(own(), 'hello!');
+				(Date.now as jasmine.Spy).and.returnValue(NOW + 60 * MINUTE);
+				saveSocket.isOpen = false;
+				saveSocket.serverAccepts();
+
+				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat-edit')!;
+
+				expect(JSON.parse(stream[0]).editDate).toBe(NOW + MINUTE);
+				expect(sentToTheServer().filter((data) => 'editDate' in (data as object))).toEqual(
+					Array(2).fill(jasmine.objectContaining({ text: 'hello!', editDate: NOW + MINUTE }))
+				);
+				expect(service.editedAtOf(own())).toBe(NOW + MINUTE);
+				expect(edited.map(({ editedAt }) => editedAt)).toEqual([NOW + MINUTE]);
+			});
+
+			it('of a deletion is stamped once and travels in the stream, in the request to the server and in the event', async () => {
+				await service.sendMessage('hello');
+				saveSocket.serverAccepts();
+				saveSocket.serverConfirms(own().messageId!);
+				const deleted: ChatMessageDeleted[] = [];
+				service.messageDeleted$.subscribe((deletion) => deleted.push(deletion));
+				(Date.now as jasmine.Spy).and.returnValue(NOW + MINUTE);
+
+				await service.delete(own());
+
+				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat-delete')!;
+
+				expect(JSON.parse(stream[0]).deleteDate).toBe(NOW + MINUTE);
+				expect(sentToTheServer().filter((data) => 'deleteDate' in (data as object))).toEqual([
+					jasmine.objectContaining({ deleteDate: NOW + MINUTE })
+				]);
+				expect(service.deletionOf(own())?.deletedAt).toBe(NOW + MINUTE);
+				expect(deleted.map(({ deletion }) => deletion.deletedAt)).toEqual([NOW + MINUTE]);
+			});
+		});
+
+		describe('of a message delivered again to a participant who starts reading', () => {
+			beforeEach(async () => {
+				start(SAVES);
+				await settle();
+			});
+
+			it('is the one its sender stamped, not the time it is delivered again', async () => {
+				await service.sendMessage('pending');
+				(Date.now as jasmine.Spy).and.returnValue(NOW + 10 * MINUTE);
+				sendText.calls.reset();
+
+				await service.forwardUnconfirmedTo('carol');
+
+				expect(streamAttributes()).toEqual(
+					jasmine.objectContaining({ 'meet.forwarded': 'true', 'meet.sendDate': String(NOW) })
+				);
+			});
+
+			it('is the one its editor stamped for an edit and its deleter stamped for a deletion', async () => {
+				await service.sendMessage('pending');
+				(Date.now as jasmine.Spy).and.returnValue(NOW + MINUTE);
+				await service.edit(own(), 'edited');
+				(Date.now as jasmine.Spy).and.returnValue(NOW + 2 * MINUTE);
+				await service.delete(own());
+				(Date.now as jasmine.Spy).and.returnValue(NOW + 10 * MINUTE);
+				sendText.calls.reset();
+
+				await service.forwardUnconfirmedTo('carol');
+
+				const bodies = sendText.calls.allArgs().map(([body]) => body);
+
+				expect(JSON.parse(bodies[1]).editDate).toBe(NOW + MINUTE);
+				expect(JSON.parse(bodies[2]).deleteDate).toBe(NOW + 2 * MINUTE);
 			});
 		});
 	});

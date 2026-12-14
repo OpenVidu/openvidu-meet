@@ -16,10 +16,12 @@ export interface MeetChatMessageReactionEntry {
 
 /**
  * Mongoose Document interface for saved chat messages.
- * Extends the MeetChatMessage interface with schemaVersion for migration tracking and the flat list of reactions
- * the atomic updates work on, which the repository groups into `MeetChatMessage.reactions`.
+ * Extends the MeetChatMessage interface with schemaVersion for migration tracking, the flat list of reactions
+ * the atomic updates work on, which the repository groups into `MeetChatMessage.reactions`, and the time the server
+ * stored the message at, which orders the history whatever the message's `sendDate`.
  */
 export interface MeetChatMessageDocument extends MeetChatMessage, SchemaMigratableDocument {
+	storedDate: number;
 	reactionEntries?: MeetChatMessageReactionEntry[];
 }
 
@@ -34,6 +36,7 @@ export type MeetChatMessageDocumentOnlyField = DocumentOnlyField<MeetChatMessage
  */
 export const MEET_CHAT_MESSAGE_DOCUMENT_ONLY_FIELDS = [
 	'schemaVersion',
+	'storedDate',
 	'reactionEntries'
 ] as const satisfies readonly MeetChatMessageDocumentOnlyField[];
 
@@ -104,6 +107,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			required: true
 		},
 		sendDate: {
+			type: Number,
+			required: true
+		},
+		storedDate: {
 			type: Number,
 			required: true
 		},
@@ -180,9 +187,9 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 // A message is stored once per sender and message id, however many times its sender sends it
 MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true });
 // The history of a meeting, paged by when the messages were stored
-MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 });
+MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, storedDate: 1, _id: 1 });
 // The history of a room across its meetings
-MeetChatMessageSchema.index({ roomId: 1, sendDate: 1, _id: 1 });
+MeetChatMessageSchema.index({ roomId: 1, storedDate: 1, _id: 1 });
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

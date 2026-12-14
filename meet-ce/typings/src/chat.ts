@@ -45,6 +45,11 @@ export interface MeetChatSaveRequest {
 	replyTo?: MeetChatMessageReplyTo;
 	/** Who it mentions, as {@link MeetChatStreamAttribute.MENTIONS} carries it */
 	mentions?: MeetChatMessageMention[];
+	/**
+	 * Time the sender's browser stamped when it sent the message (milliseconds since epoch), the one of
+	 * {@link MeetChatStreamAttribute.SEND_DATE}; without it the server stores its own time
+	 */
+	sendDate?: number;
 }
 
 /**
@@ -78,6 +83,8 @@ export interface MeetChatEditChange {
 	text: string;
 	/** Who the message mentions after the edit, the whole list; absent or empty when it mentions nobody */
 	mentions?: MeetChatMessageMention[];
+	/** Time the editing browser stamped (milliseconds since epoch); without it the server stores its own time */
+	editDate?: number;
 }
 
 /**
@@ -92,6 +99,8 @@ export interface MeetChatDeleteChange {
 	messageId: string;
 	/** Identity of the participant who sent the deleted message: a `messageId` is unique per sender only */
 	sender: string;
+	/** Time the deleting browser stamped (milliseconds since epoch); without it the server stores its own time */
+	deleteDate?: number;
 }
 
 /**
@@ -127,5 +136,10 @@ export enum MeetChatStreamAttribute {
 	/** Identity of the sender of the message this one replies to. Set together with {@link REPLY_TO_MESSAGE_ID} */
 	REPLY_TO_PARTICIPANT_IDENTITY = 'meet.replyToParticipantIdentity',
 	/** Who the message mentions, a JSON array of {@link MeetChatMessageMention} */
-	MENTIONS = 'meet.mentions'
+	MENTIONS = 'meet.mentions',
+	/**
+	 * Time the sender's browser stamped when it sent the message (milliseconds since epoch, as a decimal string),
+	 * the same on every delivery of the message
+	 */
+	SEND_DATE = 'meet.sendDate'
 }

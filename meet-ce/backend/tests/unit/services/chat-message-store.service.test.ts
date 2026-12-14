@@ -56,6 +56,32 @@ describe('ChatMessageStoreService', () => {
 		expect(webhooksSent()).toEqual([{ ...message, sendDate: 9000 }]);
 	});
 
+	describe('send date', () => {
+		const storeWithDate = (sendDate: unknown) =>
+			service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello', sendDate: sendDate as number });
+		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { sendDate?: number };
+
+		it('hands the date the sender stamped to the repository, which bounds it', async () => {
+			await expect(storeWithDate(7000)).resolves.toBe(true);
+
+			expect(savedMessage().sendDate).toBe(7000);
+		});
+
+		it.each([
+			['a string', '7000'],
+			['a fraction', 7000.5],
+			['not a number', Number.NaN],
+			['infinity', Number.POSITIVE_INFINITY],
+			['null', null],
+			['no date', undefined]
+		])('leaves the date to the server when the client sent %s, and confirms the message', async (_, sendDate) => {
+			await expect(storeWithDate(sendDate)).resolves.toBe(true);
+
+			expect(savedMessage().sendDate).toBeUndefined();
+			expect(webhooksSent()).toHaveLength(1);
+		});
+	});
+
 	describe('reply', () => {
 		const replyTo = { messageId: 'original-1', participantIdentity: 'alice' };
 		const storeReply = (reply: unknown) =>

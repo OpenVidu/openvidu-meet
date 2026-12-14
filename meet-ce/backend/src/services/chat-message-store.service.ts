@@ -61,6 +61,10 @@ export function validMentions(mentions: unknown): MeetChatMessageMention[] {
 	return Buffer.byteLength(JSON.stringify(kept)) > INTERNAL_CONFIG.CHAT_MENTIONS_MAX_BYTES ? [] : kept;
 }
 
+/** The date a client sent when the server can bound it; any other value is undefined, stored as the server's time. */
+export const validDate = (value: unknown): number | undefined =>
+	Number.isSafeInteger(value) ? (value as number) : undefined;
+
 interface QueuedMessage {
 	message: ChatMessageToSave;
 	confirm: (confirmed: boolean) => void;
@@ -87,7 +91,8 @@ export class ChatMessageStoreService {
 	 * A message without a valid message id, or whose write fails, is left unconfirmed, for its sender to send
 	 * again. One whose text is refused is confirmed without being stored, so it does not hold the sender's next
 	 * ones back. A malformed `replyTo` is dropped and the message stored without it; so are the malformed
-	 * entries of `mentions`, the whole list when it is over the limit.
+	 * entries of `mentions`, the whole list when it is over the limit, and a `sendDate` that is not an integer
+	 * (the server's time dates the message then).
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The sender, as the server authenticated them
@@ -96,7 +101,7 @@ export class ChatMessageStoreService {
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
 		participant: MeetChatMessage['participant'],
-		{ messageId, text, replyTo, mentions }: MeetChatSaveRequest
+		{ messageId, text, replyTo, mentions, sendDate }: MeetChatSaveRequest
 	): Promise<boolean> {
 		if (!UUID_PATTERN.test(messageId)) {
 			this.logger.debug(
@@ -120,6 +125,7 @@ export class ChatMessageStoreService {
 					channel: 'all',
 					text,
 					participant,
+					sendDate: validDate(sendDate),
 					...(reply && { replyTo: reply }),
 					...(mentioned.length > 0 && { mentions: mentioned })
 				},

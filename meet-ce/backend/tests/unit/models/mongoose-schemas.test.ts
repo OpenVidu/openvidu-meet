@@ -210,6 +210,7 @@ const chatMessagePaths = {
 	messageId: 'String required',
 	channel: 'String required',
 	sendDate: 'Number required',
+	storedDate: 'Number required',
 	editDate: 'Number',
 	deleteDate: 'Number',
 	'deletedBy.participantIdentity': 'String',
@@ -301,8 +302,8 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 		chatMessagePaths,
 		[
 			[{ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true }],
-			[{ roomId: 1, meetingId: 1, sendDate: 1, _id: 1 }, {}],
-			[{ roomId: 1, sendDate: 1, _id: 1 }, {}],
+			[{ roomId: 1, meetingId: 1, storedDate: 1, _id: 1 }, {}],
+			[{ roomId: 1, storedDate: 1, _id: 1 }, {}],
 			[{ schemaVersion: 1 }, {}]
 		]
 	],

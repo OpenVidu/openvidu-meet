@@ -319,8 +319,9 @@ chatMessageReceived:
             > chat (`channel` `all`) sends it. The delivery is not retried if the server stops between storing the
             > message and sending it.
             >
-            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, with the `sendDate` the
-            > server stored it at. `messageId` ties it to the `chatMessageReceived` embedded event.
+            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, with the `sendDate` its
+            > sender's browser stamped, bounded by the server, the same the participants and the history see.
+            > `messageId` ties it to the `chatMessageReceived` embedded event.
         operationId: chatMessageReceivedWebhook
         parameters:
             - $ref: ./parameters/x-timestamp.yaml
@@ -370,8 +371,8 @@ chatMessageReactionsChanged:
         description: |
             Triggered at most once for every change of the reactions of a chat message the server stores: a
             participant adds one of the eight reactions or removes their own. It carries the whole state of the
-            message's reactions after the change, and is not sent again when a participant's browser sends the same
-            change again.
+            message's reactions after the change, with the `sendDate` its sender's browser stamped, and is not sent
+            again when a participant's browser sends the same change again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
             > meeting started) stores reactions, so a room that does not save sends no webhook. Two changes of one
@@ -417,7 +418,7 @@ chatMessageUpdated:
         description: |
             Triggered at most once for every edit of a chat message the server stores: the participant who sent the
             message replaces its text and, with it, its `mentions`. It carries the message as stored after the edit, with its
-            `editDate` and its reactions, and is not sent again when a participant's browser sends the same edit again.
+            `editDate`, the time the editing browser stamped, and its reactions, and is not sent again when a participant's browser sends the same edit again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
             > meeting started) stores edits, so a room that does not save sends no webhook. Two changes of one
@@ -477,7 +478,7 @@ chatMessageDeleted:
         description: |
             Triggered at most once for every deletion of a chat message the server stores: the participant who sent
             the message, or one holding `chatAdmin`, deletes it. It carries the message as stored after the
-            deletion: its `text` is empty, it has a `deleteDate` and a `deletedBy` and neither `reactions`,
+            deletion: its `text` is empty, it has a `deleteDate`, the time the deleting browser stamped, and a `deletedBy` and neither `reactions`,
             `editDate`, `replyTo` nor `mentions`. It is not sent again when a participant's browser sends the same deletion again, and a
             deletion sends no `chatMessageReactionsChanged` or `chatMessageUpdated` webhook.
 

@@ -49,7 +49,10 @@ class LoggerServiceStub {
 	}
 }
 
-type ChatStream = AsyncIterable<string> & { info: { attributes?: Record<string, string> } };
+/** The time the header of a chat stream carries. */
+const STREAM_DATE = 1_790_000_000_000;
+
+type ChatStream = AsyncIterable<string> & { info: { attributes?: Record<string, string>; timestamp: number } };
 
 describe('MeetingEventsService', () => {
 	let service: MeetingEventsService;
@@ -70,6 +73,8 @@ describe('MeetingEventsService', () => {
 	let onDelete: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 
 	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', type: MeetParticipantType.USER };
+	const presentAtJoin = { sid: 'sid2', identity: 'speaker2', name: 'Speaker 2', type: MeetParticipantType.USER };
+	let roster: (typeof storedParticipant)[];
 
 	type Packet = { identity?: string; encryptionType?: Encryption_Type; listedSender?: { sid: string } };
 
@@ -93,6 +98,7 @@ describe('MeetingEventsService', () => {
 
 	beforeEach(() => {
 		chatService = chatServiceSpy();
+		roster = [storedParticipant];
 		recordingService = jasmine.createSpyObj<RecordingService>('RecordingService', [
 			'setRecordingStarting',
 			'setRecordingStarted',
@@ -114,7 +120,8 @@ describe('MeetingEventsService', () => {
 					provide: ParticipantService,
 					useValue: {
 						getRemoteParticipantByIdentity: (identity: string) =>
-							identity === storedParticipant.identity ? storedParticipant : undefined
+							roster.find((participant) => participant.identity === identity),
+						addRemoteParticipant: (participant: typeof storedParticipant) => roster.push(participant)
 					}
 				},
 				{ provide: DialogService, useValue: {} },
@@ -128,6 +135,7 @@ describe('MeetingEventsService', () => {
 
 		service = TestBed.inject(MeetingEventsService);
 		const room = {
+			remoteParticipants: new Map([[presentAtJoin.identity, presentAtJoin]]),
 			on(event: string, handler: (...args: never[]) => void) {
 				if (event === RoomEvent.DataReceived) onData = handler as typeof onData;
 
@@ -287,7 +295,7 @@ describe('MeetingEventsService', () => {
 
 	describe('chat stream', () => {
 		const streamWith = (attributes: Record<string, string> | undefined, ...chunks: string[]): ChatStream => ({
-			info: { attributes },
+			info: { attributes, timestamp: STREAM_DATE },
 			async *[Symbol.asyncIterator]() {
 				yield* chunks;
 			}
@@ -297,7 +305,12 @@ describe('MeetingEventsService', () => {
 		it('delivers a chat message from a participant of the meeting, whole', async () => {
 			await onChat(stream('hel', 'lo'), { identity: storedParticipant.identity });
 
-			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith('hello', storedParticipant, undefined);
+			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+				'hello',
+				storedParticipant,
+				undefined,
+				STREAM_DATE
+			);
 		});
 
 		it('delivers the attributes the sender set on the message with it', async () => {
@@ -305,7 +318,24 @@ describe('MeetingEventsService', () => {
 
 			await onChat(streamWith(attributes, 'hello'), { identity: storedParticipant.identity });
 
-			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith('hello', storedParticipant, attributes);
+			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+				'hello',
+				storedParticipant,
+				attributes,
+				STREAM_DATE
+			);
+		});
+
+		it('delivers a chat message from a participant who was in the room before the roster lists them', async () => {
+			await onChat(stream('hello'), { identity: presentAtJoin.identity });
+
+			expect(roster).toContain(presentAtJoin);
+			expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+				'hello',
+				presentAtJoin,
+				undefined,
+				STREAM_DATE
+			);
 		});
 
 		it('discards a chat message from a participant that is not in the roster', async () => {
@@ -384,19 +414,29 @@ describe('MeetingEventsService', () => {
 			it('delivers an edit from a participant of the meeting, parsed, with who sent it', async () => {
 				await onEdit(stream(body.slice(0, 10), body.slice(10)), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, false);
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
+					JSON.parse(body),
+					storedParticipant,
+					false,
+					STREAM_DATE
+				);
 			});
 
 			it('delivers it as forwarded when the sender marked it so', async () => {
 				await onEdit(streamWith({ 'meet.forwarded': 'true' }, body), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, true);
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
+					JSON.parse(body),
+					storedParticipant,
+					true,
+					STREAM_DATE
+				);
 			});
 
 			it('delivers text that is not JSON for the chat to drop', async () => {
 				await onEdit(stream('see you at 6'), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(null, storedParticipant, false);
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(null, storedParticipant, false, STREAM_DATE);
 			});
 
 			it('discards an edit from a participant that is not in the roster', async () => {
@@ -418,7 +458,8 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
 					JSON.parse(longBody),
 					storedParticipant,
-					false
+					false,
+					STREAM_DATE
 				);
 			});
 
@@ -445,7 +486,8 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(
 					JSON.parse(body),
 					storedParticipant,
-					false
+					false,
+					STREAM_DATE
 				);
 			});
 
@@ -454,13 +496,23 @@ describe('MeetingEventsService', () => {
 					identity: storedParticipant.identity
 				});
 
-				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(JSON.parse(body), storedParticipant, true);
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(
+					JSON.parse(body),
+					storedParticipant,
+					true,
+					STREAM_DATE
+				);
 			});
 
 			it('delivers text that is not JSON for the chat to drop', async () => {
 				await onDelete(stream('m1'), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(null, storedParticipant, false);
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(
+					null,
+					storedParticipant,
+					false,
+					STREAM_DATE
+				);
 			});
 
 			it('discards a deletion from a participant that is not in the roster', async () => {

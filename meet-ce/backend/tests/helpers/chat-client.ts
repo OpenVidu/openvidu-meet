@@ -120,6 +120,13 @@ interface EditOptions {
 interface EditMessageOptions extends EditOptions {
 	/** The whole list of mentions after the edit. */
 	mentions?: MeetChatEditChange['mentions'];
+	/** The time the editing browser stamped. */
+	editDate?: number;
+}
+
+interface DeleteOptions extends EditOptions {
+	/** The time the deleting browser stamped. */
+	deleteDate?: number;
 }
 
 interface ReactOptions extends EditOptions {
@@ -189,14 +196,18 @@ export class ChatClient {
 	}
 
 	/** Sends the deletion of the message of `sender` the way the chat does, on the saving connection. */
-	delete(sender: string, messageId: string, { changeId = randomUUID() }: EditOptions = {}): string {
-		this.saving?.delete({ changeId, messageId, sender });
+	delete(sender: string, messageId: string, { changeId = randomUUID(), deleteDate }: DeleteOptions = {}): string {
+		this.saving?.delete({ changeId, messageId, sender, deleteDate });
 		return changeId;
 	}
 
 	/** Sends an edit of one of its messages the way the chat does, on the saving connection. */
-	edit(messageId: string, text: string, { changeId = randomUUID(), mentions }: EditMessageOptions = {}): string {
-		this.saving?.edit({ changeId, messageId, text, mentions });
+	edit(
+		messageId: string,
+		text: string,
+		{ changeId = randomUUID(), mentions, editDate }: EditMessageOptions = {}
+	): string {
+		this.saving?.edit({ changeId, messageId, text, mentions, editDate });
 		return changeId;
 	}
 
@@ -232,9 +243,9 @@ export class ChatClient {
 	async editUntilConfirmed(
 		messageId: string,
 		text: string,
-		{ changeId = randomUUID(), mentions }: EditMessageOptions = {}
+		{ changeId = randomUUID(), ...options }: EditMessageOptions = {}
 	): Promise<string> {
-		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId, mentions }));
+		await this.resendUntilConfirmed(changeId, async () => this.edit(messageId, text, { changeId, ...options }));
 		return changeId;
 	}
 
@@ -242,9 +253,9 @@ export class ChatClient {
 	async deleteUntilConfirmed(
 		sender: string,
 		messageId: string,
-		{ changeId = randomUUID() }: EditOptions = {}
+		{ changeId = randomUUID(), ...options }: DeleteOptions = {}
 	): Promise<string> {
-		await this.resendUntilConfirmed(changeId, async () => this.delete(sender, messageId, { changeId }));
+		await this.resendUntilConfirmed(changeId, async () => this.delete(sender, messageId, { changeId, ...options }));
 		return changeId;
 	}
 

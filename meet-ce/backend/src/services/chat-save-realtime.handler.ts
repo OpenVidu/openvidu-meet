@@ -122,10 +122,19 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		data: unknown
 	): (() => Promise<void>) | undefined {
 		const { meeting, participant } = connection.context;
-		const { changeId, messageId, text, sender, reaction, remove, replyTo, mentions } = (data ?? {}) as Record<
-			string,
-			unknown
-		>;
+		const {
+			changeId,
+			messageId,
+			text,
+			sender,
+			reaction,
+			remove,
+			replyTo,
+			mentions,
+			sendDate,
+			editDate,
+			deleteDate
+		} = (data ?? {}) as Record<string, unknown>;
 
 		if (type === SAVE_MESSAGE && typeof messageId === 'string' && typeof text === 'string') {
 			return async () => {
@@ -134,7 +143,8 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 						messageId,
 						text,
 						replyTo: replyTo as MeetChatSaveRequest['replyTo'],
-						mentions: mentions as MeetChatSaveRequest['mentions']
+						mentions: mentions as MeetChatSaveRequest['mentions'],
+						sendDate: sendDate as MeetChatSaveRequest['sendDate']
 					})
 				) {
 					connection.send(MeetChatSaveMessageType.SAVED, { messageId });
@@ -149,9 +159,9 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		if (type === REACT_MESSAGE) {
 			change = () => this.chatChangeStore.react(meeting, participant, { messageId, sender, reaction, remove });
 		} else if (type === EDIT_MESSAGE) {
-			change = () => this.chatChangeStore.edit(meeting, participant, { messageId, text, mentions });
+			change = () => this.chatChangeStore.edit(meeting, participant, { messageId, text, mentions, editDate });
 		} else if (type === DELETE_MESSAGE) {
-			change = () => this.chatChangeStore.delete(meeting, participant, { messageId, sender });
+			change = () => this.chatChangeStore.delete(meeting, participant, { messageId, sender, deleteDate });
 		} else {
 			return;
 		}

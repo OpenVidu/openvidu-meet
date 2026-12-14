@@ -17,6 +17,9 @@ const messages = ['one', 'two', '$5 off'].map((text, index) => ({
 	participant
 }));
 const DUPLICATE_KEY = 11000;
+const NOW = { $toLong: '$$NOW' };
+/** The expression of a date a client stamped, not earlier than `lowerBound` and not later than MongoDB's time. */
+const bounded = (date: number, lowerBound: unknown) => ({ $min: [{ $max: [{ $literal: date }, lowerBound] }, NOW] });
 
 function bulkWriteError(writeErrors: Array<{ index: number; code: number }>, upsertedIds: Record<number, string>) {
 	return Object.assign(new Error('bulk write failed'), { writeErrors, result: { upsertedIds } });
@@ -43,7 +46,12 @@ describe('ChatMessageRepository.saveMany', () => {
 	});
 
 	it('writes the upserts of `save` in one unordered bulk write and reads back what it inserted', async () => {
-		const documents = messages.map((message) => ({ ...message, sendDate: 9000, schemaVersion: 1 }));
+		const documents = messages.map((message) => ({
+			...message,
+			sendDate: 9000,
+			storedDate: 9100,
+			schemaVersion: 3
+		}));
 		bulkWrite.mockResolvedValue({ upsertedIds: { 0: 'id-a', 1: 'id-b', 2: 'id-c' } } as never);
 		readBack(documents);
 
@@ -65,7 +73,8 @@ describe('ChatMessageRepository.saveMany', () => {
 					{
 						$set: expect.objectContaining({
 							text: { $literal: '$5 off' },
-							sendDate: { $toLong: '$$NOW' }
+							sendDate: NOW,
+							storedDate: NOW
 						})
 					}
 				],
@@ -77,6 +86,26 @@ describe('ChatMessageRepository.saveMany', () => {
 		expect(result.inserted).toHaveLength(3);
 		expect(result.inserted.every((message: MeetChatMessage) => message.sendDate === 9000)).toBe(true);
 		expect(result.inserted[0]).not.toHaveProperty('schemaVersion');
+		expect(result.inserted[0]).not.toHaveProperty('storedDate');
+	});
+
+	it("bounds the send date its sender stamped between the meeting's start and MongoDB's time, and stamps its own when it has none", async () => {
+		bulkWrite.mockResolvedValue({ upsertedIds: {} } as never);
+
+		await repository.saveMany([
+			{ ...messages[0], sendDate: 7000 },
+			{ ...messages[1], sendDate: undefined }
+		]);
+
+		const [operations] = bulkWrite.mock.calls[0];
+		const [{ updateOne: stamped }, { updateOne: unstamped }] = operations as unknown as Array<{
+			updateOne: { update: Array<{ $set: Record<string, unknown> }> };
+		}>;
+		expect(stamped.update[0].$set).toMatchObject({
+			sendDate: bounded(7000, { $literal: 5000 }),
+			storedDate: NOW
+		});
+		expect(unstamped.update[0].$set).toMatchObject({ sendDate: NOW, storedDate: NOW });
 	});
 
 	it('does not read back when nothing was inserted', async () => {
@@ -309,6 +338,18 @@ describe('ChatMessageRepository reactions', () => {
 			expect(message).toEqual({ ...messages[0], sendDate: 9000, text: '$5 more', editDate: 9500, mentions });
 		});
 
+		it("records the edit date its author stamped, not earlier than the message's send date and not later than MongoDB's time", async () => {
+			updated({ ...stored, editDate: 9500 });
+
+			await repository.updateContent(key, 'one', [], 9400);
+
+			const [, update] = findOneAndUpdate.mock.calls[0];
+			expect(update).toEqual([
+				{ $set: { text: { $literal: 'one' }, editDate: bounded(9400, '$sendDate') } },
+				{ $unset: 'mentions' }
+			]);
+		});
+
 		it('unsets the mentions when the list is empty, and then matches a message that has some even with the same text', async () => {
 			updated({ ...stored, editDate: 9500 });
 
@@ -369,6 +410,18 @@ describe('ChatMessageRepository reactions', () => {
 				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
 			]);
 			expect(message).not.toHaveProperty('replyTo');
+		});
+
+		it("records the deletion date its author stamped, not earlier than the message's send date and not later than MongoDB's time", async () => {
+			updated({ ...stored, text: '', deleteDate: 9500, deletedBy });
+
+			await repository.markDeleted(key, deletedBy, 9400);
+
+			const [, update] = findOneAndUpdate.mock.calls[0];
+			expect(update).toEqual([
+				{ $set: { text: '', deleteDate: bounded(9400, '$sendDate'), deletedBy: { $literal: deletedBy } } },
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+			]);
 		});
 	});
 

@@ -24,6 +24,23 @@ describe('chat message migrations', () => {
 		expect(transform({ ...messageV1 })).toEqual(messageV1);
 	});
 
+	it('dates a message stored before `storedDate` by its send date, keeping the rest of the document', () => {
+		const transform = chatMessageMigrations.get(generateSchemaMigrationName(meetChatMessageCollectionName, 2, 3))!;
+		const messageV2 = {
+			schemaVersion: 2,
+			roomId: 'room-1',
+			meetingId: 'RM_1',
+			messageId: 'id-1',
+			channel: 'all',
+			sendDate: 9000,
+			meetingStartDate: 5000,
+			text: 'hello',
+			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
+		} as MeetChatMessageDocument;
+
+		expect(transform({ ...messageV2 })).toEqual({ ...messageV2, storedDate: 9000 });
+	});
+
 	it('has a step for every version up to the current one', () => {
 		const steps = Array.from({ length: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION - 1 }, (_, index) =>
 			generateSchemaMigrationName(meetChatMessageCollectionName, index + 1, index + 2)
