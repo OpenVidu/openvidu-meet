@@ -487,7 +487,7 @@ export class WaitingParticipantService {
 		void this.tellAdmitters(roomId, changes);
 	}
 
-	/** Tells the participants in the meeting who hold `waitingParticipantAdmin` how each of these waits changed. */
+	/** Tells the participants who hold `waitingParticipantAdmin` how each of these waits changed. */
 	protected async tellAdmitters(
 		roomId: string,
 		changes: MeetWaitingParticipantStatusChangedSignalPayload[]
@@ -495,18 +495,9 @@ export class WaitingParticipantService {
 		try {
 			if (changes.length === 0 || !(await this.livekitService.roomExists(roomId))) return;
 
-			const admitters = (await this.livekitService.listRoomParticipants(roomId))
-				.filter(
-					(participant) =>
-						MeetParticipantHelper.parseMeetingMetadata(participant)?.permissions.waitingParticipantAdmin
-				)
-				.map(({ identity }) => identity);
-
-			if (admitters.length === 0) return;
-
 			await runConcurrently(
 				changes,
-				(change) => this.frontendEventService.sendWaitingParticipantStatusChangedSignal(admitters, change),
+				(change) => this.frontendEventService.sendWaitingParticipantStatusChangedSignal(change),
 				{ concurrency: INTERNAL_CONFIG.CONCURRENCY_WAITING_PARTICIPANT_SIGNALS }
 			);
 		} catch (error) {

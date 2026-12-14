@@ -103,7 +103,10 @@ describe('RoomMemberService.updateParticipantRole — B10: a promotion re-evalua
 				recordingService as unknown as RecordingService,
 				{ sendParticipantRoleChangedWebhook: () => {} } as unknown as WebhookDispatcherService,
 				{ revokeIssuedTokens: async () => {}, getTokenIssue: async () => ({ iat: Date.now() }) },
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 	});
@@ -197,7 +200,10 @@ describe('RoomMemberService.updateParticipantRole (the metadata a demotion pushe
 				{},
 				{ sendParticipantRoleChangedWebhook: (event: unknown) => webhooks.push(event) },
 				revocation,
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 

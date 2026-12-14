@@ -22,6 +22,7 @@ import { Response } from 'supertest';
 import { container } from '../../src/config/dependency-injector.config.js';
 import { INTERNAL_CONFIG } from '../../src/config/internal-config.js';
 import { MEET_ENV } from '../../src/environment.js';
+import { DATA_PERMISSIONS_ATTRIBUTE, type DataTopics } from '../../src/models/data-topic.model.js';
 import type { OpenViduMeetError } from '../../src/models/error.model.js';
 import { TokenService } from '../../src/services/token.service.js';
 import { getFullPath } from './request-helpers.js';
@@ -716,6 +717,10 @@ export const expectValidRoomMemberTokenResponse = (
 		expect(metadata).not.toHaveProperty('livekitUrl');
 	}
 };
+
+/** The data topics a participant, or a token, carries in the attribute the media server reads. */
+export const dataTopicsOf = (carrier: { attributes?: Record<string, string> }): DataTopics =>
+	JSON.parse(carrier.attributes?.[DATA_PERMISSIONS_ATTRIBUTE] ?? '{}') as DataTopics;
 
 /** Assert a well-formed 200 response from createAssistant */
 export const expectValidAssistantResponse = (response: Response, expectedId = 'dispatch-test-001') => {

@@ -154,20 +154,14 @@ export class FrontendEventService {
 		await this.sendSignal(roomId, signalPayload, { topic: MeetSignalType.MEET_PARTICIPANT_REACTION_SENT });
 	}
 
-	/**
-	 * Tells the given participants, those in the meeting who may read the chat, about a system message.
-	 * The destinations are what keeps it from everyone else, so they are never empty.
-	 */
-	async sendChatSystemMessageSignal(participantIdentities: string[], message: MeetChatMessage): Promise<void> {
-		await this.sendSignal(message.roomId, message, {
-			topic: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE,
-			destinationIdentities: participantIdentities
-		});
+	/** Sends a system message to the meeting's chat topic, which the media server delivers only to its readers. */
+	async sendChatSystemMessageSignal(message: MeetChatMessage): Promise<void> {
+		await this.sendSignal(message.roomId, message, { topic: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE });
 	}
 
 	/**
-	 * Tells everyone in the meeting that the waiting list changed. Only the participants who may admit
-	 * fetch it, so the signal names nobody. A list changes also with no meeting running.
+	 * Tells the participants who may admit that the waiting list changed. The signal names nobody, and they fetch
+	 * the list. A list changes also with no meeting running.
 	 */
 	async sendWaitingParticipantListUpdatedSignal(roomId: string): Promise<void> {
 		const signalPayload: MeetWaitingParticipantListUpdatedPayload = { roomId, timestamp: Date.now() };
@@ -181,16 +175,14 @@ export class FrontendEventService {
 	}
 
 	/**
-	 * Tells the given participants, those in the meeting who may admit, how a wait changed. The payload names
-	 * the participant who waits, so the destinations are what keeps it from everyone else.
+	 * Tells the participants who may admit how a wait changed. The payload names the participant who waits, and the
+	 * media server delivers its topic only to the holders of `waitingParticipantAdmin`.
 	 */
 	async sendWaitingParticipantStatusChangedSignal(
-		participantIdentities: string[],
 		signalPayload: MeetWaitingParticipantStatusChangedSignalPayload
 	): Promise<void> {
 		await this.sendSignal(signalPayload.roomId, signalPayload, {
-			topic: MeetSignalType.MEET_WAITING_PARTICIPANT_STATUS_CHANGED,
-			destinationIdentities: participantIdentities
+			topic: MeetSignalType.MEET_WAITING_PARTICIPANT_STATUS_CHANGED
 		});
 	}
 

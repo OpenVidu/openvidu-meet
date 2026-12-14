@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { TrackSource } from '@livekit/protocol';
 import {
 	LeftEventReason,
+	MeetAssistantCapabilityName,
 	MeetParticipantLeftPayload,
 	MeetRoomMember,
 	MeetRoomMemberRole,
@@ -16,10 +17,11 @@ import request from 'supertest';
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
 import { errorInsufficientPermissions, OpenViduMeetError } from '../../../../src/models/error.model.js';
+import { AiAssistantStateService } from '../../../../src/services/ai-assistant-state.service.js';
 import { FrontendEventService } from '../../../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { TokenService } from '../../../../src/services/token.service.js';
-import { expectMeetError, expectValidationError } from '../../../helpers/assertion-helpers.js';
+import { dataTopicsOf, expectMeetError, expectValidationError } from '../../../helpers/assertion-helpers.js';
 import {
 	disconnectFakeParticipants,
 	joinFakeParticipant,
@@ -508,6 +510,60 @@ describe('Room Members API Tests', () => {
 			// A token refresh or a reconnection rebuilds the grant from this metadata
 			const { permissions } = JSON.parse(participant.metadata) as MeetRoomMemberTokenMetadata;
 			expect(permissions.mediaPublishAudio).toBe(false);
+		});
+	});
+
+	describe('The data topics of a member in the meeting', () => {
+		const topicsOf = async (memberId: string) =>
+			dataTopicsOf(await container.get(LiveKitService).getParticipant(roomId, memberId));
+
+		const joinSpeaker = async (name: string) => {
+			const createResponse = await createRoomMember(roomId, {
+				name,
+				baseRole: MeetRoomMemberRole.SPEAKER,
+				customPermissions: { chatRead: true, chatWrite: true }
+			});
+			const memberId = createResponse.body.memberId as string;
+			await joinMemberToMeeting(memberId, name);
+			return memberId;
+		};
+
+		it('should follow a change of chatRead, chatWrite and waitingParticipantAdmin without the client renewing its token', async () => {
+			const memberId = await joinSpeaker('Topics Member');
+
+			await updateRoomMember(roomId, memberId, { customPermissions: { chatRead: false } });
+			expect(await topicsOf(memberId)).toEqual({ publish: [], subscribe: ['meet.all.*'] });
+
+			await updateRoomMember(roomId, memberId, {
+				customPermissions: { chatRead: true, chatWrite: true, waitingParticipantAdmin: true }
+			});
+			expect(await topicsOf(memberId)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+			});
+
+			await updateRoomMember(roomId, memberId, {
+				customPermissions: { chatRead: true, chatWrite: false, waitingParticipantAdmin: true }
+			});
+			expect(await topicsOf(memberId)).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+			});
+		});
+
+		it('should keep the transcription of a member using captions when their permissions change', async () => {
+			const memberId = await joinSpeaker('Captions Member');
+			const { sid } = await container.get(LiveKitService).getParticipant(roomId, memberId);
+			await container
+				.get(AiAssistantStateService)
+				.addParticipant(roomId, MeetAssistantCapabilityName.LIVE_CAPTIONS, sid);
+
+			await updateRoomMember(roomId, memberId, { customPermissions: { chatWrite: false } });
+
+			expect(await topicsOf(memberId)).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*', 'chat.all.*', 'lk.transcription']
+			});
 		});
 	});
 

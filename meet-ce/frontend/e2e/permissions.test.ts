@@ -10,6 +10,7 @@ import { createReadyMemberUser, expectJoinScreenAccessRestricted } from './helpe
 import { authenticate, createReadyUser, type ReadyUser } from './helpers/auth.helper';
 import {
 	expectChatAvailable,
+	listenFromModifiedClient,
 	expectChatMessageNotification,
 	expectChatMessageTextAt,
 	expectChatWriteDisabled,
@@ -17,8 +18,12 @@ import {
 	expectNoChat,
 	expectNoChatMessageNotification,
 	openChatFromNotification,
+	receivedDataChannelText,
+	recordDataChannelMessages,
 	sendChatMessage,
-	toggleChatPanel
+	sendFromModifiedClient,
+	toggleChatPanel,
+	trackLiveKitConnection
 } from './helpers/chat.helper';
 import {
 	applyBackgroundEffect,
@@ -403,6 +408,69 @@ test.describe('Permissions E2E Tests', () => {
 
 	// ── Recordings permissions (canDeleteRecordings) ─────────────────────────────────
 
+	test.describe('Data topics of the media server', () => {
+		const pages: Page[] = [];
+		const WIDENED = JSON.stringify({ publish: ['chat.all.*'], subscribe: ['chat.all.*', 'meet.all.*'] });
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		/** Joins the meeting as a member and returns the connection its page made to the media server. */
+		const joinMember = async (browser: Browser, member: MeetRoomMember) => {
+			const page = await browser.newPage();
+			pages.push(page);
+			const liveKit = trackLiveKitConnection(page);
+			await openMeeting(page, member.accessUrl);
+
+			return liveKit();
+		};
+
+		/** A modified client of a moderator that listens to every data message, whose page it returns. */
+		const listen = async (browser: Browser): Promise<Page> => {
+			const moderator = await createGuest({}, MeetRoomMemberRole.MODERATOR);
+			const page = await listenFromModifiedClient(browser, await joinMember(browser, moderator));
+			pages.push(page);
+
+			return page;
+		};
+
+		/** Sends from a writer a message that proves the listener hears what is granted. */
+		const expectHeard = async (browser: Browser, listener: Page) => {
+			const writer = await joinMember(browser, await createGuest({}));
+			await sendFromModifiedClient(browser, writer, 'chat.all.message', 'granted topic');
+			await expect.poll(() => receivedDataChannelText(listener)).toContain('granted topic');
+		};
+
+		test('should forward to nobody the data a participant publishes on a topic not granted', async ({
+			browser
+		}) => {
+			const listener = await listen(browser);
+			await expectHeard(browser, listener);
+			const writer = await joinMember(browser, await createGuest({}));
+
+			await sendFromModifiedClient(browser, writer, 'other.topic', 'ungranted payload');
+
+			await listener.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(listener)).not.toContain('ungranted payload');
+		});
+
+		test('should keep refusing the chat of a participant without chatWrite who asks to widen their own topics', async ({
+			browser
+		}) => {
+			const listener = await listen(browser);
+			await expectHeard(browser, listener);
+			const reader = await joinMember(browser, await createGuest({ chatWrite: false }));
+
+			await sendFromModifiedClient(browser, reader, 'chat.all.message', 'widened payload', {
+				attributes: { 'openvidu.data.permissions': WIDENED }
+			});
+
+			await listener.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(listener)).not.toContain('widened payload');
+		});
+	});
+
 	test.describe('Recordings', () => {
 		test('canDeleteRecordings granted: the recording can be deleted from the list', async ({ page, browser }) => {
 			const recordingId = await ensureRecording(browser);
@@ -587,6 +655,40 @@ test.describe('Permissions E2E Tests', () => {
 				await expectChatMessageTextAt(page, 0, 'Now you can read this');
 			} finally {
 				await removeAllParticipants();
+			}
+		});
+
+		test('revoking canReadChat live stops the media server delivering the chat to the member', async ({
+			browser
+		}) => {
+			const [member, reader, sender] = await Promise.all([
+				createGuest({ chatRead: true }),
+				createGuest({ chatRead: true }),
+				createGuest({ chatRead: true, chatWrite: true }, MeetRoomMemberRole.MODERATOR)
+			]);
+			const pages = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+			const [memberPage, readerPage, senderPage] = pages;
+
+			try {
+				const senderLiveKit = trackLiveKitConnection(senderPage);
+				await Promise.all([recordDataChannelMessages(memberPage), recordDataChannelMessages(readerPage)]);
+				await openMeeting(memberPage, member.accessUrl);
+				await openMeeting(readerPage, reader.accessUrl);
+				await openMeeting(senderPage, sender.accessUrl);
+				await updateRoomMemberPermissions(room.roomId, member.memberId, {
+					customPermissions: { chatRead: false }
+				});
+				await expectNoChat(memberPage);
+				const message = 'after the member lost chatRead';
+
+				await sendFromModifiedClient(browser, await senderLiveKit(), 'chat.all.message', message);
+
+				await expect.poll(() => receivedDataChannelText(readerPage)).toContain(message);
+				// The media server fans a packet out to its recipients at once, so a copy would be here by now
+				await memberPage.waitForTimeout(1_000);
+				expect(await receivedDataChannelText(memberPage)).not.toContain(message);
+			} finally {
+				await Promise.all(pages.map((page) => page.close()));
 			}
 		});
 

@@ -3,9 +3,8 @@
  */
 
 export enum DataTopic {
-	CHAT = 'chat',
-	CHAT_REACTION = 'chat-reaction',
-	CHAT_EDIT = 'chat-edit',
-	CHAT_DELETE = 'chat-delete',
-	RECORDING_STARTED = 'recordingStarted'
+	CHAT = 'chat.all.message',
+	CHAT_REACTION = 'chat.all.reaction',
+	CHAT_EDIT = 'chat.all.edit',
+	CHAT_DELETE = 'chat.all.delete'
 }

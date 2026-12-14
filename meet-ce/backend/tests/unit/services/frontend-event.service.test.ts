@@ -1,5 +1,10 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import type { MeetBroadcastInfo, MeetRecordingInfo } from '@openvidu-meet/typings';
+import type {
+	MeetBroadcastInfo,
+	MeetChatMessage,
+	MeetRecordingInfo,
+	MeetWaitingParticipantStatusChangedSignalPayload
+} from '@openvidu-meet/typings';
 import { MeetReaction, MeetSignalType } from '@openvidu-meet/typings';
 import { FrontendEventService } from '../../../src/services/frontend-event.service.js';
 
@@ -228,6 +233,27 @@ describe('FrontendEventService signal payloads', () => {
 					topic: MeetSignalType.MEET_PARTICIPANT_MEDIA_MUTED,
 					destinationIdentities: ['participant-1', 'participant-2']
 				}
+			}
+		]);
+	});
+
+	it('sends a system message to the chat topic and a wait change to the waiting admitters topic, naming no recipient', async () => {
+		const { service, sent } = buildService();
+		const message = { messageId: 'm-1', roomId: 'room-1', text: 'hello' } as MeetChatMessage;
+		const change = {
+			roomId: 'room-1',
+			status: 'admitted'
+		} as unknown as MeetWaitingParticipantStatusChangedSignalPayload;
+
+		await service.sendChatSystemMessageSignal(message);
+		await service.sendWaitingParticipantStatusChangedSignal(change);
+
+		expect(sent).toEqual([
+			{ roomName: 'room-1', data: message, options: { topic: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE } },
+			{
+				roomName: 'room-1',
+				data: change,
+				options: { topic: MeetSignalType.MEET_WAITING_PARTICIPANT_STATUS_CHANGED }
 			}
 		]);
 	});

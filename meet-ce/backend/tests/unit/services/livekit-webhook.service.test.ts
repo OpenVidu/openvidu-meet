@@ -1255,7 +1255,7 @@ describe('LivekitWebhookService participant presence and meeting state', () => {
 		expect(calls).toEqual([
 			'removePresence(alice, room-1)',
 			expect.stringMatching(/^releaseName\(room-1, /),
-			'cleanupAi(room-1, speaker-1)'
+			'cleanupAi(room-1, PA_1, speaker-1)'
 		]);
 	});
 
@@ -1264,7 +1264,7 @@ describe('LivekitWebhookService participant presence and meeting state', () => {
 
 		await service.handleParticipantLeft(ROOM, participant({ metadata: '' }));
 
-		expect(calls).toEqual([expect.stringMatching(/^releaseName/), 'cleanupAi(room-1, speaker-1)']);
+		expect(calls).toEqual([expect.stringMatching(/^releaseName/), 'cleanupAi(room-1, PA_1, speaker-1)']);
 	});
 
 	it('ignores the departure of a participant that is neither a person nor an egress', async () => {

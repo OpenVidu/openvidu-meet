@@ -29,6 +29,7 @@ import {
 } from '../../../../src/models/error.model.js';
 import { MeetRoomMemberModel } from '../../../../src/models/mongoose-schemas/room-member.schema.js';
 import {
+	dataTopicsOf,
 	expectMeetError,
 	expectValidationError,
 	expectValidRoomMemberTokenResponse
@@ -612,6 +613,53 @@ describe('Room Members API Tests', () => {
 			});
 			const claims = tokenService.getClaimsIgnoringExpiration(getRawToken(token));
 			expect(claims.video?.canPublishData).toBe(false);
+		});
+
+		it('should carry the data topics of a speaker who writes the chat, with no transcription', async () => {
+			const createResponse = await createRoomMember(roomId, {
+				name: 'Chat Writer',
+				baseRole: MeetRoomMemberRole.SPEAKER,
+				customPermissions: { chatRead: true, chatWrite: true }
+			});
+
+			const token = await generateRoomMemberToken(roomId, {
+				secret: guestSecretOf(createResponse.body),
+				joinMeeting: true,
+				participantName: 'Chat Writer'
+			});
+
+			expect(dataTopicsOf(tokenService.getClaimsIgnoringExpiration(getRawToken(token)))).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'chat.all.*']
+			});
+		});
+
+		it('should carry the waiting notices topic of a moderator, and the chat they write', async () => {
+			const token = await generateRoomMemberToken(roomId, {
+				secret: roomData.moderatorSecret,
+				joinMeeting: true,
+				participantName: 'Moderator'
+			});
+
+			expect(dataTopicsOf(tokenService.getClaimsIgnoringExpiration(getRawToken(token)))).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+			});
+		});
+
+		it('should carry only the signals of the server for a moderator of a room with chat disabled', async () => {
+			const roomWithoutChat = await setupSingleRoom(false, 'NO_CHAT_ROOM', { chat: { enabled: false } });
+
+			const token = await generateRoomMemberToken(roomWithoutChat.room.roomId, {
+				secret: roomWithoutChat.moderatorSecret,
+				joinMeeting: true,
+				participantName: 'Moderator'
+			});
+
+			expect(dataTopicsOf(tokenService.getClaimsIgnoringExpiration(getRawToken(token)))).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*']
+			});
 		});
 
 		it('should fail to generate token when room does not exist', async () => {

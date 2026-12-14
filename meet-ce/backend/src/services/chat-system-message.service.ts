@@ -1,7 +1,6 @@
 import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
-import { MeetParticipantHelper } from '../helpers/participant.helper.js';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
 import { errorChatDisabled, errorNoActiveMeeting } from '../models/error.model.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
@@ -27,8 +26,8 @@ export class ChatSystemMessageService {
 
 	/**
 	 * Sends a new system message to the meeting of a room. The message is stored, before it is delivered, when the
-	 * meeting saves its chat, and its webhook is sent then. It is delivered live to the participants holding
-	 * `chatRead`; a failure to list them is logged, as the message is already stored.
+	 * meeting saves its chat, and its webhook is sent then. It is sent once to the chat topic, which the media
+	 * server delivers to the participants holding `chatRead`.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param text - The text of the message, already trimmed and validated
@@ -68,27 +67,8 @@ export class ChatSystemMessageService {
 			this.webhookDispatcher.sendChatMessageReceivedWebhooks([stored]);
 		}
 
-		try {
-			await this.deliver(sent);
-		} catch (error) {
-			if (!stored) throw error;
-
-			this.logger.warn(
-				`Could not deliver the stored system message '${sent.messageId}' of room '${roomId}'`,
-				error
-			);
-		}
+		await this.frontendEventService.sendChatSystemMessageSignal(sent);
 
 		return sent;
-	}
-
-	protected async deliver(message: MeetChatMessage): Promise<void> {
-		const readers = (await this.livekitService.listRoomParticipants(message.roomId))
-			.filter((participant) => MeetParticipantHelper.parseMeetingMetadata(participant)?.permissions.chatRead)
-			.map(({ identity }) => identity);
-
-		if (readers.length > 0) {
-			await this.frontendEventService.sendChatSystemMessageSignal(readers, message);
-		}
 	}
 }
