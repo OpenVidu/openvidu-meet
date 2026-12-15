@@ -13,6 +13,8 @@ import type {
 } from '@openvidu-meet/typings';
 import {
 	MEET_PERMISSION_KEYS,
+	MeetAssistantCapabilityName,
+	MeetDataTopicPrefix,
 	MeetWaitingParticipantStatus,
 	MeetParticipantModerationAction,
 	MeetRoomMemberRole,
@@ -55,6 +57,8 @@ import {
 	errorWaitEnded,
 	OpenViduMeetError
 } from '../models/error.model.js';
+import type { DataTopics } from '../models/data-topic.model.js';
+import { DATA_PERMISSIONS_ATTRIBUTE, TRANSCRIPTION_TOPIC } from '../models/data-topic.model.js';
 import type { RequestRoomSnapshot } from '../models/request-context.model.js';
 import type { ParticipantWait } from '../models/waiting-participant.model.js';
 import { RoomMemberRepository } from '../repositories/room-member.repository.js';
@@ -66,6 +70,7 @@ import type {
 	RoomMemberQueryWithProjection
 } from '../types/room-member-projection.types.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
+import { AiAssistantStateService } from './ai-assistant-state.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { WaitingParticipantAdmissionPolicy } from './waiting-participants/waiting-participant-admission.policy.js';
@@ -115,7 +120,8 @@ export class RoomMemberService {
 		@inject(MutexService) protected mutexService: MutexService,
 		@inject(WaitingParticipantService) protected waitingParticipantService: WaitingParticipantService,
 		@inject(WaitingParticipantAdmissionPolicy)
-		protected waitingParticipantAdmissionPolicy: WaitingParticipantAdmissionPolicy
+		protected waitingParticipantAdmissionPolicy: WaitingParticipantAdmissionPolicy,
+		@inject(AiAssistantStateService) protected aiAssistantStateService: AiAssistantStateService
 	) {}
 
 	/**
@@ -713,7 +719,7 @@ export class RoomMemberService {
 		participantName: string,
 		participantIdentity: string
 	): Promise<string> {
-		const livekitPermissions = this.getLiveKitPermissions(
+		const { livekitPermissions, attributes } = this.getLiveKitPermissions(
 			room.roomId,
 			tokenMetadata.permissions,
 			room.config.chat.enabled
@@ -721,6 +727,7 @@ export class RoomMemberService {
 		return this.tokenService.generateRoomMemberToken({
 			tokenMetadata,
 			livekitPermissions,
+			attributes,
 			participantName,
 			participantIdentity
 		});
@@ -764,7 +771,7 @@ export class RoomMemberService {
 		const tokenMetadata = await this.withParticipantMetadataLock(roomId, participantIdentity, () =>
 			this.buildTokenMetadataFromParticipant(roomId, participantIdentity)
 		);
-		const livekitPermissions = this.getLiveKitPermissions(
+		const { livekitPermissions, attributes } = this.getLiveKitPermissions(
 			roomId,
 			tokenMetadata.permissions,
 			room.config.chat.enabled
@@ -772,6 +779,7 @@ export class RoomMemberService {
 		return this.tokenService.generateRoomMemberToken({
 			tokenMetadata,
 			livekitPermissions,
+			attributes,
 			participantName: participantName,
 			participantIdentity
 		});
@@ -1059,33 +1067,69 @@ export class RoomMemberService {
 	}
 
 	/**
-	 * Gets the LiveKit permissions for a room member based on their Meet permissions.
+	 * Gets the LiveKit grant and the data topics attribute for a room member based on their Meet permissions. A
+	 * token never grants the transcription: a session starts with captions off.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param chatEnabled - The room's `config.chat.enabled`
-	 * @returns The LiveKit permissions for the room member
+	 * @returns The LiveKit permissions and attributes for the room member
 	 */
 	protected getLiveKitPermissions(
 		roomId: string,
 		permissions: MeetRoomMemberPermissions,
 		chatEnabled: boolean
-	): LiveKitPermissions {
+	): { livekitPermissions: LiveKitPermissions; attributes: Record<string, string> } {
+		const topics = this.buildDataTopics(permissions, chatEnabled, false);
+
 		return {
-			room: roomId,
-			roomJoin: true,
-			canSubscribe: true,
-			canUpdateOwnMetadata: false,
-			...this.buildPublishGrant(permissions, chatEnabled)
+			livekitPermissions: {
+				room: roomId,
+				roomJoin: true,
+				canSubscribe: true,
+				canUpdateOwnMetadata: false,
+				...this.buildPublishGrant(permissions, topics)
+			},
+			attributes: this.toDataTopicsAttributes(topics)
 		};
 	}
 
 	/**
-	 * The grant fields a participant's Meet permissions and the room's chat switch decide: media sources
-	 * and data channel. Chat is the only data a participant publishes.
+	 * The data topics a participant publishes and receives, always in the same order so that equal inputs give the
+	 * same attribute value. The signals the server sends are always received, and only the chat is published.
+	 *
+	 * @param chatEnabled - The room's `config.chat.enabled`
+	 * @param captionsOn - Whether the participant is counted as using the room's captions
+	 */
+	protected buildDataTopics(
+		permissions: MeetRoomMemberPermissions,
+		chatEnabled: boolean,
+		captionsOn: boolean
+	): DataTopics {
+		const chatRead = chatEnabled && permissions.chatRead;
+		const chatWrite = chatRead && permissions.chatWrite;
+		const chat = `${MeetDataTopicPrefix.CHAT}*`;
+
+		return {
+			publish: chatWrite ? [chat] : [],
+			subscribe: [
+				`${MeetDataTopicPrefix.SIGNALS}*`,
+				...(permissions.waitingParticipantAdmin ? [`${MeetDataTopicPrefix.WAITING_ADMINS}*`] : []),
+				...(chatRead ? [chat] : []),
+				...(captionsOn ? [TRANSCRIPTION_TOPIC] : [])
+			]
+		};
+	}
+
+	private toDataTopicsAttributes(topics: DataTopics): Record<string, string> {
+		return { [DATA_PERMISSIONS_ATTRIBUTE]: JSON.stringify(topics) };
+	}
+
+	/**
+	 * The grant fields a participant's Meet permissions and data topics decide: media sources and data channel.
 	 */
 	private buildPublishGrant(
 		permissions: MeetRoomMemberPermissions,
-		chatEnabled: boolean
+		topics: DataTopics
 	): Pick<LiveKitPermissions, 'canPublish' | 'canPublishSources' | 'canPublishData'> {
 		const canPublishSources: TrackSource[] = [];
 
@@ -1105,23 +1149,61 @@ export class RoomMemberService {
 		return {
 			canPublish: permissions.mediaPublishAudio || permissions.mediaPublishVideo || permissions.mediaShareScreen,
 			canPublishSources,
-			canPublishData: chatEnabled && permissions.chatRead && permissions.chatWrite
+			canPublishData: topics.publish.length > 0
 		};
 	}
 
 	/**
-	 * Builds the LiveKit grant to push to a participant whose permissions changed mid-meeting.
+	 * Builds the LiveKit grant and data topics attribute to push to a participant in the meeting. It reads the
+	 * captions state, so it runs inside the participant's metadata lock.
 	 */
-	protected buildLiveParticipantPermission(
-		currentPermission: ParticipantInfo['permission'],
+	protected async buildLiveParticipantPermission(
+		roomId: string,
+		participant: ParticipantInfo,
 		permissions: MeetRoomMemberPermissions,
 		chatEnabled: boolean
-	): Partial<ParticipantPermission> | undefined {
-		if (!currentPermission) {
-			return undefined;
-		}
+	): Promise<{ permission?: Partial<ParticipantPermission>; attributes: Record<string, string> }> {
+		const captionsOn = await this.aiAssistantStateService.isParticipant(
+			roomId,
+			MeetAssistantCapabilityName.LIVE_CAPTIONS,
+			participant.sid
+		);
+		const topics = this.buildDataTopics(permissions, chatEnabled, captionsOn);
 
-		return { ...currentPermission, ...this.buildPublishGrant(permissions, chatEnabled) };
+		return {
+			permission: participant.permission && {
+				...participant.permission,
+				...this.buildPublishGrant(permissions, topics)
+			},
+			attributes: this.toDataTopicsAttributes(topics)
+		};
+	}
+
+	/**
+	 * Pushes the data topics attribute alone to a participant in the meeting, from their current permissions, the
+	 * room's chat switch and whether they are counted as using captions. A participant who is not in the meeting
+	 * is left as they are.
+	 *
+	 * @throws The `409` participant update in progress error when another change keeps their metadata locked for
+	 * too long
+	 */
+	async applyDataTopicsToLiveParticipant(roomId: string, participantIdentity: string): Promise<void> {
+		const { config } = await this.roomService.getMeetRoom(roomId, ['config']);
+
+		await this.withParticipantMetadataLock(roomId, participantIdentity, async () => {
+			const participant = await this.livekitService.findParticipant(roomId, participantIdentity);
+			const metadata = participant && MeetParticipantHelper.parseMeetingMetadata(participant);
+
+			if (!participant || !metadata) return;
+
+			const { attributes } = await this.buildLiveParticipantPermission(
+				roomId,
+				participant,
+				metadata.permissions,
+				config.chat.enabled
+			);
+			await this.livekitService.updateParticipant(roomId, participantIdentity, { attributes });
+		});
 	}
 
 	/**
@@ -1191,14 +1273,14 @@ export class RoomMemberService {
 					metadata,
 					await this.participantTokenRevocationService.getTokenIssue(roomId, participantIdentity)
 				);
-				const permission = this.buildLiveParticipantPermission(
-					participant.permission,
-					metadata.permissions,
-					config.chat.enabled
-				);
 				return this.livekitService.updateParticipant(roomId, participantIdentity, {
 					metadata: JSON.stringify(metadata),
-					permission
+					...(await this.buildLiveParticipantPermission(
+						roomId,
+						participant,
+						metadata.permissions,
+						config.chat.enabled
+					))
 				});
 			});
 
@@ -1274,11 +1356,12 @@ export class RoomMemberService {
 			);
 			await this.livekitService.updateParticipant(roomId, participantIdentity, {
 				metadata: JSON.stringify(metadata),
-				permission: this.buildLiveParticipantPermission(
-					participant.permission,
+				...(await this.buildLiveParticipantPermission(
+					roomId,
+					participant,
 					metadata.permissions,
 					config.chat.enabled
-				)
+				))
 			});
 			return participant;
 		});

@@ -1,14 +1,55 @@
-import { describe, expect, it } from '@jest/globals';
-import type { MeetRoomMemberPermissions } from '@openvidu-meet/typings';
+import { describe, expect, it, jest } from '@jest/globals';
+import type { ParticipantInfo } from '@livekit/protocol';
+import type { LiveKitPermissions, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import { MEET_PERMISSION_KEYS, MeetRoomMemberUIBadge, TrackSource } from '@openvidu-meet/typings';
-import type { LiveKitPermissions } from '@openvidu-meet/typings';
+import { DATA_PERMISSIONS_ATTRIBUTE } from '../../../src/models/data-topic.model.js';
 import { RoomMemberService } from '../../../src/services/room-member.service.js';
 
 // getLiveKitPermissions is protected; this exposes it. The constructor body is empty (it only stores
 // the injected dependencies), so the grant builder can be exercised with no real dependencies.
 class TestableRoomMemberService extends RoomMemberService {
 	buildGrant(roomId: string, permissions: MeetRoomMemberPermissions, chatEnabled = true): LiveKitPermissions {
-		return this.getLiveKitPermissions(roomId, permissions, chatEnabled);
+		return this.getLiveKitPermissions(roomId, permissions, chatEnabled).livekitPermissions;
+	}
+
+	buildAttributes(permissions: MeetRoomMemberPermissions, chatEnabled = true): Record<string, string> {
+		return this.getLiveKitPermissions('room-abc', permissions, chatEnabled).attributes;
+	}
+
+	buildLive(participant: object, permissions: MeetRoomMemberPermissions, chatEnabled = true) {
+		return this.buildLiveParticipantPermission(
+			'room-abc',
+			participant as ParticipantInfo,
+			permissions,
+			chatEnabled
+		);
+	}
+
+	countCaptionsOf(sessions: string[]) {
+		const isParticipant = jest.fn(async (_roomId: string, _capability: string, member: string) =>
+			sessions.includes(member)
+		);
+		this.aiAssistantStateService = { isParticipant } as unknown as typeof this.aiAssistantStateService;
+		return isParticipant;
+	}
+
+	useRoom(participant: object | undefined, chatEnabled = true) {
+		const updateParticipant = jest.fn(async (_roomId: string, _identity: string, _update: object) => ({}));
+		this.roomService = {
+			getMeetRoom: async () => ({ config: { chat: { enabled: chatEnabled } } })
+		} as unknown as typeof this.roomService;
+		this.livekitService = {
+			findParticipant: async () => participant,
+			updateParticipant
+		} as unknown as typeof this.livekitService;
+		this.mutexService = {
+			withRetryLock: async <T>(_key: string, _ttl: number, callback: () => Promise<T>) => callback()
+		} as unknown as typeof this.mutexService;
+		return updateParticipant;
+	}
+
+	applyTopics(identity = 'ana') {
+		return this.applyDataTopicsToLiveParticipant('room-abc', identity);
 	}
 
 	badgeFor(permissions: MeetRoomMemberPermissions, moderatorPermissions: MeetRoomMemberPermissions) {
@@ -94,6 +135,137 @@ describe('RoomMemberService LiveKit grant (media sources)', () => {
 		expect(grant.room).toBe('room-abc');
 		expect(grant.canPublish).toBe(canPublish);
 		expect(grant.canPublishSources).toEqual(sources);
+	});
+});
+
+const topicsOf = (attributes: Record<string, string>) =>
+	JSON.parse(attributes[DATA_PERMISSIONS_ATTRIBUTE]) as { publish: string[]; subscribe: string[] };
+
+describe('RoomMemberService data topics', () => {
+	const ALL_TOPICS = ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*'];
+
+	it.each([
+		['nothing but the signals of the server', {}, true, [], ['meet.all.*']],
+		[
+			'the waiting signals with waitingParticipantAdmin',
+			{ waitingParticipantAdmin: true },
+			true,
+			[],
+			['meet.all.*', 'meet.waitingAdmins.*']
+		],
+		['the chat to read with chatRead', { chatRead: true }, true, [], ['meet.all.*', 'chat.all.*']],
+		[
+			'the chat to read and write with both',
+			{ chatRead: true, chatWrite: true },
+			true,
+			['chat.all.*'],
+			['meet.all.*', 'chat.all.*']
+		],
+		['no chat to write without chatRead', { chatWrite: true }, true, [], ['meet.all.*']],
+		['no chat in a room that disabled it', { chatRead: true, chatWrite: true }, false, [], ['meet.all.*']],
+		[
+			'every topic, in a fixed order, with every permission',
+			{ chatRead: true, chatWrite: true, waitingParticipantAdmin: true },
+			true,
+			['chat.all.*'],
+			ALL_TOPICS
+		]
+	])('grants %s', (_, overrides, chatEnabled, publish, subscribe) => {
+		const attributes = service.buildAttributes(permissionsWith(overrides), chatEnabled);
+
+		expect(topicsOf(attributes)).toEqual({ publish, subscribe });
+	});
+
+	it('writes the attribute as the media server reads it, the same string for equal inputs', () => {
+		const first = service.buildAttributes(permissionsWith({ chatRead: true, waitingParticipantAdmin: true }));
+		const second = service.buildAttributes(permissionsWith({ waitingParticipantAdmin: true, chatRead: true }));
+
+		expect(first).toEqual({
+			[DATA_PERMISSIONS_ATTRIBUTE]:
+				'{"publish":[],"subscribe":["meet.all.*","meet.waitingAdmins.*","chat.all.*"]}'
+		});
+		expect(second).toEqual(first);
+	});
+
+	it('never grants the transcription in a token', () => {
+		const attributes = service.buildAttributes(
+			permissionsWith(Object.fromEntries(MEET_PERMISSION_KEYS.map((key) => [key, true])))
+		);
+
+		expect(attributes[DATA_PERMISSIONS_ATTRIBUTE]).not.toContain('lk.transcription');
+	});
+
+	it('grants publishing data exactly when a topic can be published', () => {
+		const writer = permissionsWith({ chatRead: true, chatWrite: true });
+
+		expect(service.buildGrant('room-abc', writer).canPublishData).toBe(
+			topicsOf(service.buildAttributes(writer)).publish.length > 0
+		);
+		expect(service.buildGrant('room-abc', writer, false).canPublishData).toBe(false);
+	});
+
+	describe('pushed to a participant in the meeting', () => {
+		const participant = { sid: 'PA_1', identity: 'ana', permission: { canPublish: true, canPublishData: false } };
+		const reader = permissionsWith({ chatRead: true, chatWrite: true });
+
+		it('adds the transcription only while their session is counted as using captions', async () => {
+			const isParticipant = service.countCaptionsOf(['PA_1']);
+
+			const withCaptions = await service.buildLive(participant, reader);
+			const otherSession = await service.buildLive({ ...participant, sid: 'PA_2' }, reader);
+
+			expect(isParticipant).toHaveBeenCalledWith('room-abc', 'live_captions', 'PA_1');
+			expect(topicsOf(withCaptions.attributes).subscribe).toEqual([
+				'meet.all.*',
+				'chat.all.*',
+				'lk.transcription'
+			]);
+			expect(topicsOf(otherSession.attributes).subscribe).toEqual(['meet.all.*', 'chat.all.*']);
+		});
+
+		it('keeps the transcription when their permissions change, and derives canPublishData from the topics', async () => {
+			service.countCaptionsOf(['PA_1']);
+
+			const denied = await service.buildLive(participant, permissionsWith({ chatRead: true }));
+
+			expect(topicsOf(denied.attributes)).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*', 'chat.all.*', 'lk.transcription']
+			});
+			expect(denied.permission).toMatchObject({ canPublish: false, canPublishData: false });
+			expect((await service.buildLive(participant, reader)).permission?.canPublishData).toBe(true);
+		});
+
+		it('pushes the attribute alone, with the captions state, to a participant in the meeting', async () => {
+			const updateParticipant = service.useRoom({
+				...participant,
+				metadata: JSON.stringify({
+					iat: 1,
+					roomId: 'room-abc',
+					permissions: reader,
+					badge: MeetRoomMemberUIBadge.OTHER
+				})
+			});
+			service.countCaptionsOf(['PA_1']);
+
+			await service.applyTopics();
+
+			expect(updateParticipant).toHaveBeenCalledTimes(1);
+			expect(updateParticipant).toHaveBeenCalledWith('room-abc', 'ana', {
+				attributes: {
+					[DATA_PERMISSIONS_ATTRIBUTE]:
+						'{"publish":["chat.all.*"],"subscribe":["meet.all.*","chat.all.*","lk.transcription"]}'
+				}
+			});
+		});
+
+		it('pushes nothing to a participant who is not in the meeting', async () => {
+			const updateParticipant = service.useRoom(undefined);
+
+			await service.applyTopics();
+
+			expect(updateParticipant).not.toHaveBeenCalled();
+		});
 	});
 });
 

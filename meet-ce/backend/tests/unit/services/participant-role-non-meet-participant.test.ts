@@ -80,7 +80,10 @@ describe('RoomMemberService.updateParticipantRole - S2: a participant Meet did n
 				{ startAutoRecordingIfNeeded: async () => {} },
 				webhookDispatcherService as unknown as WebhookDispatcherService,
 				{ revokeIssuedTokens: async () => {}, getTokenIssue: async () => ({ iat: Date.now() }) },
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 	});

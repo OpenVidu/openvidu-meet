@@ -181,7 +181,10 @@ describe('RoomMemberService.updateRoomMember on a member in the meeting', () => 
 					) => tokensRevokedAt !== undefined && issuedAfterRevocation !== tokensRevokedAt,
 					getTokenIssue: async () => ({ iat: Date.now() })
 				},
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 	});
@@ -326,7 +329,10 @@ describe('RoomMemberService.refreshRoomMemberToken from the participant in the m
 				{},
 				{},
 				container.get(ParticipantTokenRevocationService),
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 	});
@@ -425,7 +431,10 @@ describe('RoomMemberService.applyPermissionsToLiveParticipant on a session issue
 				{},
 				{},
 				{ isRevoked: async () => revoked, getTokenIssue: async () => ({ iat: 4_000 }) },
-				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() }
+				{ withRetryLock: (_key: string, _ttl: number, update: () => Promise<unknown>) => update() },
+				{},
+				{},
+				{ isParticipant: async () => false }
 			] as unknown as ConstructorParameters<typeof RoomMemberService>)
 		);
 	});

@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import request from 'supertest';
 import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
+import { MEET_ENV } from '../../../../src/environment.js';
 import { getCaptionsConfig, getFullPath, startTestServer } from '../../../helpers/request-helpers.js';
 
 describe('Captions Config API Tests', () => {
@@ -9,10 +10,21 @@ describe('Captions Config API Tests', () => {
 	});
 
 	describe('Get captions config', () => {
-		it('should serve the captions config unauthenticated, disabled unless MEET_CAPTIONS_ENABLED says otherwise', async () => {
-			const response = await getCaptionsConfig();
-			expect(response.status).toBe(200);
-			expect(response.body).toEqual({ enabled: false });
+		const captionsDefaultValue = MEET_ENV.CAPTIONS_ENABLED;
+
+		afterEach(() => {
+			MEET_ENV.CAPTIONS_ENABLED = captionsDefaultValue;
+		});
+
+		it('should serve the captions config of the deployment unauthenticated', async () => {
+			MEET_ENV.CAPTIONS_ENABLED = 'false';
+			const disabled = await getCaptionsConfig();
+			expect(disabled.status).toBe(200);
+			expect(disabled.body).toEqual({ enabled: false });
+
+			MEET_ENV.CAPTIONS_ENABLED = 'true';
+			const enabled = await getCaptionsConfig();
+			expect(enabled.body).toEqual({ enabled: true });
 		});
 
 		it('should let a caller on another origin revalidate it with its ETag', async () => {

@@ -6,25 +6,43 @@ import { MeetParticipantMuteOptions } from './request/meeting-request.js';
 import type { MeetWaitingParticipantStatusChangedPayload } from './webhook.js';
 
 /**
- * Interface representing a signal emitted by OpenVidu Meet to notify clients about real-time updates in the meeting.
+ * Prefixes of the data topics, one per audience: each permission that lets a participant receive or publish data
+ * grants exactly one of them, and no two overlap. A topic is a prefix followed by the name of its event.
+ *
+ * @internal
+ */
+export enum MeetDataTopicPrefix {
+	/** The chat everyone in the meeting reads: messages, reactions, edits, deletions and system messages */
+	CHAT = 'chat.all.',
+	/** The signals the server sends to everyone, or to some participants by identity */
+	SIGNALS = 'meet.all.',
+	/** The signals the server sends to the participants holding `waitingParticipantAdmin` */
+	WAITING_ADMINS = 'meet.waitingAdmins.'
+}
+
+/**
+ * Signals OpenVidu Meet sends to clients over the LiveKit data channel to notify them about real-time updates in the
+ * meeting. Each value is the topic of the signal.
+ *
+ * @internal
  */
 export enum MeetSignalType {
 	/** Emitted when the recording state of a meeting room is updated */
-	MEET_RECORDING_UPDATED = 'meet_recording_updated',
+	MEET_RECORDING_UPDATED = 'meet.all.recordingUpdated',
 	/** Emitted when the live broadcast state of a meeting room is updated */
-	MEET_BROADCAST_UPDATED = 'meet_broadcast_updated',
+	MEET_BROADCAST_UPDATED = 'meet.all.broadcastUpdated',
 	/** Emitted when a participant must regenerate their room member token to sync updated permissions */
-	MEET_PARTICIPANT_PERMISSIONS_UPDATED = 'meet_participant_permissions_updated',
+	MEET_PARTICIPANT_PERMISSIONS_UPDATED = 'meet.all.permissionsUpdated',
 	/** Emitted when a moderator turns off a participant's microphone, camera or screen share */
-	MEET_PARTICIPANT_MEDIA_MUTED = 'meet_participant_media_muted',
+	MEET_PARTICIPANT_MEDIA_MUTED = 'meet.all.mediaMuted',
 	/** Emitted to everyone in the meeting when a participant sends a reaction */
-	MEET_PARTICIPANT_REACTION_SENT = 'meet_participant_reaction_sent',
-	/** Emitted to everyone in the meeting when the list of participants waiting to join changes */
-	MEET_WAITING_PARTICIPANT_LIST_UPDATED = 'meet_waiting_participant_list_updated',
-	/** Emitted to the participants in the meeting who hold `waitingParticipantAdmin` when a wait changes after the knock */
-	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet_waiting_participant_status_changed',
+	MEET_PARTICIPANT_REACTION_SENT = 'meet.all.reactionSent',
+	/** Emitted to the participants holding `waitingParticipantAdmin` when the list of participants waiting to join changes */
+	MEET_WAITING_PARTICIPANT_LIST_UPDATED = 'meet.waitingAdmins.listUpdated',
+	/** Emitted to the participants holding `waitingParticipantAdmin` when a wait changes after the knock */
+	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet.waitingAdmins.statusChanged',
 	/** Emitted to the participants holding `chatRead` with a system message sent through the REST API */
-	MEET_CHAT_SYSTEM_MESSAGE = 'meet_chat_system_message'
+	MEET_CHAT_SYSTEM_MESSAGE = 'chat.all.system'
 }
 
 /**
@@ -102,7 +120,7 @@ export interface MeetParticipantReactionSentPayload {
 
 /**
  * Payload for MEET_WAITING_PARTICIPANT_LIST_UPDATED signal. It only says that the list of waiting participants
- * changed: the participants who may admit them fetch the list, and the others ignore the signal.
+ * changed: the participants who may admit them, the only ones who receive it, fetch the list.
  */
 export interface MeetWaitingParticipantListUpdatedPayload {
 	/** ID of the room whose waiting list changed */

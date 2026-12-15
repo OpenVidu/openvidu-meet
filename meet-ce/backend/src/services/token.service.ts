@@ -77,13 +77,14 @@ export class TokenService {
 	}
 
 	async generateRoomMemberToken(options: MeetRoomMemberTokenOptions): Promise<string> {
-		const { tokenMetadata, livekitPermissions, participantName, participantIdentity } = options;
+		const { tokenMetadata, livekitPermissions, attributes, participantName, participantIdentity } = options;
 
 		const tokenOptions: AccessTokenOptions = {
 			identity: participantIdentity,
 			name: participantName,
 			ttl: MEET_ENV.ROOM_MEMBER_TOKEN_EXPIRATION,
-			metadata: JSON.stringify(tokenMetadata)
+			metadata: JSON.stringify(tokenMetadata),
+			attributes
 		};
 		return await this.generateJwtToken(tokenOptions, livekitPermissions);
 	}

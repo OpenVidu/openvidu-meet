@@ -8,7 +8,6 @@ import type {
 import {
 	MEET_WAITING_PARTICIPANT_STATE_MESSAGE,
 	MeetEventOrigin,
-	MeetRoomMemberUIBadge,
 	MeetParticipantType,
 	MeetRoomMemberRole,
 	MeetWaitingParticipantReason,
@@ -26,7 +25,6 @@ import type {
 	ParticipantWait
 } from '../../../src/models/waiting-participant.model.js';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
-import { MeetRoomMemberHelper } from '../../../src/helpers/room-member.helper.js';
 import { WaitingParticipantAdmissionPolicy } from '../../../src/services/waiting-participants/waiting-participant-admission.policy.js';
 import { WaitingParticipantService } from '../../../src/services/waiting-participants/waiting-participant.service.js';
 
@@ -111,26 +109,16 @@ class FakeWaitingParticipantState {
 	}
 }
 
-/** A participant in the meeting, holding `waitingParticipantAdmin` or not. */
-const participantOf = (identity: string, kind: ParticipantInfo_Kind, waitingParticipantAdmin: boolean) => ({
-	identity,
-	kind,
-	metadata: JSON.stringify({
-		iat: NOW,
-		roomId: 'room-1',
-		permissions: { ...MeetRoomMemberHelper.allPermissions(), waitingParticipantAdmin },
-		badge: MeetRoomMemberUIBadge.OTHER
-	})
-});
+const participantOf = (identity: string, kind: ParticipantInfo_Kind) => ({ identity, kind });
 
 const build = ({
 	maxParticipants = null as number | null,
 	lockedEnabled = true,
 	meetingRunning = true,
 	connected = [
-		participantOf('host', ParticipantInfo_Kind.STANDARD, true),
-		participantOf('speaker', ParticipantInfo_Kind.STANDARD, false),
-		participantOf('egress', ParticipantInfo_Kind.EGRESS, false)
+		participantOf('host', ParticipantInfo_Kind.STANDARD),
+		participantOf('speaker', ParticipantInfo_Kind.STANDARD),
+		participantOf('egress', ParticipantInfo_Kind.EGRESS)
 	]
 } = {}) => {
 	const state = new FakeWaitingParticipantState();
@@ -139,7 +127,7 @@ const build = ({
 	const knocked: MeetWaitingParticipantKnockedPayload[] = [];
 	const changed: MeetWaitingParticipantStatusChangedPayload[] = [];
 	const webhooks: string[] = [];
-	const admitterSignals: [string[], MeetWaitingParticipantStatusChangedSignalPayload][] = [];
+	const admitterSignals: MeetWaitingParticipantStatusChangedSignalPayload[] = [];
 	const meetingReads: string[] = [];
 	const listSignal = { sending: Promise.resolve() };
 	const service = new WaitingParticipantService(
@@ -170,10 +158,9 @@ const build = ({
 					await listSignal.sending;
 				},
 				sendWaitingParticipantStatusChangedSignal: async (
-					identities: string[],
 					payload: MeetWaitingParticipantStatusChangedSignalPayload
 				) => {
-					admitterSignals.push([identities, payload]);
+					admitterSignals.push(payload);
 				}
 			},
 			{
@@ -460,8 +447,8 @@ describe('WaitingParticipantService', () => {
 			expect(signals).toEqual(['room-1']);
 		});
 
-		it('tells each change, one by one, only to the participants in the meeting who hold waitingParticipantAdmin', async () => {
-			const { service, state, admitterSignals } = build();
+		it('sends each change once and by itself, without naming its recipients', async () => {
+			const { service, state, admitterSignals, meetingReads } = build();
 			state.decideResult = {
 				decided: [
 					entry('ana', { status: MeetWaitingParticipantStatus.ADMITTED }),
@@ -473,36 +460,26 @@ describe('WaitingParticipantService', () => {
 			await flush();
 
 			expect(admitterSignals).toEqual([
-				[
-					['host'],
-					expect.objectContaining({
-						roomId: 'room-1',
-						participant: expect.objectContaining({ participantIdentity: 'ana' }),
-						status: MeetWaitingParticipantStatus.ADMITTED,
-						origin: MeetEventOrigin.MODERATOR
-					})
-				],
-				[
-					['host'],
-					expect.objectContaining({ participant: expect.objectContaining({ participantIdentity: 'ben' }) })
-				]
+				expect.objectContaining({
+					roomId: 'room-1',
+					participant: expect.objectContaining({ participantIdentity: 'ana' }),
+					status: MeetWaitingParticipantStatus.ADMITTED,
+					origin: MeetEventOrigin.MODERATOR
+				}),
+				expect.objectContaining({ participant: expect.objectContaining({ participantIdentity: 'ben' }) })
 			]);
-			expect(admitterSignals[0][1]).not.toHaveProperty('roomName');
+			expect(admitterSignals[0]).not.toHaveProperty('roomName');
+			expect(meetingReads).toEqual([]);
 		});
 
-		it('tells no admitter when no meeting runs or nobody in it may admit', async () => {
-			const noMeeting = build({ meetingRunning: false });
-			const noAdmitter = build({ connected: [participantOf('speaker', ParticipantInfo_Kind.STANDARD, false)] });
+		it('sends no signal when no meeting runs', async () => {
+			const { service, state, admitterSignals } = build({ meetingRunning: false });
+			state.decideResult = { decided: [entry('ana', { status: MeetWaitingParticipantStatus.ADMITTED })] };
 
-			for (const { service, state } of [noMeeting, noAdmitter]) {
-				state.decideResult = { decided: [entry('ana', { status: MeetWaitingParticipantStatus.ADMITTED })] };
-				await service.admit('room-1');
-			}
-
+			await service.admit('room-1');
 			await flush();
 
-			expect(noMeeting.admitterSignals).toEqual([]);
-			expect(noAdmitter.admitterSignals).toEqual([]);
+			expect(admitterSignals).toEqual([]);
 		});
 
 		it('answers 404 naming the participant that no longer waits, and 409 when not everyone fits', async () => {
@@ -554,20 +531,17 @@ describe('WaitingParticipantService', () => {
 			expect(signals).toEqual(['room-1']);
 		});
 
-		it('tells the admitters of everyone rejected with one read of the meeting', async () => {
-			const { service, state, admitterSignals, meetingReads } = build();
+		it('sends the change of everyone rejected, each by itself', async () => {
+			const { service, state, admitterSignals } = build();
 			state.rejectEachResult = { decided: [entry('ana'), entry('ben'), entry('zoe')], notWaiting: [] };
 
 			await service.bulkReject('room-1', ['ana', 'ben', 'zoe']);
 			await flush();
 
-			expect(meetingReads).toEqual(['room-1']);
-			expect(
-				admitterSignals.map(([identities, { participant }]) => [identities, participant.participantIdentity])
-			).toEqual([
-				[['host'], 'ana'],
-				[['host'], 'ben'],
-				[['host'], 'zoe']
+			expect(admitterSignals.map(({ participant }) => participant.participantIdentity)).toEqual([
+				'ana',
+				'ben',
+				'zoe'
 			]);
 		});
 

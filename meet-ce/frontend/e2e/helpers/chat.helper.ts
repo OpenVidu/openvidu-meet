@@ -654,16 +654,33 @@ export const trackLiveKitConnection = (page: Page): (() => Promise<LiveKitConnec
 	};
 };
 
+/** The identity of the participant a connection belongs to, which is the subject of its token. */
+export const participantIdentityOf = ({ token }: LiveKitConnection): string =>
+	JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub;
+
+type ModifiedClientOptions = {
+	/** Who the media server delivers the message to, instead of everyone the participant may reach. */
+	destinationIdentities?: string[];
+	/** Publishes a data packet carrying `text`, as the server's signals travel, instead of a text stream. */
+	asPacket?: boolean;
+	/** Encrypts what it sends with the key of an end-to-end encrypted room. */
+	e2eeKey?: string;
+	/** Asks the media server to set these attributes on the participant before it sends. */
+	attributes?: Record<string, string>;
+	/** Attributes of the text stream. */
+	streamAttributes?: Record<string, string>;
+};
+
 /**
  * Connects to the meeting as the participant of `connection` with a client of its own and publishes `text` on
- * `topic` with `attributes`, as a modified client does. It replaces the participant's own page in the meeting.
+ * `topic`, as a modified client does. It replaces the participant's own page in the meeting.
  */
 export const sendFromModifiedClient = async (
 	browser: Browser,
 	connection: LiveKitConnection,
 	topic: string,
 	text: string,
-	attributes: Record<string, string> = {}
+	options: ModifiedClientOptions = {}
 ): Promise<void> => {
 	const page = await browser.newPage();
 
@@ -672,20 +689,70 @@ export const sendFromModifiedClient = async (
 		await page.goto(`${MEET_BASE_URL}/health`);
 		await page.addScriptTag({ path: require.resolve('livekit-client') });
 		await page.evaluate(
-			async ({ url, token, topic, text, attributes }) => {
-				const client = window as unknown as { LivekitClient: typeof import('livekit-client') };
-				const room = new client.LivekitClient.Room();
+			async ({ url, token, topic, text, options, workerUrl }) => {
+				const { Room, ExternalE2EEKeyProvider } = (
+					window as unknown as { LivekitClient: typeof import('livekit-client') }
+				).LivekitClient;
+				const keyProvider = new ExternalE2EEKeyProvider();
+				const room = options.e2eeKey
+					? new Room({ encryption: { keyProvider, worker: new Worker(workerUrl, { type: 'module' }) } })
+					: new Room();
+
+				if (options.e2eeKey) {
+					await keyProvider.setKey(options.e2eeKey);
+					await room.setE2EEEnabled(true);
+				}
 
 				await room.connect(url, token);
-				await room.localParticipant.sendText(text, { topic, attributes }).catch(() => undefined);
+				const { destinationIdentities, attributes, streamAttributes } = options;
+
+				if (attributes) await room.localParticipant.setAttributes(attributes).catch(() => undefined);
+
+				if (options.asPacket) {
+					await room.localParticipant
+						.publishData(new TextEncoder().encode(text), { topic, reliable: true, destinationIdentities })
+						.catch(() => undefined);
+				} else {
+					await room.localParticipant
+						.sendText(text, { topic, destinationIdentities, attributes: streamAttributes })
+						.catch(() => undefined);
+				}
+
 				await new Promise((resolve) => setTimeout(resolve, 1_000));
 				await room.disconnect();
 			},
-			{ ...connection, topic, text, attributes }
+			{
+				...connection,
+				topic,
+				text,
+				options,
+				workerUrl: `${MEET_BASE_URL}/assets/livekit/livekit-client.e2ee.worker.mjs`
+			}
 		);
 	} finally {
 		await page.close();
 	}
+};
+
+/**
+ * Connects to the meeting as the participant of `connection` with a client of its own that listens to every data
+ * message, and returns its page: {@link receivedDataChannelText} reads what the media server delivered to it. It
+ * replaces the participant's own page in the meeting, and the caller closes it.
+ */
+export const listenFromModifiedClient = async (browser: Browser, connection: LiveKitConnection): Promise<Page> => {
+	const page = await browser.newPage();
+
+	await recordDataChannelMessages(page);
+	await page.goto(`${MEET_BASE_URL}/health`);
+	await page.addScriptTag({ path: require.resolve('livekit-client') });
+	await page.evaluate(async ({ url, token }) => {
+		const client = window as unknown as { LivekitClient: typeof import('livekit-client'); listener: unknown };
+		const room = new client.LivekitClient.Room();
+		client.listener = room;
+		await room.connect(url, token);
+	}, connection);
+
+	return page;
 };
 
 /** The notice of a message that mentions the participant, raised with the chat panel closed. */

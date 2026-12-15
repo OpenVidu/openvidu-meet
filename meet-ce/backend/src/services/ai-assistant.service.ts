@@ -11,30 +11,32 @@ import {
 	errorCaptionsDisabled,
 	errorCaptionsDisabledInDeployment
 } from '../models/error.model.js';
-import { RedisKeyName } from '../models/redis.model.js';
+import { AiAssistantStateService } from './ai-assistant-state.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
 import { MutexService } from './mutex.service.js';
-import { RedisService } from './redis.service.js';
+import { RoomMemberService } from './room-member.service.js';
 import { RoomService } from './room.service.js';
 
 @injectable()
 export class AiAssistantService {
 	private readonly ASSISTANT_STATE_LOCK_TTL = ms(INTERNAL_CONFIG.ASSISTANT_STATE_LOCK_TTL);
-	// Defensive TTL on the participant set so a missed cleanup doesn't leak forever.
-	private readonly PARTICIPANT_SET_TTL_MS = ms('24h');
 
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(RoomService) protected roomService: RoomService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(MutexService) protected mutexService: MutexService,
-		@inject(RedisService) protected redisService: RedisService
+		@inject(AiAssistantStateService) protected stateService: AiAssistantStateService,
+		@inject(RoomMemberService) protected roomMemberService: RoomMemberService
 	) {}
 
 	/**
 	 * Creates a live captions assistant for the specified room.
 	 * If an assistant already exists for the room, it will be reused.
+	 *
+	 * A caller in the meeting is counted by their LiveKit session and, once counted, has the transcription added to
+	 * their data topics; if that fails they are not counted and the assistant stops when nobody else uses it.
 	 */
 	async createLiveCaptionsAssistant(
 		roomId: string,
@@ -47,12 +49,13 @@ export class AiAssistantService {
 		try {
 			await this.validateCreateConditions(roomId, capability);
 
+			const session = await this.findSession(roomId, participantIdentity);
 			const executionResult = await this.mutexService.withRetryLock(
 				lockKey,
 				this.ASSISTANT_STATE_LOCK_TTL,
 				async () => {
 					// Recorded first, so a cleanup arriving meanwhile finds the participant and waits for this turn.
-					await this.addParticipant(roomId, participantIdentity, capability);
+					await this.stateService.addParticipant(roomId, capability, session.member);
 
 					try {
 						const existingDispatch = await this.getActiveAiAssistant(roomId, capability);
@@ -71,17 +74,21 @@ export class AiAssistantService {
 					} catch (error) {
 						// Roll back the state write so a failed dispatch creation does not
 						// keep the participant counted as active.
-						await this.removeParticipant(roomId, participantIdentity, capability);
+						await this.stateService.removeParticipant(roomId, capability, session.member);
 						throw error;
 					}
 				}
 			);
 
-			if (executionResult !== null) {
-				return executionResult;
+			if (executionResult === null) {
+				throw errorAiAssistantAlreadyStarting(roomId);
 			}
 
-			throw errorAiAssistantAlreadyStarting(roomId);
+			if (session.inMeeting) {
+				await this.applyDataTopicsOrUndo(roomId, participantIdentity, session.member, capability);
+			}
+
+			return executionResult;
 		} catch (error) {
 			this.logger.debug(`Error creating live captions assistant for room '${roomId}'`, error);
 			throw error;
@@ -89,7 +96,8 @@ export class AiAssistantService {
 	}
 
 	/**
-	 * Stops the assistant for the given participant.
+	 * Stops the assistant for the given participant and takes the transcription off their data topics, also when
+	 * they were not counted, so a retry repairs an earlier failure.
 	 * If no other participants are using the assistant, it will be stopped in LiveKit.
 	 *
 	 * The caller-supplied assistantId is intentionally ignored: it could be stale (e.g.
@@ -100,7 +108,12 @@ export class AiAssistantService {
 		const capability = MeetAssistantCapabilityName.LIVE_CAPTIONS;
 
 		try {
-			await this.deactivateParticipant(roomId, participantIdentity, capability);
+			const session = await this.findSession(roomId, participantIdentity);
+			await this.deactivateParticipant(roomId, [session.member, participantIdentity], capability);
+
+			if (session.inMeeting) {
+				await this.roomMemberService.applyDataTopicsToLiveParticipant(roomId, participantIdentity);
+			}
 		} catch (error) {
 			this.logger.debug(`Error cancelling assistant in room '${roomId}'`, error);
 			throw error;
@@ -109,16 +122,21 @@ export class AiAssistantService {
 
 	/**
 	 * Cleans up assistant state in a room triggered by a LiveKit webhook.
-	 * - If participantIdentity is provided, removes only that participant's state.
-	 * - If participantIdentity is omitted, removes all participant state in the room
-	 *   and stops the agent.
+	 * - If sessionId is provided, removes the state of that LiveKit session, never of a newer one of the same
+	 *   participant, and the entry of their identity: it exists only for a caller counted before joining the
+	 *   meeting, which no session reads, so it is stale from their first join on.
+	 * - If sessionId is omitted, removes all participant state in the room and stops the agent.
 	 */
-	async cleanupState(roomId: string, participantIdentity?: string): Promise<void> {
+	async cleanupState(roomId: string, sessionId?: string, participantIdentity?: string): Promise<void> {
 		const capability = MeetAssistantCapabilityName.LIVE_CAPTIONS;
 
 		try {
-			if (participantIdentity) {
-				await this.deactivateParticipant(roomId, participantIdentity, capability);
+			if (sessionId) {
+				await this.deactivateParticipant(
+					roomId,
+					participantIdentity ? [sessionId, participantIdentity] : [sessionId],
+					capability
+				);
 			} else {
 				await this.cleanupRoom(roomId, capability);
 			}
@@ -128,17 +146,17 @@ export class AiAssistantService {
 	}
 
 	/**
-	 * Atomically removes a participant's active state and stops the agent if no other
-	 * participants remain with the capability enabled.
+	 * Atomically removes a participant's entries (their session and their identity) and stops the agent if no
+	 * other participants remain with the capability enabled.
 	 */
 	protected async deactivateParticipant(
 		roomId: string,
-		participantIdentity: string,
+		members: string[],
 		capability: MeetAssistantCapabilityName
 	): Promise<void> {
-		const setKey = this.getParticipantSetKey(roomId, capability);
+		const tracked = await Promise.all(members.map((m) => this.stateService.isParticipant(roomId, capability, m)));
 
-		if (!(await this.redisService.isSetMember(setKey, participantIdentity))) return;
+		if (!tracked.includes(true)) return;
 
 		const lockKey = MeetLock.getAiAssistantLock(roomId, capability);
 
@@ -146,14 +164,16 @@ export class AiAssistantService {
 			lockKey,
 			this.ASSISTANT_STATE_LOCK_TTL,
 			async () => {
-				const removed = await this.removeParticipant(roomId, participantIdentity, capability);
+				const removals = await Promise.all(
+					members.map((m) => this.stateService.removeParticipant(roomId, capability, m))
+				);
 
-				if (removed === 0) {
+				if (removals.every((removed) => removed === 0)) {
 					// Participant was not tracked as active. Nothing else to do.
 					return;
 				}
 
-				const remainingCount = await this.getParticipantCountByCapability(roomId, capability);
+				const remainingCount = await this.stateService.countParticipants(roomId, capability);
 
 				if (remainingCount > 0) {
 					this.logger.debug(
@@ -186,7 +206,7 @@ export class AiAssistantService {
 			this.ASSISTANT_STATE_LOCK_TTL,
 			async () => {
 				await Promise.all([
-					this.redisService.delete(this.getParticipantSetKey(roomId, capability)),
+					this.stateService.clearParticipants(roomId, capability),
 					this.stopCaptionsAssistantIfRunning(roomId)
 				]);
 			}
@@ -215,41 +235,35 @@ export class AiAssistantService {
 	}
 
 	/**
-	 * Adds the participant to the active set and refreshes the TTL on the key.
+	 * Who counts a caller in the participant set: their LiveKit session when they are in the meeting, so a late
+	 * leave of an older session of theirs never removes this one, and their identity otherwise.
 	 */
-	protected async addParticipant(
+	protected async findSession(
+		roomId: string,
+		participantIdentity: string
+	): Promise<{ member: string; inMeeting: boolean }> {
+		const participant = await this.livekitService.findParticipant(roomId, participantIdentity);
+
+		return { member: participant?.sid ?? participantIdentity, inMeeting: participant !== undefined };
+	}
+
+	protected async applyDataTopicsOrUndo(
 		roomId: string,
 		participantIdentity: string,
+		member: string,
 		capability: MeetAssistantCapabilityName
 	): Promise<void> {
-		await this.redisService.addToSet(
-			this.getParticipantSetKey(roomId, capability),
-			participantIdentity,
-			this.PARTICIPANT_SET_TTL_MS
-		);
-	}
-
-	/**
-	 * Removes the participant from the active set.
-	 * @returns 1 if the participant was previously tracked, 0 otherwise.
-	 */
-	protected async removeParticipant(
-		roomId: string,
-		participantIdentity: string,
-		capability: MeetAssistantCapabilityName
-	): Promise<number> {
-		return this.redisService.removeFromSet(this.getParticipantSetKey(roomId, capability), participantIdentity);
-	}
-
-	protected async getParticipantCountByCapability(
-		roomId: string,
-		capability: MeetAssistantCapabilityName
-	): Promise<number> {
-		return this.redisService.getCardinality(this.getParticipantSetKey(roomId, capability));
-	}
-
-	protected getParticipantSetKey(roomId: string, capability: MeetAssistantCapabilityName): string {
-		return `${RedisKeyName.AI_ASSISTANT_PARTICIPANTS}${roomId}:${capability}`;
+		try {
+			await this.roomMemberService.applyDataTopicsToLiveParticipant(roomId, participantIdentity);
+		} catch (error) {
+			await this.deactivateParticipant(roomId, [member], capability).catch((undoError: unknown) =>
+				this.logger.warn(
+					`Could not undo the captions of '${participantIdentity}' in room '${roomId}'`,
+					undoError
+				)
+			);
+			throw error;
+		}
 	}
 
 	/**

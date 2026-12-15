@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
+	MeetAssistantCapabilityName,
 	MeetParticipantModerationAction,
 	MeetRoomMemberRole,
 	MeetRoomMemberTokenMetadata,
@@ -10,11 +11,12 @@ import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
+import { AiAssistantStateService } from '../../../../src/services/ai-assistant-state.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { MutexService } from '../../../../src/services/mutex.service.js';
 import { MeetLock } from '../../../../src/helpers/redis.helper.js';
 import { errorInsufficientPermissions, errorInvalidToken } from '../../../../src/models/error.model.js';
-import { expectMeetError, expectValidationError } from '../../../helpers/assertion-helpers.js';
+import { dataTopicsOf, expectMeetError, expectValidationError } from '../../../helpers/assertion-helpers.js';
 import {
 	disconnectFakeParticipants,
 	joinFakeParticipant,
@@ -113,6 +115,66 @@ describe('Meetings API Tests', () => {
 
 			const participant = await livekitService.getParticipant(roomData.room.roomId, participantIdentity);
 			expect(participant.permission?.canPublishData).toBe(false);
+			expect(dataTopicsOf(participant)).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*']
+			});
+		});
+
+		it('should push the data topics of a moderator on a promotion and those of the speaker on a demotion', async () => {
+			await setParticipantMetadata(roomData, MeetRoomMemberRole.SPEAKER);
+			const topicsInMeeting = async () =>
+				dataTopicsOf(await livekitService.getParticipant(roomData.room.roomId, participantIdentity));
+
+			await updateParticipant(
+				roomData.room.roomId,
+				participantIdentity,
+				MeetParticipantModerationAction.UPGRADE,
+				roomData.moderatorToken
+			);
+			expect(await topicsInMeeting()).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+			});
+
+			await updateParticipant(
+				roomData.room.roomId,
+				participantIdentity,
+				MeetParticipantModerationAction.DOWNGRADE,
+				roomData.moderatorToken
+			);
+			expect(await topicsInMeeting()).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'chat.all.*']
+			});
+		});
+
+		it('should keep the transcription of a participant using captions across a promotion and a demotion', async () => {
+			await setParticipantMetadata(roomData, MeetRoomMemberRole.SPEAKER);
+			const { sid } = await livekitService.getParticipant(roomData.room.roomId, participantIdentity);
+			await container
+				.get(AiAssistantStateService)
+				.addParticipant(roomData.room.roomId, MeetAssistantCapabilityName.LIVE_CAPTIONS, sid);
+
+			await updateParticipant(
+				roomData.room.roomId,
+				participantIdentity,
+				MeetParticipantModerationAction.UPGRADE,
+				roomData.moderatorToken
+			);
+			expect(
+				dataTopicsOf(await livekitService.getParticipant(roomData.room.roomId, participantIdentity)).subscribe
+			).toEqual(['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'lk.transcription']);
+
+			await updateParticipant(
+				roomData.room.roomId,
+				participantIdentity,
+				MeetParticipantModerationAction.DOWNGRADE,
+				roomData.moderatorToken
+			);
+			expect(
+				dataTopicsOf(await livekitService.getParticipant(roomData.room.roomId, participantIdentity)).subscribe
+			).toEqual(['meet.all.*', 'chat.all.*', 'lk.transcription']);
 		});
 
 		it('should downgrade participant role from promoted moderator to original permissions', async () => {

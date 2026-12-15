@@ -575,9 +575,8 @@ describe('Meetings API Tests', () => {
 			return joined;
 		};
 
-		const receivers = () => signal.mock.calls.flatMap(([identities]) => identities);
 		const deliveriesOf = (messageId: string) =>
-			signal.mock.calls.filter(([, delivered]) => delivered.messageId === messageId);
+			signal.mock.calls.filter(([delivered]) => delivered.messageId === messageId);
 
 		beforeEach(() => {
 			signal = jest.spyOn(container.get(FrontendEventService), 'sendChatSystemMessageSignal');
@@ -593,10 +592,10 @@ describe('Meetings API Tests', () => {
 				roomData = await setupSingleRoom(false, 'TEST_ROOM', savingChat);
 			});
 
-			it('should deliver the message only to the participants holding chatRead', async () => {
+			it('should send the message once to its topic, whoever in the meeting may read it', async () => {
 				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
-				const first = await connect(roomData, 'First', roomData.moderatorSecret);
-				const second = await connect(roomData, 'Second', roomData.moderatorSecret);
+				await connect(roomData, 'First', roomData.moderatorSecret);
+				await connect(roomData, 'Second', roomData.moderatorSecret);
 				await connect(roomData, 'Third');
 
 				const response = await sendChatSystemMessage(roomData.room.roomId, {
@@ -615,8 +614,7 @@ describe('Meetings API Tests', () => {
 					participant: { type: 'system' }
 				});
 				expect(isSenderlessChatMessageId(response.body.messageId)).toBe(true);
-				expect(deliveriesOf(response.body.messageId)).toEqual([[expect.any(Array), response.body]]);
-				expect(receivers().sort()).toEqual([first.identity, second.identity].sort());
+				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 			});
 
 			it('should store the message once and deliver it once', async () => {
@@ -672,13 +670,13 @@ describe('Meetings API Tests', () => {
 		describe('in a room that does not save its chat', () => {
 			it('should deliver the message and keep it only among the participants of the meeting', async () => {
 				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: false } });
-				const reader = await connect(roomData, 'Reader');
+				await connect(roomData, 'Reader');
 
 				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
 				const late = await joinMeeting(roomData, 'Late');
 
 				expect(response.status).toBe(201);
-				expect(receivers()).toEqual([reader.identity]);
+				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 				expect((await listChatMessages(roomData.room.roomId, late.token)).body.items).toEqual([]);
 				expect(await storedMessages(roomData.room.roomId)).toBe(0);
 			});
@@ -688,16 +686,16 @@ describe('Meetings API Tests', () => {
 					chat: { enabled: true, persist: true },
 					e2ee: { enabled: true }
 				});
-				const reader = await connect(roomData, 'Reader');
+				await connect(roomData, 'Reader');
 
 				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
 
 				expect(response.status).toBe(201);
-				expect(receivers()).toEqual([reader.identity]);
+				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 				expect(await storedMessages(roomData.room.roomId)).toBe(0);
 			});
 
-			it('should answer 201 and send no signal when no participant holds chatRead', async () => {
+			it('should answer 201 and send the signal once when no participant holds chatRead', async () => {
 				roomData = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: false } });
 				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
 				await connect(roomData, 'Reader');
@@ -705,7 +703,7 @@ describe('Meetings API Tests', () => {
 				const response = await sendChatSystemMessage(roomData.room.roomId, { text: 'hello' });
 
 				expect(response.status).toBe(201);
-				expect(signal).not.toHaveBeenCalled();
+				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 			});
 		});
 

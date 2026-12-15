@@ -211,6 +211,13 @@ export const expectRecordingBadgeStarting = async (page: Page, timeoutMs = 15_00
 };
 
 /**
+ * Asserts that the status rail shows no recording chip.
+ */
+export const expectNoRecordingBadge = async (page: Page): Promise<void> => {
+	await expect(page.locator(RECORDING_TAG)).toHaveCount(0);
+};
+
+/**
  * Asserts that the recording chip in the status rail is visible and displays a `REC H:MM:SS` timer.
  */
 export const expectRecordingBadgeVisible = async (page: Page, timeoutMs = 30_000): Promise<void> => {

@@ -380,7 +380,7 @@ describe('ChatService', () => {
 			await service.sendMessage('hello  there');
 
 			expect(sendText).toHaveBeenCalledOnceWith('hello there', {
-				topic: 'chat',
+				topic: 'chat.all.message',
 				destinationIdentities: ['reader'],
 				attributes: {
 					'meet.messageId': service.chatMessages()[0].messageId!,
@@ -710,7 +710,7 @@ describe('ChatService', () => {
 				await service.forwardUnconfirmedTo('carol');
 
 				expect(sendText).toHaveBeenCalledOnceWith('pending', {
-					topic: 'chat',
+					topic: 'chat.all.message',
 					destinationIdentities: ['carol'],
 					attributes: {
 						'meet.messageId': jasmine.any(String),
@@ -1374,7 +1374,7 @@ describe('ChatService', () => {
 				await service.sendMessage('hello');
 
 				expect(sendText).toHaveBeenCalledOnceWith('hello', {
-					topic: 'chat',
+					topic: 'chat.all.message',
 					destinationIdentities: ['reader'],
 					attributes: { 'meet.messageId': streamedIds()[0], 'meet.sendDate': jasmine.stringMatching(/^\d+$/) }
 				});
@@ -2148,7 +2148,7 @@ describe('ChatService', () => {
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
 		const notices = () => notificationService.showNotification.calls.allArgs().map(([options]) => options);
 		const mentionNotice = () => notices().find(({ kind }) => kind === 'chat-mention')!;
-		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-edit');
+		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.edit');
 		const sentEdits = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.edit')
@@ -2166,7 +2166,7 @@ describe('ChatService', () => {
 					await service.sendMessage('@Luis Gil and @meeting', undefined, [luis, meeting, luis]);
 
 					expect(sendText).toHaveBeenCalledOnceWith('@Luis Gil and @meeting', {
-						topic: 'chat',
+						topic: 'chat.all.message',
 						destinationIdentities: ['reader'],
 						attributes: {
 							'meet.messageId': jasmine.any(String),
@@ -2483,7 +2483,7 @@ describe('ChatService', () => {
 						await settle();
 
 						expect(sendText).toHaveBeenCalledOnceWith('on it', {
-							topic: 'chat',
+							topic: 'chat.all.message',
 							destinationIdentities: ['reader'],
 							attributes: {
 								'meet.messageId': jasmine.any(String),
@@ -2870,7 +2870,7 @@ describe('ChatService', () => {
 				.find((entry) => entry.reaction === reaction)
 				?.participants.map(({ participantName }) => participantName);
 		const reactionStreams = () =>
-			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-reaction');
+			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.reaction');
 		const sentChanges = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.react')
@@ -2901,7 +2901,7 @@ describe('ChatService', () => {
 					}
 				]);
 				expect(sendText).toHaveBeenCalledOnceWith(JSON.stringify(change(MeetReaction.THUMBS_UP)), {
-					topic: 'chat-reaction',
+					topic: 'chat.all.reaction',
 					destinationIdentities: ['reader']
 				});
 				expect(changed).toEqual([{ messageId: M1, reactions: reactionsOfReady() }]);
@@ -3327,7 +3327,7 @@ describe('ChatService', () => {
 					await service.sendMessage('two');
 					const [one, two] = sendText.calls
 						.allArgs()
-						.filter(([, options]) => options.topic === 'chat')
+						.filter(([, options]) => options.topic === 'chat.all.message')
 						.map(([, options]) => options.attributes['meet.messageId']);
 					expect(saveSocket.sent.map(({ type }) => type)).toEqual(['chat.save']);
 
@@ -3521,7 +3521,7 @@ describe('ChatService', () => {
 							[
 								'pending',
 								{
-									topic: 'chat',
+									topic: 'chat.all.message',
 									destinationIdentities: ['carol'],
 									attributes: {
 										'meet.messageId': jasmine.any(String),
@@ -3533,7 +3533,7 @@ describe('ChatService', () => {
 							[
 								JSON.stringify({ ...change(MeetReaction.RED_HEART, false, M2) }),
 								{
-									topic: 'chat-reaction',
+									topic: 'chat.all.reaction',
 									destinationIdentities: ['carol'],
 									attributes: { 'meet.forwarded': 'true' }
 								}
@@ -3567,7 +3567,7 @@ describe('ChatService', () => {
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
 		const edit = (text: string, messageId = M1): MeetChatEditChange => ({ messageId, text, mentions: [] });
-		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-edit');
+		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.edit');
 		const sentEdits = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.edit')
@@ -3630,7 +3630,7 @@ describe('ChatService', () => {
 				expect(editStreams()).toEqual([
 					[
 						JSON.stringify({ ...edit('see you at 6', own().messageId), editDate: STAMPED }),
-						{ topic: 'chat-edit', destinationIdentities: ['reader'] }
+						{ topic: 'chat.all.edit', destinationIdentities: ['reader'] }
 					]
 				]);
 				expect(saveSocket.connect).not.toHaveBeenCalled();
@@ -4116,7 +4116,7 @@ describe('ChatService', () => {
 						[
 							'hello',
 							{
-								topic: 'chat',
+								topic: 'chat.all.message',
 								destinationIdentities: ['carol'],
 								attributes: {
 									'meet.messageId': own().messageId!,
@@ -4128,7 +4128,7 @@ describe('ChatService', () => {
 						[
 							JSON.stringify({ ...edit('hello!', own().messageId), editDate: STAMPED }),
 							{
-								topic: 'chat-edit',
+								topic: 'chat.all.edit',
 								destinationIdentities: ['carol'],
 								attributes: { 'meet.forwarded': 'true' }
 							}
@@ -4155,7 +4155,8 @@ describe('ChatService', () => {
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
 		const deletion = (messageId = M1, sender = 'alice'): MeetChatDeleteChange => ({ messageId, sender });
-		const deleteStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat-delete');
+		const deleteStreams = () =>
+			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.delete');
 		const sentDeletions = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.delete')
@@ -4232,7 +4233,7 @@ describe('ChatService', () => {
 				expect(deleteStreams()).toEqual([
 					[
 						JSON.stringify({ ...deletion(own().messageId, 'me'), deleteDate: STAMPED }),
-						{ topic: 'chat-delete', destinationIdentities: ['reader'] }
+						{ topic: 'chat.all.delete', destinationIdentities: ['reader'] }
 					]
 				]);
 				expect(saveSocket.connect).not.toHaveBeenCalled();
@@ -4762,7 +4763,7 @@ describe('ChatService', () => {
 						[
 							'hello',
 							{
-								topic: 'chat',
+								topic: 'chat.all.message',
 								destinationIdentities: ['carol'],
 								attributes: {
 									'meet.messageId': own().messageId!,
@@ -4774,7 +4775,7 @@ describe('ChatService', () => {
 						[
 							JSON.stringify({ ...deletion(own().messageId, 'me'), deleteDate: STAMPED }),
 							{
-								topic: 'chat-delete',
+								topic: 'chat.all.delete',
 								destinationIdentities: ['carol'],
 								attributes: { 'meet.forwarded': 'true' }
 							}
@@ -4818,7 +4819,7 @@ describe('ChatService', () => {
 				await service.sendMessage('yes, at ten', original);
 
 				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
-					topic: 'chat',
+					topic: 'chat.all.message',
 					destinationIdentities: ['reader'],
 					attributes: {
 						'meet.messageId': jasmine.any(String),
@@ -4976,7 +4977,7 @@ describe('ChatService', () => {
 				await service.forwardUnconfirmedTo('carol');
 
 				expect(sendText).toHaveBeenCalledOnceWith('yes, at ten', {
-					topic: 'chat',
+					topic: 'chat.all.message',
 					destinationIdentities: ['carol'],
 					attributes: {
 						'meet.messageId': jasmine.any(String),
@@ -5647,7 +5648,7 @@ describe('ChatService', () => {
 				saveSocket.isOpen = false;
 				saveSocket.serverAccepts();
 
-				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat-edit')!;
+				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat.all.edit')!;
 
 				expect(JSON.parse(stream[0]).editDate).toBe(NOW + MINUTE);
 				expect(sentToTheServer().filter((data) => 'editDate' in (data as object))).toEqual(
@@ -5667,7 +5668,7 @@ describe('ChatService', () => {
 
 				await service.delete(own());
 
-				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat-delete')!;
+				const stream = sendText.calls.allArgs().find(([, options]) => options.topic === 'chat.all.delete')!;
 
 				expect(JSON.parse(stream[0]).deleteDate).toBe(NOW + MINUTE);
 				expect(sentToTheServer().filter((data) => 'deleteDate' in (data as object))).toEqual([
