@@ -92,13 +92,13 @@ describe('path.utils - Robust project path resolution', () => {
 		});
 
 		it('should work for both meet-ce and meet-pro', () => {
-			// This checkout is always one edition or the other, never both/neither.
-			const isCE = pathUtils.publicDirectoryPath.includes('meet-ce');
-			const isPRO = pathUtils.publicDirectoryPath.includes('meet-pro');
-			expect(isCE).not.toBe(isPRO);
-
 			// The structure backend/public must exist
 			expect(pathUtils.publicDirectoryPath).toMatch(/backend[\/\\]public$/);
+
+			// It sits in the folder of one edition or the other. Only that folder tells: the rest of the path may hold
+			// either name, as the CE checkout inside openvidu-meet-pro does.
+			const edition = pathUtils.publicDirectoryPath.split(path.sep).at(-3);
+			expect(['meet-ce', 'meet-pro']).toContain(edition);
 		});
 	});
 
