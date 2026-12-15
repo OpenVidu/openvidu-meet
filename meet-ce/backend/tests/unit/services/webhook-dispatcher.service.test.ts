@@ -88,6 +88,7 @@ describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () =
 			roomId: 'room-1',
 			meetingId: 'RM_earlier',
 			messageId: 'm-1',
+			channel: 'all',
 			text: 'hello',
 			reactions
 		} as MeetChatMessage);
@@ -95,7 +96,7 @@ describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () =
 		expect(service.calls).toEqual([
 			{
 				event: MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
-				payload: { roomId: 'room-1', meetingId: 'RM_earlier', messageId: 'm-1', reactions }
+				payload: { roomId: 'room-1', meetingId: 'RM_earlier', messageId: 'm-1', channel: 'all', reactions }
 			}
 		]);
 	});
@@ -106,13 +107,15 @@ describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () =
 		service.sendChatMessageReactionsChangedWebhook({
 			roomId: 'room-1',
 			meetingId: 'RM_1',
-			messageId: 'm-1'
+			messageId: 'm-1',
+			channel: 'all'
 		} as MeetChatMessage);
 
 		expect(service.calls[0].payload).toEqual({
 			roomId: 'room-1',
 			meetingId: 'RM_1',
 			messageId: 'm-1',
+			channel: 'all',
 			reactions: []
 		});
 	});

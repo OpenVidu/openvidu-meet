@@ -830,17 +830,15 @@ describe('EmbeddedCommandService', () => {
 				);
 			});
 
-			it('replies to the message of the sender named, when two senders share its id', async () => {
-				chatService.chatMessages.update((messages) => [...messages, { messageId: 'm1', identity: 'bob' }]);
-
+			it('ignores the participantIdentity a host still passes, replying to the message of that id', async () => {
 				await service.chatSendMessage({
 					text: 'yes',
 					replyTo: { messageId: 'm1', participantIdentity: 'bob' }
-				});
+				} as Parameters<typeof service.chatSendMessage>[0]);
 
 				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
 					'yes',
-					{ messageId: 'm1', participantIdentity: 'bob' },
+					{ messageId: 'm1', participantIdentity: 'alice' },
 					[]
 				);
 			});
@@ -853,29 +851,8 @@ describe('EmbeddedCommandService', () => {
 				expect(result).toEqual(failedWith(FAILED));
 			});
 
-			it('rejects a message sent by another participant than the one named, with a warning', async () => {
-				const result = await service.chatSendMessage({
-					text: 'yes',
-					replyTo: { messageId: 'm1', participantIdentity: 'bob' }
-				});
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
-			});
-
 			it('rejects a message the chat does not show, with a warning', async () => {
 				const result = await replyTo('unknown');
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.sendMessage).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
-			});
-
-			it('rejects a message shown twice, with a warning', async () => {
-				chatService.chatMessages.update((messages) => [...messages, { messageId: 'm1', identity: 'bob' }]);
-
-				const result = await replyTo('m1');
 
 				expect(result).toEqual(failedWith(NOT_FOUND));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
@@ -955,32 +932,18 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.react).not.toHaveBeenCalled();
 			});
 
-			it('reacts to the message of the sender named, when two senders share its id', async () => {
-				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
-
+			it('ignores the participantIdentity a host still passes, reacting to the message of that id', async () => {
 				await service.chatReactToMessage({
 					messageId: 'm1',
 					participantIdentity: 'bob',
 					reaction: MeetReaction.THUMBS_UP
-				});
+				} as Parameters<typeof service.chatReactToMessage>[0]);
 
 				expect(chatService.react).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[3],
+					chatService.chatMessages()[0],
 					MeetReaction.THUMBS_UP,
 					false
 				);
-			});
-
-			it('rejects a message sent by another participant than the one named', async () => {
-				const result = await service.chatReactToMessage({
-					messageId: 'm1',
-					participantIdentity: 'bob',
-					reaction: MeetReaction.THUMBS_UP
-				});
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
 			it('rejects it with no active session', async () => {
@@ -1051,16 +1014,6 @@ describe('EmbeddedCommandService', () => {
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
 			});
 
-			it('rejects an id that two shown messages share, with a warning', async () => {
-				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
-
-				const result = await reactTo('m1', MeetReaction.THUMBS_UP);
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.react).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatReactToMessage() called'));
-			});
-
 			it('rejects a value that is not a reaction, with a warning', async () => {
 				const result = await reactTo('m1', '👍' as MeetReaction);
 
@@ -1111,29 +1064,12 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.delete).not.toHaveBeenCalled();
 			});
 
-			it('deletes only the message of the sender named, when two senders share its id', async () => {
-				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
+			it('ignores the participantIdentity a host still passes, deleting the message of that id', async () => {
+				await service.chatDeleteMessage({ messageId: 'm1', participantIdentity: 'bob' } as Parameters<
+					typeof service.chatDeleteMessage
+				>[0]);
 
-				await service.chatDeleteMessage({ messageId: 'm1', participantIdentity: 'bob' });
-
-				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[3]);
-			});
-
-			it('rejects a message sent by another participant than the one named', async () => {
-				const result = await service.chatDeleteMessage({ messageId: 'm1', participantIdentity: 'bob' });
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.delete).not.toHaveBeenCalled();
-				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatDeleteMessage() called'));
-			});
-
-			it('rejects an id that two shown messages share when no sender is named', async () => {
-				chatService.chatMessages.update((shown) => [...shown, { messageId: 'm1', identity: 'bob' }]);
-
-				const result = await remove('m1');
-
-				expect(result).toEqual(failedWith(NOT_FOUND));
-				expect(chatService.delete).not.toHaveBeenCalled();
+				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[0]);
 			});
 
 			it('rejects it with no active session', async () => {

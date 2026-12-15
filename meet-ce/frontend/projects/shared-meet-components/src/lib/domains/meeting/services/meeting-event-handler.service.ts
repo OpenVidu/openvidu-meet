@@ -764,6 +764,7 @@ export class MeetingEventHandlerService {
 				roomId: this.meetingContext.roomId() ?? '',
 				meetingId: meetingId ?? (await room.getSid()),
 				messageId,
+				channel: 'all',
 				reactions: copyOfReactions(reactions)
 			}
 		});

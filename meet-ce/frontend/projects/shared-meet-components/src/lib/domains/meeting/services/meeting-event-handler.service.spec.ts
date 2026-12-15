@@ -752,7 +752,9 @@ describe('MeetingEventHandlerService', () => {
 		it('tells the host the whole state of the reactions of a message, in the room and the current meeting', async () => {
 			await change({ messageId: 'id-1', reactions });
 
-			expect(reactionEvents()).toEqual([{ roomId: 'room1', meetingId: 'RM_1', messageId: 'id-1', reactions }]);
+			expect(reactionEvents()).toEqual([
+				{ roomId: 'room1', meetingId: 'RM_1', messageId: 'id-1', channel: 'all', reactions }
+			]);
 		});
 
 		it('names the meeting a message of the history was sent in', async () => {

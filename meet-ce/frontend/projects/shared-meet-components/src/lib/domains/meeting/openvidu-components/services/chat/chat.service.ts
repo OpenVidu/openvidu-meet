@@ -1,6 +1,9 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
 import {
+	chatMessageIdOf,
+	isChatMessageIdOf,
+	isSenderlessChatMessageId,
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetChatDeleteChange,
 	MeetChatHistory,
@@ -218,7 +221,9 @@ const replyToOf = (attributes: Record<string, string>): MeetChatMessageReplyTo |
 	const messageId = attributes[MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID];
 	const participantIdentity = attributes[MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY];
 
-	return isBoundedString(messageId) && isBoundedString(participantIdentity)
+	return isBoundedString(participantIdentity) &&
+		typeof messageId === 'string' &&
+		(isChatMessageIdOf(messageId, participantIdentity) || isSenderlessChatMessageId(messageId))
 		? { messageId, participantIdentity }
 		: undefined;
 };
@@ -525,6 +530,13 @@ export class ChatService {
 		attributes: Record<string, string> = {},
 		streamDate = Date.now()
 	): void {
+		const messageId = attributes[MeetChatStreamAttribute.MESSAGE_ID];
+
+		if (typeof messageId !== 'string' || !isChatMessageIdOf(messageId, sender.identity)) {
+			this.log.w('Discarding a chat message whose id is not that of its sender', sender.identity);
+			return;
+		}
+
 		const replyTo = replyToOf(attributes);
 		const mentions = mentionsOfAttributes(attributes);
 		const received: ChatMessage = {
@@ -532,7 +544,7 @@ export class ChatService {
 			participantName: sender.name || sender.identity || 'Unknown',
 			message,
 			sentAt: this.bounded(dateOf(attributes[MeetChatStreamAttribute.SEND_DATE], streamDate)),
-			messageId: attributes[MeetChatStreamAttribute.MESSAGE_ID],
+			messageId,
 			identity: sender.identity,
 			type: sender.type,
 			...(replyTo && { replyTo }),
@@ -573,9 +585,9 @@ export class ChatService {
 
 		if (plainTextMessage !== '') {
 			try {
-				const messageId = crypto.randomUUID();
-				const saves = this.savesChat();
 				const identity = this.participantService.getMyIdentity()!;
+				const messageId = chatMessageIdOf(identity, crypto.randomUUID());
+				const saves = this.savesChat();
 				const mentioned = mentionsFrom(mentions);
 				const sent: UnconfirmedMessage = {
 					messageId,
@@ -714,12 +726,7 @@ export class ChatService {
 
 	/** Whether the participant can react to the message: it is not deleted, has a sender and they may write in the chat. */
 	canReactTo(message: ChatMessage): boolean {
-		return (
-			this.canSend() &&
-			message.messageId !== undefined &&
-			message.identity !== undefined &&
-			!this.isDeleted(message)
-		);
+		return this.canSend() && message.identity !== undefined && !this.isDeleted(message);
 	}
 
 	private isOwn({ identity }: ChatMessage): boolean {

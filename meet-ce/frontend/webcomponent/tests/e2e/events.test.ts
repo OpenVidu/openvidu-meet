@@ -599,7 +599,7 @@ for (const integration of INTEGRATIONS) {
 						await expect(received).toHaveCount(1, { timeout: 15_000 });
 						const message = JSON.parse((await received.textContent()) ?? '{}');
 						expect(message).toEqual({
-							messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+							messageId: expect.stringMatching(new RegExp(`^${senderIdentity}:[0-9a-f-]{36}$`)),
 							roomId,
 							meetingId: expect.any(String),
 							channel: 'all',
@@ -806,6 +806,7 @@ for (const integration of INTEGRATIONS) {
 							roomId,
 							meetingId: expect.any(String),
 							messageId,
+							channel: 'all',
 							reactions: [
 								{
 									reaction: MeetReaction.THUMBS_UP,

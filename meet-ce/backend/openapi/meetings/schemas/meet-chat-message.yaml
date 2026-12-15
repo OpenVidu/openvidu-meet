@@ -15,10 +15,12 @@ required:
 properties:
     messageId:
         type: string
-        example: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        example: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
         description: >
-            Identifier of the message (a UUID): the sender's client gives it, the server gives it to a system
-            message. Unique per sender within a room; it ties the webhook and the embedded event of a message.
+            Identifier of the message, unique within its room: the `participantIdentity` of its sender, a colon and a
+            UUID, which the sender's client gives and the server checks against the sender it authenticated; a UUID
+            alone for a system message, which the server gives. It ties the webhook and the embedded event of a
+            message.
     roomId:
         type: string
         example: 'room-123'
@@ -104,14 +106,14 @@ properties:
         properties:
             messageId:
                 type: string
-                example: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                example: 'bob_jones:c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
                 description: '`messageId` of the original message.'
             participantIdentity:
                 type: string
                 example: 'bob_jones'
                 description: >
-                    Identity of the participant who sent the original message: a `messageId` is unique per sender
-                    only.
+                    Identity of the participant who sent the original message, which says who is answered when the
+                    original is not at hand.
     mentions:
         type: array
         maxItems: 50

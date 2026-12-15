@@ -656,13 +656,14 @@ export const trackLiveKitConnection = (page: Page): (() => Promise<LiveKitConnec
 
 /**
  * Connects to the meeting as the participant of `connection` with a client of its own and publishes `text` on
- * `topic`, as a modified client does. It replaces the participant's own page in the meeting.
+ * `topic` with `attributes`, as a modified client does. It replaces the participant's own page in the meeting.
  */
 export const sendFromModifiedClient = async (
 	browser: Browser,
 	connection: LiveKitConnection,
 	topic: string,
-	text: string
+	text: string,
+	attributes: Record<string, string> = {}
 ): Promise<void> => {
 	const page = await browser.newPage();
 
@@ -671,16 +672,16 @@ export const sendFromModifiedClient = async (
 		await page.goto(`${MEET_BASE_URL}/health`);
 		await page.addScriptTag({ path: require.resolve('livekit-client') });
 		await page.evaluate(
-			async ({ url, token, topic, text }) => {
+			async ({ url, token, topic, text, attributes }) => {
 				const client = window as unknown as { LivekitClient: typeof import('livekit-client') };
 				const room = new client.LivekitClient.Room();
 
 				await room.connect(url, token);
-				await room.localParticipant.sendText(text, { topic }).catch(() => undefined);
+				await room.localParticipant.sendText(text, { topic, attributes }).catch(() => undefined);
 				await new Promise((resolve) => setTimeout(resolve, 1_000));
 				await room.disconnect();
 			},
-			{ ...connection, topic, text }
+			{ ...connection, topic, text, attributes }
 		);
 	} finally {
 		await page.close();

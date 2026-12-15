@@ -685,13 +685,12 @@ describe('IframeBridgeService', () => {
 
 			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
 				messageId: 'm1',
-				participantIdentity: undefined,
 				reaction: MeetReaction.THUMBS_UP,
 				remove: true
 			});
 		});
 
-		it('forwards CHAT_REACT_TO_MESSAGE with the identity of the sender of the message', () => {
+		it('forwards CHAT_REACT_TO_MESSAGE without the identity of a sender that a host still passes', () => {
 			startBridge();
 
 			postFromHost({
@@ -701,7 +700,6 @@ describe('IframeBridgeService', () => {
 
 			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
 				messageId: 'm1',
-				participantIdentity: 'alice',
 				reaction: MeetReaction.THUMBS_UP,
 				remove: undefined
 			});
@@ -758,13 +756,10 @@ describe('IframeBridgeService', () => {
 
 			postFromHost({ command: EmbeddedCommandName.CHAT_DELETE_MESSAGE, payload: { messageId: 'm1' } });
 
-			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({
-				messageId: 'm1',
-				participantIdentity: undefined
-			});
+			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({ messageId: 'm1' });
 		});
 
-		it('forwards CHAT_DELETE_MESSAGE with the identity of the sender of the message', () => {
+		it('forwards CHAT_DELETE_MESSAGE without the identity of a sender that a host still passes', () => {
 			startBridge();
 
 			postFromHost({
@@ -772,10 +767,7 @@ describe('IframeBridgeService', () => {
 				payload: { messageId: 'm1', participantIdentity: 'alice' }
 			});
 
-			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({
-				messageId: 'm1',
-				participantIdentity: 'alice'
-			});
+			expect(commandService.chatDeleteMessage).toHaveBeenCalledOnceWith({ messageId: 'm1' });
 		});
 
 		it('ignores CHAT_DELETE_MESSAGE without a message id', () => {

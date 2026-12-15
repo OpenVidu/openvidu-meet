@@ -85,10 +85,7 @@ interface TestableElement extends FakeNgElementBase {
 	participantLowerHand(participantIdentity?: string): Promise<EmbeddedCommandResult>;
 	participantLowerAllHands(): Promise<EmbeddedCommandResult>;
 	participantSendReaction(reaction: string): Promise<EmbeddedCommandResult>;
-	chatSendMessage(message: {
-		text: string;
-		replyTo?: { messageId: string; participantIdentity?: string };
-	}): Promise<EmbeddedCommandResult>;
+	chatSendMessage(message: { text: string; replyTo?: { messageId: string } }): Promise<EmbeddedCommandResult>;
 	chatReactToMessage(options: {
 		messageId: string;
 		reaction: string;

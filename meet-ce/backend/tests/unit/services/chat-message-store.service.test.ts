@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MeetParticipantType } from '@openvidu-meet/typings';
+import { chatMessageIdOf, MeetParticipantType } from '@openvidu-meet/typings';
 import { ChatMessageStoreService } from '../../../src/services/chat-message-store.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
-const MESSAGE_ID = '3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6a11';
+const UUID = '3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6a11';
 const meeting = { roomId: 'room-1', meetingId: 'RM_meeting-1', meetingStartDate: 5000 };
 const alice = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
 const bob = { participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.USER };
 const carol = { participantIdentity: 'carol', participantName: 'Carol', type: MeetParticipantType.USER };
-const ids = ['a1', 'b1', 'c1', 'a2'].map((suffix) => `3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6${suffix.padEnd(3, '0')}`);
+const idOf = ({ participantIdentity }: typeof alice, uuid = UUID) => chatMessageIdOf(participantIdentity, uuid);
+const MESSAGE_ID = idOf(alice);
+const uuidOf = (suffix: string) => `3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6${suffix.padEnd(3, '0')}`;
+const ids = [idOf(alice, uuidOf('a1')), idOf(bob, uuidOf('b1')), idOf(carol, uuidOf('c1')), idOf(alice, uuidOf('a2'))];
 type SaveManyResult = { inserted: MeetChatMessage[]; failedIndexes: Set<number> };
 
 const stored = (message: unknown) => ({ ...(message as object), sendDate: 9000 }) as MeetChatMessage;
@@ -83,9 +86,9 @@ describe('ChatMessageStoreService', () => {
 	});
 
 	describe('reply', () => {
-		const replyTo = { messageId: 'original-1', participantIdentity: 'alice' };
+		const replyTo = { messageId: idOf(alice, uuidOf('a1')), participantIdentity: 'alice' };
 		const storeReply = (reply: unknown) =>
-			service.store(meeting, bob, { messageId: MESSAGE_ID, text: 'yes', replyTo: reply as typeof replyTo });
+			service.store(meeting, bob, { messageId: idOf(bob), text: 'yes', replyTo: reply as typeof replyTo });
 		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { replyTo?: unknown };
 
 		it('stores the message with the ids of the message it replies to, and nothing else of it', async () => {
@@ -95,20 +98,39 @@ describe('ChatMessageStoreService', () => {
 			expect(webhooksSent()).toEqual([expect.objectContaining({ replyTo })]);
 		});
 
-		it('stores a reply whose ids are of exactly 256 characters', async () => {
-			const longIds = { messageId: 'm'.repeat(256), participantIdentity: 'p'.repeat(256) };
+		it('stores a reply to a message of a sender whose identity has exactly 256 characters', async () => {
+			const longSender = { ...alice, participantIdentity: 'p'.repeat(256) };
+			const longReply = { messageId: idOf(longSender), participantIdentity: longSender.participantIdentity };
 
-			await storeReply(longIds);
+			await storeReply(longReply);
 
-			expect(savedMessage().replyTo).toEqual(longIds);
+			expect(savedMessage().replyTo).toEqual(longReply);
 		});
 
 		it.each([
-			['an id of 257 characters', { ...replyTo, messageId: 'm'.repeat(257) }],
+			['a message stored by a development build', UUID],
+			['a system message', uuidOf('f0')]
+		])('stores a reply to %s, whose id is a UUID alone', async (_, messageId) => {
+			await storeReply({ ...replyTo, messageId });
+
+			expect(savedMessage().replyTo).toEqual({ ...replyTo, messageId });
+		});
+
+		it.each([
+			['an id of another identity', { ...replyTo, participantIdentity: 'carol' }],
+			['an id of an identity that is the start of another', { ...replyTo, participantIdentity: 'alic' }],
+			['an id that is not a UUID after the identity', { ...replyTo, messageId: 'alice:original-1' }],
+			['an id with no UUID', { ...replyTo, messageId: 'original-1' }],
 			['an empty id', { ...replyTo, messageId: '' }],
 			['an empty identity', { ...replyTo, participantIdentity: '' }],
-			['an identity of 257 characters', { ...replyTo, participantIdentity: 'p'.repeat(257) }],
-			['no identity', { messageId: 'original-1' }],
+			[
+				'an identity of 257 characters',
+				{
+					messageId: idOf({ ...alice, participantIdentity: 'p'.repeat(257) }),
+					participantIdentity: 'p'.repeat(257)
+				}
+			],
+			['no identity', { messageId: replyTo.messageId }],
 			['a message id that is not a string', { ...replyTo, messageId: 7 }],
 			['a reply that is not an object', 'original-1'],
 			['a null reply', null]
@@ -209,13 +231,27 @@ describe('ChatMessageStoreService', () => {
 		expect(webhooksSent()).toEqual([]);
 	});
 
-	it.each(['message-1', '', '3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6a1'])(
-		'drops a message whose id is %p, unconfirmed',
-		async (messageId) => {
-			await expect(service.store(meeting, alice, { messageId, text: 'hello' })).resolves.toBe(false);
-			expect(chatMessageRepository.save).not.toHaveBeenCalled();
-		}
-	);
+	it('stores a message whose sender has an identity of 256 characters', async () => {
+		const longSender = { ...alice, participantIdentity: 'p'.repeat(256) };
+
+		await expect(service.store(meeting, longSender, { messageId: idOf(longSender), text: 'hello' })).resolves.toBe(
+			true
+		);
+		expect(chatMessageRepository.save).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['of another participant', idOf(bob)],
+		['of an identity that is the start of the sender', idOf({ ...alice, participantIdentity: 'ali' })],
+		['of an identity the sender starts', idOf({ ...alice, participantIdentity: 'alice:x' })],
+		['a UUID alone', UUID],
+		['not a UUID after the identity', 'alice:message-1'],
+		['a UUID cut short', `alice:${UUID.slice(0, -1)}`],
+		['empty', '']
+	])('drops a message whose id is %s, unconfirmed', async (_, messageId) => {
+		await expect(service.store(meeting, alice, { messageId, text: 'hello' })).resolves.toBe(false);
+		expect(chatMessageRepository.save).not.toHaveBeenCalled();
+	});
 
 	it.each([
 		['a line break', '\n'],
@@ -384,11 +420,12 @@ describe('ChatMessageStoreService', () => {
 			});
 
 			await Promise.all([store(alice, ids[0]), store(bob, ids[1])]);
-			await Promise.all([store(alice, ids[3]), store(bob, ids[2])]);
+			const bobsSecond = idOf(bob, uuidOf('b2'));
+			await Promise.all([store(alice, ids[3]), store(bob, bobsSecond)]);
 
 			expect(written).toHaveLength(4);
 			expect(written.indexOf(ids[3])).toBeGreaterThan(written.indexOf(ids[0]));
-			expect(written.indexOf(ids[2])).toBeGreaterThan(written.indexOf(ids[1]));
+			expect(written.indexOf(bobsSecond)).toBeGreaterThan(written.indexOf(ids[1]));
 		});
 	});
 });

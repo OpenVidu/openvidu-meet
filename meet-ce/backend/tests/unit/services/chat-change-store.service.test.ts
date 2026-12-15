@@ -15,6 +15,7 @@ const message = {
 	roomId: 'room-1',
 	meetingId: 'RM_earlier',
 	messageId: 'id-1',
+	channel: 'all',
 	reactions: [{ reaction: 'thumbs_up', participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }]
 } as MeetChatMessage;
 

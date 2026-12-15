@@ -17,6 +17,7 @@ import { createRtmpSink, deleteRtmpSinks } from '../helpers/broadcast-sink.helpe
 import {
 	createRoom,
 	decideOnWaitingParticipants,
+	getChatHistory,
 	sendChatSystemMessage,
 	deleteRooms,
 	getWaitingParticipants,
@@ -1018,6 +1019,45 @@ for (const integration of INTEGRATIONS) {
 				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
 
 				await writer.context.close();
+			});
+
+			test('should add the reaction to the message the panel loaded from the history, and to no other', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				const writerContext = await browser.newContext();
+				const writerPage = await writerContext.newPage();
+				writerPage.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(writerPage, roomId, { role: 'speaker', name: 'Writer' });
+				await expectEvent(writerPage, EmbeddedEventName.MEETING_JOINED);
+				await sendChatFromPanel(writerPage, 'webcomponent', 'first old');
+				await sendChatFromPanel(writerPage, 'webcomponent', 'second old');
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(({ text }) => text),
+						{ timeout: 45_000 }
+					)
+					.toEqual(['second old', 'first old']);
+				const history = await getChatHistory(roomId, roomMemberToken!);
+				const firstOldId = history.find(({ text }) => text === 'first old')!.messageId;
+
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await expect(chatPanelRow(page, integration, 'first old')).toBeVisible({ timeout: 15_000 });
+				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+
+				await chatReactToMessageCommand(page, firstOldId, MeetReaction.THUMBS_UP);
+
+				await expect(chip(page, integration, 'first old')).toHaveClass(/mine/, { timeout: 15_000 });
+				await expect(chatPanelRow(page, integration, 'second old').locator('.reaction-chip')).toHaveCount(0);
+
+				await writerContext.close();
 			});
 
 			test('should remove the reaction of the local participant from the message with remove', async ({
