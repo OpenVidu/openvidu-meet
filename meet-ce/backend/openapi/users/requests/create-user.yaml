@@ -14,7 +14,7 @@ content:
                     description: |
                         The unique identifier for the new user. This must be unique across all users.
 
-                        Validation: 5 to 20 characters, only lowercase letters, numbers, and underscores.
+                        Validation: 5 to 20 characters, only lowercase letters, numbers, and underscores. The value `meeting` is reserved, because `@meeting` mentions the whole meeting in the chat, and is refused with `422`.
                 name:
                     type: string
                     maxLength: 50

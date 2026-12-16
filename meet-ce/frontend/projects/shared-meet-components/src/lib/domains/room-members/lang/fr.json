@@ -96,6 +96,7 @@
     "ERRORS": {
       "FIELD_REQUIRED": "Ce champ est obligatoire",
       "PATTERN": "Seuls les lettres minuscules, les chiffres et les tirets bas sont autorisés",
+      "RESERVED": "« meeting » est un mot réservé et ne peut pas être utilisé",
       "MAX_LENGTH_PREFIX": "Ne peut pas dépasser ",
       "MAX_LENGTH_SUFFIX": " caractères",
       "ROOM_ID_REQUIRED": "L'ID de la salle est requis",

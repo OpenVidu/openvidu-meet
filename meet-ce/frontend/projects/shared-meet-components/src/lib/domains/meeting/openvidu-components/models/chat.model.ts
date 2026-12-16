@@ -302,6 +302,51 @@ export const mentionsFrom = (value: unknown): MeetChatMessageMention[] | undefin
 };
 
 /**
+ * The remote participants a text may mention: those who can read the chat and have a name and an identity a mention
+ * can carry.
+ * @internal
+ */
+export const mentionableReaders = <T extends { identity: string; name?: string; canReadChat: boolean }>(
+	participants: readonly T[]
+): T[] =>
+	participants.filter(
+		(reader) => reader.canReadChat && isBoundedString(reader.name) && isBoundedString(reader.identity)
+	);
+
+/** An `@` that touches no word before it, followed by the run of characters an identity holds. */
+const WRITTEN_MENTION = new RegExp(`(?<!${WORD_CHARACTER})@([a-z0-9_-]+)`, 'gu');
+
+/**
+ * A text the identities after `@` of which are written as the names of the readers they belong to, with the mentions
+ * the text holds: `@meeting` mentions the whole meeting and stays as written; an `@` that names no reader stays too.
+ * @internal
+ */
+export const writeMentions = (
+	text: string,
+	readers: readonly { identity: string; name?: string }[]
+): { text: string; mentions: MeetChatMessageMention[] } => {
+	const nameOf = new Map(readers.map(({ identity, name }) => [identity, name]));
+	const mentions: MeetChatMessageMention[] = [];
+	const written = text.replace(WRITTEN_MENTION, (mentioned, identity: string) => {
+		if (identity === 'meeting') {
+			mentions.push({ type: 'meeting' });
+
+			return mentioned;
+		}
+
+		const name = nameOf.get(identity);
+
+		if (name === undefined) return mentioned;
+
+		mentions.push({ type: 'participant', participantIdentity: identity, participantName: name });
+
+		return `@${name}`;
+	});
+
+	return { text: written, mentions: normalizeMentions(mentions) };
+};
+
+/**
  * The text, as HTML the links of which are found, with the `@name` of each mention wrapped in a `mention` span, but
  * inside a link.
  * @internal

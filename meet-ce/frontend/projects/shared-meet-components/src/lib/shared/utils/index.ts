@@ -6,3 +6,4 @@ export * from './token.utils';
 export * from './url.utils';
 export * from './broadcast-destination-editor';
 export * from './broadcast-platform.utils';
+export * from './reserved-word.validator';

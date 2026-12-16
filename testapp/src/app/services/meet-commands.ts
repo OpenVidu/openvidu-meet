@@ -7,7 +7,6 @@ import {
 	EmbeddedEventPayloadFor,
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
-	MeetChatMessageMention,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantModerationAction,
 	MeetParticipantMuteOptions,
@@ -57,8 +56,6 @@ export class MeetCommandsService {
 	readonly chatReplyMessageId = signal('');
 	/** Sender of the message `chatSendMessage()` replies to, as its `replyTo.participantIdentity`; blank names none. */
 	readonly chatReplySenderIdentity = signal('');
-	/** JSON list of mentions `chatSendMessage()` sends; blank sends none, text that is not JSON is sent as typed. */
-	readonly chatMentions = signal('');
 	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
 	readonly chatReactMessageId = signal('');
 	/** Sender of the message `chatReactToMessage()` reacts to; blank names none. */
@@ -71,8 +68,6 @@ export class MeetCommandsService {
 	readonly chatEditMessageId = signal('');
 	/** New text `chatEditMessage()` gives the message. */
 	readonly chatEditText = signal('');
-	/** JSON list of mentions `chatEditMessage()` replaces the current ones with; blank leaves them as they are. */
-	readonly chatEditMentions = signal('');
 	/** Message `chatDeleteMessage()` deletes, by its `messageId`. */
 	readonly chatDeleteMessageId = signal('');
 	/** Sender of the message `chatDeleteMessage()` deletes; blank names none. */
@@ -346,8 +341,7 @@ export class MeetCommandsService {
 		const replyTo = this.chatReplyMessageId();
 		const message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE> = {
 			text: this.chatText(),
-			...(replyTo && { replyTo: { messageId: replyTo, ...this.senderOf(this.chatReplySenderIdentity()) } }),
-			...this.mentionsOf(this.chatMentions())
+			...(replyTo && { replyTo: { messageId: replyTo, ...this.senderOf(this.chatReplySenderIdentity()) } })
 		};
 
 		this.dispatch(
@@ -356,17 +350,6 @@ export class MeetCommandsService {
 			(element) => element.chatSendMessage(message)
 		);
 		this.log.command('chatSendMessage', `(${JSON.stringify(message)})`);
-	}
-
-	/** The `mentions` a field gives a command: its JSON, or the text itself when it is not JSON so a malformed value can be sent. */
-	private mentionsOf(field: string): { mentions?: MeetChatMessageMention[] } {
-		if (!field.trim()) return {};
-
-		try {
-			return { mentions: JSON.parse(field) };
-		} catch {
-			return { mentions: field as unknown as MeetChatMessageMention[] };
-		}
 	}
 
 	/** The `participantIdentity` a field gives a command, left out when blank. */
@@ -393,8 +376,7 @@ export class MeetCommandsService {
 	chatEditMessage(): void {
 		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE> = {
 			messageId: this.chatEditMessageId(),
-			text: this.chatEditText(),
-			...this.mentionsOf(this.chatEditMentions())
+			text: this.chatEditText()
 		};
 
 		this.dispatch(

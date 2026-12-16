@@ -251,7 +251,7 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			await context.close();
 		});
 
-		test('should resolve invalid_parameters for a text of 501 characters and for malformed mentions, and not_found for a reply to an unknown message', async ({
+		test('should resolve invalid_parameters for a text of 501 characters, and not_found for a reply to an unknown message', async ({
 			page,
 			browser
 		}) => {
@@ -262,14 +262,9 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 				await resultOf(page, 'chatSendMessage', () => chatSendMessageCommand(page, 'a'.repeat(501)))
 			).toEqual(failure(INVALID_PARAMETERS));
 			expect(
-				await resultOf(page, 'chatSendMessage', () =>
-					chatSendMessageCommand(page, 'bad', '', '[{"type":"participant"}]')
-				)
-			).toEqual(failure(INVALID_PARAMETERS));
-			expect(
 				await resultOf(page, 'chatSendMessage', () => chatSendMessageCommand(page, 'reply', 'unknown-id'))
 			).toEqual(failure(NOT_FOUND));
-			expect(warnings.filter((warning) => warning.includes('chatSendMessage'))).toHaveLength(3);
+			expect(warnings.filter((warning) => warning.includes('chatSendMessage'))).toHaveLength(2);
 			await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
 			await reader.context.close();
@@ -286,7 +281,7 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			const hostIdentity = await joinedParticipantIdentity(page);
 
 			const wrongSender = await resultOf(page, 'chatSendMessage', () =>
-				chatSendMessageCommand(page, 'yes', messageId, '', hostIdentity)
+				chatSendMessageCommand(page, 'yes', messageId, hostIdentity)
 			);
 
 			expect(wrongSender).toEqual(failure(NOT_FOUND));
@@ -393,7 +388,7 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			const messageId = await chatMessageId(page, 'ready?');
 
 			const result = await resultOf(page, 'chatSendMessage', () =>
-				chatSendMessageCommand(page, 'yes, at ten', messageId, '', reader.identity)
+				chatSendMessageCommand(page, 'yes, at ten', messageId, reader.identity)
 			);
 
 			expect(result.success).toBe(true);

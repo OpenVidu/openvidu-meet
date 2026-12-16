@@ -25,6 +25,7 @@ import {
 	TextMatchMode
 } from '@openvidu-meet/typings';
 import { debounceTime, distinctUntilChanged } from 'rxjs';
+import { notReservedWord } from '../../../../shared/utils/reserved-word.validator';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { UserService } from '../../../users/services/user.service';
@@ -83,7 +84,8 @@ export class MemberFormComponent implements OnInit {
 		userId: new FormControl<string>('', [Validators.required, Validators.pattern(/^[a-z0-9_]+$/)]),
 		memberName: new FormControl<string>({ value: '', disabled: true }, [
 			Validators.required,
-			Validators.maxLength(50)
+			Validators.maxLength(50),
+			notReservedWord
 		]),
 		role: new FormControl<MeetRoomMemberRole>(MeetRoomMemberRole.SPEAKER, [Validators.required]),
 		permissions: this.buildPermissionsFormGroup()
@@ -246,6 +248,8 @@ export class MemberFormComponent implements OnInit {
 		if (control.errors['required']) return this.translateService.translate('ROOM_MEMBERS.ERRORS.FIELD_REQUIRED');
 
 		if (control.errors['pattern']) return this.translateService.translate('ROOM_MEMBERS.ERRORS.PATTERN');
+
+		if (control.errors['reserved']) return this.translateService.translate('ROOM_MEMBERS.ERRORS.RESERVED');
 
 		if (control.errors['maxlength']) {
 			const { requiredLength } = control.errors['maxlength'];

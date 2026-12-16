@@ -434,6 +434,22 @@ test.describe('Console Room detail E2E Tests', () => {
 			});
 		});
 
+		['meeting', 'Meeting'].forEach((name) => {
+			test(`adding a member named ${name} is refused with its message, leaving the form unable to submit`, async ({
+				page
+			}) => {
+				await openAddForm(page);
+
+				await page.locator('input[formcontrolname="memberName"]').fill(name);
+				await page.locator('input[formcontrolname="memberName"]').blur();
+
+				await expect(
+					page.locator('mat-error', { hasText: '"meeting" is a reserved word and cannot be used' })
+				).toBeVisible();
+				await expect(page.locator('.submit-button')).toBeDisabled();
+			});
+		});
+
 		test('editing a member back to the values of its role sends an empty custom permissions object', async ({
 			page
 		}) => {

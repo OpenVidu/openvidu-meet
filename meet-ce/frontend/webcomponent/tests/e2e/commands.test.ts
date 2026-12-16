@@ -723,7 +723,7 @@ for (const integration of INTEGRATIONS) {
 				await writer.context.close();
 			});
 
-			test('should send the mentions the host names, notifying the mentioned participant and highlighting the name for everyone', async ({
+			test('should write the identity the host names as the participant name, notifying them and highlighting it for everyone', async ({
 				page,
 				browser
 			}) => {
@@ -731,18 +731,17 @@ for (const integration of INTEGRATIONS) {
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
 				const sara = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Sara Díaz' });
 				const saraIdentity = await joinedParticipantIdentity(sara.page);
-				const mentions = [
-					{ type: 'participant', participantIdentity: saraIdentity, participantName: 'Sara Díaz' }
-				];
 
-				await chatSendMessageCommand(page, '@Sara Díaz please check', '', JSON.stringify(mentions));
+				await chatSendMessageCommand(page, `@${saraIdentity} please check`);
 
 				const notice = meetLocator(sara.page, 'webcomponent', '.ov-notification[data-kind="chat-mention"]');
 				await expect(notice).toBeVisible({ timeout: 15_000 });
 				await expect(notice.locator('.notification-title')).toHaveText('Host mentioned you');
 				const received = chatMessageReceivedLocator(page, '@Sara Díaz please check');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual(mentions);
+				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([
+					{ type: 'participant', participantIdentity: saraIdentity, participantName: 'Sara Díaz' }
+				]);
 
 				await meetLocator(sara.page, 'webcomponent', '#chat-panel-btn').click();
 				const line = chatPanelRow(sara.page, 'webcomponent', '@Sara Díaz please check');
@@ -757,7 +756,78 @@ for (const integration of INTEGRATIONS) {
 				await sara.context.close();
 			});
 
-			test('should reject malformed mentions with a console warning, sending nothing', async ({
+			test('should mention the whole meeting with @meeting, as written', async ({ page, browser }) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+
+				await chatSendMessageCommand(page, '@meeting we start in 5 minutes');
+
+				const received = chatMessageReceivedLocator(page, '@meeting we start in 5 minutes');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'meeting' }]);
+				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+				await expect(
+					chatPanelRow(reader.page, 'webcomponent', '@meeting we start in 5 minutes').locator('.mention')
+				).toHaveText('@meeting', { timeout: 15_000 });
+
+				await reader.context.close();
+			});
+
+			test('should send a text with an @ that names nobody as written, mentioning nobody', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+
+				await chatSendMessageCommand(page, 'hi @ there, @Ana');
+
+				const received = chatMessageReceivedLocator(page, 'hi @ there, @Ana');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}')).not.toHaveProperty('mentions');
+				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+				const line = chatPanelRow(reader.page, 'webcomponent', 'hi @ there, @Ana');
+				await expect(line).toBeVisible({ timeout: 15_000 });
+				await expect(line.locator('.mention')).toHaveCount(0);
+
+				await reader.context.close();
+			});
+
+			test('should leave the identity of a participant who left as written, mentioning nobody', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const dave = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Dave' });
+				const daveIdentity = await joinedParticipantIdentity(dave.page);
+				await leaveMeeting(dave.page);
+				await dave.context.close();
+				await expect(eventLocator(page, EmbeddedEventName.PARTICIPANT_LEFT)).toHaveCount(1, {
+					timeout: 15_000
+				});
+
+				await chatSendMessageCommand(page, `@${daveIdentity} are you there?`);
+
+				const received = chatMessageReceivedLocator(page, `@${daveIdentity} are you there?`);
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}')).not.toHaveProperty('mentions');
+			});
+
+			test('should leave the own identity of the host as written, mentioning nobody', async ({ page }) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const hostIdentity = await joinedParticipantIdentity(page);
+
+				await chatSendMessageCommand(page, `@${hostIdentity} hi`);
+
+				const received = chatMessageReceivedLocator(page, `@${hostIdentity} hi`);
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}')).not.toHaveProperty('mentions');
+			});
+
+			test('should reject a text of 500 characters that is longer once its identity is written as a name, with a console warning, sending nothing', async ({
 				page,
 				browser
 			}) => {
@@ -767,16 +837,18 @@ for (const integration of INTEGRATIONS) {
 				});
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
-				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				const longName = await joinParticipant(browser, roomId, { role: 'speaker', name: '李'.repeat(50) });
+				const identity = await joinedParticipantIdentity(longName.page);
+				const text = `@${identity} `.padEnd(500, 'a');
 
-				await chatSendMessageCommand(page, 'bad mentions', '', '[{"type":"participant"}]');
+				await chatSendMessageCommand(page, text);
 				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
-				await expectControlMessage(reader.page, page);
+				await expectControlMessage(longName.page, page);
 
-				await expect(chatMessageReceivedLocator(page, 'bad mentions')).toHaveCount(0);
-				await expect(chatMessageReceivedLocator(reader.page, 'bad mentions')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(page, 'aaaa')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(longName.page, 'aaaa')).toHaveCount(0);
 
-				await reader.context.close();
+				await longName.context.close();
 			});
 
 			test('should not add the message of the host to its unread count while the chat panel is closed', async ({
@@ -1123,80 +1195,86 @@ for (const integration of INTEGRATIONS) {
 				await reader.context.close();
 			});
 
-			test('should replace the mentions of the message with the ones the host gives, notifying nobody, and keep them when the host leaves them out', async ({
+			test('should replace the mentions of the message with the identities the new text names, notifying nobody', async ({
 				page,
 				browser
 			}) => {
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
-				const luis = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Luis Gil' });
+				const luis = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Luis Pérez' });
 				const sara = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Sara Díaz' });
-				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
-				const luisMention = {
-					type: 'participant',
-					participantIdentity: await joinedParticipantIdentity(luis.page),
-					participantName: 'Luis Gil'
-				};
-				const saraMention = {
-					type: 'participant',
-					participantIdentity: await joinedParticipantIdentity(sara.page),
-					participantName: 'Sara Díaz'
-				};
+				const luisIdentity = await joinedParticipantIdentity(luis.page);
+				const saraIdentity = await joinedParticipantIdentity(sara.page);
 				const mentionNotices = (reader: Page) =>
 					meetLocator(reader, 'webcomponent', '.ov-notification[data-kind="chat-mention"]');
 				const highlighted = (reader: Page, text: string) =>
 					chatPanelRow(reader, 'webcomponent', text).locator('.chat-message.mentioned');
-				const updated = (messageId: string, index: number) =>
-					chatMessageUpdatedLocator(page, messageId).nth(index).textContent();
 
-				await chatSendMessageCommand(page, 'ready? @Luis Gil', '', JSON.stringify([luisMention]));
-				const messageId = await chatMessageId(page, 'ready? @Luis Gil');
-				await expect(highlighted(luis.page, 'ready? @Luis Gil')).toHaveCount(1, { timeout: 15_000 });
-				await expect(highlighted(sara.page, 'ready? @Luis Gil')).toHaveCount(0);
-				await meetLocator(luis.page, 'webcomponent', '#chat-panel-btn').click();
-				await meetLocator(sara.page, 'webcomponent', '#chat-panel-btn').click();
+				await chatSendMessageCommand(page, `@${luisIdentity} can you check?`);
+				const messageId = await chatMessageId(page, '@Luis Pérez can you check?');
+				await expect(highlighted(luis.page, '@Luis Pérez can you check?')).toHaveCount(1, { timeout: 15_000 });
+				await expect(highlighted(sara.page, '@Luis Pérez can you check?')).toHaveCount(0);
 
-				await chatEditMessageCommand(page, messageId, 'ready? @Sara Díaz', JSON.stringify([saraMention]));
+				for (const mentioned of [luis, sara]) {
+					const panelButton = meetLocator(mentioned.page, 'webcomponent', '#chat-panel-btn');
+					await panelButton.click();
+					await panelButton.click();
+				}
+
+				await chatEditMessageCommand(page, messageId, `@${saraIdentity} can you check?`);
+
 				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await updated(messageId, 0)) ?? '{}').mentions).toEqual([saraMention]);
-				await expect(chatPanelRow(reader.page, 'webcomponent', 'ready? @Sara Díaz')).toBeVisible({
+				const updated = await chatMessageUpdatedLocator(page, messageId).first().textContent();
+				expect(JSON.parse(updated ?? '{}').mentions).toEqual([
+					{ type: 'participant', participantIdentity: saraIdentity, participantName: 'Sara Díaz' }
+				]);
+				await expect(chatPanelRow(sara.page, 'webcomponent', '@Sara Díaz can you check?')).toHaveCount(1, {
 					timeout: 15_000
 				});
+				await expect(highlighted(sara.page, '@Sara Díaz can you check?')).toHaveCount(1, { timeout: 15_000 });
+				await expect(highlighted(luis.page, '@Sara Díaz can you check?')).toHaveCount(0);
 				await expect(mentionNotices(luis.page)).toHaveCount(0);
 				await expect(mentionNotices(sara.page)).toHaveCount(0);
-				await meetLocator(luis.page, 'webcomponent', '#chat-panel-btn').click();
-				await meetLocator(sara.page, 'webcomponent', '#chat-panel-btn').click();
-				await expect(highlighted(sara.page, 'ready? @Sara Díaz')).toHaveCount(1, { timeout: 15_000 });
-				await expect(highlighted(luis.page, 'ready? @Sara Díaz')).toHaveCount(0);
-
-				await chatEditMessageCommand(page, messageId, 'ready now? @Sara Díaz');
-				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(2, { timeout: 15_000 });
-				expect(JSON.parse((await updated(messageId, 1)) ?? '{}').mentions).toEqual([saraMention]);
-
-				await chatEditMessageCommand(page, messageId, 'ready now? @Sara Díaz', '[]');
-				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(3, { timeout: 15_000 });
-				expect(JSON.parse((await updated(messageId, 2)) ?? '{}')).not.toHaveProperty('mentions');
-				await expect(highlighted(sara.page, 'ready now? @Sara Díaz')).toHaveCount(0);
 
 				await luis.context.close();
 				await sara.context.close();
-				await reader.context.close();
 			});
 
-			test('should reject malformed mentions with a console warning, editing nothing', async ({
+			test('should keep the mentions whose name the new text still holds, notifying nobody', async ({
 				page,
 				browser
 			}) => {
-				const warnings = collectWarnings(page);
-				const { reader, messageId } = await hostWithOwnMessage(page, browser);
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const luis = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Luis Pérez' });
+				const luisIdentity = await joinedParticipantIdentity(luis.page);
+				await chatSendMessageCommand(page, `@${luisIdentity} can you check?`);
+				const messageId = await chatMessageId(page, '@Luis Pérez can you check?');
+				await expect(
+					chatPanelRow(luis.page, 'webcomponent', '@Luis Pérez can you check?').locator(
+						'.chat-message.mentioned'
+					)
+				).toHaveCount(1, { timeout: 15_000 });
+				await meetLocator(luis.page, 'webcomponent', '#chat-panel-btn').click();
+				await meetLocator(luis.page, 'webcomponent', '#chat-panel-btn').click();
 
-				await chatEditMessageCommand(page, messageId, 'ready now', '[{"type":"participant"}]');
-				await expect.poll(() => warningsAbout(warnings).length).toBe(1);
+				await chatEditMessageCommand(page, messageId, '@Luis Pérez can you check it today?');
 
-				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(0);
-				await expect(chatPanelRow(reader.page, 'webcomponent', 'ready?')).toBeVisible();
+				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				const updated = await chatMessageUpdatedLocator(page, messageId).first().textContent();
+				expect(JSON.parse(updated ?? '{}').mentions).toEqual([
+					{ type: 'participant', participantIdentity: luisIdentity, participantName: 'Luis Pérez' }
+				]);
+				await expect(
+					chatPanelRow(luis.page, 'webcomponent', '@Luis Pérez can you check it today?').locator(
+						'.chat-message.mentioned'
+					)
+				).toHaveCount(1, { timeout: 15_000 });
+				await expect(
+					meetLocator(luis.page, 'webcomponent', '.ov-notification[data-kind="chat-mention"]')
+				).toHaveCount(0);
 
-				await reader.context.close();
+				await luis.context.close();
 			});
 
 			test('should change nothing, and tell no host, when the text is the one the message has', async ({
