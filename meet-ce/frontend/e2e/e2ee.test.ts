@@ -1,10 +1,18 @@
-import { MeetRoomMemberRole } from '@openvidu-meet/typings';
+import { chatMessageIdOf, MeetChatStreamAttribute, MeetRoomMemberRole } from '@openvidu-meet/typings';
 import { expect, test } from '@playwright/test';
 import {
+	chatBackButton,
+	chatRowOf,
 	expectChatMessageCount,
+	expectChatMessageTexts,
 	expectChatMessageTextAt,
 	expectNoChat,
 	expectNoChatMessageNotification,
+	expectNoUnreadChatMessages,
+	expectUnreadChatMessages,
+	openChatListFromAnyScreen,
+	openChatOf,
+	openModeratorsChat,
 	participantIdentityOf,
 	receivedDataChannelMessageCount,
 	receivedDataChannelText,
@@ -449,6 +457,112 @@ test.describe('E2EE E2E Tests', () => {
 				await expect(eve.locator('#chat-container .chat-notice')).toHaveCount(1);
 			} finally {
 				await Promise.all([alice.close(), bob.close(), eve.close()]);
+			}
+		});
+
+		test('should send the moderators chat only to the moderators of an encrypted room and show nothing a speaker smuggles into it', async ({
+			browser
+		}) => {
+			const e2eeKey = 'shared-encryption-key-moderators';
+			const room = await createRoom({ config: { e2ee: { enabled: true } } });
+			createdRoomIds.push(room.roomId);
+			const [anaMember, marcosMember, luciaMember] = await Promise.all([
+				createRoomMember(room.roomId, { name: 'ana', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, { name: 'marcos', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, { name: 'lucia', baseRole: MeetRoomMemberRole.SPEAKER })
+			]);
+			const [ana, marcos, lucia] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+
+			try {
+				const [anaLiveKit, marcosLiveKit, luciaLiveKit] = [ana, marcos, lucia].map(trackLiveKitConnection);
+				await recordDataChannelMessages(lucia);
+				await Promise.all([
+					openMeeting(ana, anaMember.accessUrl, { e2eeKey }),
+					openMeeting(marcos, marcosMember.accessUrl, { e2eeKey }),
+					openMeeting(lucia, luciaMember.accessUrl, { e2eeKey })
+				]);
+				await Promise.all([ana, marcos, lucia].map((page) => waitForRemoteStream(page, 2)));
+
+				// A message of the chat with everyone is what the speaker's client receives; one of the moderators chat adds nothing to it
+				const before = await receivedDataChannelMessageCount(lucia);
+				await toggleChatPanel(ana);
+				await sendChatMessage(ana, 'marker one');
+				await toggleChatPanel(lucia);
+				await expectChatMessageTexts(lucia, ['marker one']);
+				const perMessage = (await receivedDataChannelMessageCount(lucia)) - before;
+				expect(perMessage).toBeGreaterThan(0);
+
+				await openModeratorsChat(ana);
+				await expect(ana.locator('#chat-container .encrypted-notice')).toContainText(
+					'End-to-end encrypted. Only the moderators of this meeting can read these messages. They are not saved when it ends'
+				);
+				await sendChatMessage(ana, 'for moderators');
+				await openModeratorsChat(marcos);
+				await expectChatMessageTexts(marcos, ['for moderators']);
+
+				await openChatOf(ana, 'all');
+				await sendChatMessage(ana, 'marker two');
+				await expectChatMessageTexts(lucia, ['marker one', 'marker two']);
+				expect(await receivedDataChannelMessageCount(lucia)).toBe(before + 2 * perMessage);
+
+				await Promise.all([toggleChatPanel(ana, 'close'), toggleChatPanel(marcos, 'close')]);
+				const luciaIdentity = participantIdentityOf(await luciaLiveKit());
+				await sendFromModifiedClient(browser, await luciaLiveKit(), 'chat.moderators.message', 'smuggled', {
+					streamAttributes: {
+						[MeetChatStreamAttribute.MESSAGE_ID]: chatMessageIdOf(luciaIdentity, crypto.randomUUID())
+					},
+					e2eeKey,
+					destinationIdentities: [
+						participantIdentityOf(await anaLiveKit()),
+						participantIdentityOf(await marcosLiveKit())
+					]
+				});
+				await toggleChatPanel(marcos);
+				await sendChatMessage(marcos, 'marker three');
+
+				await openChatListFromAnyScreen(ana);
+				await expect(chatRowOf(ana, 'all').locator('.chat-preview')).toHaveText('marcos: marker three');
+				await expect(chatRowOf(ana, 'all').locator('.unread-count')).toHaveText('1');
+				await expect(chatRowOf(ana, 'moderators').locator('.unread-count')).toHaveCount(0);
+				await expect(chatRowOf(ana, 'moderators').locator('.chat-preview')).toHaveText('You: for moderators');
+				await expectUnreadChatMessages(ana, 1);
+
+				await chatBackButton(marcos).click();
+				await expect(chatRowOf(marcos, 'moderators').locator('.unread-count')).toHaveCount(0);
+				await expect(chatRowOf(marcos, 'moderators').locator('.chat-preview')).toHaveText(
+					'ana: for moderators'
+				);
+				await expectNoUnreadChatMessages(marcos);
+			} finally {
+				await Promise.all([ana.close(), marcos.close(), lucia.close()]);
+			}
+		});
+
+		test('should show a participant joining with another key as a notice in the chat with everyone and, for a moderator, in the moderators chat', async ({
+			browser
+		}) => {
+			const room = await createRoom({ config: { e2ee: { enabled: true } } });
+			createdRoomIds.push(room.roomId);
+			const [anaMember, eveMember, benMember] = await Promise.all([
+				createRoomMember(room.roomId, { name: 'ana', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, { name: 'eve', baseRole: MeetRoomMemberRole.SPEAKER }),
+				createRoomMember(room.roomId, { name: 'ben', baseRole: MeetRoomMemberRole.MODERATOR })
+			]);
+			const [ana, eve, ben] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+
+			try {
+				await openMeeting(ana, anaMember.accessUrl, { e2eeKey: 'ana-key' });
+				await openMeeting(eve, eveMember.accessUrl, { e2eeKey: 'other-key' });
+				await openMeeting(ben, benMember.accessUrl, { e2eeKey: 'other-key' });
+				await openChatListFromAnyScreen(ana);
+				const notices = ana.locator('#chat-container .chat-notice');
+
+				await openChatOf(ana, 'all');
+				await expect(notices).toHaveCount(2);
+				await openChatOf(ana, 'moderators');
+				await expect(notices).toHaveCount(1);
+			} finally {
+				await Promise.all([ana.close(), eve.close(), ben.close()]);
 			}
 		});
 

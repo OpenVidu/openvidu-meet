@@ -1,6 +1,8 @@
 import { computed, signal } from '@angular/core';
 import {
+	chatAccessOf,
 	handRaiseDateOf,
+	MeetChatChannel,
 	MeetParticipantType,
 	MeetRoomMemberTokenMetadata,
 	MeetRoomMemberUIBadge,
@@ -436,10 +438,10 @@ export class ParticipantModel {
 	}
 
 	/**
-	 * Whether the participant holds `chatRead`, as the server last wrote it in their metadata.
+	 * What the participant reads and writes of a chat, as the server last wrote it in their metadata.
 	 */
-	get canReadChat(): boolean {
-		return canReadChatOf(this.participant.metadata);
+	chatAccessIn(channel: MeetChatChannel): { read: boolean; write: boolean } {
+		return chatAccessOfMetadata(channel, this.participant.metadata);
 	}
 
 	/**
@@ -806,10 +808,16 @@ export const parseParticipantMetadata = (metadata: unknown): MeetRoomMemberToken
 };
 
 /**
- * Whether participant metadata, as {@link parseParticipantMetadata} reads it, grants `chatRead`.
+ * What participant metadata, as {@link parseParticipantMetadata} reads it, lets the participant read and write of a chat.
  */
-export const canReadChatOf = (metadata: unknown): boolean =>
-	parseParticipantMetadata(metadata)?.permissions?.chatRead === true;
+export const chatAccessOfMetadata = (
+	channel: MeetChatChannel,
+	metadata: unknown
+): { read: boolean; write: boolean } => {
+	const parsed = parseParticipantMetadata(metadata);
+
+	return chatAccessOf(channel, { badge: parsed?.badge, permissions: parsed?.permissions });
+};
 
 /**
  * Whether participant metadata, as {@link parseParticipantMetadata} reads it, grants `chatAdmin`, which takes

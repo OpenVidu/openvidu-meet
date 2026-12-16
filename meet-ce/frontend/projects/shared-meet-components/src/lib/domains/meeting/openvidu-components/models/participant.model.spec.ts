@@ -478,4 +478,35 @@ describe('ParticipantModel', () => {
 			expect(malformed.isPromotedModerator()).toBeFalse();
 		});
 	});
+
+	describe('chatAccessIn()', () => {
+		const accessOf = (badge: MeetRoomMemberUIBadge, permissions: Record<string, boolean>) =>
+			modelFor(fakeLiveKitParticipant({ metadata: JSON.stringify({ badge, permissions }) }));
+
+		it('lets a moderator read and write the moderators chat with chatRead and chatWrite', () => {
+			const moderator = accessOf(MeetRoomMemberUIBadge.MODERATOR, { chatRead: true, chatWrite: true });
+
+			expect(moderator.chatAccessIn('moderators')).toEqual({ read: true, write: true });
+			expect(moderator.chatAccessIn('all')).toEqual({ read: true, write: true });
+		});
+
+		it('lets a moderator without chatWrite only read the moderators chat', () => {
+			const moderator = accessOf(MeetRoomMemberUIBadge.MODERATOR, { chatRead: true, chatWrite: false });
+
+			expect(moderator.chatAccessIn('moderators')).toEqual({ read: true, write: false });
+		});
+
+		it('gives a speaker no access to the moderators chat', () => {
+			const speaker = accessOf(MeetRoomMemberUIBadge.OTHER, { chatRead: true, chatWrite: true });
+
+			expect(speaker.chatAccessIn('moderators')).toEqual({ read: false, write: false });
+			expect(speaker.chatAccessIn('all')).toEqual({ read: true, write: true });
+		});
+
+		it('gives no access to any chat when the metadata is missing', () => {
+			const unknown = modelFor(fakeLiveKitParticipant({ metadata: undefined }));
+
+			expect(unknown.chatAccessIn('moderators')).toEqual({ read: false, write: false });
+		});
+	});
 });

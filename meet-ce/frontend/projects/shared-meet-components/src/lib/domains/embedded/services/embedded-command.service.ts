@@ -6,7 +6,9 @@ import {
 	EmbeddedCommandPayloadFor,
 	EmbeddedCommandResult,
 	MeetBroadcastStartOptions,
+	MEET_CHAT_CHANNELS,
 	MeetBroadcastStopOptions,
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo,
@@ -37,6 +39,7 @@ import {
 	textHoldsMention,
 	writeMentions
 } from '../../meeting/openvidu-components/models/chat.model';
+import { channelOf } from '../../meeting/openvidu-components/services/chat/chat-wire';
 import { RecordingService as RecordingStateService } from '../../meeting/openvidu-components/services/recording/recording.service';
 import { BroadcastService } from '../../meeting/services/broadcast.service';
 import { MeetingContextService } from '../../meeting/services/meeting-context.service';
@@ -278,19 +281,35 @@ export class EmbeddedCommandService {
 				);
 			}
 
+			const channel = message.channel ?? 'all';
+
+			if (!MEET_CHAT_CHANNELS.includes(channel)) {
+				this.reject(
+					INVALID_PARAMETERS,
+					`chatSendMessage() called with a channel of '${channel}', which is not a chat`
+				);
+			}
+
 			const replyToId =
 				message.replyTo === undefined
 					? undefined
 					: this.requireMessageId('chatSendMessage', message.replyTo?.messageId);
 
-			const written = this.writeChatMentions('chatSendMessage', text);
+			const written = this.writeChatMentions('chatSendMessage', text, channel);
 
-			this.assertChatUsable('chatSendMessage');
+			this.assertChatUsable('chatSendMessage', channel);
 
 			let replyTo: MeetChatMessageReplyTo | undefined;
 
 			if (replyToId !== undefined) {
 				const original = this.shownMessage(replyToId);
+
+				if (original && channelOf(original) !== channel) {
+					this.reject(
+						INVALID_PARAMETERS,
+						`chatSendMessage() called with a replyTo of '${replyToId}', a message of the other chat`
+					);
+				}
 
 				if (!original) {
 					this.reject(
@@ -309,7 +328,7 @@ export class EmbeddedCommandService {
 				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
 			}
 
-			const sent = await this.chatService.sendMessage(written.text, replyTo, written.mentions);
+			const sent = await this.chatService.sendMessage(written.text, replyTo, written.mentions, channel);
 			const data =
 				sent &&
 				(await toEmbeddedChatMessage(
@@ -395,7 +414,12 @@ export class EmbeddedCommandService {
 				);
 			}
 
-			const written = this.writeChatMentions('chatEditMessage', text, this.chatService.mentionsOf(target));
+			const written = this.writeChatMentions(
+				'chatEditMessage',
+				text,
+				channelOf(target),
+				this.chatService.mentionsOf(target)
+			);
 
 			await this.chatService.edit(target, written.text, written.mentions);
 		});
@@ -466,10 +490,15 @@ export class EmbeddedCommandService {
 	 * The text with the identities it mentions written as names and its mentions, which are those the text names and
 	 * the earlier ones whose name it still holds; it must still fit a message.
 	 */
-	private writeChatMentions(command: string, text: string, earlier: readonly MeetChatMessageMention[] = []) {
+	private writeChatMentions(
+		command: string,
+		text: string,
+		channel: MeetChatChannel,
+		earlier: readonly MeetChatMessageMention[] = []
+	) {
 		const { text: written, mentions } = writeMentions(
 			text,
-			mentionableReaders(this.participantService.remoteParticipants())
+			mentionableReaders(this.participantService.remoteParticipants(), channel)
 		);
 		const all = normalizeMentions([
 			...earlier.filter((mention) => textHoldsMention(written, mention)),
@@ -486,9 +515,13 @@ export class EmbeddedCommandService {
 		return { text: written, mentions: all };
 	}
 
-	/** Rejects the command when the chat is off in the room or the participant cannot read it. */
-	private assertChatUsable(command: string): void {
-		if (this.chatService.canSend()) return;
+	/** Rejects the command when the chat is off in the room or the participant cannot write in it. */
+	private assertChatUsable(command: string, channel: MeetChatChannel = 'all'): void {
+		if (this.chatService.canSendTo(channel)) return;
+
+		if (this.chatService.canSend()) {
+			this.reject(PERMISSION_DENIED, `${command}() called but the participant is not a moderator`);
+		}
 
 		if (this.roomMemberContextService.hasPermission('chatRead')) {
 			this.reject(NOT_AVAILABLE, `${command}() called but the chat is disabled in this room`);
@@ -497,9 +530,12 @@ export class EmbeddedCommandService {
 		this.reject(PERMISSION_DENIED, `${command}() called but the participant lacks the 'chatRead' permission`);
 	}
 
-	/** The message the chat shows with that id. */
+	/** The message the chats the participant reads show with that id. */
 	private shownMessage(messageId: string) {
-		return this.chatService.chatMessages().find((message) => message.messageId === messageId);
+		return this.chatService
+			.readableChannels()
+			.flatMap((channel) => this.chatService.stateOf(channel)?.messages() ?? [])
+			.find((message) => message.messageId === messageId);
 	}
 
 	private async startRecording(roomId: string): Promise<void> {

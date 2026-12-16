@@ -2,6 +2,12 @@ import { MeetReaction } from '../reaction.js';
 import { MeetParticipantType } from '../response/participant-response.js';
 
 /**
+ * A chat of the meeting: `all`, the one everyone in the meeting shares, or `moderators`, which only its moderators
+ * read and write. More values may be added.
+ */
+export type MeetChatChannel = 'all' | 'moderators';
+
+/**
  * Who sent a chat message.
  */
 export interface MeetChatMessageParticipant {
@@ -40,10 +46,10 @@ export interface MeetChatMessage {
 	 */
 	meetingId: string;
 	/**
-	 * Who the message was sent to. `all` is the whole meeting, the only channel today; more values may
-	 * be added.
+	 * The chat the message was sent to. A `moderators` message reaches only the moderators of the meeting: filter by
+	 * this field before showing messages to everyone. See {@link MeetChatChannel}.
 	 */
-	channel: 'all';
+	channel: MeetChatChannel;
 	/**
 	 * Timestamp of the message (milliseconds since epoch): the time the sender's browser stamped when it sent
 	 * it, kept when the message is delivered again, and the same in the REST response, the webhook and the

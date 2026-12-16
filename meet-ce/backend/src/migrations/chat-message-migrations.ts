@@ -16,11 +16,18 @@ const chatMessageMigrationV2ToV3Transform: SchemaTransform<MeetChatMessageDocume
 	storedDate: message.sendDate
 });
 
+const chatMessageMigrationV3ToV4Name = generateSchemaMigrationName(meetChatMessageCollectionName, 3, 4);
+
+// v4 adds the `moderators` channel and puts `channel` in the history indexes: every message already carries `all`, so
+// only the version moves, and the indexes are rebuilt at startup.
+const chatMessageMigrationV3ToV4Transform: SchemaTransform<MeetChatMessageDocument> = (message) => message;
+
 /**
  * Schema migrations for MeetChatMessage.
  * Key format: schema_{collection}_v{from}_to_v{to}
  */
 export const chatMessageMigrations: SchemaMigrationMap<MeetChatMessageDocument> = new Map([
 	[chatMessageMigrationV1ToV2Name, chatMessageMigrationV1ToV2Transform],
-	[chatMessageMigrationV2ToV3Name, chatMessageMigrationV2ToV3Transform]
+	[chatMessageMigrationV2ToV3Name, chatMessageMigrationV2ToV3Transform],
+	[chatMessageMigrationV3ToV4Name, chatMessageMigrationV3ToV4Transform]
 ]);

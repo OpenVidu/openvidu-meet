@@ -14,6 +14,8 @@ import type { MeetWaitingParticipantStatusChangedPayload } from './webhook.js';
 export enum MeetDataTopicPrefix {
 	/** The chat everyone in the meeting reads: messages, reactions, edits, deletions and system messages */
 	CHAT = 'chat.all.',
+	/** The chat the moderators of the meeting read, with the same events */
+	CHAT_MODERATORS = 'chat.moderators.',
 	/** The signals the server sends to everyone, or to some participants by identity */
 	SIGNALS = 'meet.all.',
 	/** The signals the server sends to the participants holding `waitingParticipantAdmin` */
@@ -42,7 +44,9 @@ export enum MeetSignalType {
 	/** Emitted to the participants holding `waitingParticipantAdmin` when a wait changes after the knock */
 	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet.waitingAdmins.statusChanged',
 	/** Emitted to the participants holding `chatRead` with a system message sent through the REST API */
-	MEET_CHAT_SYSTEM_MESSAGE = 'chat.all.system'
+	MEET_CHAT_SYSTEM_MESSAGE = 'chat.all.system',
+	/** Emitted to the participants who read the moderators chat with a system message sent to it through the REST API */
+	MEET_CHAT_MODERATORS_SYSTEM_MESSAGE = 'chat.moderators.system'
 }
 
 /**
@@ -147,7 +151,7 @@ export interface MeetWaitingParticipantStatusChangedSignalPayload extends Omit<
  * {@link MeetParticipantPermissionsUpdatedPayload}, {@link MeetParticipantMediaMutedPayload},
  * {@link MeetParticipantReactionSentPayload}, {@link MeetWaitingParticipantListUpdatedPayload},
  * {@link MeetWaitingParticipantStatusChangedSignalPayload} or
- * {@link MeetChatMessage} (for MEET_CHAT_SYSTEM_MESSAGE), depending on the signal type.
+ * {@link MeetChatMessage} (for MEET_CHAT_SYSTEM_MESSAGE and MEET_CHAT_MODERATORS_SYSTEM_MESSAGE), depending on the signal type.
  */
 export type MeetSignalPayload =
 	| MeetRecordingUpdatedPayload

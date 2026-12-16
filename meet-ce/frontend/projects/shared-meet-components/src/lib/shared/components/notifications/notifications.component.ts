@@ -23,6 +23,7 @@ interface NotificationView {
 	avatars?: AvatarView[];
 	tone: NotificationTone;
 	title?: string;
+	label?: string;
 	messageHtml: string;
 	preview: boolean;
 	action?: ActionView;
@@ -110,6 +111,7 @@ export class NotificationsComponent {
 			avatars: notification.avatars?.map((avatar) => this.toAvatarView(avatar)),
 			tone: notification.tone ?? 'neutral',
 			title: this.resolve(notification.title),
+			label: this.resolve(notification.label),
 			messageHtml: highlightMentionsInText(this.resolve(notification.message)!, notification.mentions),
 			preview: notification.preview ?? false,
 			action: this.toActionView(notification.action),

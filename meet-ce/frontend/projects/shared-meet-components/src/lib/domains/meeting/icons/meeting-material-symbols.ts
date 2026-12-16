@@ -75,6 +75,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'send',
 	'sensors',
 	'settings',
+	'shield',
 	'shield_person',
 	'signal_wifi_4_bar',
 	'signal_wifi_bad',

@@ -1,9 +1,49 @@
 import type {
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo
 } from './database/chat-message.entity.js';
+import type { MeetRoomMemberPermissions } from './database/room-member-permissions.js';
+import { MeetRoomMemberRole } from './database/room-member.entity.js';
+import { MeetDataTopicPrefix } from './frontend-signal.js';
 import { MeetReaction } from './reaction.js';
+import { participantRoleOf } from './response/participant-response.js';
+import type { MeetRoomMemberUIBadge } from './response/room-member-response.js';
+
+/**
+ * Every {@link MeetChatChannel}, in the order the list of chats shows them.
+ * @internal
+ */
+export const MEET_CHAT_CHANNELS = ['all', 'moderators'] as const satisfies readonly MeetChatChannel[];
+
+/**
+ * The prefix of the data topics of each chat.
+ * @internal
+ */
+export const MEET_CHAT_TOPIC_PREFIXES: Record<MeetChatChannel, MeetDataTopicPrefix> = {
+	all: MeetDataTopicPrefix.CHAT,
+	moderators: MeetDataTopicPrefix.CHAT_MODERATORS
+};
+
+/**
+ * Whether a participant reads and writes a chat of a room whose chat is enabled, from what their LiveKit metadata or
+ * their token says of them: `chatRead` reads, `chatWrite` with it writes, and `moderators` also takes the moderator role.
+ * @internal
+ */
+export const chatAccessOf = (
+	channel: MeetChatChannel,
+	{
+		badge,
+		permissions
+	}: { badge?: MeetRoomMemberUIBadge; permissions?: Pick<MeetRoomMemberPermissions, 'chatRead' | 'chatWrite'> }
+): { read: boolean; write: boolean } => {
+	const read =
+		permissions?.chatRead === true &&
+		(channel === 'all' || participantRoleOf(badge) === MeetRoomMemberRole.MODERATOR);
+
+	return { read, write: read && permissions?.chatWrite === true };
+};
 
 /**
  * Query parameter that carries the credential of a saving connection: the current room member token of its
@@ -63,6 +103,8 @@ export enum MeetChatSaveMessageType {
 export interface MeetChatSaveRequest {
 	/** Identifier the sender's client gave the message, the one of {@link MeetChatStreamAttribute.MESSAGE_ID} */
 	messageId: string;
+	/** The chat of the message, `all` when absent. Only on the saving connection: a text stream is on the topic of its chat */
+	channel?: MeetChatChannel;
 	/** Text of the message */
 	text: string;
 	/**
@@ -91,6 +133,8 @@ export interface MeetChatReactionChange {
 	messageId: string;
 	/** Identity of the participant who sent the message reacted to */
 	sender: string;
+	/** The chat of the message, `all` when absent. Only on the saving connection: a text stream is on the topic of its chat */
+	channel?: MeetChatChannel;
 	/** The reaction */
 	reaction: MeetReaction;
 	/** Whether the change removes the reaction instead of adding it */
@@ -106,6 +150,8 @@ export interface MeetChatEditChange {
 	changeId?: string;
 	/** `messageId` of the edited message, one the editing participant sent */
 	messageId: string;
+	/** The chat of the message, `all` when absent. Only on the saving connection: a text stream is on the topic of its chat */
+	channel?: MeetChatChannel;
 	/** The new text of the message */
 	text: string;
 	/** Who the message mentions after the edit, the whole list; absent or empty when it mentions nobody */
@@ -126,6 +172,8 @@ export interface MeetChatDeleteChange {
 	messageId: string;
 	/** Identity of the participant who sent the deleted message */
 	sender: string;
+	/** The chat of the message, `all` when absent. Only on the saving connection: a text stream is on the topic of its chat */
+	channel?: MeetChatChannel;
 	/** Time the deleting browser stamped (milliseconds since epoch); without it the server stores its own time */
 	deleteDate?: number;
 }

@@ -1,4 +1,4 @@
-import { inject, Service, signal } from '@angular/core';
+import { computed, inject, Service, signal } from '@angular/core';
 import { SidenavMode } from '../../models/layout/layout.model';
 import { PanelSettingsOptions, PanelStatusInfo, PanelType } from '../../models/panel.model';
 import { LoggerService } from '../../../../../shared/services/logger.service';
@@ -16,6 +16,11 @@ export class PanelService {
 	 * @internal
 	 */
 	readonly sidenavMode = signal<SidenavMode>(SidenavMode.SIDE);
+	/**
+	 * Whether the panel covers the meeting.
+	 * @internal
+	 */
+	readonly coversMeeting = computed(() => this.sidenavMode() === SidenavMode.OVER);
 	private isExternalOpened = false;
 	private externalType = '';
 	private panelTypes: string[] = Object.values(PanelType);

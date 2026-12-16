@@ -89,6 +89,8 @@ export interface NotificationOptions {
 	avatars?: NotificationAvatar[];
 	/** Omit for a one-liner, where the message says it all. */
 	title?: NotificationText;
+	/** A tag under the title that says whom the notification is for or where it comes from. */
+	label?: NotificationText;
 	message: NotificationText;
 	/** Whose `@name` the message highlights. */
 	mentions?: readonly MeetChatMessageMention[];

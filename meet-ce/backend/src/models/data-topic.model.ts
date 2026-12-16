@@ -1,3 +1,5 @@
+import type { MeetRoomMemberPermissions, MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
+
 /** Participant attribute the media server reads to restrict the data topics a participant publishes and receives. */
 export const DATA_PERMISSIONS_ATTRIBUTE = 'openvidu.data.permissions';
 
@@ -8,4 +10,10 @@ export const TRANSCRIPTION_TOPIC = 'lk.transcription';
 export interface DataTopics {
 	publish: string[];
 	subscribe: string[];
+}
+
+/** What the topics of a participant follow: their permissions and their role, from their badge. */
+export interface DataTopicMember {
+	permissions: MeetRoomMemberPermissions;
+	badge?: MeetRoomMemberUIBadge;
 }

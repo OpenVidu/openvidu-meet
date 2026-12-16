@@ -141,7 +141,19 @@
 			"NEW_MESSAGES_MENTIONED": "Sei stato menzionato · {count, plural, one {# nuovo} other {# nuovi}}",
 			"EMOJI": "Scegli un'emoji",
 			"CHARACTERS_USED": "{used} caratteri usati su {max}",
-			"EMOJI_UNAVAILABLE": "Impossibile caricare le emoji"
+			"EMOJI_UNAVAILABLE": "Impossibile caricare le emoji",
+			"EVERYONE": "Tutti",
+			"MODERATORS": "Moderatori",
+			"MODERATORS_ONLY": "Solo moderatori",
+			"PLACEHOLDER_EVERYONE": "Scrivi a tutti",
+			"PLACEHOLDER_MODERATORS": "Scrivi ai moderatori",
+			"MODERATORS_SAVED": "Solo i moderatori leggono questa chat. I messaggi verranno salvati",
+			"MODERATORS_NOT_SAVED": "Solo i moderatori leggono questa chat. Viene eliminata alla fine della riunione",
+			"MODERATORS_ENCRYPTED_BODY": "Solo i moderatori di questa riunione possono leggere questi messaggi. Non vengono salvati quando termina.",
+			"MODERATORS_EMPTY_HINT": "Qui scrivono solo i moderatori di questa riunione",
+			"BACK_TO_CHATS": "Torna alle chat",
+			"BACK_TO_CHATS_UNREAD": "Torna alle chat, {count, plural, one {# messaggio non letto} other {# messaggi non letti}}",
+			"UNREAD": "{count, plural, one {# messaggio non letto} other {# messaggi non letti}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Attività"
@@ -445,7 +457,10 @@
 		"MUTED_BY_MODERATOR": "Un moderatore ha disattivato uno dei tuoi dispositivi",
 		"PROMOTED_TO_MODERATOR": "Sei stato promosso a moderatore",
 		"MODERATOR_ROLE_REMOVED": "Il tuo ruolo di moderatore è stato rimosso",
-		"PERMISSIONS_UPDATED": "I tuoi permessi sono stati aggiornati"
+		"PERMISSIONS_UPDATED": "I tuoi permessi sono stati aggiornati",
+		"MODERATORS_CHAT_READ_WRITE": "Ora puoi leggere e scrivere nella chat dei moderatori",
+		"MODERATORS_CHAT_READ": "Ora puoi leggere la chat dei moderatori",
+		"MODERATORS_CHAT_CLOSED": "La chat dei moderatori è stata chiusa per te"
 	},
 	"HAND": {
 		"RAISE": "Alza la mano",

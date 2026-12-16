@@ -141,7 +141,19 @@
 			"NEW_MESSAGES_MENTIONED": "Je bent genoemd · {count} nieuw",
 			"EMOJI": "Kies een emoji",
 			"CHARACTERS_USED": "{used} van {max} tekens gebruikt",
-			"EMOJI_UNAVAILABLE": "Emoji's konden niet worden geladen"
+			"EMOJI_UNAVAILABLE": "Emoji's konden niet worden geladen",
+			"EVERYONE": "Iedereen",
+			"MODERATORS": "Moderators",
+			"MODERATORS_ONLY": "Alleen moderators",
+			"PLACEHOLDER_EVERYONE": "Schrijf aan iedereen",
+			"PLACEHOLDER_MODERATORS": "Schrijf aan de moderators",
+			"MODERATORS_SAVED": "Alleen moderators lezen deze chat. Berichten worden opgeslagen",
+			"MODERATORS_NOT_SAVED": "Alleen moderators lezen deze chat. Hij wordt verwijderd wanneer de meeting eindigt",
+			"MODERATORS_ENCRYPTED_BODY": "Alleen de moderators van deze meeting kunnen deze berichten lezen. Ze worden niet opgeslagen wanneer de meeting eindigt.",
+			"MODERATORS_EMPTY_HINT": "Hier schrijven alleen de moderators van deze meeting",
+			"BACK_TO_CHATS": "Terug naar de chats",
+			"BACK_TO_CHATS_UNREAD": "Terug naar de chats, {count, plural, one {# ongelezen bericht} other {# ongelezen berichten}}",
+			"UNREAD": "{count, plural, one {# ongelezen bericht} other {# ongelezen berichten}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"
@@ -445,7 +457,10 @@
 		"MUTED_BY_MODERATOR": "Een moderator heeft een van uw apparaten uitgeschakeld",
 		"PROMOTED_TO_MODERATOR": "U bent gepromoveerd tot moderator",
 		"MODERATOR_ROLE_REMOVED": "Uw rol als moderator is ingetrokken",
-		"PERMISSIONS_UPDATED": "Uw rechten zijn bijgewerkt"
+		"PERMISSIONS_UPDATED": "Uw rechten zijn bijgewerkt",
+		"MODERATORS_CHAT_READ_WRITE": "U kunt nu lezen en schrijven in de moderatorchat",
+		"MODERATORS_CHAT_READ": "U kunt nu de moderatorchat lezen",
+		"MODERATORS_CHAT_CLOSED": "De moderatorchat is voor u gesloten"
 	},
 	"HAND": {
 		"RAISE": "Hand opsteken",

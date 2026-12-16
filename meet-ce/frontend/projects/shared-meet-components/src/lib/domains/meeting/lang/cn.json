@@ -141,7 +141,19 @@
 			"NEW_MESSAGES_MENTIONED": "你被提到了 · {count} 条新消息",
 			"EMOJI": "选择表情符号",
 			"CHARACTERS_USED": "已使用 {used}/{max} 个字符",
-			"EMOJI_UNAVAILABLE": "无法加载表情符号"
+			"EMOJI_UNAVAILABLE": "无法加载表情符号",
+			"EVERYONE": "所有人",
+			"MODERATORS": "主持人",
+			"MODERATORS_ONLY": "仅限主持人",
+			"PLACEHOLDER_EVERYONE": "发送给所有人",
+			"PLACEHOLDER_MODERATORS": "发送给主持人",
+			"MODERATORS_SAVED": "只有主持人可以阅读此聊天。消息将被保存",
+			"MODERATORS_NOT_SAVED": "只有主持人可以阅读此聊天。会议结束时将被删除",
+			"MODERATORS_ENCRYPTED_BODY": "只有本次会议的主持人可以阅读这些消息。会议结束后不会保存。",
+			"MODERATORS_EMPTY_HINT": "只有本次会议的主持人可以在这里发言",
+			"BACK_TO_CHATS": "返回聊天列表",
+			"BACK_TO_CHATS_UNREAD": "返回聊天列表，{count, plural, other {# 条未读消息}}",
+			"UNREAD": "{count, plural, other {# 条未读消息}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "活动"
@@ -445,7 +457,10 @@
 		"MUTED_BY_MODERATOR": "主持人已关闭您的一个设备",
 		"PROMOTED_TO_MODERATOR": "您已被提升为主持人",
 		"MODERATOR_ROLE_REMOVED": "您的主持人角色已被移除",
-		"PERMISSIONS_UPDATED": "您的权限已更新"
+		"PERMISSIONS_UPDATED": "您的权限已更新",
+		"MODERATORS_CHAT_READ_WRITE": "您现在可以在主持人聊天中阅读和发送消息",
+		"MODERATORS_CHAT_READ": "您现在可以阅读主持人聊天",
+		"MODERATORS_CHAT_CLOSED": "主持人聊天已对您关闭"
 	},
 	"HAND": {
 		"RAISE": "举手",

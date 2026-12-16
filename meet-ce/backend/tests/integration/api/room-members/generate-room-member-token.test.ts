@@ -634,7 +634,7 @@ describe('Room Members API Tests', () => {
 			});
 		});
 
-		it('should carry the waiting notices topic of a moderator, and the chat they write', async () => {
+		it('should carry the waiting notices topic of a moderator, and the two chats they write', async () => {
 			const token = await generateRoomMemberToken(roomId, {
 				secret: roomData.moderatorSecret,
 				joinMeeting: true,
@@ -642,8 +642,8 @@ describe('Room Members API Tests', () => {
 			});
 
 			expect(dataTopicsOf(tokenService.getClaimsIgnoringExpiration(getRawToken(token)))).toEqual({
-				publish: ['chat.all.*'],
-				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+				publish: ['chat.all.*', 'chat.moderators.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*']
 			});
 		});
 

@@ -15,3 +15,13 @@ content:
                         Text of the message, trimmed before it is sent. It cannot be blank and has at most 500
                         characters once trimmed.
                     example: 'The session ends in 5 minutes'
+                channel:
+                    type: string
+                    enum:
+                        - all
+                        - moderators
+                    default: all
+                    description: >
+                        The chat to send the message to: `all`, the chat everyone in the meeting shares, or
+                        `moderators`, the one only its moderators read. Any other value is answered with `422`.
+                    example: moderators

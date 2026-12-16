@@ -1,0 +1,401 @@
+@if (isEncrypted()) {
+	<p class="encrypted-notice">
+		<mat-icon>verified_user</mat-icon>
+		<span>
+			<strong>{{ 'PANEL.CHAT.ENCRYPTED_TITLE' | translate }}</strong>
+			{{
+				(isModeratorsChat() ? 'PANEL.CHAT.MODERATORS_ENCRYPTED_BODY' : 'PANEL.CHAT.ENCRYPTED_BODY') | translate
+			}}
+		</span>
+	</p>
+} @else if (isModeratorsChat()) {
+	<p class="storage-notice">
+		<mat-icon>lock</mat-icon>
+		{{ (savesChat() ? 'PANEL.CHAT.MODERATORS_SAVED' : 'PANEL.CHAT.MODERATORS_NOT_SAVED') | translate }}
+	</p>
+} @else if (savesChat()) {
+	<p class="storage-notice">
+		<mat-icon>history</mat-icon>
+		{{ 'PANEL.CHAT.SAVED' | translate }}
+	</p>
+} @else {
+	<p class="storage-notice">
+		<mat-icon>schedule</mat-icon>
+		{{ 'PANEL.CHAT.NOT_SAVED' | translate }}
+	</p>
+}
+
+<div class="messages-area">
+	<div
+		class="messages-container"
+		#chatScroll
+		(scroll)="onScroll()"
+		(wheel)="stopSeeking()"
+		(touchmove)="stopSeeking()"
+		(pointerdown)="stopSeeking()"
+		(keydown)="stopSeeking()"
+	>
+		@if (loadingEarlier()) {
+			<p class="loading-earlier" role="status">
+				<mat-spinner [diameter]="16" />
+				{{ 'PANEL.CHAT.LOADING_EARLIER' | translate }}
+			</p>
+		}
+		@if (isEmpty()) {
+			<div class="empty-state">
+				<mat-icon class="material-symbols-outlined">chat_bubble</mat-icon>
+				<p class="empty-title">{{ 'PANEL.CHAT.EMPTY' | translate }}</p>
+				@if (isModeratorsChat()) {
+					<p class="empty-hint">{{ 'PANEL.CHAT.MODERATORS_EMPTY_HINT' | translate }}</p>
+				} @else if (showsHistory()) {
+					<p class="empty-hint">{{ 'PANEL.CHAT.EMPTY_HINT' | translate }}</p>
+				}
+			</div>
+		}
+		@for (row of rows(); track row.message) {
+			@let data = row.message;
+			@if (row.divider) {
+				<div class="meeting-divider" role="separator">
+					<span>{{ row.divider }}</span>
+				</div>
+			}
+			@if (data.notice) {
+				<div class="chat-notice" role="status">
+					<span class="chat-notice-title">
+						<mat-icon class="material-symbols-outlined">error</mat-icon>
+						{{ 'PANEL.CHAT.NOTICE' | translate }} &middot; {{ data.sentAt | date: 'HH:mm' }}
+					</span>
+					<p>{{ 'PANEL.CHAT.DIFFERENT_KEY' | translate }}</p>
+				</div>
+			} @else if (data.system) {
+				<ov-chat-message-actions
+					[message]="data"
+					[tabStop]="data === tabStop()"
+					(focused)="focusedMessage.set(data)"
+				>
+					<div class="system-message">
+						<p [innerHTML]="data.message | linkify"></p>
+						<span class="message-time">{{ data.sentAt | date: 'HH:mm' }}</span>
+					</div>
+				</ov-chat-message-actions>
+			} @else {
+				<ov-chat-message-actions
+					[message]="data"
+					[tabStop]="data === tabStop()"
+					[class.highlighted]="data === highlighted()"
+					(focused)="focusedMessage.set(data)"
+					(replyRequested)="startReply(data)"
+					(editRequested)="startEdit(data)"
+					(deleteRequested)="askToDelete(data)"
+				>
+					<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
+						@if (!data.isLocal) {
+							<ov-participant-avatar
+								class="message-avatar"
+								variant="panel"
+								[nickname]="data.participantName"
+								[color]="avatarColor(data)"
+							/>
+						}
+						<div class="msg-detail">
+							<div class="participant-name-container">
+								<p>
+									{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
+									<span class="message-time">
+										&middot; {{ data.sentAt | date: 'HH:mm' }}
+										@if (editedAtOf(data); as editedAt) {
+											&middot;
+											<span
+												class="edited-mark"
+												[matTooltip]="
+													'PANEL.CHAT.EDITED_AT'
+														| translate: { time: (editedAt | date: 'HH:mm') ?? '' }
+												"
+												>{{ 'PANEL.CHAT.EDITED' | translate }}</span
+											>
+										}
+									</span>
+									@if (data.type === anonymousType && !data.isLocal) {
+										<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
+									}
+									@if (data.formerMember) {
+										<span class="former-member-label">{{
+											'PANEL.CHAT.FORMER_MEMBER' | translate
+										}}</span>
+									}
+								</p>
+							</div>
+							@if (deletionTextKeyOf(data); as deletedTextKey) {
+								<div class="deleted-message">
+									<mat-icon class="material-symbols-outlined">block</mat-icon>
+									<span>{{ deletedTextKey | translate }}</span>
+								</div>
+							} @else {
+								@if (quoteOf(data); as quote) {
+									<button
+										type="button"
+										class="reply-quote"
+										[disabled]="quote.state === 'unavailable'"
+										[attr.tabindex]="data === tabStop() ? null : -1"
+										[attr.aria-label]="'PANEL.CHAT.GO_TO_ORIGINAL' | translate"
+										(click)="goToOriginal(data)"
+									>
+										@switch (quote.state) {
+											@case ('shown') {
+												<span class="reply-quote-name">{{
+													quote.original.participantName
+												}}</span>
+												<span class="reply-quote-text">{{ firstLineOf(quote.original) }}</span>
+											}
+											@case ('earlier') {
+												@if (quote.name) {
+													<span class="reply-quote-name">{{ quote.name }}</span>
+												}
+												<span class="reply-quote-note">{{
+													'PANEL.CHAT.QUOTE_EARLIER' | translate
+												}}</span>
+											}
+											@case ('deleted') {
+												<span class="reply-quote-note">{{
+													'PANEL.CHAT.QUOTE_DELETED' | translate
+												}}</span>
+											}
+											@default {
+												<span class="reply-quote-note">{{
+													'PANEL.CHAT.QUOTE_UNAVAILABLE' | translate
+												}}</span>
+											}
+										}
+									</button>
+								}
+								<div
+									class="chat-message"
+									[class.editing]="data === editing()"
+									[class.mentioned]="mentionsMe(data)"
+									[class.only-emoji]="hasOnlyEmoji(data)"
+								>
+									<p [innerHTML]="textOf(data) | linkify | mentions: mentionsOf(data)"></p>
+								</div>
+								@let reactions = reactionsOf(data);
+								@if (reactions.length > 0) {
+									<div class="reactions">
+										@for (entry of reactions; track entry.reaction) {
+											<button
+												type="button"
+												class="reaction-chip"
+												[class.mine]="hasReacted(data, entry.reaction)"
+												[class.read-only]="!canWrite()"
+												[attr.tabindex]="data === tabStop() ? null : -1"
+												[attr.data-reaction]="entry.reaction"
+												[attr.aria-pressed]="hasReacted(data, entry.reaction)"
+												[attr.aria-label]="reactionLabel(entry)"
+												[matTooltip]="reactionNames(entry)"
+												(click)="toggleReaction(data, entry.reaction)"
+											>
+												<span class="reaction-emoji">{{ reactionEmoji[entry.reaction] }}</span>
+												<span>{{ entry.participants.length }}</span>
+											</button>
+										}
+									</div>
+								}
+							}
+						</div>
+					</div>
+				</ov-chat-message-actions>
+			}
+		}
+	</div>
+	@if (newMessagesBelow() > 0) {
+		<button class="new-messages-button" type="button" (click)="showNewMessages()">
+			{{
+				(mentionedBelow() ? 'PANEL.CHAT.NEW_MESSAGES_MENTIONED' : 'PANEL.CHAT.NEW_MESSAGES')
+					| translate: { count: newMessagesBelow() }
+			}}
+			<mat-icon>arrow_downward</mat-icon>
+		</button>
+	}
+	@if (emojiPickerOpen()) {
+		@defer (on immediate) {
+			<ov-chat-emoji-picker
+				[anchor]="emojiButton()?.nativeElement"
+				(picked)="insertEmoji($event)"
+				(closed)="emojiPickerOpen.set(false)"
+			/>
+		}
+	}
+</div>
+
+@if (canWrite()) {
+	<div class="composer">
+		@let target = editing() ?? replyingTo();
+		@if (target) {
+			<div class="composer-banner" [attr.id]="editing() ? 'chat-editing-banner' : 'chat-reply-banner'">
+				<mat-icon class="material-symbols-outlined">{{ editing() ? 'edit' : 'reply' }}</mat-icon>
+				<div class="composer-banner-text">
+					<span class="composer-banner-title">{{
+						(editing() ? 'PANEL.CHAT.EDITING' : 'PANEL.CHAT.REPLYING_TO')
+							| translate: { name: target.participantName }
+					}}</span>
+					<span class="composer-banner-preview">{{ textOf(target) }}</span>
+				</div>
+				<button
+					mat-icon-button
+					class="composer-banner-close"
+					(click)="editing() ? endEdit() : cancelReply()"
+					matTooltip="{{ (editing() ? 'PANEL.CHAT.CANCEL_EDIT' : 'PANEL.CHAT.CANCEL_REPLY') | translate }}"
+					[attr.aria-label]="(editing() ? 'PANEL.CHAT.CANCEL_EDIT' : 'PANEL.CHAT.CANCEL_REPLY') | translate"
+				>
+					<mat-icon>close</mat-icon>
+				</button>
+			</div>
+		}
+		@let mentionable = mentionOptions();
+		@if (mentionable.length > 0) {
+			<div
+				class="mention-list"
+				id="chat-mention-list"
+				role="listbox"
+				[attr.aria-label]="'PANEL.CHAT.MENTION_SOMEONE' | translate"
+				(mousedown)="$event.preventDefault()"
+			>
+				@for (option of mentionable; track $index) {
+					<div
+						class="mention-option"
+						role="option"
+						[id]="'chat-mention-option-' + $index"
+						[class.active]="$index === mentionIndex()"
+						[attr.aria-selected]="$index === mentionIndex()"
+						(click)="insertMention(option)"
+						(mouseenter)="mentionIndex.set($index)"
+					>
+						@if (option.mention.type === 'meeting') {
+							<span class="mention-meeting-icon" aria-hidden="true">
+								<mat-icon>alternate_email</mat-icon>
+							</span>
+						} @else {
+							<ov-participant-avatar
+								class="message-avatar"
+								variant="panel"
+								[nickname]="option.name"
+								[color]="option.color!"
+							/>
+						}
+						<span class="mention-option-text">
+							<span class="mention-option-name">{{
+								option.mention.type === 'meeting' ? '@meeting' : option.name
+							}}</span>
+							@if (option.mention.type === 'meeting') {
+								<span class="mention-option-detail">{{
+									'PANEL.CHAT.MENTION_MEETING_HINT' | translate
+								}}</span>
+							} @else if (option.detail) {
+								<span class="mention-option-detail">{{ option.detail }}</span>
+							}
+						</span>
+					</div>
+				}
+				<p class="mention-hint">{{ 'PANEL.CHAT.MENTION_LIST_HINT' | translate }}</p>
+			</div>
+		}
+		<div class="input-container" [class.has-banner]="target">
+			<div class="input-field">
+				<textarea
+					#chatInput
+					[attr.maxlength]="maxMessageLength"
+					rows="1"
+					placeholder="{{ placeholderKey() | translate }}"
+					autocomplete="off"
+					[attr.aria-controls]="mentionable.length > 0 ? 'chat-mention-list' : null"
+					[attr.aria-activedescendant]="
+						mentionable.length > 0 ? 'chat-mention-option-' + mentionIndex() : null
+					"
+					(keypress)="eventKeyPress($event)"
+					(keydown)="onKeydown($event)"
+					(keyup)="syncCaret(chatInput)"
+					(click)="syncCaret(chatInput)"
+					(focus)="inputFocused.set(true)"
+					(blur)="inputFocused.set(false); closeMentions()"
+					[value]="message()"
+					(input)="onInput(chatInput)"
+					id="chat-input"
+				></textarea>
+				@if (charactersUsed(); as used) {
+					<span
+						class="char-counter"
+						id="chat-char-counter"
+						role="img"
+						[class.at-limit]="counterAtLimit()"
+						[attr.aria-label]="
+							'PANEL.CHAT.CHARACTERS_USED' | translate: { used: used, max: maxMessageLength }
+						"
+						>{{ used }} / {{ maxMessageLength }}</span
+					>
+				}
+				<button
+					#emojiBtn
+					mat-icon-button
+					type="button"
+					id="emoji-btn"
+					[class.active]="emojiPickerOpen()"
+					[attr.aria-expanded]="emojiPickerOpen()"
+					(mousedown)="$event.preventDefault()"
+					(click)="toggleEmojiPicker()"
+					matTooltip="{{ 'PANEL.CHAT.EMOJI' | translate }}"
+					[attr.aria-label]="'PANEL.CHAT.EMOJI' | translate"
+				>
+					<mat-icon class="material-symbols-outlined">mood</mat-icon>
+				</button>
+			</div>
+			<button
+				mat-icon-button
+				id="send-btn"
+				(click)="submit()"
+				matTooltip="{{ (editing() ? 'PANEL.CHAT.SAVE_EDIT' : 'PANEL.CHAT.SEND') | translate }}"
+			>
+				<mat-icon>send</mat-icon>
+			</button>
+		</div>
+		@if (!coversMeeting()) {
+			<p class="send-hint">
+				{{
+					(editing()
+						? 'PANEL.CHAT.EDIT_HINT'
+						: offersEditShortcut()
+							? 'PANEL.CHAT.EDIT_SHORTCUT_HINT'
+							: 'PANEL.CHAT.SEND_HINT'
+					) | translate
+				}}
+			</p>
+		}
+	</div>
+} @else {
+	<div class="read-only-notice" id="chat-read-only-notice">
+		<mat-icon>lock</mat-icon>
+		<p>{{ 'PANEL.CHAT.WRITE_DISABLED' | translate }}</p>
+	</div>
+}
+
+@if (pendingDeletion()) {
+	<div class="delete-confirm-scrim" (click)="cancelDeletion()"></div>
+	<div
+		class="delete-confirm"
+		role="alertdialog"
+		aria-modal="true"
+		aria-labelledby="delete-confirm-title"
+		aria-describedby="delete-confirm-body"
+		cdkTrapFocus
+		[cdkTrapFocusAutoCapture]="true"
+		(keydown.escape)="cancelDeletion($event)"
+	>
+		<h4 class="delete-confirm-title" id="delete-confirm-title">{{ 'PANEL.CHAT.DELETE_TITLE' | translate }}</h4>
+		<p class="delete-confirm-body" id="delete-confirm-body">{{ 'PANEL.CHAT.DELETE_BODY' | translate }}</p>
+		<div class="delete-confirm-actions">
+			<button mat-button type="button" class="cancel-button" (click)="cancelDeletion()">
+				{{ 'PANEL.CHAT.DELETE_CANCEL' | translate }}
+			</button>
+			<button mat-flat-button type="button" class="confirm-button" cdkFocusInitial (click)="deleteConfirmed()">
+				{{ 'PANEL.CHAT.DELETE' | translate }}
+			</button>
+		</div>
+	</div>
+}

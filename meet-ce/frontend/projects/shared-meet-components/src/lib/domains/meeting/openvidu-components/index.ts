@@ -11,6 +11,8 @@ export * from './components/meeting-view/meeting-view.component';
 export * from './components/panel/activities-panel/activities-panel.component';
 export * from './components/panel/activities-panel/broadcast-activity/broadcast-activity.component';
 export * from './components/panel/activities-panel/recording-activity/recording-activity.component';
+export * from './components/panel/chat-panel/chat-conversation/chat-conversation.component';
+export * from './components/panel/chat-panel/chat-list/chat-list.component';
 export * from './components/panel/chat-panel/chat-panel.component';
 export * from './components/panel/panel.component';
 export * from './components/panel/participants-panel/participant-panel-item/participant-panel-item.component';
@@ -53,6 +55,7 @@ export * from './pipes/participant.pipe';
 export * from './pipes/translate.pipe';
 // Services
 export * from './services/broadcast/broadcast-state.service';
+export * from './services/chat/chat-channel-state';
 export * from './services/chat/chat.service';
 export * from './services/e2ee/e2ee.service';
 export * from './services/layout/smart-layout.service';

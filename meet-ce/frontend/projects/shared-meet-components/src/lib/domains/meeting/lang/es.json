@@ -141,7 +141,19 @@
 			"NEW_MESSAGES_MENTIONED": "Te han mencionado · {count, plural, one {# nuevo} other {# nuevos}}",
 			"EMOJI": "Elegir un emoji",
 			"CHARACTERS_USED": "{used} de {max} caracteres usados",
-			"EMOJI_UNAVAILABLE": "No se han podido cargar los emoji"
+			"EMOJI_UNAVAILABLE": "No se han podido cargar los emoji",
+			"EVERYONE": "Todos",
+			"MODERATORS": "Moderadores",
+			"MODERATORS_ONLY": "Solo moderadores",
+			"PLACEHOLDER_EVERYONE": "Escribe a todos",
+			"PLACEHOLDER_MODERATORS": "Escribe a los moderadores",
+			"MODERATORS_SAVED": "Solo lo leen los moderadores. Los mensajes serán guardados",
+			"MODERATORS_NOT_SAVED": "Solo lo leen los moderadores. Se borra al terminar la reunión",
+			"MODERATORS_ENCRYPTED_BODY": "Solo los moderadores de esta reunión pueden leer estos mensajes. No se guardan cuando termina.",
+			"MODERATORS_EMPTY_HINT": "Aquí solo escribís los moderadores de esta reunión.",
+			"BACK_TO_CHATS": "Volver a los chats",
+			"BACK_TO_CHATS_UNREAD": "Volver a los chats, {count, plural, one {# mensaje sin leer} other {# mensajes sin leer}}",
+			"UNREAD": "{count, plural, one {# mensaje sin leer} other {# mensajes sin leer}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Actividades"
@@ -445,7 +457,10 @@
 		"MUTED_BY_MODERATOR": "Un moderador ha apagado uno de tus dispositivos",
 		"PROMOTED_TO_MODERATOR": "Te han ascendido a moderador",
 		"MODERATOR_ROLE_REMOVED": "Ya no tienes el rol de moderador",
-		"PERMISSIONS_UPDATED": "Tus permisos se han actualizado"
+		"PERMISSIONS_UPDATED": "Tus permisos se han actualizado",
+		"MODERATORS_CHAT_READ_WRITE": "Ya puedes leer y escribir en el chat de moderadores.",
+		"MODERATORS_CHAT_READ": "Ya puedes leer el chat de moderadores.",
+		"MODERATORS_CHAT_CLOSED": "El chat de moderadores se ha cerrado para ti."
 	},
 	"HAND": {
 		"RAISE": "Levantar la mano",

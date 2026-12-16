@@ -1,4 +1,5 @@
 import {
+	EmbeddedCommandErrorCode,
 	EmbeddedEventName,
 	LeftEventReason,
 	MeetEventOrigin,
@@ -44,6 +45,7 @@ import {
 	chatReactToMessageCommand,
 	chatReplyQuote,
 	chatSendMessageCommand,
+	openChatPanel,
 	sendChatFromPanel,
 	broadcastStartToCommand,
 	broadcastStopAllCommand,
@@ -82,9 +84,19 @@ import {
 	recordingStartCommand,
 	recordingEventLocator,
 	recordingStopCommand,
-	removeEmbeddedMeeting
+	removeEmbeddedMeeting,
+	resultOf
 } from '../helpers/testapp.helper';
 import { getWebhookFromStorage } from '../helpers/ui-utils.helper';
+
+/** The console warnings the page logs from now on. */
+const collectWarnings = (page: Page): string[] => {
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.type() === 'warning') warnings.push(message.text());
+	});
+	return warnings;
+};
 
 // The command/event API is identical across embedding transports — only the
 // delivery differs (element methods/DOM events vs. postMessage). Each spec runs
@@ -679,7 +691,7 @@ for (const integration of INTEGRATIONS) {
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
 				const hostIdentity = await joinedParticipantIdentity(page);
 				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
-				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(reader.page, 'webcomponent');
 
 				await chatSendMessageCommand(page, '  hello  ');
 
@@ -706,7 +718,7 @@ for (const integration of INTEGRATIONS) {
 				const writerIdentity = await joinedParticipantIdentity(writer.page);
 				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				await chatSendMessageCommand(page, 'yes, at ten', messageId);
@@ -744,12 +756,12 @@ for (const integration of INTEGRATIONS) {
 					{ type: 'participant', participantIdentity: saraIdentity, participantName: 'Sara Díaz' }
 				]);
 
-				await meetLocator(sara.page, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(sara.page, 'webcomponent');
 				const line = chatPanelRow(sara.page, 'webcomponent', '@Sara Díaz please check');
 				await expect(line.locator('.chat-message.mentioned')).toHaveCount(1);
 				await expect(line.locator('.mention')).toHaveText('@Sara Díaz');
 
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				await expect(chatPanelRow(page, integration, '@Sara Díaz please check').locator('.mention')).toHaveText(
 					'@Sara Díaz'
 				);
@@ -767,7 +779,7 @@ for (const integration of INTEGRATIONS) {
 				const received = chatMessageReceivedLocator(page, '@meeting we start in 5 minutes');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
 				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'meeting' }]);
-				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(reader.page, 'webcomponent');
 				await expect(
 					chatPanelRow(reader.page, 'webcomponent', '@meeting we start in 5 minutes').locator('.mention')
 				).toHaveText('@meeting', { timeout: 15_000 });
@@ -788,7 +800,7 @@ for (const integration of INTEGRATIONS) {
 				const received = chatMessageReceivedLocator(page, 'hi @ there, @Ana');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
 				expect(JSON.parse((await received.textContent()) ?? '{}')).not.toHaveProperty('mentions');
-				await meetLocator(reader.page, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(reader.page, 'webcomponent');
 				const line = chatPanelRow(reader.page, 'webcomponent', 'hi @ there, @Ana');
 				await expect(line).toBeVisible({ timeout: 15_000 });
 				await expect(line.locator('.mention')).toHaveCount(0);
@@ -907,7 +919,7 @@ for (const integration of INTEGRATIONS) {
 				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
 				await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
 				const noticeId = await chatMessageId(page, 'The session ends in 5 minutes');
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				await chatSendMessageCommand(page, 'reply to a notice', noticeId);
@@ -965,6 +977,196 @@ for (const integration of INTEGRATIONS) {
 
 				await reader.context.close();
 			});
+
+			/** What the command resolved with, which only the element gives: the command of the iframe has no result. */
+			const sendResult = async (page: Page, text: string, replyToMessageId: string, channel: string) => {
+				if (integration === 'webcomponent') {
+					return resultOf(page, 'chatSendMessage', () =>
+						chatSendMessageCommand(page, text, replyToMessageId, channel)
+					);
+				}
+
+				await chatSendMessageCommand(page, text, replyToMessageId, channel);
+
+				return undefined;
+			};
+
+			/** Sends the command and expects the console warning and, where there is a result, `code`. */
+			const expectRefused = async (
+				page: Page,
+				warnings: string[],
+				code: EmbeddedCommandErrorCode,
+				text: string,
+				replyToMessageId: string,
+				channel: string
+			) => {
+				const result = await sendResult(page, text, replyToMessageId, channel);
+
+				if (result) expect(result).toEqual({ success: false, error: expect.objectContaining({ code }) });
+
+				await expect
+					.poll(() => warnings.filter((warning) => warning.includes('chatSendMessage')).length)
+					.toBe(1);
+			};
+
+			test('should send the text to the moderators chat, resolving with the message, which the other moderators read and no speaker receives', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const ana = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Ana' });
+				const lucia = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Lucia' });
+
+				const result = await sendResult(page, 'ready', '', 'moderators');
+
+				const received = chatMessageReceivedLocator(ana.page, 'ready');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				const message = JSON.parse((await received.textContent()) ?? '{}');
+				expect(message.channel).toBe('moderators');
+
+				if (result) {
+					expect(result).toEqual({
+						success: true,
+						data: expect.objectContaining({
+							messageId: message.messageId,
+							text: 'ready',
+							channel: 'moderators',
+							participant: expect.objectContaining({ participantName: 'Host' })
+						})
+					});
+				}
+
+				await openChatPanel(ana.page, 'webcomponent', 'moderators');
+				await expect(chatPanelRow(ana.page, 'webcomponent', 'ready')).toBeVisible();
+				await expectControlMessage(page, lucia.page);
+				await expect(chatMessageReceivedLocator(lucia.page, 'ready')).toHaveCount(0);
+				await expect(eventLocator(lucia.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(1);
+
+				await ana.context.close();
+				await lucia.context.close();
+			});
+
+			test('should refuse the command of a speaker for the moderators chat with permission_denied, with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				await openMeeting(page, roomId, { integration, role: 'speaker', name: 'Speaker' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const moderator = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Moderator' });
+
+				await expectRefused(
+					page,
+					warnings,
+					EmbeddedCommandErrorCode.PERMISSION_DENIED,
+					'ready',
+					'',
+					'moderators'
+				);
+				await expectControlMessage(page, moderator.page);
+
+				await expect(chatMessageReceivedLocator(page, 'ready')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(moderator.page, 'ready')).toHaveCount(0);
+
+				await moderator.context.close();
+			});
+
+			test('should refuse a chat that is neither with invalid_parameters, with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const ana = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Ana' });
+				const lucia = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Lucia' });
+
+				await expectRefused(
+					page,
+					warnings,
+					EmbeddedCommandErrorCode.INVALID_PARAMETERS,
+					'lost',
+					'',
+					'speakers'
+				);
+				await chatSendMessageCommand(page, 'control in moderators', '', 'moderators');
+				await expect(chatMessageReceivedLocator(ana.page, 'control in moderators')).toHaveCount(1, {
+					timeout: 15_000
+				});
+				await expectControlMessage(page, lucia.page);
+
+				await expect(chatMessageReceivedLocator(ana.page, 'lost')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(lucia.page, 'lost')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(page, 'lost')).toHaveCount(0);
+
+				await ana.context.close();
+				await lucia.context.close();
+			});
+
+			test('should refuse a reply to a message of the chat with everyone in the moderators chat with invalid_parameters, with a console warning, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const warnings = collectWarnings(page);
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const ana = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Ana' });
+				const lucia = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Lucia' });
+				await sendChatFromPanel(lucia.page, 'webcomponent', 'shall we start?');
+				const messageId = await chatMessageId(page, 'shall we start?');
+
+				await expectRefused(
+					page,
+					warnings,
+					EmbeddedCommandErrorCode.INVALID_PARAMETERS,
+					'lost reply',
+					messageId,
+					'moderators'
+				);
+				await chatSendMessageCommand(page, 'control in moderators', '', 'moderators');
+				await expect(chatMessageReceivedLocator(ana.page, 'control in moderators')).toHaveCount(1, {
+					timeout: 15_000
+				});
+
+				await expect(chatMessageReceivedLocator(ana.page, 'lost reply')).toHaveCount(0);
+				await expect(chatMessageReceivedLocator(page, 'lost reply')).toHaveCount(0);
+
+				await ana.context.close();
+				await lucia.context.close();
+			});
+
+			test('should write the identity of a speaker as written in the moderators chat, mentioning nobody', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const ana = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Ana' });
+				const lucia = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Lucia' });
+				const luciaIdentity = await joinedParticipantIdentity(lucia.page);
+				const text = `@${luciaIdentity} please check`;
+
+				const result = await sendResult(page, text, '', 'moderators');
+
+				if (result?.success) expect(result.data).not.toHaveProperty('mentions');
+
+				const received = chatMessageReceivedLocator(ana.page, text);
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}')).not.toHaveProperty('mentions');
+				await openChatPanel(ana.page, 'webcomponent', 'moderators');
+				const line = chatPanelRow(ana.page, 'webcomponent', text);
+				await expect(line).toBeVisible();
+				await expect(line.locator('.mention')).toHaveCount(0);
+				await expectControlMessage(page, lucia.page);
+				await expect(eventLocator(lucia.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(1);
+				await expect(
+					meetLocator(lucia.page, 'webcomponent', '.ov-notification[data-kind="chat-mention"]')
+				).toHaveCount(0);
+
+				await ana.context.close();
+				await lucia.context.close();
+			});
 		});
 
 		test.describe('CHAT_REACT_TO_MESSAGE Command', () => {
@@ -977,21 +1179,13 @@ for (const integration of INTEGRATIONS) {
 				const participantPage = await context.newPage();
 				await openMeeting(participantPage, room, options);
 				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
-				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(participantPage, 'webcomponent');
 				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
 				return { page: participantPage, context };
 			};
 
 			const chip = (page: Page, panelIntegration: typeof integration, text: string, reaction = 'thumbs_up') =>
 				chatPanelRow(page, panelIntegration, text).locator(`.reaction-chip[data-reaction="${reaction}"]`);
-
-			const collectWarnings = (page: Page): string[] => {
-				const warnings: string[] = [];
-				page.on('console', (message) => {
-					if (message.type() === 'warning') warnings.push(message.text());
-				});
-				return warnings;
-			};
 
 			/** The host and a participant who wrote `ready?`, which the host's chat shows. */
 			const hostWithMessage = async (page: Page, browser: Browser, room = roomId) => {
@@ -1000,7 +1194,7 @@ for (const integration of INTEGRATIONS) {
 				const writer = await joinParticipant(browser, room, { role: 'speaker', name: 'Writer' });
 				await sendChatFromPanel(writer.page, 'webcomponent', 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				await expect(meetLocator(page, integration, '#chat-input')).toBeFocused();
 
 				return { writer, messageId };
@@ -1048,7 +1242,7 @@ for (const integration of INTEGRATIONS) {
 
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				await expect(chatPanelRow(page, integration, 'first old')).toBeVisible({ timeout: 15_000 });
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
@@ -1164,7 +1358,7 @@ for (const integration of INTEGRATIONS) {
 				});
 				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
 				const messageId = await chatMessageId(page, 'ready?');
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 
 				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
 				await sendChatFromPanel(moderator.page, 'webcomponent', 'control message');
@@ -1190,21 +1384,13 @@ for (const integration of INTEGRATIONS) {
 				const participantPage = await context.newPage();
 				await openMeeting(participantPage, room, options);
 				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
-				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(participantPage, 'webcomponent');
 				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
 				return { page: participantPage, context };
 			};
 
 			const editedMark = (page: Page, panelIntegration: typeof integration, text: string) =>
 				chatPanelRow(page, panelIntegration, text).locator('.edited-mark');
-
-			const collectWarnings = (page: Page): string[] => {
-				const warnings: string[] = [];
-				page.on('console', (message) => {
-					if (message.type() === 'warning') warnings.push(message.text());
-				});
-				return warnings;
-			};
 
 			const warningsAbout = (warnings: string[]) =>
 				warnings.filter((warning) => warning.includes('chatEditMessage'));
@@ -1417,17 +1603,9 @@ for (const integration of INTEGRATIONS) {
 				const participantPage = await context.newPage();
 				await openMeeting(participantPage, room, options);
 				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
-				await meetLocator(participantPage, 'webcomponent', '#chat-panel-btn').click();
+				await openChatPanel(participantPage, 'webcomponent');
 				await expect(meetLocator(participantPage, 'webcomponent', '#chat-container')).toBeVisible();
 				return { page: participantPage, context };
-			};
-
-			const collectWarnings = (page: Page): string[] => {
-				const warnings: string[] = [];
-				page.on('console', (message) => {
-					if (message.type() === 'warning') warnings.push(message.text());
-				});
-				return warnings;
 			};
 
 			const warningsAbout = (warnings: string[], command = 'chatDeleteMessage') =>
@@ -1532,7 +1710,7 @@ for (const integration of INTEGRATIONS) {
 			}) => {
 				const warnings = collectWarnings(page);
 				const { reader, messageId } = await hostWithOwnMessage(page, browser);
-				await meetLocator(page, integration, '#chat-panel-btn').click();
+				await openChatPanel(page, integration);
 				const system = await sendChatSystemMessage(roomId, 'The session ends in 5 minutes');
 				await expect(meetLocator(page, integration, '.system-message')).toHaveCount(1, { timeout: 15_000 });
 

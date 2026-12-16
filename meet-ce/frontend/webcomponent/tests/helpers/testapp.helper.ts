@@ -1,5 +1,6 @@
 import {
 	EmbeddedEventName,
+	MeetChatChannel,
 	MeetParticipantModerationAction,
 	MeetReaction,
 	MeetRecordingStatus,
@@ -475,12 +476,19 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 };
 
 /**
- * Fills the text, where `@participantIdentity` mentions a participant, and, when given, the message to reply to, and
- * clicks the testapp's `chatSendMessage()` button.
+ * Fills the text, where `@participantIdentity` mentions a participant, and, when given, the chat to send it to (any
+ * text, so that an unknown one can be tried) and the message to reply to, and clicks the testapp's `chatSendMessage()`
+ * button.
  */
-export const chatSendMessageCommand = async (page: Page, text: string, replyToMessageId = ''): Promise<void> => {
+export const chatSendMessageCommand = async (
+	page: Page,
+	text: string,
+	replyToMessageId = '',
+	channel = ''
+): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
+	await page.getByTestId('input-chat-channel').fill(channel);
 	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
 	await page.getByTestId('btn-chat-send-message').click();
 };
@@ -514,11 +522,46 @@ export const chatDeleteMessageCommand = async (page: Page, messageId: string): P
 	await page.getByTestId('btn-chat-delete-message').click();
 };
 
-/** Sends `text` from the chat panel of the meeting, opening it when it is closed, the way a participant does. */
-export const sendChatFromPanel = async (page: Page, integration: Integration, text: string): Promise<void> => {
-	const input = meetLocator(page, integration, '#chat-input');
+/**
+ * Opens the chat panel when it is closed and goes into the chat `channel`: a participant who reads both chats gets
+ * the list of chats first, one who reads only the chat with everyone gets that chat.
+ */
+export const openChatPanel = async (
+	page: Page,
+	integration: Integration,
+	channel: MeetChatChannel = 'all'
+): Promise<void> => {
+	const container = meetLocator(page, integration, '#chat-container');
 
-	if (!(await input.isVisible())) await meetLocator(page, integration, '#chat-panel-btn').click();
+	if (!(await container.isVisible())) await meetLocator(page, integration, '#chat-panel-btn').click();
+
+	const list = meetLocator(page, integration, '#chat-list');
+	const conversation = meetLocator(page, integration, 'ov-chat-conversation');
+
+	await expect(list.or(conversation)).toBeVisible();
+
+	const shown = meetLocator(page, integration, '.panel-header-container .chat-icon[data-channel]');
+
+	if (await conversation.isVisible()) {
+		if (!(await shown.count()) || (await shown.getAttribute('data-channel')) === channel) return;
+
+		await meetLocator(page, integration, '.panel-back-button').click();
+	}
+
+	await meetLocator(page, integration, `#chat-row-${channel}`).click();
+	await expect(conversation).toBeVisible();
+};
+
+/** Sends `text` in the chat `channel` of the meeting, opening the panel on it when it is not, the way a participant does. */
+export const sendChatFromPanel = async (
+	page: Page,
+	integration: Integration,
+	text: string,
+	channel: MeetChatChannel = 'all'
+): Promise<void> => {
+	await openChatPanel(page, integration, channel);
+
+	const input = meetLocator(page, integration, '#chat-input');
 
 	await input.fill(text);
 	await meetLocator(page, integration, '#send-btn').click();

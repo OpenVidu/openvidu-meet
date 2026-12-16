@@ -1,6 +1,6 @@
 description: >
     Forbidden: the room member token belongs to another room, lacks the `chatRead` permission or was obtained
-    without joining, or its participant is not in the meeting, which includes a participant who left it and a room
+    without joining, asks for the `moderators` chat without being a moderator, or its participant is not in the meeting, which includes a participant who left it and a room
     with no meeting in progress. A participant a moderator kicked holds a revoked token and gets `401`
 content:
     application/json:
@@ -8,7 +8,7 @@ content:
             $ref: '../../../../shared/schemas/error.yaml'
         examples:
             insufficient_permissions:
-                summary: The token belongs to another room, lacks `chatRead` or carries no participant identity
+                summary: The token belongs to another room, lacks `chatRead`, carries no participant identity or asks for the moderators chat without being a moderator
                 value:
                     error: Authorization Error
                     message: 'Insufficient permissions to access this resource'

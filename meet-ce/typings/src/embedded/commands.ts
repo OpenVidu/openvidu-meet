@@ -1,3 +1,4 @@
+import { MeetChatChannel } from '../database/chat-message.entity.js';
 import { MeetReaction } from '../reaction.js';
 import { MeetBroadcastStartOptions, MeetBroadcastStopOptions } from '../request/broadcast-request.js';
 import { MeetParticipantMuteOptions, MeetWaitingParticipantDecisionOptions } from '../request/meeting-request.js';
@@ -136,13 +137,14 @@ export enum EmbeddedCommandName {
 	 */
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
-	 * Sends a chat message to the whole meeting as the local participant, as a reply to the message
-	 * `replyTo` names when it is given, and resolves with the sent message as `data`. Whom its text mentions is
-	 * notified. Fails with `invalid_parameters` when the text is blank or longer than 500 characters, as written or
-	 * once its mentions are written as names, when it mentions over 50 participants, or when `replyTo` names a
-	 * system or a deleted message; with `not_found` when `replyTo` names no message the chat shows; with
-	 * `not_available` when the room's chat is disabled; with `permission_denied` when the participant does not also
-	 * hold `chatRead`.
+	 * Sends a chat message as the local participant to the chat `channel` names, the one of the whole meeting by
+	 * default or the one of its moderators, as a reply to the message `replyTo` names when it is given, and
+	 * resolves with the sent message as `data`. Whom its text mentions is notified. Fails with `invalid_parameters`
+	 * when the text is blank or longer than 500 characters, as written or once its mentions are written as names,
+	 * when it mentions over 50 participants, when `channel` is neither chat, or when `replyTo` names a system
+	 * message, a deleted one or one of the other chat; with `not_found` when `replyTo` names no message the chat
+	 * shows; with `not_available` when the room's chat is disabled; with `permission_denied` when the participant
+	 * does not also hold `chatRead` or, for `moderators`, is not a moderator.
 	 * @permission chatWrite
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
@@ -357,17 +359,19 @@ export interface EmbeddedCommandPayloads {
 	[EmbeddedCommandName.BROADCAST_STOP_ALL]: void;
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
-	 * `text` is trimmed and holds 1 to 500 characters; to send it as a reply, `replyTo` with the
-	 * `messageId` of a message the chat shows (as the `chatMessageReceived` event gives it).
+	 * `text` is trimmed and holds 1 to 500 characters; the `channel` to send it to, `all` by default or `moderators`,
+	 * the chat of the moderators of the meeting; to send it as a reply, `replyTo` with the `messageId` of a message
+	 * that chat shows (as the `chatMessageReceived` event gives it).
 	 *
 	 * The text mentions a participant by an `@` with no letter, digit or `_` right before it, followed by their
 	 * `participantIdentity` (as the `participantJoined` event gives it), which Meet writes as `@` and their name: the
 	 * identity is the longest run of lowercase letters, digits, `_` and `-` after the `@`, and it mentions only another
-	 * participant in the meeting who holds `chatRead`. `@meeting` mentions the whole meeting. Any other `@` stays as
+	 * participant in the meeting who reads that chat. `@meeting` mentions everyone who reads it. Any other `@` stays as
 	 * written and mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
 		text: string;
+		channel?: MeetChatChannel;
 		replyTo?: { messageId: string };
 	};
 	/**

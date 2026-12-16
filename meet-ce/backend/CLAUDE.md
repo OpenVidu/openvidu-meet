@@ -171,10 +171,17 @@ what LiveKit's webhooks never told.
   one atomic update of the stored message (its document-only `reactionEntries`, or its `text` and `editDate`, an edit
   matching only a message of the connection's participant, or its `deleteDate` and `deletedBy` with `text` emptied and
   the reactions and edit mark unset) whose filter a no-op does not match (so a resend sends no second webhook) and a
-  deleted message never matches. A deletion of another sender's message first reads the deleting participant's
-  current permissions from LiveKit, the metadata browsers read, and needs `chatAdmin` with `chatRead` and `chatWrite`;
-  a failure to ask leaves it unconfirmed. A change is answered `chat.saved` with its
-  `changeId`, or `chat.missing` when the message is not stored yet. `ChatSaveRealtimeHandler.onMessage` asks
+  deleted message never matches. Every request names its `channel` (`all` when absent): the stored message and each
+  change are looked up by it too, so a change that names the wrong chat finds nothing and is answered `chat.missing`,
+  and a value that is neither chat is never stored, only confirmed (as a refused text is). A request for `moderators`,
+  and a deletion of another sender's message, first read the participant's current metadata from LiveKit, the one
+  browsers read, once per request and kept nowhere (`ChatAccessService.canWrite`), and ask `chatAccessOf` of the
+  typings whether they write in that chat (a deletion also needs `chatAdmin`). Three outcomes: allowed (stored), listed
+  without the right (confirmed, not stored) and LiveKit unreadable or the participant not listed (unconfirmed: the
+  client sends it again, and the connection of one who left is closed by its recheck). A change is answered
+  `chat.saved` with its `changeId`, or `chat.missing` when the message is not stored yet in that chat. The history
+  of a chat (`chatListMessages`, `channel`) answers `403` for `moderators` unless the token's badge is the moderator
+  role, and `ChatMessageRepository` filters by `channel` through indexes that include it. `ChatSaveRealtimeHandler.onMessage` asks
   `ChatSaveLimiter` first: a token bucket in the process per room and participant identity (`CHAT_SAVE_BURST`,
   `CHAT_SAVE_RATE_PER_SECOND`), not shared between replicas and not keyed by connection; what exceeds it is neither
   stored nor confirmed and its sender sends it again. The handler checks the right to open a connection (a current

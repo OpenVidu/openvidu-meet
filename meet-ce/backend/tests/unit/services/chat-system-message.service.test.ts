@@ -83,6 +83,17 @@ describe('ChatSystemMessageService.send', () => {
 		expect(sendChatMessageReceivedWebhooks).toHaveBeenCalledWith([message]);
 	});
 
+	it('stores a message for the moderators with its chat, sends its webhook and delivers it, with no moderator in the meeting', async () => {
+		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build();
+
+		const message = await service.send(ROOM_ID, 'Two people are waiting', 'moderators');
+
+		expect(message.channel).toBe('moderators');
+		expect(storeMessage).toHaveBeenCalledWith(expect.objectContaining({ channel: 'moderators' }));
+		expect(sendChatSystemMessageSignal).toHaveBeenCalledWith(message);
+		expect(sendChatMessageReceivedWebhooks).toHaveBeenCalledWith([message]);
+	});
+
 	it('stores nothing and sends no webhook in a meeting that does not save its chat, but delivers it', async () => {
 		const { service, storeMessage, sendChatSystemMessageSignal, sendChatMessageReceivedWebhooks } = build({
 			meeting: { sid: 'RM_1', metadata: NOT_SAVING, creationTime: 7n }

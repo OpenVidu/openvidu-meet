@@ -24,8 +24,11 @@ properties:
         type: string
         enum:
             - all
+            - moderators
         example: all
-        description: Who the message was sent to, as in [`MeetChatMessage`](#/schemas/MeetChatMessage). `all` is the whole meeting, the only channel today; more values may be added.
+        description: >
+            The chat the message was sent to, as in [`MeetChatMessage`](#/schemas/MeetChatMessage): `all` or
+            `moderators`. Filter by this field before showing the change to everyone.
     reactions:
         type: array
         description: Every reaction of the message after the change, in the order each was first added. Empty when the last one was removed.

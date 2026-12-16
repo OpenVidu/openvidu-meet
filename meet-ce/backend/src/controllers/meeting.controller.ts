@@ -1,11 +1,12 @@
 import type {
+	MeetChatChannel,
 	MeetMeetingExtraField,
 	MeetParticipantHandOptions,
 	MeetParticipantModerationAction,
 	MeetParticipantMuteOptions,
 	MeetParticipantReactionOptions
 } from '@openvidu-meet/typings';
-import { MEET_MEETING_EXTRA_FIELDS, MeetEventOrigin } from '@openvidu-meet/typings';
+import { chatAccessOf, MEET_MEETING_EXTRA_FIELDS, MeetEventOrigin } from '@openvidu-meet/typings';
 import type { Request, Response } from 'express';
 import { container } from '../config/dependency-injector.config.js';
 import { addHttpResponseMetadata } from '../helpers/field-filter.helper.js';
@@ -209,10 +210,10 @@ export const sendParticipantReaction = async (req: Request, res: Response) => {
 
 export const sendChatSystemMessage = async (req: Request, res: Response) => {
 	const { roomId } = req.params as Record<string, string>;
-	const { text } = req.body as { text: string };
+	const { text, channel } = req.body as { text: string; channel: MeetChatChannel };
 
 	try {
-		const message = await container.get(ChatSystemMessageService).send(roomId, text);
+		const message = await container.get(ChatSystemMessageService).send(roomId, text, channel);
 		res.status(201).json(message);
 	} catch (error) {
 		handleError(res, error, `sending a system message to the chat of room '${roomId}'`);
@@ -222,11 +223,17 @@ export const sendChatSystemMessage = async (req: Request, res: Response) => {
 export const listChatMessages = async (req: Request, res: Response) => {
 	const logger = container.get(LoggerService);
 	const { roomId } = req.params as Record<string, string>;
-	const { maxItems, nextPageToken: pageToken } = res.locals.validatedQuery as {
+	const {
+		channel,
+		maxItems,
+		nextPageToken: pageToken
+	} = res.locals.validatedQuery as {
+		channel: MeetChatChannel;
 		maxItems: number;
 		nextPageToken?: string;
 	};
-	const participantIdentity = container.get(RequestSessionService).getParticipantIdentity();
+	const session = container.get(RequestSessionService);
+	const participantIdentity = session.getParticipantIdentity();
 
 	if (!participantIdentity) {
 		logger.warn(
@@ -235,10 +242,19 @@ export const listChatMessages = async (req: Request, res: Response) => {
 		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
 	}
 
+	const { read } = chatAccessOf(channel, {
+		badge: session.getRoomMemberBadge(),
+		permissions: session.getRoomMemberPermissions()
+	});
+
+	if (!read) {
+		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
+	}
+
 	try {
 		const { items, isTruncated, nextPageToken } = await container
 			.get(ChatHistoryService)
-			.listMessages(roomId, participantIdentity, { maxItems, nextPageToken: pageToken });
+			.listMessages(roomId, participantIdentity, channel, { maxItems, nextPageToken: pageToken });
 		res.status(200).json({ items, pagination: { isTruncated, nextPageToken, maxItems } });
 	} catch (error) {
 		handleError(res, error, `reading the chat of room '${roomId}' for participant '${participantIdentity}'`);

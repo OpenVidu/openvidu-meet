@@ -1742,7 +1742,7 @@ test.describe('Chat E2E Tests', () => {
 
 		const hoverNames = async (page: Page, text: string, reaction: string) => {
 			await reactionChip(page, text, reaction).hover();
-			return page.locator('.mat-mdc-tooltip');
+			return page.locator('.mat-mdc-tooltip-show');
 		};
 
 		test.describe('Actions on a message', () => {

@@ -15,7 +15,7 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	MAX_CHAT_REACTION_LENGTH
 } from '../../models/chat.model';
-import { DataTopic } from '../../models/data-topic.model';
+import { ChatTopicKind, chatTopicOf } from '../../models/data-topic.model';
 import { ParticipantModel } from '../../models/participant.model';
 import { ConnectionQuality, Encryption_Type, RemoteParticipant, Room, RoomEvent, Track } from '../../services/livekit';
 import { DialogService } from '../../../../../shared/services/dialog.service';
@@ -39,6 +39,7 @@ const chatServiceSpy = () =>
 		'addRemoteDelete',
 		'addSystemMessage',
 		'forwardUnconfirmedTo',
+		'forgetHeldOfUnlistedChats',
 		'connectionLost',
 		'connectionRestored'
 	]);
@@ -71,9 +72,28 @@ describe('MeetingEventsService', () => {
 	let onReaction: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 	let onEdit: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
 	let onDelete: (reader: ChatStream, sender: { identity: string }) => Promise<void>;
+	/** The handler of each chat topic the service registered. */
+	let streams: Map<string, (reader: ChatStream, sender: { identity: string }) => Promise<void>>;
 
-	const storedParticipant = { sid: 'sid1', identity: 'speaker1', name: 'Speaker 1', type: MeetParticipantType.USER };
-	const presentAtJoin = { sid: 'sid2', identity: 'speaker2', name: 'Speaker 2', type: MeetParticipantType.USER };
+	/** What the media server's metadata says a participant may do in each chat. */
+	const access = (writesModeratorsChat: boolean) => (channel: string) => ({
+		read: channel === 'all' || writesModeratorsChat,
+		write: channel === 'all' || writesModeratorsChat
+	});
+	const storedParticipant = {
+		sid: 'sid1',
+		identity: 'speaker1',
+		name: 'Speaker 1',
+		type: MeetParticipantType.USER,
+		chatAccessIn: access(false)
+	};
+	const presentAtJoin = {
+		sid: 'sid2',
+		identity: 'speaker2',
+		name: 'Speaker 2',
+		type: MeetParticipantType.USER,
+		chatAccessIn: access(false)
+	};
 	let roster: (typeof storedParticipant)[];
 
 	type Packet = { identity?: string; encryptionType?: Encryption_Type; listedSender?: { sid: string } };
@@ -98,6 +118,7 @@ describe('MeetingEventsService', () => {
 
 	beforeEach(() => {
 		chatService = chatServiceSpy();
+		streams = new Map();
 		roster = [storedParticipant];
 		recordingService = jasmine.createSpyObj<RecordingService>('RecordingService', [
 			'setRecordingStarting',
@@ -142,13 +163,7 @@ describe('MeetingEventsService', () => {
 				return room;
 			},
 			registerTextStreamHandler(topic: string, handler: typeof onChat) {
-				if (topic === DataTopic.CHAT) onChat = handler;
-
-				if (topic === DataTopic.CHAT_REACTION) onReaction = handler;
-
-				if (topic === DataTopic.CHAT_EDIT) onEdit = handler;
-
-				if (topic === DataTopic.CHAT_DELETE) onDelete = handler;
+				streams.set(topic, handler);
 			}
 		};
 		service.bindRoom(room as never, {
@@ -156,6 +171,10 @@ describe('MeetingEventsService', () => {
 			onRoomReconnected: () => {},
 			onParticipantLeft: () => {}
 		});
+		onChat = streams.get(chatTopicOf('all', ChatTopicKind.MESSAGE))!;
+		onReaction = streams.get(chatTopicOf('all', ChatTopicKind.REACTION))!;
+		onEdit = streams.get(chatTopicOf('all', ChatTopicKind.EDIT))!;
+		onDelete = streams.get(chatTopicOf('all', ChatTopicKind.DELETE))!;
 	});
 
 	describe('data message sender', () => {
@@ -244,7 +263,7 @@ describe('MeetingEventsService', () => {
 			const relayed: MeetSignal[] = [];
 			service.meetSignals$.subscribe((meetSignal) => relayed.push(meetSignal));
 
-			await receive(DataTopic.CHAT, { message: 'hello' }, fromListedParticipant);
+			await receive(chatTopicOf('all', ChatTopicKind.MESSAGE), { message: 'hello' }, fromListedParticipant);
 			await receive('something_else', { message: 'hello' });
 
 			expect(relayed).toEqual([]);
@@ -269,7 +288,7 @@ describe('MeetingEventsService', () => {
 		});
 
 		it('ignores a chat packet relayed from a participant', async () => {
-			await receive(DataTopic.CHAT, { message: 'hello' }, fromListedParticipant);
+			await receive(chatTopicOf('all', ChatTopicKind.MESSAGE), { message: 'hello' }, fromListedParticipant);
 
 			expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
 		});
@@ -281,6 +300,29 @@ describe('MeetingEventsService', () => {
 		await receive(MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE, message);
 
 		expect(chatService.addSystemMessage).toHaveBeenCalledOnceWith(message as never);
+	});
+
+	it('hands the chat a system message the server sends to the moderators chat', async () => {
+		const message = {
+			messageId: 's2',
+			text: 'A moderator note',
+			channel: 'moderators',
+			participant: { type: 'system' }
+		};
+
+		await receive(MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE, message);
+
+		expect(chatService.addSystemMessage).toHaveBeenCalledOnceWith(message as never);
+	});
+
+	it('ignores a moderators system message relayed from a participant', async () => {
+		await receive(
+			MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE,
+			{ messageId: 's2', text: 'fake', channel: 'moderators', participant: { type: 'system' } },
+			fromListedParticipant
+		);
+
+		expect(chatService.addSystemMessage).not.toHaveBeenCalled();
 	});
 
 	it('ignores a system message relayed from a participant', async () => {
@@ -309,7 +351,8 @@ describe('MeetingEventsService', () => {
 				'hello',
 				storedParticipant,
 				undefined,
-				STREAM_DATE
+				STREAM_DATE,
+				'all'
 			);
 		});
 
@@ -322,7 +365,8 @@ describe('MeetingEventsService', () => {
 				'hello',
 				storedParticipant,
 				attributes,
-				STREAM_DATE
+				STREAM_DATE,
+				'all'
 			);
 		});
 
@@ -334,7 +378,8 @@ describe('MeetingEventsService', () => {
 				'hello',
 				presentAtJoin,
 				undefined,
-				STREAM_DATE
+				STREAM_DATE,
+				'all'
 			);
 		});
 
@@ -356,6 +401,89 @@ describe('MeetingEventsService', () => {
 			expect(chatService.addRemoteMessage).toHaveBeenCalledTimes(1);
 		});
 
+		describe('moderators chat', () => {
+			const moderator = { ...storedParticipant, identity: 'mod1', name: 'Moderator', chatAccessIn: access(true) };
+			const streamOf = (kind: ChatTopicKind) => streams.get(chatTopicOf('moderators', kind))!;
+			const reaction = JSON.stringify({ messageId: 'm1', sender: 'alice', reaction: 'thumbs_up', remove: false });
+			const edit = JSON.stringify({ messageId: 'm1', text: 'see you at 6' });
+			const deletion = JSON.stringify({ messageId: 'm1', sender: 'alice' });
+
+			beforeEach(() => roster.push(moderator));
+
+			it('delivers a message from a participant who may write in it, with the chat it names', async () => {
+				await streamOf(ChatTopicKind.MESSAGE)(stream('hello'), { identity: moderator.identity });
+
+				expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+					'hello',
+					moderator,
+					undefined,
+					STREAM_DATE,
+					'moderators'
+				);
+			});
+
+			it('delivers a reaction, an edit and a deletion with the chat they name', async () => {
+				await streamOf(ChatTopicKind.REACTION)(stream(reaction), { identity: moderator.identity });
+				await streamOf(ChatTopicKind.EDIT)(stream(edit), { identity: moderator.identity });
+				await streamOf(ChatTopicKind.DELETE)(stream(deletion), { identity: moderator.identity });
+
+				expect(chatService.addRemoteReaction).toHaveBeenCalledOnceWith(
+					JSON.parse(reaction),
+					moderator,
+					false,
+					'moderators'
+				);
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
+					JSON.parse(edit),
+					moderator,
+					false,
+					STREAM_DATE,
+					'moderators'
+				);
+				expect(chatService.addRemoteDelete).toHaveBeenCalledOnceWith(
+					JSON.parse(deletion),
+					moderator,
+					false,
+					STREAM_DATE,
+					'moderators'
+				);
+			});
+
+			it('discards what a participant who may not write in it sends, whatever the kind', async () => {
+				const speaker = { identity: storedParticipant.identity };
+
+				await streamOf(ChatTopicKind.MESSAGE)(stream('hello'), speaker);
+				await streamOf(ChatTopicKind.REACTION)(stream(reaction), speaker);
+				await streamOf(ChatTopicKind.EDIT)(stream(edit), speaker);
+				await streamOf(ChatTopicKind.DELETE)(stream(deletion), speaker);
+
+				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
+				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
+				expect(chatService.addRemoteDelete).not.toHaveBeenCalled();
+			});
+
+			it('takes the sender from the identity the media server names, never from the text', async () => {
+				const forged = JSON.stringify({ messageId: 'm1', sender: moderator.identity, text: 'hi' });
+
+				await streamOf(ChatTopicKind.EDIT)(stream(forged), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
+			});
+
+			it('does not deliver a message of the chat with everyone as one of the moderators chat', async () => {
+				await onChat(stream('hello'), { identity: moderator.identity });
+
+				expect(chatService.addRemoteMessage).toHaveBeenCalledOnceWith(
+					'hello',
+					moderator,
+					undefined,
+					STREAM_DATE,
+					'all'
+				);
+			});
+		});
+
 		describe('reactions', () => {
 			const body = JSON.stringify({ messageId: 'm1', sender: 'alice', reaction: 'thumbs_up', remove: false });
 
@@ -365,7 +493,8 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteReaction).toHaveBeenCalledOnceWith(
 					JSON.parse(body),
 					storedParticipant,
-					false
+					false,
+					'all'
 				);
 			});
 
@@ -377,14 +506,15 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteReaction).toHaveBeenCalledOnceWith(
 					JSON.parse(body),
 					storedParticipant,
-					true
+					true,
+					'all'
 				);
 			});
 
 			it('delivers text that is not JSON for the chat to drop', async () => {
 				await onReaction(stream('thumbs up'), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteReaction).toHaveBeenCalledOnceWith(null, storedParticipant, false);
+				expect(chatService.addRemoteReaction).toHaveBeenCalledOnceWith(null, storedParticipant, false, 'all');
 			});
 
 			it('discards a reaction from a participant that is not in the roster', async () => {
@@ -418,7 +548,8 @@ describe('MeetingEventsService', () => {
 					JSON.parse(body),
 					storedParticipant,
 					false,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
@@ -429,14 +560,21 @@ describe('MeetingEventsService', () => {
 					JSON.parse(body),
 					storedParticipant,
 					true,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
 			it('delivers text that is not JSON for the chat to drop', async () => {
 				await onEdit(stream('see you at 6'), { identity: storedParticipant.identity });
 
-				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(null, storedParticipant, false, STREAM_DATE);
+				expect(chatService.addRemoteEdit).toHaveBeenCalledOnceWith(
+					null,
+					storedParticipant,
+					false,
+					STREAM_DATE,
+					'all'
+				);
 			});
 
 			it('discards an edit from a participant that is not in the roster', async () => {
@@ -459,7 +597,8 @@ describe('MeetingEventsService', () => {
 					JSON.parse(longBody),
 					storedParticipant,
 					false,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
@@ -487,7 +626,8 @@ describe('MeetingEventsService', () => {
 					JSON.parse(body),
 					storedParticipant,
 					false,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
@@ -500,7 +640,8 @@ describe('MeetingEventsService', () => {
 					JSON.parse(body),
 					storedParticipant,
 					true,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
@@ -511,7 +652,8 @@ describe('MeetingEventsService', () => {
 					null,
 					storedParticipant,
 					false,
-					STREAM_DATE
+					STREAM_DATE,
+					'all'
 				);
 			});
 
@@ -674,12 +816,57 @@ describe('MeetingEventsService (reconnection view state)', () => {
 			expect(chatService.forwardUnconfirmedTo).toHaveBeenCalledOnceWith('bob');
 		});
 
+		it('forwards the unconfirmed messages to a participant promoted to moderator while connected, who starts reading the moderators chat', () => {
+			const asSpeaker = chatReader('bob', true);
+			const asModerator = {
+				...asSpeaker,
+				metadata: JSON.stringify({ badge: 'moderator', permissions: { chatRead: true } })
+			} as unknown as RemoteParticipant;
+
+			emit(RoomEvent.ParticipantMetadataChanged, asSpeaker.metadata, asModerator);
+
+			expect(chatService.forwardUnconfirmedTo).toHaveBeenCalledOnceWith('bob');
+		});
+
+		it('forwards nothing when a moderator loses the role and still reads the chat with everyone', () => {
+			const asModerator = {
+				...chatReader('bob', true),
+				metadata: JSON.stringify({ badge: 'moderator', permissions: { chatRead: true } })
+			} as unknown as RemoteParticipant;
+
+			emit(RoomEvent.ParticipantMetadataChanged, asModerator.metadata, chatReader('bob', true));
+
+			expect(chatService.forwardUnconfirmedTo).not.toHaveBeenCalled();
+		});
+
 		it('forwards nothing when the metadata of a participant who already read the chat changes', () => {
 			const bob = chatReader('bob', true);
 
 			emit(RoomEvent.ParticipantMetadataChanged, bob.metadata, bob);
 
 			expect(chatService.forwardUnconfirmedTo).not.toHaveBeenCalled();
+		});
+
+		it('tells the chat to forget what it holds for a chat the media server stops listing the local participant in', () => {
+			const asModerator = {
+				...chatReader('alice', true),
+				isLocal: true,
+				metadata: JSON.stringify({ badge: 'moderator', permissions: { chatRead: true } })
+			} as unknown as RemoteParticipant;
+			const asSpeaker = { ...asModerator, metadata: chatReader('alice', true).metadata } as RemoteParticipant;
+
+			emit(RoomEvent.ParticipantMetadataChanged, asModerator.metadata, asSpeaker);
+
+			expect(chatService.forgetHeldOfUnlistedChats).toHaveBeenCalledTimes(1);
+			expect(chatService.forwardUnconfirmedTo).not.toHaveBeenCalled();
+		});
+
+		it('does not tell it so when the metadata of a remote participant changes', () => {
+			const bob = chatReader('bob', true);
+
+			emit(RoomEvent.ParticipantMetadataChanged, bob.metadata, bob);
+
+			expect(chatService.forgetHeldOfUnlistedChats).not.toHaveBeenCalled();
 		});
 
 		it('tells the chat the connection was lost, on a resume and on a full reconnect, and that it came back', () => {

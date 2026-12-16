@@ -177,7 +177,7 @@ describe('ChatMessageRepository reactions', () => {
 	let findOneAndUpdate: jest.SpiedFunction<typeof MeetChatMessageModel.findOneAndUpdate>;
 	let exists: jest.SpiedFunction<typeof MeetChatMessageModel.exists>;
 	let repository: ChatMessageRepository;
-	const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-0' };
+	const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-0', channel: 'moderators' as const };
 	const stored = { ...messages[0], sendDate: 9000, schemaVersion: 2 };
 	const servedAfter = { returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } };
 
@@ -211,6 +211,7 @@ describe('ChatMessageRepository reactions', () => {
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
+			channel: 'moderators',
 			deleteDate: { $exists: false },
 			reactionEntries: { $not: reacted }
 		});
@@ -236,6 +237,7 @@ describe('ChatMessageRepository reactions', () => {
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
+			channel: 'moderators',
 			deleteDate: { $exists: false },
 			reactionEntries: { $elemMatch: entry }
 		});
@@ -305,7 +307,8 @@ describe('ChatMessageRepository reactions', () => {
 		expect(exists.mock.calls[0][0]).toEqual({
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
-			messageId: 'id-0'
+			messageId: 'id-0',
+			channel: 'moderators'
 		});
 		expect(read).toHaveBeenCalledWith('primary');
 	});
@@ -316,6 +319,7 @@ describe('ChatMessageRepository reactions', () => {
 			roomId: 'room-1',
 			'participant.participantIdentity': 'alice',
 			messageId: 'id-0',
+			channel: 'moderators',
 			deleteDate: { $exists: false }
 		};
 
@@ -403,6 +407,7 @@ describe('ChatMessageRepository reactions', () => {
 				roomId: 'room-1',
 				'participant.participantIdentity': 'alice',
 				messageId: 'id-0',
+				channel: 'moderators',
 				deleteDate: { $exists: false }
 			});
 			expect(update).toEqual([
@@ -438,5 +443,29 @@ describe('ChatMessageRepository reactions', () => {
 
 		updated(stored);
 		await expect(repository.updateContent(key, 'one', [])).resolves.not.toHaveProperty('editDate');
+	});
+});
+
+describe('ChatMessageRepository history', () => {
+	it('reads the history of one chat of a meeting, and of a room across its meetings, apart from the other chat', async () => {
+		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
+		const findMany = jest
+			.spyOn(repository as unknown as { findMany: (...args: unknown[]) => Promise<unknown> }, 'findMany')
+			.mockResolvedValue({});
+		const sort = { sortField: 'storedDate', sortOrder: 'desc' };
+
+		await repository.findByMeeting('room-1', 'RM_1', 'moderators', { maxItems: 20 });
+		await repository.findByRoom('room-1', 'all', { maxItems: 20, nextPageToken: 'next' });
+
+		expect(findMany).toHaveBeenNthCalledWith(
+			1,
+			{ roomId: 'room-1', meetingId: 'RM_1', channel: 'moderators' },
+			{ maxItems: 20, ...sort }
+		);
+		expect(findMany).toHaveBeenNthCalledWith(
+			2,
+			{ roomId: 'room-1', channel: 'all' },
+			{ maxItems: 20, nextPageToken: 'next', ...sort }
+		);
 	});
 });

@@ -1,6 +1,8 @@
 import { inject, Service, signal } from '@angular/core';
 import {
+	MEET_CHAT_CHANNELS,
 	MeetBroadcastUpdatedPayload,
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatStreamAttribute,
 	MeetRecordingStatus,
@@ -15,9 +17,9 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	MAX_CHAT_REACTION_LENGTH
 } from '../../models/chat.model';
-import { DataTopic } from '../../models/data-topic.model';
+import { ChatTopicKind, chatTopicOf } from '../../models/data-topic.model';
 import {
-	canReadChatOf,
+	chatAccessOfMetadata,
 	ParticipantLeftEvent,
 	ParticipantLeftReason,
 	type ParticipantModel
@@ -138,7 +140,7 @@ export class MeetingEventsService {
 		room.on(RoomEvent.ParticipantConnected, (participant: RemoteParticipant) => {
 			this.participantService.addRemoteParticipant(participant);
 
-			if (canReadChatOf(participant.metadata)) {
+			if (MEET_CHAT_CHANNELS.some((channel) => chatAccessOfMetadata(channel, participant.metadata).read)) {
 				void this.chatService.forwardUnconfirmedTo(participant.identity);
 			}
 
@@ -153,12 +155,23 @@ export class MeetingEventsService {
 		});
 	}
 
-	/** A participant granted `chatRead` during the meeting has not received the messages still unconfirmed. */
+	/**
+	 * A participant who starts reading a chat during the meeting has not received the messages still unconfirmed, and one
+	 * the media server stops listing as a reader of a chat never shows what was held for it.
+	 */
 	private subscribeToParticipantChatReadChanged(room: Room) {
 		room.on(
 			RoomEvent.ParticipantMetadataChanged,
 			(previousMetadata: string | undefined, participant: Participant) => {
-				if (!participant.isLocal && !canReadChatOf(previousMetadata) && canReadChatOf(participant.metadata)) {
+				const startsReading = MEET_CHAT_CHANNELS.some(
+					(channel) =>
+						!chatAccessOfMetadata(channel, previousMetadata).read &&
+						chatAccessOfMetadata(channel, participant.metadata).read
+				);
+
+				if (participant.isLocal) {
+					this.chatService.forgetHeldOfUnlistedChats();
+				} else if (startsReading) {
 					void this.chatService.forwardUnconfirmedTo(participant.identity);
 				}
 			}
@@ -350,37 +363,68 @@ export class MeetingEventsService {
 	 * a reaction to one, an edit of one and a deletion of one have a topic each.
 	 */
 	private subscribeToChat(room: Room) {
-		this.onChatStream(room, DataTopic.CHAT, MAX_CHAT_MESSAGE_LENGTH, (text, sender, attributes, streamDate) =>
-			this.chatService.addRemoteMessage(text, sender, attributes, streamDate)
-		);
-		this.onChatStream(room, DataTopic.CHAT_REACTION, MAX_CHAT_REACTION_LENGTH, (text, sender, attributes) =>
-			this.chatService.addRemoteReaction(
-				safeJsonParse(text),
-				sender,
-				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true'
-			)
-		);
-		this.onChatStream(room, DataTopic.CHAT_EDIT, MAX_CHAT_EDIT_LENGTH, (text, sender, attributes, streamDate) =>
-			this.chatService.addRemoteEdit(
-				safeJsonParse(text),
-				sender,
-				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
-				streamDate
-			)
-		);
-		this.onChatStream(room, DataTopic.CHAT_DELETE, MAX_CHAT_DELETE_LENGTH, (text, sender, attributes, streamDate) =>
-			this.chatService.addRemoteDelete(
-				safeJsonParse(text),
-				sender,
-				attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
-				streamDate
-			)
-		);
+		for (const channel of MEET_CHAT_CHANNELS) {
+			this.onChatStream(
+				room,
+				channel,
+				ChatTopicKind.MESSAGE,
+				MAX_CHAT_MESSAGE_LENGTH,
+				(text, sender, attributes, streamDate) =>
+					this.chatService.addRemoteMessage(text, sender, attributes, streamDate, channel)
+			);
+			this.onChatStream(
+				room,
+				channel,
+				ChatTopicKind.REACTION,
+				MAX_CHAT_REACTION_LENGTH,
+				(text, sender, attributes) =>
+					this.chatService.addRemoteReaction(
+						safeJsonParse(text),
+						sender,
+						attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
+						channel
+					)
+			);
+			this.onChatStream(
+				room,
+				channel,
+				ChatTopicKind.EDIT,
+				MAX_CHAT_EDIT_LENGTH,
+				(text, sender, attributes, streamDate) =>
+					this.chatService.addRemoteEdit(
+						safeJsonParse(text),
+						sender,
+						attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
+						streamDate,
+						channel
+					)
+			);
+			this.onChatStream(
+				room,
+				channel,
+				ChatTopicKind.DELETE,
+				MAX_CHAT_DELETE_LENGTH,
+				(text, sender, attributes, streamDate) =>
+					this.chatService.addRemoteDelete(
+						safeJsonParse(text),
+						sender,
+						attributes?.[MeetChatStreamAttribute.FORWARDED] === 'true',
+						streamDate,
+						channel
+					)
+			);
+		}
 	}
 
+	/**
+	 * Hands a chat stream to the chat, unless it comes from a participant the media server's metadata does not let
+	 * write in the chat: the media server cannot tell the chats apart in an encrypted meeting, so a reader of the
+	 * moderators chat discards here what a speaker sent to it. The sender is the identity the media server names.
+	 */
 	private onChatStream(
 		room: Room,
-		topic: DataTopic,
+		channel: MeetChatChannel,
+		kind: ChatTopicKind,
 		maxLength: number,
 		handle: (
 			text: string,
@@ -389,11 +433,18 @@ export class MeetingEventsService {
 			streamDate: number
 		) => void
 	) {
+		const topic = chatTopicOf(channel, kind);
+
 		room.registerTextStreamHandler(topic, async (reader, { identity }) => {
 			const sender = this.chatSenderOf(room, identity);
 
 			if (!sender) {
 				this.log.w(`Discarding '${topic}' from unknown participant`, identity);
+				return;
+			}
+
+			if (channel !== 'all' && !sender.chatAccessIn(channel).write) {
+				this.log.w(`Discarding '${topic}' from a participant who may not write in that chat`, identity);
 				return;
 			}
 
@@ -434,7 +485,10 @@ export class MeetingEventsService {
 			this.handleRecordingUpdated(event as MeetRecordingUpdatedPayload);
 		} else if (topic === MeetSignalType.MEET_BROADCAST_UPDATED) {
 			this.broadcastState.setBroadcast((event as MeetBroadcastUpdatedPayload).broadcast);
-		} else if (topic === MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE) {
+		} else if (
+			topic === MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE ||
+			topic === MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE
+		) {
 			this.chatService.addSystemMessage(event as MeetChatMessage);
 		}
 

@@ -1,4 +1,5 @@
 import type {
+	MeetChatChannel,
 	MeetChatMessageMention,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
@@ -108,6 +109,8 @@ export interface ChatMessage {
 	sentAt: number;
 	/** Identifier of the message: the sender's client gives it, the server gives it to a system message. */
 	messageId?: string;
+	/** The chat the message belongs to, `all` when absent. */
+	channel?: MeetChatChannel;
 	/** Identity the sender had in the meeting. */
 	identity?: string;
 	/** How the sender joined the meeting; absent on a system message and a notice. */
@@ -302,15 +305,19 @@ export const mentionsFrom = (value: unknown): MeetChatMessageMention[] | undefin
 };
 
 /**
- * The remote participants a text may mention: those who can read the chat and have a name and an identity a mention
+ * The remote participants a text of a chat may mention: those who read it and have a name and an identity a mention
  * can carry.
  * @internal
  */
-export const mentionableReaders = <T extends { identity: string; name?: string; canReadChat: boolean }>(
-	participants: readonly T[]
+export const mentionableReaders = <
+	T extends { identity: string; name?: string; chatAccessIn(channel: MeetChatChannel): { read: boolean } }
+>(
+	participants: readonly T[],
+	channel: MeetChatChannel
 ): T[] =>
 	participants.filter(
-		(reader) => reader.canReadChat && isBoundedString(reader.name) && isBoundedString(reader.identity)
+		(reader) =>
+			reader.chatAccessIn(channel).read && isBoundedString(reader.name) && isBoundedString(reader.identity)
 	);
 
 /** An `@` that touches no word before it, followed by the run of characters an identity holds. */

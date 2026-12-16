@@ -1,4 +1,9 @@
-import type { MeetRoomMemberPermissions, MeetRoomMemberTokenMetadata, MeetUser } from '@openvidu-meet/typings';
+import type {
+	MeetRoomMemberPermissions,
+	MeetRoomMemberTokenMetadata,
+	MeetRoomMemberUIBadge,
+	MeetUser
+} from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
 import type { RequestContext, RequestRoomSnapshot } from '../models/request-context.model.js';
@@ -122,6 +127,13 @@ export class RequestSessionService {
 	 */
 	getParticipantIdentity(): string | undefined {
 		return this.getContext()?.roomMember?.participantIdentity;
+	}
+
+	/**
+	 * Gets the UI badge of the room member from the current request context.
+	 */
+	getRoomMemberBadge(): MeetRoomMemberUIBadge | undefined {
+		return this.getContext()?.roomMember?.badge;
 	}
 
 	/**

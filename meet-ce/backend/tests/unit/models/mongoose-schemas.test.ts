@@ -302,8 +302,8 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 		chatMessagePaths,
 		[
 			[{ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true }],
-			[{ roomId: 1, meetingId: 1, storedDate: 1, _id: 1 }, {}],
-			[{ roomId: 1, storedDate: 1, _id: 1 }, {}],
+			[{ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
+			[{ roomId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
 			[{ schemaVersion: 1 }, {}]
 		]
 	],
@@ -341,5 +341,28 @@ describe.each(sortedLists)('%s list sort', (_name, model, sortFields) => {
 		);
 
 		expect(servesSort).toBe(true);
+	});
+});
+
+describe('MeetChatMessage channel', () => {
+	const validate = (channel: string) =>
+		new MeetChatMessageModel({
+			roomId: 'room-1',
+			meetingId: 'RM_1',
+			messageId: 'id-1',
+			channel,
+			sendDate: 1,
+			storedDate: 1,
+			meetingStartDate: 1,
+			text: 'hello',
+			participant: { type: 'system' }
+		}).validateSync()?.errors.channel;
+
+	it.each(['all', 'moderators'])('stores the chat %s', (channel) => {
+		expect(validate(channel)).toBeUndefined();
+	});
+
+	it('stores no other chat', () => {
+		expect(validate('speakers')).toBeDefined();
 	});
 });

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { chatMessageIdOf, MeetParticipantType } from '@openvidu-meet/typings';
+import { MeetRoomMemberHelper } from '../../../src/helpers/room-member.helper.js';
+import { ChatAccessService } from '../../../src/services/chat-access.service.js';
 import { ChatMessageStoreService } from '../../../src/services/chat-message-store.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -14,6 +16,11 @@ const idOf = ({ participantIdentity }: typeof alice, uuid = UUID) => chatMessage
 const MESSAGE_ID = idOf(alice);
 const uuidOf = (suffix: string) => `3f2b8f0e-5a7c-4a8e-9a43-8f6f0c3f6${suffix.padEnd(3, '0')}`;
 const ids = [idOf(alice, uuidOf('a1')), idOf(bob, uuidOf('b1')), idOf(carol, uuidOf('c1')), idOf(alice, uuidOf('a2'))];
+/** A participant as LiveKit lists them, with the badge their metadata carries. */
+const listedAs = (badge: string) => ({
+	identity: 'alice',
+	metadata: JSON.stringify({ iat: 1, roomId: 'room-1', badge, permissions: MeetRoomMemberHelper.allPermissions() })
+});
 type SaveManyResult = { inserted: MeetChatMessage[]; failedIndexes: Set<number> };
 
 const stored = (message: unknown) => ({ ...(message as object), sendDate: 9000 }) as MeetChatMessage;
@@ -26,6 +33,7 @@ describe('ChatMessageStoreService', () => {
 	let webhookDispatcher: { sendChatMessageReceivedWebhooks: jest.Mock<(messages: MeetChatMessage[]) => void> };
 	const webhooksSent = () =>
 		webhookDispatcher.sendChatMessageReceivedWebhooks.mock.calls.flatMap(([messages]) => messages);
+	let livekitService: { findParticipant: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
 	let service: ChatMessageStoreService;
 
 	beforeEach(() => {
@@ -38,10 +46,12 @@ describe('ChatMessageStoreService', () => {
 			}))
 		};
 		webhookDispatcher = { sendChatMessageReceivedWebhooks: jest.fn() };
+		livekitService = { findParticipant: jest.fn(async () => listedAs('moderator')) };
 		service = new ChatMessageStoreService(
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
-			webhookDispatcher as never
+			webhookDispatcher as never,
+			new ChatAccessService(logger as unknown as LoggerService, livekitService as never)
 		);
 	});
 
@@ -57,6 +67,67 @@ describe('ChatMessageStoreService', () => {
 		};
 		expect(chatMessageRepository.save).toHaveBeenCalledWith(message);
 		expect(webhooksSent()).toEqual([{ ...message, sendDate: 9000 }]);
+	});
+
+	describe('moderators chat', () => {
+		const storeInModerators = (channel: unknown = 'moderators') =>
+			service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello', channel: channel as 'moderators' });
+
+		it('stores the message of a participant LiveKit lists as a moderator in the moderators chat, with its webhook', async () => {
+			await expect(storeInModerators()).resolves.toBe(true);
+
+			expect(chatMessageRepository.save).toHaveBeenCalledWith(expect.objectContaining({ channel: 'moderators' }));
+			expect(webhooksSent()).toEqual([expect.objectContaining({ channel: 'moderators' })]);
+			expect(livekitService.findParticipant).toHaveBeenCalledTimes(1);
+			expect(livekitService.findParticipant).toHaveBeenCalledWith('room-1', 'alice');
+		});
+
+		it('confirms without storing a message of a participant LiveKit lists as a speaker', async () => {
+			livekitService.findParticipant.mockResolvedValue(listedAs('other'));
+
+			await expect(storeInModerators()).resolves.toBe(true);
+
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+			expect(webhooksSent()).toEqual([]);
+		});
+
+		it.each([
+			['cannot be read', () => livekitService.findParticipant.mockRejectedValue(new Error('LiveKit down'))],
+			['does not list the participant', () => livekitService.findParticipant.mockResolvedValue(undefined)]
+		])('leaves the message unconfirmed, and stores nothing, when LiveKit %s', async (_, arrange) => {
+			arrange();
+
+			await expect(storeInModerators()).resolves.toBe(false);
+
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+			expect(webhooksSent()).toEqual([]);
+		});
+
+		it('reads the right on each message, so that a demotion counts at once', async () => {
+			await storeInModerators();
+			livekitService.findParticipant.mockResolvedValue(listedAs('other'));
+			await service.store(meeting, alice, {
+				messageId: idOf(alice, uuidOf('a1')),
+				text: 'again',
+				channel: 'moderators'
+			});
+
+			expect(chatMessageRepository.save).toHaveBeenCalledTimes(1);
+		});
+
+		it.each(['speakers', 5, null, ''])('confirms a message of the chat %p without storing it', async (channel) => {
+			await expect(storeInModerators(channel)).resolves.toBe(true);
+
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+			expect(livekitService.findParticipant).not.toHaveBeenCalled();
+		});
+
+		it('stores in the chat with everyone a message that names none, asking LiveKit nothing', async () => {
+			await service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello' });
+
+			expect(chatMessageRepository.save).toHaveBeenCalledWith(expect.objectContaining({ channel: 'all' }));
+			expect(livekitService.findParticipant).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('send date', () => {
@@ -299,6 +370,7 @@ describe('ChatMessageStoreService', () => {
 			const first = startFirstWrite();
 			const second = store(bob, ids[1]);
 			const third = store(carol, ids[2]);
+			await new Promise(setImmediate);
 
 			expect(chatMessageRepository.save).toHaveBeenCalledTimes(1);
 			expect(chatMessageRepository.saveMany).not.toHaveBeenCalled();

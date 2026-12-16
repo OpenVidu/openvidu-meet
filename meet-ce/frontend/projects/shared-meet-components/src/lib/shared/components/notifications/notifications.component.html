@@ -22,6 +22,12 @@
 			@if (notification.title) {
 				<span class="notification-title">{{ notification.title }}</span>
 			}
+			@if (notification.label) {
+				<span class="notification-label">
+					<mat-icon class="material-symbols-outlined">shield</mat-icon>
+					{{ notification.label }}
+				</span>
+			}
 			<span
 				class="notification-message"
 				[class.preview]="notification.preview"

@@ -101,6 +101,42 @@ describe('NotificationsComponent', () => {
 
 		chatInput.remove();
 	});
+	it('shows the label of a notice, translated, next to its message, and none when it has no label', async () => {
+		notificationService.showNotification({
+			kind: 'chat-message',
+			icon: 'chat',
+			title: 'Ana',
+			label: { key: 'LABEL' },
+			message: 'shall we admit them?',
+			placement: 'pinned'
+		});
+		notificationService.showNotification({
+			kind: 'chat-message',
+			icon: 'chat',
+			title: 'Bob',
+			message: 'hello',
+			placement: 'pinned'
+		});
+		await render();
+
+		const labels: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.notification-label'));
+
+		expect(labels.map((label) => label.textContent!.trim())).toEqual(['shield t:LABEL']);
+	});
+
+	it('says a message with a second line as a title and a message, and a single line as a message only', () => {
+		const show = spyOn(notificationService, 'showNotification');
+
+		notificationService.showMessage({ key: 'FIRST' }, { key: 'SECOND' });
+		notificationService.showMessage({ key: 'ALONE' });
+
+		expect(show.calls.argsFor(0)[0]).toEqual(
+			jasmine.objectContaining({ title: { key: 'FIRST' }, message: { key: 'SECOND' } })
+		);
+		expect(show.calls.argsFor(1)[0].title).toBeUndefined();
+		expect(show.calls.argsFor(1)[0].message).toEqual({ key: 'ALONE' });
+	});
+
 	it('previews a long message cut with an ellipsis after two lines, and leaves the others whole', async () => {
 		const long = 'A long notice that goes on and on. '.repeat(30);
 		notificationService.showNotification({

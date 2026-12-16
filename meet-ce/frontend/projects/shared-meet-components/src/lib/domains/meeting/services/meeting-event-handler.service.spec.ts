@@ -123,6 +123,11 @@ describe('MeetingEventHandlerService', () => {
 	};
 	let navigationServiceStub: { goToDisconnected: jasmine.Spy };
 	let refreshToken: jasmine.Spy;
+	let regenerateToken: jasmine.Spy;
+	/** The role and the chat permissions of the token the participant holds, which decide the moderators chat. */
+	let tokenBadge: MeetRoomMemberUIBadge;
+	let tokenChatPermissions: { chatRead: boolean; chatWrite: boolean };
+	let roomHasChat: boolean;
 	let permissions: WritableSignal<Record<string, boolean>>;
 	let meetingHand: jasmine.SpyObj<MeetingHandService>;
 	let meetingReactions: jasmine.SpyObj<MeetingReactionsService>;
@@ -184,6 +189,10 @@ describe('MeetingEventHandlerService', () => {
 			goToDisconnected: jasmine.createSpy('goToDisconnected').and.resolveTo(undefined)
 		};
 		refreshToken = jasmine.createSpy('refreshToken').and.resolveTo(undefined);
+		regenerateToken = jasmine.createSpy('regenerateToken').and.resolveTo(undefined);
+		tokenBadge = MeetRoomMemberUIBadge.OTHER;
+		tokenChatPermissions = { chatRead: true, chatWrite: true };
+		roomHasChat = true;
 		localMedia = {
 			setMicrophoneEnabled: jasmine.createSpy('setMicrophoneEnabled').and.callFake(async (enabled: boolean) => {
 				localMedia.microphone.wanted.set(enabled);
@@ -247,6 +256,9 @@ describe('MeetingEventHandlerService', () => {
 						reactionsChanged$: chatReactions.asObservable(),
 						messageEdited$: chatEdits.asObservable(),
 						messageDeleted$: chatDeletions.asObservable(),
+						// The chat's own signals follow the token only at the next change detection
+						readableChannels: () => ['all'],
+						canSendTo: () => false,
 						meetingStartDate: () => parseMeetingStartDate(lkRoom()?.metadata)
 					}
 				},
@@ -260,13 +272,16 @@ describe('MeetingEventHandlerService', () => {
 						lkRoom
 					}
 				},
-				{ provide: RoomFeatureService, useValue: {} },
+				{ provide: RoomFeatureService, useValue: { features: () => ({ showChat: roomHasChat }) } },
 				{ provide: RecordingService, useValue: {} },
 				{
 					provide: RoomMemberContextService,
 					useValue: {
 						serverTimeSkewMs,
+						badge: () => tokenBadge,
+						permissions: () => tokenChatPermissions,
 						refreshToken,
+						regenerateToken,
 						updateTokenInMeeting: (update: () => Promise<string>) =>
 							update().then(
 								() => true,
@@ -638,6 +653,16 @@ describe('MeetingEventHandlerService', () => {
 			]);
 		});
 
+		it('names the moderators chat for a message of it, and the chat with everyone for any other', async () => {
+			await arrive({ messageId: 'id-1', message: 'admit them', identity: 'bob', channel: 'moderators' });
+			await arrive({ messageId: 'id-2', message: 'hello', identity: 'bob' });
+
+			expect(chatEvents()).toEqual([
+				jasmine.objectContaining({ messageId: 'id-1', channel: 'moderators' }),
+				jasmine.objectContaining({ messageId: 'id-2', channel: 'all' })
+			]);
+		});
+
 		it('names the message a reply answers, and no text of it', async () => {
 			const replyTo = { messageId: 'id-0', participantIdentity: 'alice' };
 
@@ -750,21 +775,27 @@ describe('MeetingEventHandlerService', () => {
 		});
 
 		it('tells the host the whole state of the reactions of a message, in the room and the current meeting', async () => {
-			await change({ messageId: 'id-1', reactions });
+			await change({ messageId: 'id-1', channel: 'all', reactions });
 
 			expect(reactionEvents()).toEqual([
 				{ roomId: 'room1', meetingId: 'RM_1', messageId: 'id-1', channel: 'all', reactions }
 			]);
 		});
 
+		it('names the chat the reactions of a message of the moderators chat changed in', async () => {
+			await change({ messageId: 'id-1', channel: 'moderators', reactions });
+
+			expect(reactionEvents()).toEqual([jasmine.objectContaining({ channel: 'moderators' })]);
+		});
+
 		it('names the meeting a message of the history was sent in', async () => {
-			await change({ messageId: 'id-1', meetingId: 'RM_0', reactions });
+			await change({ messageId: 'id-1', channel: 'all', meetingId: 'RM_0', reactions });
 
 			expect(reactionEvents()).toEqual([jasmine.objectContaining({ meetingId: 'RM_0' })]);
 		});
 
 		it('tells the host that the last reaction was removed with an empty list', async () => {
-			await change({ messageId: 'id-1', reactions: [] });
+			await change({ messageId: 'id-1', channel: 'all', reactions: [] });
 
 			expect(reactionEvents()).toEqual([jasmine.objectContaining({ messageId: 'id-1', reactions: [] })]);
 		});
@@ -772,7 +803,7 @@ describe('MeetingEventHandlerService', () => {
 		it('tells no host outside the embedded modes', async () => {
 			isEmbeddedMode = false;
 
-			await change({ messageId: 'id-1', reactions });
+			await change({ messageId: 'id-1', channel: 'all', reactions });
 
 			expect(reactionEvents()).toEqual([]);
 		});
@@ -844,6 +875,12 @@ describe('MeetingEventHandlerService', () => {
 					}
 				}
 			]);
+		});
+
+		it('names the moderators chat for an edited message of it', async () => {
+			await update(edited({ channel: 'moderators' }));
+
+			expect(updateEvents()).toEqual([jasmine.objectContaining({ channel: 'moderators' })]);
 		});
 
 		it('names the message an edited reply answers', async () => {
@@ -943,6 +980,12 @@ describe('MeetingEventHandlerService', () => {
 				localParticipant: { identity: 'me', name: 'Me', metadata: undefined, attributes: {} },
 				remoteParticipants: new Map()
 			} as unknown as Room);
+		});
+
+		it('names the moderators chat for a deleted message of it', async () => {
+			await remove(deletion({ channel: 'moderators' }));
+
+			expect(deleteEvents()).toEqual([jasmine.objectContaining({ channel: 'moderators' })]);
 		});
 
 		it('tells the host the message without text, when it was deleted and by whom', async () => {
@@ -1052,6 +1095,12 @@ describe('MeetingEventHandlerService', () => {
 			};
 		}
 
+		beforeEach(() => {
+			refreshToken.and.callFake(async () => {
+				tokenBadge = JSON.parse(localParticipant.metadata).badge;
+			});
+		});
+
 		it('tells the host the local participant was promoted to moderator', async () => {
 			connect();
 			changeLocalMetadata(promotedMetadata);
@@ -1098,7 +1147,10 @@ describe('MeetingEventHandlerService', () => {
 			changeLocalMetadata(speakerMetadata);
 			await settle();
 
-			expect(notificationService.showMessage).toHaveBeenCalledWith('MODERATION.MODERATOR_ROLE_REMOVED');
+			expect(notificationService.showMessage).toHaveBeenCalledWith(
+				'MODERATION.MODERATOR_ROLE_REMOVED',
+				'MODERATION.MODERATORS_CHAT_CLOSED'
+			);
 			expect(eventBus.events()).toEqual([roleChanged(MeetRoomMemberRole.SPEAKER)]);
 		});
 
@@ -1230,8 +1282,129 @@ describe('MeetingEventHandlerService', () => {
 			changeLocalMetadata(promotedMetadata);
 			await settle();
 
-			expect(notificationService.showMessage).toHaveBeenCalledOnceWith('MODERATION.PROMOTED_TO_MODERATOR');
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.PROMOTED_TO_MODERATOR',
+				'MODERATION.MODERATORS_CHAT_READ_WRITE'
+			);
 			expect(eventBus.events()).toEqual([]);
+		});
+
+		it('tells a promoted participant that they can now read and write in the moderators chat', async () => {
+			connect();
+			changeLocalMetadata(promotedMetadata);
+			await settle();
+
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.PROMOTED_TO_MODERATOR',
+				'MODERATION.MODERATORS_CHAT_READ_WRITE'
+			);
+		});
+
+		it('tells a promoted participant without chatWrite that they can now read the moderators chat', async () => {
+			tokenChatPermissions = { chatRead: true, chatWrite: false };
+
+			connect();
+			changeLocalMetadata(promotedMetadata);
+			await settle();
+
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.PROMOTED_TO_MODERATOR',
+				'MODERATION.MODERATORS_CHAT_READ'
+			);
+		});
+
+		it('says nothing of the moderators chat in a room without chat', async () => {
+			roomHasChat = false;
+
+			connect();
+			changeLocalMetadata(promotedMetadata);
+			await settle();
+
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.PROMOTED_TO_MODERATOR',
+				undefined
+			);
+		});
+
+		it('tells a demoted moderator that the moderators chat is closed even when the token was renewed before the role arrived', async () => {
+			tokenBadge = MeetRoomMemberUIBadge.MODERATOR;
+			connect(promotedMetadata);
+			await settle();
+			notificationService.showMessage.calls.reset();
+
+			tokenBadge = MeetRoomMemberUIBadge.OTHER;
+			changeLocalMetadata(speakerMetadata);
+			await settle();
+
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.MODERATOR_ROLE_REMOVED',
+				'MODERATION.MODERATORS_CHAT_CLOSED'
+			);
+		});
+
+		it('says nothing of the moderators chat when it was already open to the participant', async () => {
+			tokenBadge = MeetRoomMemberUIBadge.MODERATOR;
+			refreshToken.and.callFake(async () => undefined);
+
+			connect();
+			changeLocalMetadata(promotedMetadata);
+			await settle();
+
+			expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+				'MODERATION.PROMOTED_TO_MODERATOR',
+				undefined
+			);
+		});
+
+		describe('when their permissions change', () => {
+			const permissionsUpdated = () =>
+				receiveSignal(MeetSignalType.MEET_PARTICIPANT_PERMISSIONS_UPDATED, {
+					roomId: 'room1',
+					participantIdentity: 'alice'
+				} as never);
+
+			it('says only that they changed when the moderators chat stays as it was', async () => {
+				permissionsUpdated();
+				await settle();
+
+				expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+					'MODERATION.PERMISSIONS_UPDATED',
+					undefined
+				);
+			});
+
+			it('says that they can now read the moderators chat when they get chatRead back', async () => {
+				tokenBadge = MeetRoomMemberUIBadge.MODERATOR;
+				tokenChatPermissions = { chatRead: false, chatWrite: false };
+				connect(moderatorMetadata);
+				regenerateToken.and.callFake(async () => {
+					tokenChatPermissions = { chatRead: true, chatWrite: false };
+				});
+
+				permissionsUpdated();
+				await settle();
+
+				expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+					'MODERATION.PERMISSIONS_UPDATED',
+					'MODERATION.MODERATORS_CHAT_READ'
+				);
+			});
+
+			it('says that the moderators chat is closed when they lose chatRead', async () => {
+				tokenBadge = MeetRoomMemberUIBadge.MODERATOR;
+				connect(moderatorMetadata);
+				regenerateToken.and.callFake(async () => {
+					tokenChatPermissions = { chatRead: false, chatWrite: false };
+				});
+
+				permissionsUpdated();
+				await settle();
+
+				expect(notificationService.showMessage).toHaveBeenCalledOnceWith(
+					'MODERATION.PERMISSIONS_UPDATED',
+					'MODERATION.MODERATORS_CHAT_CLOSED'
+				);
+			});
 		});
 	});
 

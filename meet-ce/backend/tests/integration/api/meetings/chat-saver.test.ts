@@ -5,6 +5,7 @@ import {
 	MEET_PERMISSION_KEYS,
 	MeetChatHistory,
 	MeetChatSaveMessageType,
+	MeetParticipantModerationAction,
 	MeetParticipantType,
 	MeetReaction,
 	MeetRoomMemberRole,
@@ -54,7 +55,9 @@ import {
 	startBroadcasts,
 	startRecording,
 	startTestServer,
+	updateParticipant,
 	updateRoomMember,
+	updateRoomRoles,
 	updateUserRole
 } from '../../../helpers/request-helpers.js';
 import {
@@ -1383,6 +1386,178 @@ describe('Chat saver Tests', () => {
 				const line = (await historyOf(roomId, carol.token)).find((message) => message.messageId === replyId);
 				expect(line).toMatchObject({ text: '', deletedBy: { participantIdentity: bob.client.identity } });
 				expect(line).not.toHaveProperty('replyTo');
+			});
+		});
+
+		describe('moderators chat', () => {
+			const MODERATORS = 'moderators';
+			const asModerators = { attributes: { channel: MODERATORS } };
+			const received = (roomId: string) => chatWebhooksOf(roomId).map(({ body }) => body.data as MeetChatMessage);
+
+			const startModerators = async () => {
+				const room = await savingRoom();
+				await updateRoomRoles(room.room.roomId, { speaker: { permissions: { chatAdmin: true } } });
+				const mia = await joinMeeting(room, 'Mia', { secret: room.moderatorSecret });
+				const marcos = await joinMeeting(room, 'Marcos', { secret: room.moderatorSecret });
+				const lucia = await joinMeeting(room, 'Lucia');
+				const messageId = await mia.client.sendUntilConfirmed('shall we admit them?', asModerators);
+				return { room, roomId: room.room.roomId, mia, marcos, lucia, messageId };
+			};
+
+			/** Waits for the webhook of a message the server stored after what was refused, so that a refusal that sent one would show. */
+			const settled = async (sender: ChatClient, text = 'settled') => {
+				await sender.sendUntilConfirmed(text, asModerators);
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) =>
+						body.event === MeetWebhookEventType.CHAT_MESSAGE_RECEIVED &&
+						(body.data as MeetChatMessage).text === text,
+					1
+				);
+			};
+
+			it('stores the message of a moderator in the moderators chat and sends its webhook with that channel', async () => {
+				const { roomId, messageId } = await startModerators();
+
+				const [message] = await stored(roomId);
+				expect(message).toMatchObject({ messageId, channel: MODERATORS, text: 'shall we admit them?' });
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) => body.event === MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					1
+				);
+				expect(received(roomId)).toMatchObject([{ messageId, channel: MODERATORS }]);
+			});
+
+			it('stores nothing and sends no webhook for what a speaker sends to the moderators chat with a modified client', async () => {
+				const { roomId, mia, lucia } = await startModerators();
+
+				const sneaked = await lucia.client.sendUntilConfirmed('sneaked in', asModerators);
+				await settled(mia.client);
+
+				expect(lucia.client.confirmed).toContain(sneaked);
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['shall we admit them?', 'settled']);
+				expect(received(roomId).map(({ text }) => text)).toEqual(['shall we admit them?', 'settled']);
+			});
+
+			it('confirms without storing a message that names a chat that does not exist, and stores it in none', async () => {
+				const { roomId, mia } = await startModerators();
+
+				const unknown = await mia.client.sendUntilConfirmed('to nobody', {
+					attributes: { channel: 'speakers' }
+				});
+				await settled(mia.client);
+
+				expect(mia.client.confirmed).toContain(unknown);
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual(['shall we admit them?', 'settled']);
+			});
+
+			it('keeps a moderators message as it was when a speaker holding chatAdmin reacts to it and deletes it', async () => {
+				const { roomId, mia, lucia, messageId } = await startModerators();
+				const sender = mia.client.identity;
+
+				await lucia.client.reactUntilConfirmed(sender, messageId, MeetReaction.THUMBS_UP, {
+					channel: MODERATORS
+				});
+				await lucia.client.deleteUntilConfirmed(sender, messageId, { channel: MODERATORS });
+				await settled(mia.client);
+
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('shall we admit them?');
+				expect(message).not.toHaveProperty('deleteDate');
+				expect(message).not.toHaveProperty('reactionEntries');
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_DELETED)).toEqual([]);
+				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED)).toEqual([]);
+			});
+
+			it('answers that a moderators message is missing to a change that names the chat with everyone', async () => {
+				const { roomId, mia, marcos, messageId } = await startModerators();
+				const sender = mia.client.identity;
+
+				const missing = async (client: ChatClient, change: () => string) => {
+					const changeId = change();
+					await pollUntil(async () => client.saving!.missing.includes(changeId), {
+						errorMessage: 'The server did not answer that the message is not in that chat'
+					});
+				};
+
+				await missing(marcos.client, () => marcos.client.react(sender, messageId, MeetReaction.THUMBS_UP));
+				await missing(mia.client, () => mia.client.edit(messageId, 'edited'));
+				await missing(mia.client, () => mia.client.delete(sender, messageId));
+				const [message] = await stored(roomId);
+				expect(message.text).toBe('shall we admit them?');
+			});
+
+			it('stores the first message a speaker sends to the moderators chat after being promoted, and sends its webhook', async () => {
+				const { roomId, mia, lucia } = await startModerators();
+				await lucia.client.sendUntilConfirmed('hello everyone');
+
+				const promotion = await updateParticipant(
+					roomId,
+					lucia.client.identity,
+					MeetParticipantModerationAction.UPGRADE,
+					mia.token
+				);
+				expect(promotion.status).toBe(200);
+				const thanks = await lucia.client.sendUntilConfirmed('thanks', asModerators);
+
+				const message = (await stored(roomId)).find(({ messageId }) => messageId === thanks);
+				expect(message).toMatchObject({ channel: MODERATORS, text: 'thanks' });
+				await waitForWebhookCount(
+					receivedWebhooks,
+					({ body }) => (body.data as MeetChatMessage).messageId === thanks,
+					1
+				);
+			});
+
+			it('stores nothing a demoted moderator sends, though the replica holding their connection did not handle the demotion', async () => {
+				const { room, roomId, mia } = await startModerators();
+				const holder = await startSaveReplica({ tokenService: signatureOnlyTokens() });
+				const token = await generateRoomMemberToken(roomId, {
+					secret: room.speakerSecret,
+					joinMeeting: true,
+					participantName: 'Pablo'
+				});
+				const pablo = await connectClient(withoutBearer(token), holder);
+				const promote = (action: MeetParticipantModerationAction) =>
+					updateParticipant(roomId, pablo.identity, action, mia.token);
+				expect((await promote(MeetParticipantModerationAction.UPGRADE)).status).toBe(200);
+				await pablo.sendUntilConfirmed('first', asModerators);
+				expect((await promote(MeetParticipantModerationAction.DOWNGRADE)).status).toBe(200);
+
+				const late = await pablo.sendUntilConfirmed('too late', asModerators);
+				await settled(mia.client);
+
+				expect(pablo.confirmed).toContain(late);
+				expect((await stored(roomId)).map(({ text }) => text)).toEqual([
+					'shall we admit them?',
+					'first',
+					'settled'
+				]);
+				expect(received(roomId).map(({ text }) => text)).toEqual(['shall we admit them?', 'first', 'settled']);
+			});
+
+			it('sends the four chat webhooks of the moderators chat, once each, with that channel', async () => {
+				const { roomId, mia, marcos, messageId } = await startModerators();
+				const sender = mia.client.identity;
+
+				await marcos.client.reactUntilConfirmed(sender, messageId, MeetReaction.THUMBS_UP, {
+					channel: MODERATORS
+				});
+				await mia.client.editUntilConfirmed(messageId, 'at eleven', { channel: MODERATORS });
+				await mia.client.deleteUntilConfirmed(sender, messageId, { channel: MODERATORS });
+
+				for (const event of [
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
+					MeetWebhookEventType.CHAT_MESSAGE_UPDATED,
+					MeetWebhookEventType.CHAT_MESSAGE_DELETED
+				]) {
+					await waitForWebhookCount(receivedWebhooks, ({ body }) => body.event === event, 1);
+					const sent = webhooksOf(roomId, event);
+					expect(sent).toHaveLength(1);
+					expect(sent[0].body.data).toMatchObject({ messageId, channel: MODERATORS });
+				}
 			});
 		});
 
