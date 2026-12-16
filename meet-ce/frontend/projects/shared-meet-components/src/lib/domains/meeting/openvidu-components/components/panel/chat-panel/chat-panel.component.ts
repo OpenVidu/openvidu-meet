@@ -27,9 +27,9 @@ import {
 } from '@openvidu-meet/typings';
 import {
 	ChatMessage,
-	isBoundedString,
 	isOnlyEmoji,
 	MAX_CHAT_MESSAGE_LENGTH,
+	mentionableReaders,
 	normalizeMentions,
 	textHoldsMention
 } from '../../../models/chat.model';
@@ -292,9 +292,7 @@ export class ChatPanelComponent implements AfterViewInit {
 	private readonly mentionCandidates = computed<MentionOption[]>(() => {
 		this.translate.translationsLoaded();
 
-		const readers = this.participantService
-			.remoteParticipants()
-			.filter((reader) => reader.canReadChat && isBoundedString(reader.name) && isBoundedString(reader.identity));
+		const readers = mentionableReaders(this.participantService.remoteParticipants());
 		const badgeKeyOf = (reader: ParticipantModel) =>
 			RoomMemberUiUtils.getParticipantBadgeTooltip(reader.getBadge());
 

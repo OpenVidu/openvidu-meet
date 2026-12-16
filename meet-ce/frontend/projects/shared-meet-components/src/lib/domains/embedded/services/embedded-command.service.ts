@@ -8,6 +8,7 @@ import {
 	MeetBroadcastStartOptions,
 	MeetBroadcastStopOptions,
 	MeetChatMessage,
+	MeetChatMessageMention,
 	MeetChatMessageReplyTo,
 	MeetWaitingParticipantDecisionOptions,
 	MeetParticipantModerationAction,
@@ -22,13 +23,19 @@ import {
 	LocalMediaService,
 	MeetingLiveKitService,
 	MeetingPhaseService,
+	ParticipantService,
 	ScreenShareService
 } from '../../meeting/openvidu-components';
 import {
 	isChatMentionList,
 	isChatTextValid,
+	MAX_CHAT_MENTIONS,
 	MAX_CHAT_MESSAGE_LENGTH,
-	normalizeChatText
+	mentionableReaders,
+	normalizeChatText,
+	normalizeMentions,
+	textHoldsMention,
+	writeMentions
 } from '../../meeting/openvidu-components/models/chat.model';
 import { RecordingService as RecordingStateService } from '../../meeting/openvidu-components/services/recording/recording.service';
 import { BroadcastService } from '../../meeting/services/broadcast.service';
@@ -113,6 +120,7 @@ export class EmbeddedCommandService {
 	private readonly handService = inject(MeetingHandService);
 	private readonly reactionsService = inject(MeetingReactionsService);
 	private readonly chatService = inject(ChatService);
+	private readonly participantService = inject(ParticipantService);
 	private readonly broadcastService = inject(BroadcastService);
 	private readonly broadcastState = inject(BroadcastStateService);
 	private readonly waitingParticipant = inject(WaitingParticipantService);
@@ -275,9 +283,7 @@ export class EmbeddedCommandService {
 					? undefined
 					: this.requireMessageId('chatSendMessage', message.replyTo?.messageId);
 
-			if (message.mentions !== undefined && !isChatMentionList(message.mentions)) {
-				this.reject(INVALID_PARAMETERS, 'chatSendMessage() called with malformed mentions');
-			}
+			const written = this.writeChatMentions('chatSendMessage', text);
 
 			this.assertChatUsable('chatSendMessage');
 
@@ -303,7 +309,7 @@ export class EmbeddedCommandService {
 				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
 			}
 
-			const sent = await this.chatService.sendMessage(text, replyTo, message.mentions);
+			const sent = await this.chatService.sendMessage(written.text, replyTo, written.mentions);
 			const data =
 				sent &&
 				(await toEmbeddedChatMessage(
@@ -390,11 +396,9 @@ export class EmbeddedCommandService {
 				);
 			}
 
-			if (options.mentions !== undefined && !isChatMentionList(options.mentions)) {
-				this.reject(INVALID_PARAMETERS, 'chatEditMessage() called with malformed mentions');
-			}
+			const written = this.writeChatMentions('chatEditMessage', text, this.chatService.mentionsOf(target));
 
-			await this.chatService.edit(target, text, options.mentions);
+			await this.chatService.edit(target, written.text, written.mentions);
 		});
 	}
 
@@ -457,6 +461,30 @@ export class EmbeddedCommandService {
 		}
 
 		return messageId;
+	}
+
+	/**
+	 * The text with the identities it mentions written as names and its mentions, which are those the text names and
+	 * the earlier ones whose name it still holds; it must still fit a message.
+	 */
+	private writeChatMentions(command: string, text: string, earlier: readonly MeetChatMessageMention[] = []) {
+		const { text: written, mentions } = writeMentions(
+			text,
+			mentionableReaders(this.participantService.remoteParticipants())
+		);
+		const all = normalizeMentions([
+			...earlier.filter((mention) => textHoldsMention(written, mention)),
+			...mentions
+		]);
+
+		if (written.length > MAX_CHAT_MESSAGE_LENGTH || !isChatMentionList(all)) {
+			this.reject(
+				INVALID_PARAMETERS,
+				`${command}() called with a text over ${MAX_CHAT_MESSAGE_LENGTH} characters once its mentions are written as names, or that mentions over ${MAX_CHAT_MENTIONS} participants`
+			);
+		}
+
+		return { text: written, mentions: all };
 	}
 
 	/** Rejects the command when the chat is off in the room or the participant cannot read it. */

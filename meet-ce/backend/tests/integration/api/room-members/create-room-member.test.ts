@@ -14,6 +14,7 @@ import {
 	deleteAllRooms,
 	deleteAllUsers,
 	getRoomMember,
+	getRoomMembers,
 	startTestServer
 } from '../../../helpers/request-helpers.js';
 import { setupTestUsers } from '../../../helpers/test-scenarios.js';
@@ -283,6 +284,17 @@ describe('Room Members API Tests', () => {
 			});
 			expectValidationError(response, 'name', 'cannot be empty');
 		});
+
+		it.each(['meeting', 'Meeting'])(
+			'should fail when name is the reserved word meeting as %s and add no member',
+			async (name) => {
+				const response = await createRoomMember(roomId, { name, baseRole: MeetRoomMemberRole.SPEAKER });
+
+				expectValidationError(response, 'name', 'reserved word');
+				const members = await getRoomMembers(roomId, { name, nameCaseInsensitive: true });
+				expect(members.body.members).toHaveLength(0);
+			}
+		);
 
 		it('should fail when name exceeds max length', async () => {
 			const response = await createRoomMember(roomId, {

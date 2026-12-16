@@ -213,6 +213,30 @@ describe('MemberFormComponent (who can be picked and what an edit keeps)', () =>
 		]);
 	});
 
+	['meeting', 'Meeting', 'MEETING'].forEach((name) => {
+		it(`refuses "${name}" as the name of an identified guest, naming it as reserved, and submits nothing`, async () => {
+			const form = await create();
+			const submitted: MeetRoomMemberOptions[] = [];
+			form.memberSubmitted.subscribe((options) => submitted.push(options));
+			form.form.controls.memberType.setValue('identified_guest');
+			form.form.controls.memberName.setValue(name);
+
+			form.onSubmit();
+
+			expect(form.form.controls.memberName.hasError('reserved')).toBeTrue();
+			expect(form.getFieldError('memberName')).toBe('ROOM_MEMBERS.ERRORS.RESERVED');
+			expect(submitted).toEqual([]);
+		});
+	});
+
+	it('accepts a name that only holds meeting', async () => {
+		const form = await create();
+		form.form.controls.memberType.setValue('identified_guest');
+		form.form.controls.memberName.setValue('Meeting room');
+
+		expect(form.form.controls.memberName.valid).toBeTrue();
+	});
+
 	it('keeps the user of an edited member fixed', async () => {
 		const form = await create({
 			initialData: { userId: 'ana', baseRole: MeetRoomMemberRole.SPEAKER },

@@ -484,6 +484,28 @@ test.describe('Participants E2E Tests', () => {
 		});
 	});
 
+	test.describe('Reserved name', () => {
+		test('should show a participant who joins as Meeting as Meeting_1', async ({ browser }) => {
+			const { byName, removeAllParticipants } = await joinParticipants(browser, {
+				roomId,
+				accessUrl: room.access.anonymous.speaker.url,
+				mode: 'sequential',
+				participants: [{ name: moderatorName }, { name: 'Meeting' }]
+			});
+
+			try {
+				const moderatorPage = byName[moderatorName];
+				const participantRows = moderatorPage.locator('[data-participant-id]');
+				await toggleParticipantsPanel(moderatorPage);
+
+				await expect(participantRows.filter({ hasText: 'Meeting_1' })).toHaveCount(1);
+				await expect(participantRows.filter({ hasText: /^\s*Meeting\s*$/ })).toHaveCount(0);
+			} finally {
+				await removeAllParticipants();
+			}
+		});
+	});
+
 	test.describe('Mute participant media (participantMute)', () => {
 		const joinModeratorAndSpeaker = (browser: Browser, speaker: Partial<ParticipantConfig> = {}) =>
 			joinParticipants(browser, {

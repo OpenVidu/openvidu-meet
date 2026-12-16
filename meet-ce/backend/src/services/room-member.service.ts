@@ -692,7 +692,8 @@ export class RoomMemberService {
 		const uniqueName = await this.participantNameService.reserveUniqueName(
 			roomId,
 			participantName,
-			participantIdentity
+			participantIdentity,
+			room.config.e2ee.enabled
 		);
 		this.logger.verbose(`Reserved unique name '${uniqueName}' for room '${roomId}'`);
 

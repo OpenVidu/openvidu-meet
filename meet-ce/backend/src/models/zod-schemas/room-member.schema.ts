@@ -21,6 +21,7 @@ import {
 	TextMatchMode
 } from '@openvidu-meet/typings';
 import { z } from 'zod';
+import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import { invalidRegexPatternReason } from '../../utils/string-match-filter.utils.js';
 import { WaitingTicketSchema } from './meeting.schema.js';
 import { maxItemsSchema } from './pagination.schema.js';
@@ -142,7 +143,14 @@ export const RoomMemberOptionsSchema: z.ZodType<MeetRoomMemberOptions> = z
 			.string()
 			.regex(/^[a-z0-9_]+$/, 'userId must contain only lowercase letters, numbers, and underscores')
 			.optional(),
-		name: z.string().min(1, 'name cannot be empty').max(50, 'name cannot exceed 50 characters').optional(),
+		name: z
+			.string()
+			.min(1, 'name cannot be empty')
+			.max(50, 'name cannot exceed 50 characters')
+			.refine((name) => name.toLowerCase() !== INTERNAL_CONFIG.RESERVED_NAME, {
+				error: `name cannot be '${INTERNAL_CONFIG.RESERVED_NAME}', a reserved word of the chat`
+			})
+			.optional(),
 		baseRole: RoomMemberRoleSchema,
 		customPermissions: PartialMeetPermissionsSchema.optional()
 	})

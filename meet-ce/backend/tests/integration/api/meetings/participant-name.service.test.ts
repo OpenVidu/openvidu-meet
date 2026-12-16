@@ -18,8 +18,8 @@ describe('ParticipantNameService', () => {
 	let sessions = 0;
 
 	// Each reservation stands for the session of a different participant unless a test names the identity
-	const reserve = async (roomId: string, name: string, identity = `participant-${++sessions}`) => {
-		const reserved = await participantNameService.reserveUniqueName(roomId, name, identity);
+	const reserve = async (roomId: string, name: string, identity = `participant-${++sessions}`, encrypted = false) => {
+		const reserved = await participantNameService.reserveUniqueName(roomId, name, identity, encrypted);
 		holders.set(`${roomId}:${reserved}`, identity);
 		return reserved;
 	};
@@ -221,6 +221,18 @@ describe('ParticipantNameService', () => {
 
 			expect(newName1).toBe('Optimized_1'); // Lowest available
 			expect(newName2).toBe('Optimized_3'); // Next lowest available
+		});
+	});
+
+	describe('Reserved name', () => {
+		it('should give the name meeting, in any case, the suffix a taken name gets', async () => {
+			expect(await reserve(testRoomId, 'Meeting')).toBe('Meeting_1');
+			expect(await reserve(testRoomId, 'meeting')).toBe('meeting_2');
+			expect(await reserve(testRoomId, 'MEETING')).toBe('MEETING_3');
+		});
+
+		it('should keep the name meeting for a room with end-to-end encryption, whose names are opaque', async () => {
+			expect(await reserve(testRoomId, 'meeting', undefined, true)).toBe('meeting');
 		});
 	});
 

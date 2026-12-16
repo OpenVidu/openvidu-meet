@@ -6,7 +6,7 @@ import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
 // Takes the requested name when it is free or held by the same identity (returns 0), otherwise the smallest
-// free numbered name (returns its number)
+// free numbered name (returns its number); a reserved name is never free
 const RESERVE_UNIQUE_NAME_SCRIPT = `
 local function reserve(key, member)
 	redis.call('SET', key, ARGV[2], 'PX', ARGV[3])
@@ -20,7 +20,7 @@ if current then
 	local ok, reservation = pcall(cjson.decode, current)
 	available = ok and type(reservation) == 'table' and reservation.identity == ARGV[1]
 end
-if available then
+if available and ARGV[7] ~= '1' then
 	reserve(KEYS[1], ARGV[4])
 	return 0
 end
@@ -68,18 +68,26 @@ export class ParticipantNameService {
 	/**
 	 * Reserves a unique participant name for a room in one atomic Redis step.
 	 * If the requested name is taken by another identity, it gets the smallest free numeric suffix. A name
-	 * held by the same identity, an earlier session of the same member or user, is taken over.
+	 * held by the same identity, an earlier session of the same member or user, is taken over. The reserved
+	 * name always counts as taken, except in an encrypted room, whose names the server cannot read.
 	 *
 	 * @param roomId - The room identifier
 	 * @param requestedName - The desired participant name
 	 * @param participantIdentity - The identity of the participant the name is reserved for
+	 * @param encrypted - Whether the room has end-to-end encryption
 	 * @returns Promise<string> - The reserved unique name
 	 */
-	async reserveUniqueName(roomId: string, requestedName: string, participantIdentity: string): Promise<string> {
+	async reserveUniqueName(
+		roomId: string,
+		requestedName: string,
+		participantIdentity: string,
+		encrypted: boolean
+	): Promise<string> {
 		// Numbered from the base name, so "BOB_1" taken gives "BOB_2" rather than "BOB_1_1"
 		const { baseName, originalCaseBase } = this.extractBaseName(requestedName);
 		const normalizedBaseName = baseName.toLowerCase();
 		const normalizedName = requestedName.toLowerCase();
+		const isReserved = !encrypted && normalizedName === INTERNAL_CONFIG.RESERVED_NAME;
 		const reservation = JSON.stringify({ identity: participantIdentity, reservedAt: Date.now() });
 
 		const number = (await this.redisService.runScript(
@@ -91,7 +99,8 @@ export class ParticipantNameService {
 				this.PARTICIPANT_NAME_TTL,
 				normalizedName,
 				this.getNameKey(roomId, `${normalizedBaseName}_`),
-				`${normalizedBaseName}_`
+				`${normalizedBaseName}_`,
+				isReserved ? '1' : '0'
 			]
 		)) as number;
 		const reservedName = number === 0 ? requestedName : `${originalCaseBase}_${number}`;

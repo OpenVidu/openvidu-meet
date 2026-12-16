@@ -45,7 +45,7 @@ describe('ParticipantNameService', () => {
 
 	describe('Reservation time to live', () => {
 		it('keeps a reserved name for the configured time, not for 1000 times longer', async () => {
-			await participantNameService.reserveUniqueName(roomId, 'Expiring', 'expiring-1');
+			await participantNameService.reserveUniqueName(roomId, 'Expiring', 'expiring-1', false);
 
 			const ttl = await remainingTtl(`ov_meet:room_participants:${roomId}:expiring`);
 

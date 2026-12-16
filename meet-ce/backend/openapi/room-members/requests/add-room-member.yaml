@@ -33,6 +33,8 @@ content:
 
                         This field is required only when adding an identified guest. The 'userId' field must be left blank or an error will be fired.
 
+                        Validation: the name `meeting`, in any case, is reserved, because `@meeting` mentions the whole meeting in the chat, and is refused with `422`.
+
                         Important: You must provide either 'userId' (for users) or 'name' (for identified guests), but NOT both.
                         If both are provided, a validation error will be returned.
                 baseRole:
