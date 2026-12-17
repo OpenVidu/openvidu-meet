@@ -54,12 +54,8 @@ export class MeetCommandsService {
 	readonly chatText = signal('');
 	/** Message `chatSendMessage()` replies to, by its `messageId`; blank sends no reply. */
 	readonly chatReplyMessageId = signal('');
-	/** Sender of the message `chatSendMessage()` replies to, as its `replyTo.participantIdentity`; blank names none. */
-	readonly chatReplySenderIdentity = signal('');
 	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
 	readonly chatReactMessageId = signal('');
-	/** Sender of the message `chatReactToMessage()` reacts to; blank names none. */
-	readonly chatReactSenderIdentity = signal('');
 	/** Reaction `chatReactToMessage()` adds or removes, typed freely so a value that is not one can be sent. */
 	readonly chatReaction = signal<string>(MeetReaction.THUMBS_UP);
 	/** Whether `chatReactToMessage()` removes the reaction instead of adding it. */
@@ -70,8 +66,6 @@ export class MeetCommandsService {
 	readonly chatEditText = signal('');
 	/** Message `chatDeleteMessage()` deletes, by its `messageId`. */
 	readonly chatDeleteMessageId = signal('');
-	/** Sender of the message `chatDeleteMessage()` deletes; blank names none. */
-	readonly chatDeleteSenderIdentity = signal('');
 	/** Whether `broadcastStart()` names its room destinations; off, `destinationIds` is omitted. */
 	readonly broadcastPickDestinations = signal(false);
 	/** Room destinations `broadcastStart()` names when picking them; none picked sends `[]`. */
@@ -341,7 +335,7 @@ export class MeetCommandsService {
 		const replyTo = this.chatReplyMessageId();
 		const message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE> = {
 			text: this.chatText(),
-			...(replyTo && { replyTo: { messageId: replyTo, ...this.senderOf(this.chatReplySenderIdentity()) } })
+			...(replyTo && { replyTo: { messageId: replyTo } })
 		};
 
 		this.dispatch(
@@ -352,15 +346,9 @@ export class MeetCommandsService {
 		this.log.command('chatSendMessage', `(${JSON.stringify(message)})`);
 	}
 
-	/** The `participantIdentity` a field gives a command, left out when blank. */
-	private senderOf(field: string): { participantIdentity?: string } {
-		return field.trim() ? { participantIdentity: field.trim() } : {};
-	}
-
 	chatReactToMessage(): void {
 		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE> = {
 			messageId: this.chatReactMessageId(),
-			...this.senderOf(this.chatReactSenderIdentity()),
 			reaction: this.chatReaction() as MeetReaction,
 			remove: this.chatReactRemove()
 		};
@@ -389,8 +377,7 @@ export class MeetCommandsService {
 
 	chatDeleteMessage(): void {
 		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_DELETE_MESSAGE> = {
-			messageId: this.chatDeleteMessageId(),
-			...this.senderOf(this.chatDeleteSenderIdentity())
+			messageId: this.chatDeleteMessageId()
 		};
 
 		this.dispatch(

@@ -4,14 +4,13 @@ import type {
 	MeetChatMessageReplyTo,
 	MeetChatSaveRequest
 } from '@openvidu-meet/typings';
+import { isChatMessageIdOf, isSenderlessChatMessageId } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { ChatMessageToSave } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { LoggerService } from './logger.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What every message of a meeting shares. */
 export interface ChatMeeting {
@@ -23,11 +22,17 @@ export interface ChatMeeting {
 const isBoundedString = (value: unknown): value is string =>
 	typeof value === 'string' && value.length > 0 && value.length <= INTERNAL_CONFIG.CHAT_FIELD_MAX_LENGTH;
 
-/** The reply a client sent, as it is kept: both ids non-empty strings of a sane length; anything else is no reply. */
+/**
+ * The reply a client sent, as it is kept: the id of a message of the identity it names (or a UUID alone, the id of a
+ * system message or of one stored by a development build), with the identity of a sane length; anything else is no
+ * reply.
+ */
 function validReplyTo(replyTo: unknown): MeetChatMessageReplyTo | undefined {
 	const { messageId, participantIdentity } = (replyTo ?? {}) as Record<string, unknown>;
 
-	return isBoundedString(messageId) && isBoundedString(participantIdentity)
+	return typeof messageId === 'string' &&
+		isBoundedString(participantIdentity) &&
+		(isChatMessageIdOf(messageId, participantIdentity) || isSenderlessChatMessageId(messageId))
 		? { messageId, participantIdentity }
 		: undefined;
 }
@@ -103,9 +108,9 @@ export class ChatMessageStoreService {
 		participant: MeetChatMessage['participant'],
 		{ messageId, text, replyTo, mentions, sendDate }: MeetChatSaveRequest
 	): Promise<boolean> {
-		if (!UUID_PATTERN.test(messageId)) {
+		if (!isChatMessageIdOf(messageId, participant.participantIdentity!)) {
 			this.logger.debug(
-				`Dropped a chat message of '${participant.participantIdentity}' in room '${roomId}': not a valid id`
+				`Dropped a chat message of '${participant.participantIdentity}' in room '${roomId}': not an id of its sender`
 			);
 			return false;
 		}

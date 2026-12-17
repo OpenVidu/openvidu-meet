@@ -7,7 +7,7 @@ import type {
 	MeetReaction,
 	MeetWebSocketMessage
 } from '@openvidu-meet/typings';
-import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
+import { chatMessageIdOf, MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
 import { jwtDecode } from 'jwt-decode';
 import type { ClaimGrants } from 'livekit-server-sdk';
 import { RoomServiceClient } from 'livekit-server-sdk';
@@ -178,8 +178,13 @@ export class ChatClient {
 		return this.saving;
 	}
 
+	/** An id of a message of this client, as the chat gives it. */
+	newMessageId(): string {
+		return chatMessageIdOf(this.identity, randomUUID());
+	}
+
 	/** Sends a text the way the chat does, on the saving connection. */
-	async send(text: string, { messageId = randomUUID(), attributes = {} }: SendOptions = {}): Promise<string> {
+	async send(text: string, { messageId = this.newMessageId(), attributes = {} }: SendOptions = {}): Promise<string> {
 		this.saving?.save(messageId, text, attributes);
 		return messageId;
 	}
@@ -220,7 +225,7 @@ export class ChatClient {
 	/** Sends the message again, as the chat does while the server has not confirmed it. */
 	async sendUntilConfirmed(
 		text: string,
-		{ messageId = randomUUID(), ...options }: SendOptions = {}
+		{ messageId = this.newMessageId(), ...options }: SendOptions = {}
 	): Promise<string> {
 		await this.resendUntilConfirmed(messageId, () => this.send(text, { messageId, ...options }));
 		return messageId;

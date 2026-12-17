@@ -251,6 +251,8 @@ export interface MeetChatMessageReactionsChangedPayload {
 	meetingId: string;
 	/** Identifier of the message, as {@link MeetChatMessage.messageId} */
 	messageId: string;
+	/** Who the message was sent to, as {@link MeetChatMessage.channel} */
+	channel: 'all';
 	/** Every reaction of the message after the change, empty when the last one was removed. See {@link MeetChatMessageReaction} */
 	reactions: MeetChatMessageReaction[];
 }

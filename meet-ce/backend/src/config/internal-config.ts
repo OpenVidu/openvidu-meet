@@ -81,7 +81,7 @@ export const INTERNAL_CONFIG = {
 
 	// Chat saving: the saving connection that stores the chat of a meeting
 	CHAT_MESSAGE_MAX_LENGTH: 500, // Longest chat message the server stores, in UTF-16 code units, which is what the chat input's maxlength counts
-	CHAT_FIELD_MAX_LENGTH: 256, // Longest message id, participant identity or participant name a stored reply or mention names
+	CHAT_FIELD_MAX_LENGTH: 256, // Longest participant identity or participant name a stored reply or mention names
 	CHAT_MENTIONS_MAX_COUNT: 50, // Most mentions a stored message carries; a longer list is dropped whole
 	CHAT_MENTIONS_MAX_BYTES: 8192, // Largest list of mentions a stored message carries, as UTF-8 JSON: about half the 15,000-byte header of the LiveKit text stream that carries it; a larger list is dropped whole
 	CHAT_SAVE_RECHECK_INTERVAL: (process.env.CHAT_SAVE_RECHECK_INTERVAL || '5m') as StringValue, // The longest a saving connection goes unchecked, which ends one whose notice between replicas was lost; each is checked a little earlier, at the ping cycle that follows
