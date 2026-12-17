@@ -403,9 +403,9 @@ When the egress service streaming a meeting stops responding, the server SHALL e
 - **WHEN** the meeting ends while every replica of the server is down
 - **THEN** within a minute of the server starting again, the broadcast ends and `broadcastEnded` is sent
 
-### Requirement: Broadcasts need an egress service
+### Requirement: Broadcasts need an egress service that reports stream ids
 
-`broadcastStart` and `broadcastStop` SHALL answer `503` with error `LiveKit Error` when no egress service of the deployment takes the request, starting or stopping nothing, and `broadcastBulkStop` SHALL report each broadcast it could not stop for that reason in `failed`. Broadcasts need the OpenVidu egress, which reports each stream with the tag the server gives its URL: against an egress that does not, `broadcastStart` SHALL answer `500` and withdraw what it added, so nothing streams.
+`broadcastStart` and `broadcastStop` SHALL answer `503` with error `LiveKit Error` when no egress service of the deployment takes the request, starting or stopping nothing, and `broadcastBulkStop` SHALL report each broadcast it could not stop for that reason in `failed`. Broadcasts need an egress service that reports each stream with the id the server gives it: against one that does not, `broadcastStart` SHALL answer `500` and withdraw what it added, so nothing streams.
 
 #### Scenario: No egress service running
 
@@ -413,9 +413,9 @@ When the egress service streaming a meeting stops responding, the server SHALL e
 - **WHEN** `broadcastStart` is called for a meeting in progress
 - **THEN** the REST API answers `503` and no broadcast is in progress
 
-#### Scenario: Egress without stream tags
+#### Scenario: Egress without stream ids
 
-- **GIVEN** a deployment whose egress service does not report stream tags
+- **GIVEN** a deployment whose egress service does not report stream ids
 - **WHEN** `broadcastStart` is called for a meeting in progress
 - **THEN** the REST API answers `500`, no broadcast is in progress and nothing is streamed
 

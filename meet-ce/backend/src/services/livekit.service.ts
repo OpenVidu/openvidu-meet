@@ -1,4 +1,4 @@
-import type { AgentDispatch, ParticipantPermission } from '@livekit/protocol';
+import type { AgentDispatch, ParticipantPermission, StreamDestination } from '@livekit/protocol';
 import { inject, injectable } from 'inversify';
 import type {
 	CreateOptions,
@@ -508,13 +508,18 @@ export class LiveKitService {
 	}
 
 	/**
-	 * Adds and removes stream URLs of a running egress. LiveKit needs the URLs as they were given,
-	 * not as it reports them (redacted). An egress that ended since it was last seen takes no
-	 * update, which LiveKit answers as a precondition failure: `undefined` instead of an error.
+	 * Adds streams to a running egress, each under the id LiveKit reports it with, and removes
+	 * others by their URL as it was given, not as LiveKit reports it (redacted). An egress that
+	 * ended since it was last seen takes no update, which LiveKit answers as a precondition
+	 * failure: `undefined` instead of an error.
 	 */
-	async updateStream(egressId: string, addUrls: string[], removeUrls: string[]): Promise<EgressInfo | undefined> {
+	async updateStream(
+		egressId: string,
+		addDestinations: StreamDestination[],
+		removeOutputUrls: string[]
+	): Promise<EgressInfo | undefined> {
 		try {
-			return await this.lk.egress.updateStream(egressId, addUrls, removeUrls);
+			return await this.lk.egress.updateStream(egressId, [], removeOutputUrls, addDestinations);
 		} catch (error) {
 			const { status } = this.asTwirpError(error);
 
