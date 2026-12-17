@@ -9,6 +9,10 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 ## 3.11.0 (unreleased)
 
+### Upgrade notes
+
+- **Media server:** Meet 3.11.0 needs the OpenVidu media server of its OpenVidu release, which restricts the data each participant publishes and receives. With another LiveKit server, system messages and waiting list notices reach every participant of the meeting.
+
 ### Added
 
 #### Integration
@@ -46,6 +50,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Live captions:** Captions roll up in a band sized for three lines instead of a fixed 250 px, left-aligned so text already shown keeps its place as words arrive; the sentences a participant says in a row share one caption under their name, and the band clears after 5 seconds without speech.
 - **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait when both reach the same server, and the original tab says the participant lost their place.
+- **Meeting data:** The media server delivers the chat only to participants holding `chatRead`, the waiting list notices only to those holding `waitingParticipantAdmin` and the live captions only to those who turned them on, whatever a modified client sends; captions stay on after a full reconnection.
 
 #### UI
 

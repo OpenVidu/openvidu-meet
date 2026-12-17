@@ -3,10 +3,16 @@ import { expect, test } from '@playwright/test';
 import {
 	expectChatMessageCount,
 	expectChatMessageTextAt,
+	expectNoChat,
+	expectNoChatMessageNotification,
+	participantIdentityOf,
 	receivedDataChannelMessageCount,
+	receivedDataChannelText,
 	recordDataChannelMessages,
 	sendChatMessage,
-	toggleChatPanel
+	sendFromModifiedClient,
+	toggleChatPanel,
+	trackLiveKitConnection
 } from './helpers/chat.helper';
 import {
 	expectOwnNameInSettings,
@@ -213,6 +219,48 @@ test.describe('E2EE E2E Tests', () => {
 				expect(await receivedDataChannelMessageCount(nonReaderPage)).toBe(nonReaderBefore);
 			} finally {
 				await Promise.all([senderPage.close(), readerPage.close(), nonReaderPage.close()]);
+			}
+		});
+
+		test('should forward an encrypted message a modified client addresses to a participant without chatRead, which shows nothing of it', async ({
+			browser
+		}) => {
+			const e2eeKey = 'shared-encryption-key-654';
+			const room = await createRoom({ config: { e2ee: { enabled: true } } });
+			createdRoomIds.push(room.roomId);
+			const [sender, nonReader] = await Promise.all([
+				createRoomMember(room.roomId, { name: 'sender', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, {
+					name: 'non-reader',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatRead: false }
+				})
+			]);
+			const [senderPage, nonReaderPage] = await Promise.all([browser.newPage(), browser.newPage()]);
+
+			try {
+				const senderLiveKit = trackLiveKitConnection(senderPage);
+				const nonReaderLiveKit = trackLiveKitConnection(nonReaderPage);
+				await recordDataChannelMessages(nonReaderPage);
+				await Promise.all([
+					openMeeting(senderPage, sender.accessUrl, { e2eeKey }),
+					openMeeting(nonReaderPage, nonReader.accessUrl, { e2eeKey })
+				]);
+				await waitForRemoteStream(senderPage, 1);
+				const before = await receivedDataChannelMessageCount(nonReaderPage);
+				const message = 'encrypted for a non-reader';
+
+				await sendFromModifiedClient(browser, await senderLiveKit(), 'chat.all.message', message, {
+					e2eeKey,
+					destinationIdentities: [participantIdentityOf(await nonReaderLiveKit())]
+				});
+
+				await expect.poll(() => receivedDataChannelMessageCount(nonReaderPage)).toBeGreaterThan(before);
+				expect(await receivedDataChannelText(nonReaderPage)).not.toContain(message);
+				await expectNoChat(nonReaderPage);
+				await expectNoChatMessageNotification(nonReaderPage);
+			} finally {
+				await Promise.all([senderPage.close(), nonReaderPage.close()]);
 			}
 		});
 

@@ -34,6 +34,8 @@ export interface MeetRoomMemberTokenOptions {
 	tokenMetadata: MeetRoomMemberTokenMetadata;
 	/** Permissions for LiveKit */
 	livekitPermissions?: LiveKitPermissions;
+	/** Attributes the participant joins with */
+	attributes?: Record<string, string>;
 	/** Name of the participant */
 	participantName?: string;
 	/** Identity of the participant */

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { MeetRoomMemberRole } from '@openvidu-meet/typings';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
 	enableCaptions,
 	getCaptionsButton,
@@ -7,8 +8,15 @@ import {
 	mockCaptionsBackend,
 	type SpeechAgent
 } from './helpers/captions.helper';
-import { createRoomAndGetAnonymousAccessUrl, deleteRooms } from './helpers/meet-api.helper';
-import { openMeeting } from './helpers/meeting-navigation.helper';
+import { receivedDataChannelText, recordDataChannelMessages } from './helpers/chat.helper';
+import {
+	createRoomAndGetAnonymousAccessUrl,
+	createRoomMember,
+	deleteRooms,
+	updateRoomMemberPermissions
+} from './helpers/meet-api.helper';
+import { clickJoinMeeting, openMeeting, reopenPrejoin } from './helpers/meeting-navigation.helper';
+import { tapSignalling } from './helpers/participant-management.helper';
 import { getElementBoundingBox } from './helpers/ui-utils.helper';
 
 const ASSISTANTS_ROUTE = '**/internal-api/*/ai/assistants';
@@ -128,40 +136,8 @@ test.describe('Captions E2E Tests', () => {
 		expect(starts).toBe(1);
 	});
 
-	test('should show what is said only to the participants who turned captions on', async ({ page, browser }) => {
-		const { roomId, accessUrl } = await createCaptionsRoom();
-		const other = await browser.newPage();
-
-		try {
-			await mockCaptionsBackend(page);
-			await mockCaptionsBackend(other);
-			await openMeeting(page, accessUrl, { name: 'Alice' });
-			await openMeeting(other, accessUrl, { name: 'Bob' });
-			const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page, other]);
-			agents.push(agent);
-
-			await enableCaptions(page);
-			await agent.transcribe('hello from the meeting');
-
-			await expect(page.locator(CAPTION)).toHaveCount(1);
-			await expect(page.locator(`${CAPTION} .caption-speaker`)).toHaveText('Speaker:');
-			await expect(page.locator(CAPTION)).toContainText('hello from the meeting');
-			await expect(other.locator('.captions-container')).toHaveCount(0);
-
-			await enableCaptions(other);
-			await agent.transcribe('now for both');
-
-			await expect(other.locator(CAPTION)).toHaveCount(1);
-			await expect(other.locator(CAPTION)).toContainText('now for both');
-			await expect(page.locator(CAPTION).last()).toContainText('now for both');
-		} finally {
-			await other.close();
-		}
-	});
-
 	test('should update a caption in place while it is transcribed', async ({ page, browser }) => {
 		const { roomId, accessUrl } = await createCaptionsRoom();
-		await mockCaptionsBackend(page);
 		await openMeeting(page, accessUrl);
 		const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page]);
 		agents.push(agent);
@@ -200,7 +176,6 @@ test.describe('Captions E2E Tests', () => {
 		browser
 	}) => {
 		const { roomId, accessUrl } = await createCaptionsRoom();
-		await mockCaptionsBackend(page);
 		await openMeeting(page, accessUrl);
 		const fullHeightGap = await gridBottomGap(page);
 		const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page]);
@@ -225,7 +200,6 @@ test.describe('Captions E2E Tests', () => {
 
 	test('should show the last three lines of a long sentence', async ({ page, browser }) => {
 		const { roomId, accessUrl } = await createCaptionsRoom();
-		await mockCaptionsBackend(page);
 		await openMeeting(page, accessUrl);
 		const agent = await joinSpeechAgent(browser, roomId, 'Speaker', [page]);
 		agents.push(agent);
@@ -246,7 +220,6 @@ test.describe('Captions E2E Tests', () => {
 
 	test('should push the oldest line out when the newest caption grows a line', async ({ page, browser }) => {
 		const { roomId, accessUrl } = await createCaptionsRoom();
-		await mockCaptionsBackend(page);
 		await openMeeting(page, accessUrl);
 		const ana = await joinSpeechAgent(browser, roomId, 'Ana', [page]);
 		const carlos = await joinSpeechAgent(browser, roomId, 'Carlos', [page]);
@@ -275,7 +248,6 @@ test.describe('Captions E2E Tests', () => {
 
 	test('should name the speaker once per turn and keep three captions', async ({ page, browser }) => {
 		const { roomId, accessUrl } = await createCaptionsRoom();
-		await mockCaptionsBackend(page);
 		await openMeeting(page, accessUrl);
 		const ana = await joinSpeechAgent(browser, roomId, 'Ana', [page]);
 		const carlos = await joinSpeechAgent(browser, roomId, 'Carlos', [page]);
@@ -295,5 +267,158 @@ test.describe('Captions E2E Tests', () => {
 		await carlos.transcribe('Bye.', { segmentId: 'SG_5' });
 		await expect(speakers).toHaveText(['Carlos:', 'Ana:', 'Carlos:']);
 		await expect(page.locator(CAPTION).last()).toHaveText(/Carlos:\s*Bye\.$/);
+	});
+
+	test.describe('Who receives the transcription', () => {
+		const MEMBER_UPDATED = 'Your permissions have been updated';
+
+		const pages: Page[] = [];
+
+		/** A participant in a browser of its own, whose page records what the media server delivers to it. */
+		const join = async (browser: Browser, url: string, name: string, before?: (page: Page) => Promise<unknown>) => {
+			const page = await browser.newPage();
+			pages.push(page);
+			await before?.(page);
+			await recordDataChannelMessages(page);
+			await openMeeting(page, url, { name });
+
+			return page;
+		};
+
+		/** The speech agent, once every page shows it. */
+		const startAgent = async (browser: Browser, roomId: string, ...meetingPages: Page[]) => {
+			const agent = await joinSpeechAgent(browser, roomId, 'Speaker', meetingPages);
+			agents.push(agent);
+
+			return agent;
+		};
+
+		/** Alice and Bob in a captions room, with the speech agent. */
+		const joinPair = async (browser: Browser) => {
+			const { roomId, accessUrl } = await createCaptionsRoom();
+			const alice = await join(browser, accessUrl, 'Alice');
+			const bob = await join(browser, accessUrl, 'Bob');
+
+			return { alice, bob, agent: await startAgent(browser, roomId, alice, bob) };
+		};
+
+		const disableCaptions = async (page: Page) => {
+			const stopped = page.waitForResponse(
+				(response) => response.request().method() === 'DELETE' && response.url().includes('/ai/assistants/')
+			);
+			// The button ignores clicks for half a second after each toggle.
+			await expect(async () => {
+				await getCaptionsButton(page).click();
+				await expect(page.locator('.captions-container')).toHaveCount(0, { timeout: 100 });
+			}).toPass();
+			await stopped;
+		};
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		test('should deliver the transcription only to the participant with captions on', async ({ browser }) => {
+			const { alice, bob, agent } = await joinPair(browser);
+			await enableCaptions(alice);
+
+			await agent.transcribe('hello from the meeting');
+
+			await expect(alice.locator(CAPTION)).toHaveCount(1);
+			await expect(alice.locator(`${CAPTION} .caption-speaker`)).toHaveText('Speaker:');
+			await expect(alice.locator(CAPTION)).toContainText('hello from the meeting');
+			await expect.poll(() => receivedDataChannelText(alice)).toContain('hello from the meeting');
+			await expect(bob.locator('.captions-container')).toHaveCount(0);
+			expect(await receivedDataChannelText(bob)).not.toContain('hello from the meeting');
+		});
+
+		test('should deliver the transcription to a participant from the moment they turn captions on', async ({
+			browser
+		}) => {
+			const { alice, bob, agent } = await joinPair(browser);
+			await enableCaptions(alice);
+			await agent.transcribe('before Bob');
+			await expect(alice.locator(CAPTION)).toHaveCount(1);
+
+			await enableCaptions(bob);
+			await agent.transcribe('now for both');
+
+			await expect(bob.locator(CAPTION)).toHaveCount(1);
+			await expect(bob.locator(CAPTION)).toContainText('now for both');
+			await expect(alice.locator(CAPTION).last()).toContainText('now for both');
+			expect(await receivedDataChannelText(bob)).not.toContain('before Bob');
+		});
+
+		test('should stop delivering the transcription to a participant who turns captions off, and keep it for the others', async ({
+			browser
+		}) => {
+			const { alice, bob, agent } = await joinPair(browser);
+			await enableCaptions(alice);
+			await enableCaptions(bob);
+			await disableCaptions(bob);
+
+			await agent.transcribe('after Bob turned them off');
+
+			await expect(alice.locator(CAPTION).last()).toContainText('after Bob turned them off');
+			expect(await receivedDataChannelText(bob)).not.toContain('after Bob turned them off');
+		});
+
+		test('should keep delivering the transcription to a member whose permissions change', async ({ browser }) => {
+			const { roomId } = await createCaptionsRoom();
+			const member = await createRoomMember(roomId, { name: 'Mia', baseRole: MeetRoomMemberRole.SPEAKER });
+			const mia = await join(browser, member.accessUrl, 'Mia');
+			const agent = await startAgent(browser, roomId, mia);
+			await enableCaptions(mia);
+
+			await updateRoomMemberPermissions(roomId, member.memberId, { customPermissions: { chatWrite: false } });
+			await expect(mia.getByText(MEMBER_UPDATED)).toBeVisible({ timeout: 10_000 });
+			await agent.transcribe('after the change');
+
+			await expect(mia.locator(CAPTION).last()).toContainText('after the change');
+		});
+
+		test('should deliver the transcription again after a full reconnection, without turning captions on', async ({
+			browser
+		}) => {
+			test.setTimeout(90_000);
+			const { roomId, accessUrl } = await createCaptionsRoom();
+			let signalling!: Awaited<ReturnType<typeof tapSignalling>>;
+			const alice = await join(browser, accessUrl, 'Alice', async (page) => {
+				signalling = await tapSignalling(page);
+			});
+			const agent = await startAgent(browser, roomId, alice);
+			await enableCaptions(alice);
+
+			const asked = alice.waitForResponse(
+				(response) => response.request().method() === 'POST' && response.url().endsWith('/ai/assistants')
+			);
+			await signalling.requestFullReconnect();
+			signalling.completeReconnect();
+			await asked;
+			await expect(alice.locator('#participant-name', { hasText: 'Speaker' }).first()).toBeVisible();
+			await agent.transcribe('after the reconnection');
+
+			await expect(alice.locator(CAPTION).last()).toContainText('after the reconnection');
+			await expect(getCaptionsButton(alice)).toHaveClass(/active/);
+		});
+
+		test('should show captions off and deliver no transcription to a participant who reloads the page', async ({
+			browser
+		}) => {
+			const { roomId, accessUrl } = await createCaptionsRoom();
+			const alice = await join(browser, accessUrl, 'Alice');
+			const agent = await startAgent(browser, roomId, alice);
+			await enableCaptions(alice);
+
+			await reopenPrejoin(alice, accessUrl);
+			await clickJoinMeeting(alice);
+			await expect(alice.locator('#participant-name', { hasText: 'Speaker' }).first()).toBeVisible();
+			await agent.transcribe('after the reload');
+
+			await expect(getCaptionsButton(alice)).not.toHaveClass(/active/);
+			await expect(alice.locator('.captions-container')).toHaveCount(0);
+			await alice.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(alice)).not.toContain('after the reload');
+		});
 	});
 });

@@ -1,6 +1,12 @@
 import { MeetRecordingAutoStartMode, MeetRecordingStatus, MeetRoomMemberRole } from '@openvidu-meet/typings';
 import { expect, test, type Page } from '@playwright/test';
 import {
+	listenFromModifiedClient,
+	receivedDataChannelText,
+	sendFromModifiedClient,
+	trackLiveKitConnection
+} from './helpers/chat.helper';
+import {
 	createRoomAndGetAnonymousAccessUrl,
 	createRoomMember,
 	deleteRooms,
@@ -15,6 +21,7 @@ import {
 	clickViewRecordingsButton,
 	dismissRecordingNotice,
 	expectNoContextMenuOnVideo,
+	expectNoRecordingBadge,
 	expectNoRecordingNotice,
 	expectRecordingBadgeStarting,
 	expectPublicRecordingUrlGenerated,
@@ -86,6 +93,41 @@ test.describe('Recordings E2E Tests', () => {
 
 		const newPage = await clickViewRecordingsButton(page);
 		await expectRoomRecordingsListShown(newPage);
+	});
+
+	test('should forward to nobody a recording update a participant publishes', async ({ browser }) => {
+		const [listenerMember, forgerMember, viewerMember] = await Promise.all(
+			['listener', 'forger', 'viewer'].map((name) =>
+				createRoomMember(roomId, { name, baseRole: MeetRoomMemberRole.MODERATOR })
+			)
+		);
+		const pages = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+		const [listenerPage, forgerPage, viewerPage] = pages;
+
+		try {
+			const listenerLiveKit = trackLiveKitConnection(listenerPage);
+			const forgerLiveKit = trackLiveKitConnection(forgerPage);
+			await openMeeting(listenerPage, listenerMember.accessUrl);
+			await openMeeting(forgerPage, forgerMember.accessUrl);
+			await openMeeting(viewerPage, viewerMember.accessUrl);
+			const listener = await listenFromModifiedClient(browser, await listenerLiveKit());
+			pages.push(listener);
+			const forged = JSON.stringify({
+				roomId,
+				recording: { recordingId: 'forged', roomId, roomName: roomId, status: MeetRecordingStatus.ACTIVE },
+				timestamp: Date.now()
+			});
+
+			await sendFromModifiedClient(browser, await forgerLiveKit(), 'meet.all.recordingUpdated', forged, {
+				asPacket: true
+			});
+
+			await listener.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(listener)).not.toContain('recordingUpdated');
+			await expectNoRecordingBadge(viewerPage);
+		} finally {
+			await Promise.all(pages.map((page) => page.close()));
+		}
 	});
 
 	test('should not let a participant start a recording in a room that records on its own', async ({ page }) => {

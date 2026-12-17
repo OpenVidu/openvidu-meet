@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import {
+	MeetAssistantCapabilityName,
 	MeetParticipantModerationAction,
 	MeetRoomMemberRole,
 	MeetRoomMemberTokenMetadata,
@@ -10,13 +11,19 @@ import {
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
+import { AiAssistantStateService } from '../../../../src/services/ai-assistant-state.service.js';
+import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { TokenService } from '../../../../src/services/token.service.js';
 import {
 	errorInsufficientPermissions,
 	errorInvalidToken,
 	errorParticipantNotFound
 } from '../../../../src/models/error.model.js';
-import { expectMeetError, expectValidRoomMemberTokenResponse } from '../../../helpers/assertion-helpers.js';
+import {
+	dataTopicsOf,
+	expectMeetError,
+	expectValidRoomMemberTokenResponse
+} from '../../../helpers/assertion-helpers.js';
 import {
 	disconnectFakeParticipants,
 	joinFakeParticipant,
@@ -160,6 +167,41 @@ describe('Room Members API Tests', () => {
 
 			expect(await refreshModeratorOf(roomData)).toBe(true);
 			expect(await refreshModeratorOf(roomWithoutChat)).toBe(false);
+		});
+
+		it('should refresh the data topics of a speaker, a moderator and a room without chat, never with the transcription', async () => {
+			const roomWithoutChat = await setupSingleRoom(false, 'NO_CHAT_ROOM', { chat: { enabled: false } });
+			const refreshedTopicsOf = async ({ room }: RoomData, secret: string) => {
+				const previousToken = await generateRoomMemberToken(room.roomId, {
+					secret,
+					joinMeeting: true,
+					participantName: 'Topics Refresher'
+				});
+				const { sub: participantIdentity, metadata } = claimsOf(previousToken);
+				await joinFakeParticipant(room.roomId, participantIdentity!);
+				await updateParticipantMetadata(room.roomId, participantIdentity!, metadata);
+				const { sid } = await container.get(LiveKitService).getParticipant(room.roomId, participantIdentity!);
+				await container
+					.get(AiAssistantStateService)
+					.addParticipant(room.roomId, MeetAssistantCapabilityName.LIVE_CAPTIONS, sid);
+
+				const response = await refreshRoomMemberTokenRequest(room.roomId, previousToken);
+				expect(response.status).toBe(200);
+				return dataTopicsOf(claimsOf(response.body.token as string));
+			};
+
+			expect(await refreshedTopicsOf(roomData, roomData.speakerSecret)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'chat.all.*']
+			});
+			expect(await refreshedTopicsOf(roomData, roomData.moderatorSecret)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+			});
+			expect(await refreshedTopicsOf(roomWithoutChat, roomWithoutChat.speakerSecret)).toEqual({
+				publish: [],
+				subscribe: ['meet.all.*']
+			});
 		});
 
 		it('should fail when using valid room member token for joining meeting but participant has not joined', async () => {

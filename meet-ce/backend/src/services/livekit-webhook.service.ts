@@ -375,7 +375,7 @@ export class LivekitWebhookService {
 
 			await Promise.all([
 				this.roomMemberService.releaseParticipantName(room.name, participant),
-				this.aiAssistantService.cleanupState(room.name, participant.identity)
+				this.aiAssistantService.cleanupState(room.name, participant.sid, participant.identity)
 			]);
 			this.logger.verbose(`Released name for participant '${participant.name}' in room '${room.name}'`);
 		} catch (error) {

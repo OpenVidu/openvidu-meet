@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AiAssistantService } from '../../../shared/services/ai-assistant.service';
 import { LoggerService } from '../../../shared/services/logger.service';
-import { ParticipantService, type Room, type TextStreamReader } from '../openvidu-components';
+import { ParticipantService, RoomEvent, type Room, type TextStreamReader } from '../openvidu-components';
 import { MeetingCaptionsService } from './meeting-captions.service';
 
 class LoggerServiceStub {
@@ -58,7 +58,11 @@ describe('MeetingCaptionsService', () => {
 		aiAssistantService.cancelAssistant.and.resolveTo();
 
 		handler = undefined;
-		room = jasmine.createSpyObj<Room>('Room', ['registerTextStreamHandler', 'unregisterTextStreamHandler']);
+		room = jasmine.createSpyObj<Room>(
+			'Room',
+			['on', 'off', 'registerTextStreamHandler', 'unregisterTextStreamHandler'],
+			{ localParticipant: { sid: 'PA_1' } as never }
+		);
 		room.registerTextStreamHandler.and.callFake((_topic, callback) => {
 			handler = callback as TranscriptionHandler;
 		});
@@ -93,6 +97,100 @@ describe('MeetingCaptionsService', () => {
 		expect(service.areCaptionsEnabledByUser()).toBeTrue();
 	});
 
+	describe('after the connection to the media server is restored', () => {
+		const reconnected = async () => {
+			const onReconnected = room.on.calls.allArgs().find(([event]) => event === RoomEvent.Reconnected)![1];
+			await (onReconnected as () => Promise<void>)();
+		};
+
+		beforeEach(async () => {
+			await service.enable();
+			aiAssistantService.createLiveCaptionsAssistant.calls.reset();
+		});
+
+		it('asks for the assistant again after a full reconnection, which is a new session', async () => {
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+			aiAssistantService.createLiveCaptionsAssistant.and.resolveTo({ id: 'AD_2', status: 'active' } as never);
+
+			await reconnected();
+
+			expect(aiAssistantService.createLiveCaptionsAssistant).toHaveBeenCalledTimes(1);
+			expect(service.areCaptionsEnabledByUser()).toBeTrue();
+
+			await service.disable();
+			expect(aiAssistantService.cancelAssistant).toHaveBeenCalledOnceWith('AD_2');
+		});
+
+		it('asks once for each new session', async () => {
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+
+			await reconnected();
+			await reconnected();
+
+			expect(aiAssistantService.createLiveCaptionsAssistant).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps the assistant after a resume, which keeps the session', async () => {
+			await reconnected();
+
+			expect(aiAssistantService.createLiveCaptionsAssistant).not.toHaveBeenCalled();
+			expect(service.areCaptionsEnabledByUser()).toBeTrue();
+		});
+
+		it('asks for nothing while captions are off', async () => {
+			await service.disable();
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+
+			await reconnected();
+
+			expect(aiAssistantService.createLiveCaptionsAssistant).not.toHaveBeenCalled();
+		});
+
+		it('turns captions off when the server refuses the assistant again', async () => {
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+			aiAssistantService.createLiveCaptionsAssistant.and.rejectWith(new Error('500'));
+
+			await reconnected();
+
+			expect(service.areCaptionsEnabledByUser()).toBeFalse();
+			expect(room.unregisterTextStreamHandler).toHaveBeenCalledOnceWith('lk.transcription');
+		});
+
+		it('cancels the assistant when the server refuses it again, so the new session receives nothing', async () => {
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+			aiAssistantService.createLiveCaptionsAssistant.and.rejectWith(new Error('500'));
+
+			await reconnected();
+
+			expect(aiAssistantService.cancelAssistant).toHaveBeenCalledOnceWith(ASSISTANT_ID);
+		});
+
+		it('cancels the assistant it just obtained when captions were turned off meanwhile', async () => {
+			(room.localParticipant as { sid: string }).sid = 'PA_2';
+			let assistantStarted!: (value: never) => void;
+			aiAssistantService.createLiveCaptionsAssistant.and.returnValue(
+				new Promise((resolve) => (assistantStarted = resolve))
+			);
+
+			const asking = reconnected();
+			await service.disable();
+			aiAssistantService.cancelAssistant.calls.reset();
+			assistantStarted({ id: 'AD_2', status: 'active' } as never);
+			await asking;
+
+			expect(aiAssistantService.cancelAssistant).toHaveBeenCalledOnceWith('AD_2');
+			expect(service.areCaptionsEnabledByUser()).toBeFalse();
+		});
+
+		it('stops listening to the room when destroyed', () => {
+			const [, onReconnected] = room.on.calls.argsFor(0);
+
+			service.destroy();
+
+			expect(room.off).toHaveBeenCalledOnceWith(RoomEvent.Reconnected, onReconnected);
+		});
+	});
+
 	it('stays off when the server refuses to start the assistant', async () => {
 		aiAssistantService.createLiveCaptionsAssistant.and.rejectWith(new Error('403'));
 
@@ -117,6 +215,16 @@ describe('MeetingCaptionsService', () => {
 		stopAssistant();
 		await disabled;
 		expect(aiAssistantService.cancelAssistant).toHaveBeenCalledOnceWith(ASSISTANT_ID);
+	});
+
+	it('asks the server once more to stop the assistant when the first answer fails', async () => {
+		aiAssistantService.cancelAssistant.and.returnValues(Promise.reject(new Error('500')), Promise.resolve());
+		await service.enable();
+
+		await service.disable();
+
+		expect(aiAssistantService.cancelAssistant).toHaveBeenCalledTimes(2);
+		expect(aiAssistantService.cancelAssistant.calls.allArgs()).toEqual([[ASSISTANT_ID], [ASSISTANT_ID]]);
 	});
 
 	it('stays off when the meeting is left while the assistant is starting', async () => {

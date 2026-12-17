@@ -14,8 +14,15 @@ import {
 	getMeetingParticipantIdentities,
 	getRoomStatus,
 	updateRoomAccess,
+	updateRoomMemberPermissions,
 	waitForNoActiveMeeting
 } from './helpers/meet-api.helper';
+import {
+	listenFromModifiedClient,
+	receivedDataChannelText,
+	recordDataChannelMessages,
+	trackLiveKitConnection
+} from './helpers/chat.helper';
 import { ensurePrejoinAudioState, ensurePrejoinVideoState } from './helpers/media-controls.helper';
 import { openCrashablePage } from './helpers/participant-management.helper';
 import {
@@ -95,8 +102,11 @@ test.describe('Locked room E2E Tests', () => {
 		await page.context().close();
 	};
 
-	const host = async (browser: Browser, name = 'Host'): Promise<Page> => {
+	const host = async (browser: Browser, name = 'Host', { record = false } = {}): Promise<Page> => {
 		const page = await newPage(browser);
+
+		if (record) await recordDataChannelMessages(page);
+
 		await openMeeting(page, moderatorUrl, { name });
 		return page;
 	};
@@ -461,6 +471,85 @@ test.describe('Locked room E2E Tests', () => {
 			await openParticipantsPanel(returningHost);
 			await admitFromPanel(returningHost, 'Ana');
 			await expectInMeeting(ana);
+		});
+	});
+
+	test.describe('Who receives the notices', () => {
+		const WAITING_TOPICS = 'meet.waitingAdmins.';
+		const PERMISSIONS_UPDATED = 'Your permissions have been updated';
+
+		/** A speaker who enters the locked room on their own and may not admit anyone. */
+		const speakerMember = () =>
+			createRoomMember(roomId, {
+				name: 'Sam',
+				baseRole: MeetRoomMemberRole.SPEAKER,
+				customPermissions: { accessBypassLock: true }
+			});
+
+		test('should deliver the notices of a wait to the holders of waitingParticipantAdmin and not to a speaker', async ({
+			browser
+		}) => {
+			await createLockedRoom();
+			const hostPage = await host(browser, 'Host', { record: true });
+			const sam = await speakerMember();
+			const samPage = await newPage(browser);
+			const samLiveKit = trackLiveKitConnection(samPage);
+			await openMeeting(samPage, sam.accessUrl, { name: 'Sam' });
+			const listener = await listenFromModifiedClient(browser, await samLiveKit());
+			openedPages.push(listener);
+
+			await waiter(browser, 'Ana');
+
+			await expect(knockNotification(hostPage)).toContainText('Ana', { timeout: 10_000 });
+			await expect.poll(() => receivedDataChannelText(hostPage)).toContain(WAITING_TOPICS);
+			// The media server fans a packet out to its recipients at once, so a copy would be here by now
+			await listener.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(listener)).not.toContain(WAITING_TOPICS);
+		});
+
+		test('should deliver the notices to a speaker granted waitingParticipantAdmin during the meeting', async ({
+			browser
+		}) => {
+			await createLockedRoom();
+			const sam = await speakerMember();
+			const samPage = await newPage(browser);
+			await openMeeting(samPage, sam.accessUrl, { name: 'Sam' });
+			await updateRoomMemberPermissions(roomId, sam.memberId, {
+				customPermissions: { waitingParticipantAdmin: true }
+			});
+			await expect(samPage.getByText(PERMISSIONS_UPDATED)).toBeVisible({ timeout: 10_000 });
+
+			await waiter(browser, 'Ana');
+			await openParticipantsPanel(samPage);
+
+			await expect(waitingParticipantRow(samPage, 'Ana')).toBeVisible({ timeout: 10_000 });
+		});
+
+		test('should deliver each notice once to every holder of waitingParticipantAdmin while one is admitted and another asks', async ({
+			browser
+		}) => {
+			await createLockedRoom();
+			const hosts = [
+				await host(browser, 'Host 1', { record: true }),
+				await host(browser, 'Host 2', { record: true }),
+				await host(browser, 'Host 3', { record: true })
+			];
+			await Promise.all(hosts.map(openParticipantsPanel));
+			await waiter(browser, 'Ana');
+			const anaIdentity = await identityOf('Ana');
+			await Promise.all(hosts.map((page) => expect(waitingParticipantRow(page, 'Ana')).toBeVisible()));
+			const ben = await newPage(browser);
+
+			await Promise.all([admitWaitingParticipants(roomId, anaIdentity), askToJoin(ben, speakerUrl, 'Ben')]);
+
+			for (const page of hosts) {
+				await expect(waitingParticipantRow(page, 'Ben')).toBeVisible({ timeout: 10_000 });
+				await expect(waitingParticipantRow(page, 'Ana')).toBeHidden({ timeout: 10_000 });
+				const statusChanges = (await receivedDataChannelText(page)).match(
+					/meet\.waitingAdmins\.statusChanged/g
+				);
+				expect(statusChanges).toHaveLength(1);
+			}
 		});
 	});
 

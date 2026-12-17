@@ -82,6 +82,7 @@ import {
 	reactToMessage,
 	reactionChip,
 	readClipboard,
+	participantIdentityOf,
 	sendFromModifiedClient,
 	trackLiveKitConnection,
 	ignoreChatSavedConfirmations,
@@ -512,6 +513,98 @@ test.describe('Chat E2E Tests', () => {
 				/^system-message$/,
 				/^message /
 			]);
+		});
+	});
+
+	test.describe('Chat delivered by the media server', () => {
+		const pages: Page[] = [];
+		const notice = 'The session ends in 5 minutes';
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		/** Opens the meeting of a member in a browser of its own, recording what the media server delivers to it. */
+		const join = async (browser: Browser, url: string, name: string) => {
+			const page = await browser.newPage();
+			pages.push(page);
+			const liveKit = trackLiveKitConnection(page);
+			await recordDataChannelMessages(page);
+			await openMeeting(page, url, { name });
+
+			return { page, liveKit };
+		};
+
+		/** A moderator and a speaker without chatRead, in the meeting. */
+		const joinModeratorAndNonReader = async (browser: Browser) => {
+			const [moderator, speaker] = await Promise.all([
+				createRoomMember(roomId, { name: 'moderator', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(roomId, {
+					name: 'speaker',
+					baseRole: MeetRoomMemberRole.SPEAKER,
+					customPermissions: { chatRead: false }
+				})
+			]);
+
+			return {
+				speakerMember: speaker,
+				moderator: await join(browser, moderator.accessUrl, 'moderator'),
+				speaker: await join(browser, speaker.accessUrl, 'speaker')
+			};
+		};
+
+		test('should deliver to nobody without chatRead a message a modified client addresses to them', async ({
+			browser
+		}) => {
+			const reader = await createRoomMember(roomId, { name: 'reader', baseRole: MeetRoomMemberRole.SPEAKER });
+			const { moderator, speaker: nonReader } = await joinModeratorAndNonReader(browser);
+			const readerJoined = await join(browser, reader.accessUrl, 'reader');
+			await waitForRemoteStream(moderator.page, 2);
+			const message = 'addressed to everyone';
+
+			await sendFromModifiedClient(browser, await moderator.liveKit(), 'chat.all.message', message, {
+				destinationIdentities: [
+					participantIdentityOf(await readerJoined.liveKit()),
+					participantIdentityOf(await nonReader.liveKit())
+				]
+			});
+
+			await expect.poll(() => receivedDataChannelText(readerJoined.page)).toContain(message);
+			// The media server fans a packet out to its recipients at once, so a copy would be here by now
+			await nonReader.page.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(nonReader.page)).not.toContain(message);
+		});
+
+		test('should deliver the messages sent after a participant is granted chatRead, without rejoining', async ({
+			browser
+		}) => {
+			const { speakerMember, moderator, speaker } = await joinModeratorAndNonReader(browser);
+			await waitForRemoteStream(moderator.page, 1);
+			await expectNoChat(speaker.page);
+
+			await updateRoomMemberPermissions(roomId, speakerMember.memberId, {
+				customPermissions: { chatRead: true }
+			});
+			await expectChatAvailable(speaker.page);
+			await toggleChatPanel(moderator.page);
+			await sendChatMessage(moderator.page, 'now you can read');
+
+			await toggleChatPanel(speaker.page);
+			await expectChatMessageTexts(speaker.page, ['now you can read']);
+		});
+
+		test('should deliver a system message to the participants with chatRead only', async ({ browser }) => {
+			const { moderator, speaker } = await joinModeratorAndNonReader(browser);
+			await waitForRemoteStream(moderator.page, 1);
+			await toggleChatPanel(moderator.page);
+
+			await sendChatSystemMessage(roomId, notice);
+
+			await expectSystemChatMessage(moderator.page, notice);
+			await expect.poll(() => receivedDataChannelText(moderator.page)).toContain(notice);
+			// The media server fans a packet out to its recipients at once, so a copy would be here by now
+			await speaker.page.waitForTimeout(1_000);
+			expect(await receivedDataChannelText(speaker.page)).not.toContain(notice);
 		});
 	});
 
@@ -1959,12 +2052,22 @@ test.describe('Chat E2E Tests', () => {
 					JSON.stringify({ messageId, sender: 'x', reaction: 'thumbs_up', remove: false });
 
 				const reactionStreams = async () =>
-					((await receivedDataChannelText(alicePage)).match(/chat-reaction/g) ?? []).length;
+					((await receivedDataChannelText(alicePage)).match(/chat\.all\.reaction/g) ?? []).length;
 
-				await sendFromModifiedClient(browser, await writer.liveKit(), 'chat-reaction', reaction('from-writer'));
+				await sendFromModifiedClient(
+					browser,
+					await writer.liveKit(),
+					'chat.all.reaction',
+					reaction('from-writer')
+				);
 				await expect.poll(reactionStreams).toBe(1);
 
-				await sendFromModifiedClient(browser, await reader.liveKit(), 'chat-reaction', reaction('from-reader'));
+				await sendFromModifiedClient(
+					browser,
+					await reader.liveKit(),
+					'chat.all.reaction',
+					reaction('from-reader')
+				);
 				await alicePage.waitForTimeout(1_000);
 
 				expect(await reactionStreams()).toBe(1);
@@ -2027,11 +2130,13 @@ test.describe('Chat E2E Tests', () => {
 					await sendChatMessage(alice.page, 'hello');
 					await expectChatMessageTexts(bob.page, ['hello']);
 
-					await sendFromModifiedClient(browser, await mallory.liveKit(), 'chat', 'fake', {
-						[MeetChatStreamAttribute.MESSAGE_ID]: chatMessageIdOf(
-							await identityOf(alice),
-							crypto.randomUUID()
-						)
+					await sendFromModifiedClient(browser, await mallory.liveKit(), 'chat.all.message', 'fake', {
+						streamAttributes: {
+							[MeetChatStreamAttribute.MESSAGE_ID]: chatMessageIdOf(
+								await identityOf(alice),
+								crypto.randomUUID()
+							)
+						}
 					});
 
 					await expect.poll(() => receivedDataChannelText(bob.page)).toContain('fake');
@@ -2273,12 +2378,12 @@ test.describe('Chat E2E Tests', () => {
 				await expectChatMessageTexts(carolPage, ['ready?']);
 				const [{ messageId }] = await getChatHistory(roomId, await alice.roomMemberToken());
 				const editStreams = async () =>
-					((await receivedDataChannelText(carolPage)).match(/chat-edit/g) ?? []).length;
+					((await receivedDataChannelText(carolPage)).match(/chat\.all\.edit/g) ?? []).length;
 
 				await sendFromModifiedClient(
 					browser,
 					await mallory.liveKit(),
-					'chat-edit',
+					'chat.all.edit',
 					JSON.stringify({ messageId, text: 'hacked' })
 				);
 
@@ -2306,12 +2411,12 @@ test.describe('Chat E2E Tests', () => {
 				await waitForRemoteStream(alicePage, 2);
 				const edit = JSON.stringify({ messageId: 'any', text: 'edited' });
 				const editStreams = async () =>
-					((await receivedDataChannelText(alicePage)).match(/chat-edit/g) ?? []).length;
+					((await receivedDataChannelText(alicePage)).match(/chat\.all\.edit/g) ?? []).length;
 
-				await sendFromModifiedClient(browser, await writer.liveKit(), 'chat-edit', edit);
+				await sendFromModifiedClient(browser, await writer.liveKit(), 'chat.all.edit', edit);
 				await expect.poll(editStreams).toBe(1);
 
-				await sendFromModifiedClient(browser, await reader.liveKit(), 'chat-edit', edit);
+				await sendFromModifiedClient(browser, await reader.liveKit(), 'chat.all.edit', edit);
 				await alicePage.waitForTimeout(1_000);
 
 				expect(await editStreams()).toBe(1);
@@ -2836,12 +2941,12 @@ test.describe('Chat E2E Tests', () => {
 					await alice.roomMemberToken()
 				);
 				const deleteStreams = async () =>
-					((await receivedDataChannelText(carolPage)).match(/chat-delete/g) ?? []).length;
+					((await receivedDataChannelText(carolPage)).match(/chat\.all\.delete/g) ?? []).length;
 
 				await sendFromModifiedClient(
 					browser,
 					await mallory.liveKit(),
-					'chat-delete',
+					'chat.all.delete',
 					JSON.stringify({ messageId, sender: participant.participantIdentity })
 				);
 
@@ -3027,7 +3132,7 @@ test.describe('Chat E2E Tests', () => {
 				await sendFromModifiedClient(
 					browser,
 					await carol.liveKit(),
-					'chat-reaction',
+					'chat.all.reaction',
 					JSON.stringify({
 						messageId,
 						sender: participant.participantIdentity,

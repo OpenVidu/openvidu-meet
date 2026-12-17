@@ -2,7 +2,7 @@ import { Service, inject, signal } from '@angular/core';
 import { AiAssistantService } from '../../../shared/services/ai-assistant.service';
 import { Caption, CaptionSegment } from '../models/captions.model';
 import type { TextStreamReader } from '../openvidu-components';
-import { ParticipantModel, ParticipantService, Room } from '../openvidu-components';
+import { ParticipantModel, ParticipantService, Room, RoomEvent } from '../openvidu-components';
 import { LoggerService } from '../../../shared/services/logger.service';
 import type { ILogger } from '../../../shared/models/logger.model';
 
@@ -36,6 +36,8 @@ export class MeetingCaptionsService {
 	private readonly _captions = signal<Caption[]>([]);
 	private readonly _areCaptionsEnabledByUser = signal<boolean>(false);
 	private readonly _captionsAgentId = signal<string | null>(null);
+	// LiveKit session the server counts as using captions: only a full reconnection changes it
+	private countedSessionSid?: string;
 
 	/**
 	 * Current list of active captions
@@ -65,6 +67,7 @@ export class MeetingCaptionsService {
 		}
 
 		this.room = room;
+		room.on(RoomEvent.Reconnected, this.askAssistantAfterFullReconnection);
 		this.logger.d('Meeting Captions service initialized (ready to subscribe)');
 	}
 
@@ -85,12 +88,15 @@ export class MeetingCaptionsService {
 			return;
 		}
 
+		const sessionSid = room.localParticipant.sid;
+
 		try {
 			const agent = await this.aiAssistantService.createLiveCaptionsAssistant();
 
 			if (room !== this.room || this._areCaptionsEnabledByUser()) return;
 
 			this._captionsAgentId.set(agent.id);
+			this.countedSessionSid = sessionSid;
 			room.registerTextStreamHandler('lk.transcription', this.handleTranscription.bind(this));
 			this._areCaptionsEnabledByUser.set(true);
 			this.logger.d('Captions enabled');
@@ -109,20 +115,61 @@ export class MeetingCaptionsService {
 			return;
 		}
 
+		const agentId = this.turnOff();
+
+		if (agentId) await this.cancelAssistant(agentId);
+
+		this.logger.d('Captions disabled');
+	}
+
+	private turnOff(): string | null {
 		const agentId = this._captionsAgentId();
 		this.clearAllCaptions();
 		this._areCaptionsEnabledByUser.set(false);
 		this._captionsAgentId.set(null);
 		this.room?.unregisterTextStreamHandler('lk.transcription');
 
+		return agentId;
+	}
+
+	/**
+	 * A full reconnection is a new LiveKit session: the server saw the old one leave and stopped counting it as
+	 * using captions, so the assistant is asked for again. A resume keeps the session, and with it the captions.
+	 */
+	private readonly askAssistantAfterFullReconnection = async (): Promise<void> => {
+		const room = this.room;
+
+		if (!room || !this._areCaptionsEnabledByUser() || room.localParticipant.sid === this.countedSessionSid) return;
+
+		const sessionSid = room.localParticipant.sid;
+
 		try {
-			if (agentId) {
-				await this.aiAssistantService.cancelAssistant(agentId);
+			const agent = await this.aiAssistantService.createLiveCaptionsAssistant();
+
+			if (room !== this.room || !this._areCaptionsEnabledByUser()) {
+				await this.cancelAssistant(agent.id);
+				return;
 			}
 
-			this.logger.d('Captions disabled');
+			this._captionsAgentId.set(agent.id);
+			this.countedSessionSid = sessionSid;
 		} catch (error) {
-			this.logger.e('Error disabling captions:', error);
+			this.logger.e('Error asking for the captions assistant after reconnecting:', error);
+			const agentId = this.turnOff();
+
+			if (agentId) await this.cancelAssistant(agentId);
+		}
+	};
+
+	/** The server's cancel recomputes what the participant receives, so a failed one is tried once more. */
+	private async cancelAssistant(agentId: string): Promise<void> {
+		for (const attempt of [1, 2]) {
+			try {
+				await this.aiAssistantService.cancelAssistant(agentId);
+				return;
+			} catch (error) {
+				if (attempt === 2) this.logger.e('Error cancelling the captions assistant:', error);
+			}
 		}
 	}
 
@@ -131,6 +178,7 @@ export class MeetingCaptionsService {
 	 */
 	destroy(): void {
 		this.clearAllCaptions();
+		this.room?.off(RoomEvent.Reconnected, this.askAssistantAfterFullReconnection);
 		this.room = null;
 		this._areCaptionsEnabledByUser.set(false);
 		this._captionsAgentId.set(null);

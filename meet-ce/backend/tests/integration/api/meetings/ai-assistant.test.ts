@@ -1,20 +1,39 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { MeetAssistantCapabilityName, MeetRecordingEncodingPreset, MeetRecordingLayout } from '@openvidu-meet/typings';
+import {
+	MeetAssistantCapabilityName,
+	MeetParticipantModerationAction,
+	MeetRecordingEncodingPreset,
+	MeetRecordingLayout
+} from '@openvidu-meet/typings';
 import { Express } from 'express';
+import { jwtDecode } from 'jwt-decode';
+import type { ClaimGrants } from 'livekit-server-sdk';
 import request from 'supertest';
 import { container } from '../../../../src/config/dependency-injector.config.js';
 import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
+import { MeetLock } from '../../../../src/helpers/redis.helper.js';
+import { errorParticipantUpdateInProgress } from '../../../../src/models/error.model.js';
+import { AiAssistantStateService } from '../../../../src/services/ai-assistant-state.service.js';
 import { AiAssistantService } from '../../../../src/services/ai-assistant.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
+import { MutexService } from '../../../../src/services/mutex.service.js';
 import { RequestSessionService } from '../../../../src/services/request-session.service.js';
-import { expectValidAssistantResponse, expectValidationError } from '../../../helpers/assertion-helpers.js';
+import {
+	dataTopicsOf,
+	expectMeetError,
+	expectValidAssistantResponse,
+	expectValidationError
+} from '../../../helpers/assertion-helpers.js';
+import { disconnectFakeParticipants, joinFakeParticipant } from '../../../helpers/livekit-cli-helpers.js';
 import {
 	cancelAssistant,
 	createAssistant,
 	deleteAllRooms,
+	generateRoomMemberToken,
 	getFullPath,
-	startTestServer
+	startTestServer,
+	updateParticipant
 } from '../../../helpers/request-helpers.js';
 import { setupSingleRoom } from '../../../helpers/test-scenarios.js';
 import { RoomData } from '../../../interfaces/scenarios.js';
@@ -407,6 +426,120 @@ describe('AI Assistant API Tests', () => {
 				// The distributed lock ensures only one of them executes stopAgent
 				expect(livekitService.stopAgent).toHaveBeenCalledTimes(1);
 			});
+		});
+	});
+
+	describe('Data Topics of a Participant Using Captions Tests', () => {
+		let roomData: RoomData;
+
+		const joinSpeaker = async (participantName: string) => {
+			const token = await generateRoomMemberToken(roomData.room.roomId, {
+				secret: roomData.speakerSecret,
+				joinMeeting: true,
+				participantName
+			});
+			const { sub, metadata } = jwtDecode<ClaimGrants>(token.replace(/^Bearer\s+/i, ''));
+			await joinFakeParticipant(roomData.room.roomId, sub!, metadata);
+			return sub!;
+		};
+
+		const callAs = (identity: string) =>
+			jest.spyOn(requestSessionService, 'getParticipantIdentity').mockReturnValue(identity);
+
+		const topicsOf = async (identity: string) =>
+			dataTopicsOf(await livekitService.getParticipant(roomData.room.roomId, identity));
+
+		beforeAll(() => {
+			MEET_ENV.CAPTIONS_ENABLED = 'true';
+		});
+
+		afterAll(() => {
+			MEET_ENV.CAPTIONS_ENABLED = captionsDefaultValue;
+		});
+
+		beforeEach(async () => {
+			roomData = await setupSingleRoom(false);
+			activeDispatch = null;
+			jest.spyOn(livekitService, 'getAgentDispatch').mockImplementation(async () => activeDispatch as any);
+			jest.spyOn(livekitService, 'createAgent').mockImplementation(async () => {
+				activeDispatch = MOCK_DISPATCH;
+				return MOCK_DISPATCH as any;
+			});
+			jest.spyOn(livekitService, 'stopAgent').mockImplementation(async (assistantId) => {
+				if (activeDispatch?.id === assistantId) {
+					activeDispatch = null;
+				}
+			});
+		});
+
+		afterEach(async () => {
+			jest.restoreAllMocks();
+			await disconnectFakeParticipants();
+			await deleteAllRooms();
+		});
+
+		it('should add the transcription to the caller only from the 201, and take it off at the 200, also on a repeated cancel', async () => {
+			const speaker = await joinSpeaker('Captions Speaker');
+			const other = await joinSpeaker('Captions Other');
+			callAs(speaker);
+			expect((await topicsOf(speaker)).subscribe).toBeUndefined();
+
+			expectValidAssistantResponse(await createAssistant(roomData.speakerToken));
+
+			expect((await topicsOf(speaker)).subscribe).toEqual(['meet.all.*', 'chat.all.*', 'lk.transcription']);
+			expect((await topicsOf(other)).subscribe).toBeUndefined();
+
+			expect((await cancelAssistant(MOCK_DISPATCH_ID, roomData.speakerToken)).status).toBe(200);
+			expect(await topicsOf(speaker)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'chat.all.*']
+			});
+
+			expect((await cancelAssistant(MOCK_DISPATCH_ID, roomData.speakerToken)).status).toBe(200);
+			expect((await topicsOf(speaker)).subscribe).toEqual(['meet.all.*', 'chat.all.*']);
+		});
+
+		it('should end with the permissions of a moderator and the transcription when captions turn on during a promotion', async () => {
+			const speaker = await joinSpeaker('Promoted Speaker');
+			callAs(speaker);
+
+			const [captions, promotion] = await Promise.all([
+				createAssistant(roomData.speakerToken),
+				updateParticipant(
+					roomData.room.roomId,
+					speaker,
+					MeetParticipantModerationAction.UPGRADE,
+					roomData.moderatorToken
+				)
+			]);
+
+			expectValidAssistantResponse(captions);
+			expect(promotion.status).toBe(200);
+			expect(await topicsOf(speaker)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'lk.transcription']
+			});
+		});
+
+		it('should answer 409, count nobody and leave no assistant running when the participant stays locked', async () => {
+			const speaker = await joinSpeaker('Locked Speaker');
+			callAs(speaker);
+			const mutexService = container.get(MutexService);
+			const lock = mutexService.withRetryLock.bind(mutexService);
+			jest.spyOn(mutexService, 'withRetryLock').mockImplementation(async (key, ...rest) =>
+				key === MeetLock.getParticipantMetadataLock(roomData.room.roomId, speaker) ? null : lock(key, ...rest)
+			);
+
+			const response = await createAssistant(roomData.speakerToken);
+
+			expectMeetError(response, errorParticipantUpdateInProgress(speaker, roomData.room.roomId));
+			expect(livekitService.stopAgent).toHaveBeenCalledTimes(1);
+			expect(
+				await container
+					.get(AiAssistantStateService)
+					.countParticipants(roomData.room.roomId, MeetAssistantCapabilityName.LIVE_CAPTIONS)
+			).toBe(0);
+			expect((await topicsOf(speaker)).subscribe).toBeUndefined();
 		});
 	});
 });

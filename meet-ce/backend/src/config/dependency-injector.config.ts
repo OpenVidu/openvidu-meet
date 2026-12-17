@@ -45,6 +45,7 @@ import type { StorageKeyBuilder, StorageProvider } from '../services/storage/sto
 import { STORAGE_TYPES } from '../services/storage/storage.interface.js';
 
 import { WebhookMigration } from '../migrations/webhooks-migration.js';
+import { AiAssistantStateService } from '../services/ai-assistant-state.service.js';
 import { AiAssistantService } from '../services/ai-assistant.service.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { BroadcastStateService } from '../services/broadcast-state.service.js';
@@ -188,6 +189,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(RecordingScheduledTasksService).toSelf().inSingletonScope();
 	bind(BroadcastScheduledTasksService).toSelf().inSingletonScope();
 	bind(AnalyticsService).toSelf().inSingletonScope();
+	bind(AiAssistantStateService).toSelf().inSingletonScope();
 	bind(AiAssistantService).toSelf().inSingletonScope();
 	bind(WaitingParticipantAdmissionPolicy).toSelf().inSingletonScope();
 	bind(WaitingParticipantStateService).toSelf().inSingletonScope();
