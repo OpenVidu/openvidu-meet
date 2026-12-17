@@ -2806,16 +2806,17 @@ describe('ChatPanelComponent', () => {
 
 			it('asks for the emoji data of the first opening in the language at once', async () => {
 				spyOn(indexedDB, 'databases').and.resolveTo([]);
+				const append = spyOn(document.head, 'append').and.callThrough();
 				create();
 				await render();
 
 				await open();
 				await render();
 
-				const link = document.head.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
+				const links = append.calls.allArgs().flat() as HTMLLinkElement[];
 
-				expect(link?.getAttribute('href')).toBe('/assets/emoji/en.json');
-				link?.remove();
+				expect(links.map((link) => link.getAttribute('href'))).toEqual(['/assets/emoji/en.json']);
+				links.forEach((link) => link.remove());
 			});
 
 			it('looks for the emoji data in the browser only at the first opening in the language', async () => {
