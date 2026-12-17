@@ -70,21 +70,12 @@ joins a running egress through `add_destinations`. Stopping and withdrawing send
 tag. The stream of a broadcast is the entry whose `StreamInfo.id` is the broadcast id, so it no longer depends on
 the order, the redaction or Twitch's rewrite of the URL.
 
-### The SDK gap is bridged in two places, both deleted when livekit/node-sdks#772 is released
+### The SDK carries both pieces
 
-- **Protocol.** `livekit-server-sdk` pins `@livekit/protocol` to a version without `StreamDestination`. The
-  workspace overrides that one dependency to 1.53.1 (`livekit-server-sdk>@livekit/protocol`), and the backend
-  declares the same version, which it already imported without declaring. The override is scoped so that
-  `livekit-client`, which carries its own protocol version into the browser bundle, is untouched; the install
-  resolves a single copy for the backend and the SDK.
-- **`UpdateStream`.** `EgressClient.updateStream` takes URLs only. `LiveKitService.updateStream` builds the
-  `UpdateStreamRequest` itself and sends it through the transport and the authorization of the SDK's egress client,
-  so timeouts, failover and the errors Meet maps (`404`, `412`, `503`, `invalid_argument`) stay the SDK's. The
-  transport is a private member of the client, reached by a cast in one private method.
-
-Alternatives: wait for the release (the tag and the fork patch stay for an unknown time); a `pnpm patch` of the
-SDK's built files (four files to patch, a `patches/` folder for the Docker build to carry); calling the twirp
-endpoint with `fetch` (duplicates the SDK's transport and its error shape).
+`livekit-server-sdk` 2.20.2 depends on `@livekit/protocol` 1.56.0, which has `StreamDestination`, and its
+`EgressClient.updateStream(egressId, addOutputUrls, removeOutputUrls, addDestinations)` adds a stream under an id
+(livekit/node-sdks#769 and #772). `LiveKitService.updateStream` calls it, so timeouts, failover and the errors Meet
+maps (`404`, `412`, `503`, `invalid_argument`) stay the SDK's, with no override and no private transport.
 
 ### The guard stays, with a new reason
 
@@ -112,10 +103,6 @@ sends a tag while another sends an id.
 
 ## Risks / Trade-offs
 
-- [The SDK renames or reshapes the private transport of its egress client] → the unit test of
-  `LiveKitService.updateStream` and the broadcast integration suites fail on the bump that does it; the bridge is
-  deleted with the first release that carries livekit/node-sdks#772.
-- [livekit/node-sdks#772 is merged with another signature] → only `LiveKitService.updateStream` changes.
 - [The local OpenVidu deployment of a developer runs images older than 2026-11-17] → its server drops
   `destinations` and refuses every broadcast start as invalid egress options until the images are pulled.
 - [Meet stops working with an egress that does not report ids] → intended: the support matrix is the three images
@@ -125,5 +112,4 @@ sends a tag while another sends an id.
 
 1. Meet lands with this change; `openvidu-server:main` and `egress:main` already serve it.
 2. OpenVidu/egress#5 is reverted in the branch OpenVidu ships and `egress:main` is published.
-3. When a `livekit-server-sdk` release carries livekit/node-sdks#772, the override and the cast are deleted.
-4. Rollback is the previous release as a whole (Meet, server and egress), as for any release.
+3. Rollback is the previous release as a whole (Meet, server and egress), as for any release.

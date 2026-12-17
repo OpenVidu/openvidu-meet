@@ -10,9 +10,9 @@ Backend paths are relative to `meet-ce/backend/`.
 
 ## 2. Backend reads and sends stream ids
 
-- [ ] 2.0 Wait for a `livekit-server-sdk` release with livekit/node-sdks#769 and #772, bump it in `meet-ce` and `meet-pro` to the same version, delete the `@livekit/protocol` override and the declared dependency, and call `EgressClient.updateStream(egressId, [], remove, destinations)` from `LiveKitService.updateStream` instead of the private transport; verified by the unit and integration suites below passing again.
+- [x] 2.0 Bump `livekit-server-sdk` (2.20.2 carries livekit/node-sdks#769 and #772) in `meet-ce` and `meet-pro` to the same version, delete the `@livekit/protocol` override and the declared dependency, and call `EgressClient.updateStream(egressId, [], remove, destinations)` from `LiveKitService.updateStream` instead of the private transport; verified by the unit and integration suites below passing again.
 
-- [x] 2.1 Resolve `@livekit/protocol` 1.53.1 for `livekit-server-sdk` (`pnpm-workspace.yaml` override) and declare it in the backend's `package.json`; verified by a single `@livekit/protocol` 1.53.1 under `node_modules/` besides the one of `livekit-client`.
+- [x] 2.1 Let `livekit-server-sdk` bring `@livekit/protocol` 1.56.0 with no workspace override and no declared dependency; verified by a single `@livekit/protocol` copy under `node_modules/` besides the one of `livekit-client`.
 - [x] 2.2 Send `destinations: [{ id: broadcastId, url }]` in `BroadcastService.startEgress` and let `LiveKitService.updateStream` add destinations, so a broadcast that joins a running egress sends the same pair; verified by the unit tests of `broadcast.service` and `livekit.service`.
 - [x] 2.3 In `BroadcastHelper`, delete the tag (`STREAM_TAG`, `taggedUrl`), find a broadcast's stream by `StreamInfo.id`, make stop and withdraw send `destination.url`, and rename `errorEgressWithoutStreamTags` to name stream ids; verified by the unit tests of `broadcast.helper` and no `ov-stream-tag` left under `src/` and `tests/`.
 - [x] 2.4 Update the paragraph of `meet-ce/backend/CLAUDE.md` that describes the tag to describe the id; verified by `grep -n "ov-stream-tag" meet-ce/backend/CLAUDE.md` returning nothing.
@@ -32,5 +32,3 @@ Backend paths are relative to `meet-ce/backend/`.
   (the `OPENVIDU BLOCK`s and `splitStreamTag` of `pkg/config/urls.go`, `TestStreamTag` in
   `pkg/config/urls_test.go`, the 3.10.0 entry of `CHANGELOG-openvidu.md`) and publish `openvidu/egress:main`. It
   is a manual removal: `git revert` of the commit conflicts with livekit/egress#1462 in the three files.
-- When a `livekit-server-sdk` release carries livekit/node-sdks#772: bump it in `meet-ce` and `meet-pro`, delete
-  the `@livekit/protocol` override and call `EgressClient.updateStream` again. No spec changes with it.

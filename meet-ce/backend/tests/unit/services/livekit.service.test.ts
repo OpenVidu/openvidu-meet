@@ -24,9 +24,7 @@ const answering = (failure?: unknown) => {
 	(service as unknown as { lk: unknown }).lk = {
 		egress: {
 			startEgress: answer,
-			updateStream: answer,
-			authHeader: async () => ({}),
-			rpc: { request: async () => (await answer()).toJson() }
+			updateStream: answer
 		}
 	};
 	return service;

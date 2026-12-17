@@ -6,10 +6,9 @@
   OpenVidu egress fork (OpenVidu/egress#5) goes away. Decided by the user on 2026-11-17.
 - Nothing a user, an integrator or an operator of OpenVidu 3.10.0 observes changes: statuses, webhooks, one stream
   key per meeting, a destination streamed to again. Decided by the user on 2026-11-17.
-- The 3.10.0 mechanism (the URL tag) stays on `main` until Meet needs no patch at all: this change merges only
-  when a `livekit-server-sdk` release carries `@livekit/protocol` 1.53.1 or later and `updateStream` with
-  destinations (livekit/node-sdks#769 and #772). The pull request is a draft until then, and the override and the
-  private transport call it carries are removed before it merges. Decided by the user on 2026-11-17.
+- The 3.10.0 mechanism (the URL tag) stayed on `main` until Meet needed no patch at all: `livekit-server-sdk` 2.20.2
+  carries `@livekit/protocol` 1.56.0 and `updateStream` with destinations (livekit/node-sdks#769 and #772), so
+  this change adds no override and no private transport call. Decided by the user on 2026-11-17.
 - The egress patch is removed after Meet merges, before 3.10.0 is released if the SDK release comes in time.
   Proposed, open.
 
@@ -38,10 +37,8 @@ functional patch from the egress OpenVidu ships and lets broadcasts run on LiveK
   the published `openvidu/openvidu-server:main` (LiveKit 1.13.11) passes them on.
 - **OpenVidu egress: ready.** The published `openvidu/egress:main` (branch `v1.15.0-1f99030`) carries
   livekit/egress#1462. It also still carries the tag patch, which a URL without the tag never triggers.
-- **`livekit-server-sdk`: not ready.** The latest release, 2.20.0, depends on `@livekit/protocol` 1.53.0, one
-  version short of `StreamDestination` (1.53.1), and `EgressClient.updateStream` adds streams by URL only. The
-  protocol bump (livekit/node-sdks#769) and the `addDestinations` parameter (livekit/node-sdks#772) are both open.
-  See the third decision.
+- **`livekit-server-sdk`: ready.** 2.20.2 depends on `@livekit/protocol` 1.56.0 (`StreamDestination`) and its
+  `EgressClient.updateStream` takes `addDestinations`.
 
 ## Capabilities
 
