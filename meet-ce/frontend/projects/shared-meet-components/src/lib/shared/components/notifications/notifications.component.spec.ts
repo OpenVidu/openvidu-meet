@@ -186,6 +186,7 @@ describe('NotificationsComponent', () => {
 
 	describe('with a field to reply', () => {
 		const send = jasmine.createSpy('send');
+		const typing = jasmine.createSpy('typing');
 		const input = () => fixture.nativeElement.querySelector('.notification-reply input') as HTMLInputElement;
 		const sendButton = () => fixture.nativeElement.querySelector('.notification-reply-send') as HTMLButtonElement;
 
@@ -198,11 +199,12 @@ describe('NotificationsComponent', () => {
 				preview: true,
 				placement: 'bottom-corner',
 				action: { label: 'Open chat', run: () => {} },
-				reply: reply ? { placeholder: 'Reply to Alice', maxLength: 500, send } : undefined
+				reply: reply ? { placeholder: 'Reply to Alice', maxLength: 500, send, typing } : undefined
 			});
 
 		beforeEach(() => {
 			send.calls.reset();
+			typing.calls.reset();
 			fixture.componentRef.setInput('placement', 'bottom-corner');
 		});
 
@@ -241,6 +243,100 @@ describe('NotificationsComponent', () => {
 
 			expect(send).toHaveBeenCalledOnceWith('on it');
 			expect(notificationService.notifications()).toEqual([]);
+		});
+
+		describe('reporting that the reader types', () => {
+			it('tells what the field holds each time it changes', async () => {
+				showMention();
+				await render();
+
+				for (const text of ['o', 'on', '']) {
+					input().value = text;
+					input().dispatchEvent(new Event('input'));
+				}
+
+				expect(typing.calls.allArgs()).toEqual([['o'], ['on'], ['']]);
+			});
+
+			it('tells the field is empty when the notification is closed with its button', async () => {
+				showMention();
+				await render();
+
+				(fixture.nativeElement.querySelector('.notification-dismiss') as HTMLButtonElement).click();
+
+				expect(typing).toHaveBeenCalledOnceWith('');
+				expect(send).not.toHaveBeenCalled();
+			});
+
+			it('tells the field is empty when its action is used, which takes the notification away', async () => {
+				showMention();
+				await render();
+
+				buttons()[0].click();
+
+				expect(typing).toHaveBeenCalledOnceWith('');
+			});
+
+			it('tells the field is empty when whoever raised the notification, or its time on screen, takes it away', async () => {
+				jasmine.clock().install();
+
+				try {
+					const timed = notificationService.showNotification({
+						kind: 'chat-mention',
+						icon: 'chat',
+						message: 'look',
+						placement: 'bottom-corner',
+						durationMs: 1_000,
+						reply: { placeholder: 'Reply', maxLength: 500, send, typing }
+					});
+					const raised = showMention();
+
+					notificationService.dismissNotification(raised);
+
+					expect(typing).toHaveBeenCalledTimes(1);
+
+					jasmine.clock().tick(1_000);
+
+					expect(typing).toHaveBeenCalledTimes(2);
+					expect(notificationService.notifications().some(({ id }) => id === timed)).toBeFalse();
+				} finally {
+					jasmine.clock().uninstall();
+				}
+			});
+
+			it('gives the text before telling the field is empty when it is sent', async () => {
+				const calls: string[] = [];
+				send.and.callFake(() => calls.push('send'));
+				typing.and.callFake((text: string) => calls.push(`typing:${text}`));
+				showMention();
+				await render();
+
+				input().value = 'on it';
+				sendButton().click();
+
+				expect(calls).toEqual(['send', 'typing:']);
+				send.and.stub();
+				typing.and.stub();
+			});
+
+			it('tells nothing for a notification without the report', async () => {
+				showMention();
+				notificationService.showNotification({
+					kind: 'chat-mention',
+					icon: 'chat',
+					message: 'look',
+					placement: 'bottom-corner',
+					reply: { placeholder: 'Reply', maxLength: 500, send }
+				});
+				await render();
+
+				const fields = fixture.nativeElement.querySelectorAll(
+					'.notification-reply input'
+				) as NodeListOf<HTMLInputElement>;
+				fields[1].dispatchEvent(new Event('input'));
+
+				expect(typing).not.toHaveBeenCalled();
+			});
 		});
 
 		it('sends nothing for a blank text, and keeps the notification', async () => {

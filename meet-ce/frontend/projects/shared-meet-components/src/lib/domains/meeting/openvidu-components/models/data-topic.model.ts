@@ -1,14 +1,16 @@
 import { MEET_CHAT_TOPIC_PREFIXES, MeetChatChannel } from '@openvidu-meet/typings';
 
 /**
- * What a chat data topic carries: a message, a reaction to one, an edit of one or a deletion of one.
+ * What a chat data topic carries: a message, a reaction to one, an edit of one, a deletion of one or whether a
+ * participant is typing.
  * @internal
  */
 export enum ChatTopicKind {
 	MESSAGE = 'message',
 	REACTION = 'reaction',
 	EDIT = 'edit',
-	DELETE = 'delete'
+	DELETE = 'delete',
+	TYPING = 'typing'
 }
 
 /**

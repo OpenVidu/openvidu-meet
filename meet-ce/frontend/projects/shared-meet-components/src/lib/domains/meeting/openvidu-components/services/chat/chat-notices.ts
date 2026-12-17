@@ -15,6 +15,8 @@ export interface ChatNoticeActions {
 	open(channel: MeetChatChannel): void;
 	/** Answers the message of a mention notice, in its chat. */
 	reply(message: ChatMessage, text: string): void;
+	/** The participant is typing, or no longer is when the text is empty, a reply in the chat of a mention notice. */
+	typing(channel: MeetChatChannel, text: string): void;
 }
 
 /**
@@ -155,7 +157,8 @@ export class ChatNotices {
 				reply: {
 					placeholder: { key: 'PANEL.CHAT.MENTION_REPLY_PLACEHOLDER', params: { name: participantName } },
 					maxLength: MAX_CHAT_MESSAGE_LENGTH,
-					send: (reply: string) => this.actions.reply(message, reply)
+					send: (reply: string) => this.actions.reply(message, reply),
+					typing: (reply: string) => this.actions.typing(channel, reply)
 				}
 			})
 		};

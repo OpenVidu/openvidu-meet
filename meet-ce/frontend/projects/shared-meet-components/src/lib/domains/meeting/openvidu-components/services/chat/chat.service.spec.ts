@@ -6752,4 +6752,345 @@ describe('ChatService', () => {
 			});
 		});
 	});
+
+	describe('who is typing', () => {
+		const ana: ChatSender = { identity: 'ana', name: 'Ana', type: MeetParticipantType.USER };
+		const marcos: ChatSender = { identity: 'marcos', name: 'Marcos', type: MeetParticipantType.USER };
+		const TYPING = '{"typing":true}';
+		const STOPPED = '{"typing":false}';
+		const typingSent = (topic = 'chat.all.typing') =>
+			sendText.calls
+				.allArgs()
+				.filter(([, options]) => options.topic === topic)
+				.map(([body, options]) => [body, options.destinationIdentities]);
+		const tick = (ms: number) => jasmine.clock().tick(ms);
+		const names = (channel: MeetChatChannel = 'all') => service.typingNames(channel);
+		const types = (sender: ChatSender, typing = true, channel: MeetChatChannel = 'all') =>
+			service.addRemoteTyping({ typing }, sender, channel);
+
+		beforeEach(() => {
+			configure();
+			jasmine.clock().install();
+			remoteParticipants = [
+				{ identity: 'ana', name: 'Ana', canReadChat: true },
+				{ identity: 'marcos', name: 'Marcos', canReadChat: true },
+				{ identity: 'lucia', name: 'Lucia', canReadChat: true },
+				{ identity: 'non-reader', name: 'David', canReadChat: false }
+			];
+			start(DOES_NOT_SAVE);
+		});
+
+		describe('when the participant types', () => {
+			it('tells only the readers of the chat with the first text, and not again for the next keys', () => {
+				service.typed('all', 'h');
+				service.typed('all', 'he');
+
+				expect(typingSent()).toEqual([[TYPING, ['ana', 'marcos', 'lucia']]]);
+			});
+
+			it('says it again every 2.5 seconds while the text is left untouched, and says it stopped after 5', () => {
+				service.typed('all', 'hello');
+				tick(2_499);
+
+				expect(typingSent().length).toBe(1);
+
+				tick(1);
+
+				expect(typingSent().length).toBe(2);
+
+				tick(2_500);
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, TYPING, STOPPED]);
+
+				tick(30_000);
+
+				expect(typingSent().length).toBe(3);
+			});
+
+			it('goes on while the participant types with pauses of 4 seconds, and starts over after a longer one', () => {
+				for (const text of ['h', 'he', 'hel', 'hell']) {
+					service.typed('all', text);
+					tick(4_000);
+				}
+
+				expect(typingSent().map(([body]) => body)).not.toContain(STOPPED);
+
+				tick(1_000);
+
+				expect(typingSent().at(-1)![0]).toBe(STOPPED);
+
+				service.typed('all', 'hello');
+
+				expect(typingSent().at(-1)![0]).toBe(TYPING);
+			});
+
+			it('tells that they stopped as soon as the input is emptied, or holds only spaces', () => {
+				service.typed('all', 'hello');
+				service.typed('all', '');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
+
+				service.typed('all', 'hi');
+				service.typed('all', '   ');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED, TYPING, STOPPED]);
+				tick(30_000);
+				expect(typingSent().length).toBe(4);
+			});
+
+			it('tells nothing when an input that was never typed in is emptied or the participant has not started', () => {
+				service.typed('all', '');
+				service.typed('all', '  ');
+				service.stopTyping('all');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('tells that they stopped when the chat is closed or an edit starts, with text left in the input', () => {
+				service.typed('all', 'hello');
+				service.stopTyping('all');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
+
+				tick(30_000);
+
+				expect(typingSent().length).toBe(2);
+			});
+
+			it('tells nothing about the message sent, which says it all, and no renewal follows it', async () => {
+				service.typed('all', 'hello');
+				sendText.calls.reset();
+
+				await service.sendMessage('hello');
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('tells that they stopped when the input is cleared after sending if they started typing again meanwhile', async () => {
+				service.typed('all', 'hello');
+				await service.sendMessage('hello');
+				service.typed('all', 'a');
+				sendText.calls.reset();
+
+				service.typed('all', '');
+
+				expect(typingSent()).toEqual([[STOPPED, ['ana', 'marcos', 'lucia']]]);
+			});
+
+			it('tells nothing, nor goes on, while the participant cannot write', () => {
+				chatInput.set(false);
+				TestBed.tick();
+
+				service.typed('all', 'hello');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('stops saying it when writing is taken away', () => {
+				service.typed('all', 'hello');
+				chatInput.set(false);
+				TestBed.tick();
+				sendText.calls.reset();
+
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('stops saying it when the meeting ends', () => {
+				service.typed('all', 'hello');
+				service.clear();
+				sendText.calls.reset();
+
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('keeps going, forgetting the failure, when a notice cannot be sent', async () => {
+				sendText.and.rejectWith(new Error('closed'));
+
+				service.typed('all', 'hello');
+				await settle();
+
+				expect(log.w).toHaveBeenCalled();
+
+				tick(2_500);
+
+				expect(typingSent().length).toBe(2);
+			});
+
+			it('tells nobody when the chat has no other reader', () => {
+				remoteParticipants = [];
+				TestBed.tick();
+
+				service.typed('all', 'hello');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('says it again to a participant who joined meanwhile', () => {
+				remoteParticipants = [{ identity: 'ana', name: 'Ana', canReadChat: true }];
+				service.typed('all', 'hello');
+				remoteParticipants = [...remoteParticipants, { identity: 'marcos', name: 'Marcos', canReadChat: true }];
+
+				tick(2_500);
+
+				expect(typingSent()).toEqual([
+					[TYPING, ['ana']],
+					[TYPING, ['ana', 'marcos']]
+				]);
+			});
+		});
+
+		describe('when another participant types', () => {
+			it('names them, once and in the order they started, and never the participant', () => {
+				types(ana);
+				types(marcos);
+				types(ana);
+
+				expect(names()).toEqual(['Ana', 'Marcos']);
+
+				types({ identity: 'lucia' });
+
+				expect(names()).toEqual(['Ana', 'Marcos', 'Lucia']);
+			});
+
+			it('goes away when they say they stopped', () => {
+				types(ana);
+				types(marcos);
+				types(ana, false);
+
+				expect(names()).toEqual(['Marcos']);
+			});
+
+			it('goes away 6 seconds after their last notice, which each one renews', () => {
+				types(ana);
+				tick(4_000);
+				types(ana);
+				tick(5_999);
+
+				expect(names()).toEqual(['Ana']);
+
+				tick(1);
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with their message in that chat, and not with one in another', () => {
+				types(ana);
+				service.addRemoteMessage('hi', marcos, { 'meet.messageId': newIdOf(marcos) });
+
+				expect(names()).toEqual(['Ana']);
+
+				service.addRemoteMessage('hi', ana, { 'meet.messageId': newIdOf(ana) });
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with the participant who leaves the meeting', () => {
+				types(ana);
+				types(marcos);
+				remoteParticipants = remoteParticipants.filter(({ identity }) => identity !== 'ana');
+
+				expect(names()).toEqual(['Marcos']);
+			});
+
+			it('goes away when the connection is lost', () => {
+				types(ana);
+				service.connectionLost();
+
+				expect(names()).toEqual([]);
+
+				tick(30_000);
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with the meeting', () => {
+				types(ana);
+				service.clear();
+
+				expect(service.stateOf('all')!.typing()).toEqual([]);
+			});
+
+			it('counts nothing as unread and raises no notice', () => {
+				types(ana);
+
+				expect(service.unreadMessages()).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('ignores a notice that is not well formed, or comes for a chat the participant does not read', () => {
+				service.addRemoteTyping({ typing: 'yes' }, ana);
+				service.addRemoteTyping(undefined, ana);
+				types(ana, true, 'moderators');
+				chatPanelButton.set(false);
+				TestBed.tick();
+				types(marcos);
+
+				expect(names()).toEqual([]);
+				expect(service.stateOf('moderators')).toBeUndefined();
+			});
+		});
+
+		describe('in the moderators chat', () => {
+			beforeEach(() => {
+				badge.set(MeetRoomMemberUIBadge.MODERATOR);
+				permissions.set({ chatRead: true, chatWrite: true });
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				remoteParticipants = [
+					{ identity: 'ana', name: 'Ana', canReadChat: true, badge: MeetRoomMemberUIBadge.MODERATOR },
+					{ identity: 'marcos', name: 'Marcos', canReadChat: true }
+				];
+				TestBed.tick();
+			});
+
+			it('tells only the moderators, on the topic of that chat', () => {
+				service.typed('moderators', 'hello');
+
+				expect(typingSent('chat.moderators.typing')).toEqual([[TYPING, ['ana']]]);
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('keeps who types in each chat apart', () => {
+				types(ana, true, 'moderators');
+				types(marcos);
+
+				expect(names('moderators')).toEqual(['Ana']);
+				expect(names('all')).toEqual(['Marcos']);
+			});
+
+			it('tells nothing when the participant is not a moderator', () => {
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				TestBed.tick();
+
+				service.typed('moderators', 'hello');
+
+				expect(typingSent('chat.moderators.typing')).toEqual([]);
+			});
+		});
+
+		describe('from the reply field of a mention notice', () => {
+			it('tells the readers of the chat of the mention while the participant types and when the notice closes', () => {
+				service.addRemoteMessage('@Me look', ana, {
+					'meet.messageId': newIdOf(ana),
+					'meet.mentions': JSON.stringify([
+						{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }
+					])
+				});
+				const { reply } = notificationService.showNotification.calls.mostRecent().args[0];
+
+				reply!.typing!('on it');
+
+				expect(typingSent()).toEqual([[TYPING, ['ana', 'marcos', 'lucia']]]);
+
+				reply!.typing!('');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
+			});
+		});
+	});
 });

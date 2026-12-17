@@ -6,6 +6,11 @@ import { ChatMessage } from '../../../../models/chat.model';
 import { ChatService } from '../../../../services/chat/chat.service';
 import { ChatListComponent } from './chat-list.component';
 
+const TYPING_TEXTS: Record<string, string> = {
+	'PANEL.CHAT.TYPING_ONE': '{name} is typing',
+	'PANEL.CHAT.TYPING_TWO': '{first} and {second} are typing'
+};
+
 const at = (hours: number, minutes: number) => new Date(2026, 10, 30, hours, minutes).getTime();
 const message = (text: string, overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 	isLocal: false,
@@ -23,6 +28,7 @@ describe('ChatListComponent', () => {
 	let unread: Record<MeetChatChannel, WritableSignal<number>>;
 	let mentioned: Record<MeetChatChannel, WritableSignal<boolean>>;
 	let deleted: Set<ChatMessage>;
+	let typists: WritableSignal<Partial<Record<MeetChatChannel, string[]>>>;
 
 	const element = (selector: string): HTMLElement | null => fixture.nativeElement.querySelector(selector);
 	const text = (selector: string) => element(selector)?.textContent?.replace(/\s+/g, ' ').trim();
@@ -45,6 +51,7 @@ describe('ChatListComponent', () => {
 		unread = { all: signal(0), moderators: signal(0) };
 		mentioned = { all: signal(false), moderators: signal(false) };
 		deleted = new Set();
+		typists = signal({});
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -53,7 +60,12 @@ describe('ChatListComponent', () => {
 					provide: TranslateService,
 					useValue: {
 						translate: (key: string, params?: Record<string, unknown>) =>
-							params ? `${key} ${Object.values(params).join(' ')}` : key,
+							params
+								? (TYPING_TEXTS[key] ?? `${key} ${Object.values(params).join(' ')}`).replace(
+										/\{(\w+)\}/g,
+										(_, name) => `${params[name]}`
+									)
+								: key,
 						translationsLoaded: signal(0),
 						locale: 'en'
 					}
@@ -62,6 +74,7 @@ describe('ChatListComponent', () => {
 					provide: ChatService,
 					useValue: {
 						readableChannels: readable,
+						typingNames: (channel: MeetChatChannel) => typists()[channel] ?? [],
 						showChat,
 						stateOf: (channel: MeetChatChannel) => ({
 							messages: messages[channel],
@@ -162,6 +175,58 @@ describe('ChatListComponent', () => {
 		expect(element('#chat-row-moderators .mention-mark')).not.toBeNull();
 		expect(element('#chat-row-moderators .unread-count')).not.toBeNull();
 		expect(element('#chat-row-all .mention-mark')).toBeNull();
+	});
+
+	describe('when someone types', () => {
+		beforeEach(() => {
+			messages.all.set([message('Can you see my screen?', { participantName: 'Lucia', sentAt: at(10, 21) })]);
+			unread.all.set(2);
+		});
+
+		it('reads who types in place of the last message, with the same time and count, and the dots after it', async () => {
+			typists.set({ all: ['Lucia'] });
+			await render();
+
+			expect(text('#chat-row-all .chat-preview')).toBe('Lucia is typing');
+			expect(element('#chat-row-all .chat-preview')!.lastElementChild!.tagName).toBe('OV-CHAT-TYPING-DOTS');
+			expect(text('#chat-row-all .chat-time')).toBe('10:21');
+			expect(text('#chat-row-all .unread-count')).toBe('2');
+		});
+
+		it('names two people, and says that several are typing from the third', async () => {
+			typists.set({ all: ['Ana', 'Marcos'] });
+			await render();
+
+			expect(text('#chat-row-all .chat-preview')).toBe('Ana and Marcos are typing');
+
+			typists.set({ all: ['Ana', 'Marcos', 'Lucia'] });
+			await update();
+
+			expect(text('#chat-row-all .chat-preview')).toBe('PANEL.CHAT.TYPING_SEVERAL');
+		});
+
+		it('reads the last message again when they stop, and shows each chat its own', async () => {
+			typists.set({ moderators: ['Ana'] });
+			await render();
+
+			expect(text('#chat-row-all .chat-preview')).toBe('Lucia: Can you see my screen?');
+			expect(text('#chat-row-moderators .chat-preview')).toBe('Ana is typing');
+
+			typists.set({});
+			await update();
+
+			expect(text('#chat-row-moderators .chat-preview')).toBe('PANEL.CHAT.EMPTY');
+			expect(element('#chat-row-moderators ov-chat-typing-dots')).toBeNull();
+		});
+
+		it('is not a live region', async () => {
+			typists.set({ all: ['Lucia'] });
+			await render();
+
+			expect(
+				element('#chat-row-all .chat-preview')!.closest('[aria-live], [role="alert"], [role="status"]')
+			).toBeNull();
+		});
 	});
 
 	it('opens the chat of the row that is clicked', async () => {

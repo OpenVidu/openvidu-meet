@@ -4,6 +4,7 @@ import {
 	chatAlerts,
 	chatBackButton,
 	chatRowOf,
+	chatRowPreview,
 	chatInput,
 	deleteMessageWithText,
 	DELETED_BY_AUTHOR,
@@ -16,10 +17,12 @@ import {
 	expectMeetingDividers,
 	expectNoChat,
 	expectNoChatMessageNotification,
+	expectNoTyping,
 	expectNoUnreadChatMessages,
 	expectQuoteOf,
 	expectReactionCount,
 	expectSystemChatMessage,
+	expectTyping,
 	expectUnreadChatMessages,
 	insertMention,
 	mentionNotice,
@@ -561,6 +564,49 @@ test.describe('Moderators chat E2E Tests', () => {
 
 			await expect.poll(() => receivedDataChannelText(rita.page)).toContain('marker two');
 			expect(await receivedDataChannelText(rita.page)).not.toContain('sent to a speaker');
+		});
+	});
+
+	test('should show a moderator typing in the moderators chat to the other moderator, in the conversation and in the list, and to no speaker', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [ana, marcos, lucia] = await joinAll(browser, room.roomId, [
+			['ana', MODERATOR],
+			['marcos', MODERATOR],
+			['lucia', SPEAKER]
+		]);
+		await lucia.page.locator('#chat-panel-btn').click();
+		await openChatListFromAnyScreen(marcos.page);
+
+		await test.step('In the list and in the conversation, of the moderators chat only', async () => {
+			await openModeratorsChat(ana.page);
+			await typeInChat(ana.page, 'for the moderators');
+
+			await expect(chatRowPreview(marcos.page, 'moderators')).toHaveText('ana is typing');
+			await expect(chatRowPreview(marcos.page, 'all')).toHaveText('No messages yet');
+			await openChatOf(marcos.page, 'moderators');
+			await expectTyping(marcos.page, 'ana is typing');
+			await expectNoTyping(ana.page);
+		});
+
+		await test.step('Nothing reaches the speaker', async () => {
+			await expectNoTyping(lucia.page);
+			await lucia.page.waitForTimeout(3_000);
+			expect(await receivedDataChannelText(lucia.page)).not.toContain('chat.moderators.typing');
+		});
+
+		await test.step('It goes away with the chat, and the chat with everyone has its own', async () => {
+			await openChatOf(ana.page, 'all');
+			await expectNoTyping(marcos.page, 2_000);
+
+			await typeInChat(ana.page, 'for everyone');
+			await expectTyping(lucia.page, 'ana is typing');
+			await expectNoTyping(marcos.page);
+			await chatBackButton(marcos.page).click();
+			await expect(chatRowPreview(marcos.page, 'all')).toHaveText('ana is typing');
+			await expect(chatRowPreview(marcos.page, 'moderators')).not.toHaveText('ana is typing');
+			expect(await receivedDataChannelText(lucia.page)).toContain('chat.all.typing');
 		});
 	});
 

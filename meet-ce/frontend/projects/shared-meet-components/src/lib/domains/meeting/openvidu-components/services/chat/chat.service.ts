@@ -52,6 +52,7 @@ import { ChatSaveWebSocketService } from '../../../services/websocket.service';
 import { ChatChannelState, keyOf, MessageDeletion, messageKey } from './chat-channel-state';
 import { ChatHistoryService, HISTORY_PAGE_SIZE } from './chat-history.service';
 import { ChatNotices } from './chat-notices';
+import { ChatTyping } from './chat-typing';
 import { ChatSaveQueue, RESEND_AFTER_MS } from './chat-save-queue';
 import {
 	attributesOf,
@@ -62,6 +63,7 @@ import {
 	isEditChange,
 	isReaction,
 	isReactionChange,
+	isTypingChange,
 	mentionsOfAttributes,
 	participantInfo,
 	PendingChange,
@@ -70,6 +72,7 @@ import {
 	reactionParticipant,
 	replyToOf,
 	streamOfChange,
+	typingBody,
 	Unconfirmed,
 	UnconfirmedMessage,
 	withChannel
@@ -135,10 +138,12 @@ export class ChatService {
 		this.participantService,
 		{
 			open: (channel) => this.showChat(channel),
-			reply: (message, text) => void this.replyFromMentionNotice(message, text)
+			reply: (message, text) => void this.replyFromMentionNotice(message, text),
+			typing: (channel, text) => this.typed(channel, text)
 		}
 	);
 	private log: ILogger = inject(LoggerService).get('ChatService');
+	private readonly typing = new ChatTyping((channel, typing) => void this.sendTyping(channel, typing));
 
 	private readonly all = new ChatChannelState('all');
 	/** The chats the participant reads: the chat with everyone always, the others while the token gives their role. */
@@ -274,18 +279,18 @@ export class ChatService {
 		const timer = setTimeout(() => this.saveSocket.reopen(), RESEND_AFTER_MS);
 		onCleanup(() => clearTimeout(timer));
 	});
-	private readonly unconfirmedLimitEffect = effect(() => {
+	private readonly writeLostEffect = effect(() => {
 		const writable = this.writable();
 
 		untracked(() => {
-			if (writable.length === 0) {
-				this.stopSending();
-				return;
+			for (const channel of MEET_CHAT_CHANNELS) {
+				if (writable.includes(channel)) continue;
+
+				this.typing.cancel(channel);
+				this.queue.drop(channel);
 			}
 
-			for (const channel of MEET_CHAT_CHANNELS) {
-				if (!writable.includes(channel)) this.queue.drop(channel);
-			}
+			if (writable.length === 0) this.stopSending();
 		});
 	});
 	/** The mention notice on screen has its field to reply only while the participant can send in its chat. */
@@ -488,6 +493,8 @@ export class ChatService {
 		const state = this.stateOf(channel);
 
 		if (plainTextMessage !== '' && state) {
+			this.typing.cancel(channel);
+
 			try {
 				const identity = this.participantService.getMyIdentity()!;
 				const messageId = chatMessageIdOf(identity, crypto.randomUUID());
@@ -541,6 +548,34 @@ export class ChatService {
 		}
 
 		return undefined;
+	}
+
+	/** The participant changed the text of the input of a chat: the readers of the chat see them typing while it holds text. */
+	typed(channel: MeetChatChannel, text: string): void {
+		if (this.canSendTo(channel)) this.typing.typed(channel, text);
+	}
+
+	/** The participant stopped typing in a chat without sending: they closed it, or started an edit. */
+	stopTyping(channel: MeetChatChannel): void {
+		this.typing.end(channel);
+	}
+
+	/** Notes that a participant, who is not this one, is or is no longer typing in a chat. */
+	addRemoteTyping(change: unknown, sender: ChatSender, channel: MeetChatChannel = 'all'): void {
+		const state = this.stateOf(channel);
+
+		if (state && this.reads(channel) && isTypingChange(change)) state.setTyping(sender.identity, change.typing);
+	}
+
+	/** The names of who is typing in a chat among those in the meeting, in the order they started. */
+	typingNames(channel: MeetChatChannel): string[] {
+		const present = this.participantService.remoteParticipants();
+
+		return (this.stateOf(channel)?.typing() ?? []).flatMap((identity) => {
+			const typist = present.find((remote) => remote.identity === identity);
+
+			return typist ? [typist.name || identity] : [];
+		});
 	}
 
 	/** The reactions of a message, in the order each was first added. */
@@ -917,6 +952,8 @@ export class ChatService {
 	 */
 	connectionLost(): void {
 		for (const state of this.states().values()) {
+			state.clearTyping();
+
 			if (this.reads(state.channel)) this.startGap(state);
 		}
 	}
@@ -960,6 +997,7 @@ export class ChatService {
 		this.reading.clear();
 		this.held.clear();
 		this.stopSending();
+		this.typing.cancelAll();
 		this.saveSocket.disconnect();
 		this.tokenRenewedAfterForbidden = false;
 		this.saveFailureWarned = false;
@@ -997,6 +1035,8 @@ export class ChatService {
 	 */
 	private chatDisappears(channel: MeetChatChannel) {
 		if (!this.reading.delete(channel)) return;
+
+		this.stateOf(channel)?.clearTyping();
 
 		if (channel === 'all') {
 			this.startGap(this.all);
@@ -1077,6 +1117,8 @@ export class ChatService {
 			return;
 		}
 
+		if (message.identity !== undefined) state.setTyping(message.identity, false);
+
 		if (state.shows(message)) return;
 
 		const quiet = forwarded || state.gap !== undefined;
@@ -1156,6 +1198,22 @@ export class ChatService {
 			destinationIdentities: identities,
 			...(attributes && { attributes })
 		});
+	}
+
+	/** Tells the readers of a chat whether this participant is typing in it; a failure is logged and forgotten. */
+	private async sendTyping(channel: MeetChatChannel, typing: boolean) {
+		const readers = this.readers(channel);
+
+		if (readers.length === 0) return;
+
+		try {
+			await this.participantService.sendText(typingBody(typing), {
+				topic: chatTopicOf(channel, ChatTopicKind.TYPING),
+				destinationIdentities: readers
+			});
+		} catch (error) {
+			this.log.w('Could not tell that the participant is typing:', error);
+		}
 	}
 
 	/**
@@ -1414,6 +1472,7 @@ export class ChatService {
 	private async replyFromMentionNotice(message: ChatMessage, text: string): Promise<void> {
 		const channel = channelOf(message);
 
+		this.typing.cancel(channel);
 		this.notices.dismissMention();
 		this.stateOf(channel)?.clearUnreadMentions();
 

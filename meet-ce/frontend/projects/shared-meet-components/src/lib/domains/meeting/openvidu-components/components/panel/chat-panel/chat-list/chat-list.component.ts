@@ -3,9 +3,10 @@ import { Component, computed, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MeetChatChannel } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
-import { ChatMessage } from '../../../../models/chat.model';
+import { ChatMessage, typingNoticeOf } from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { ChatService } from '../../../../services/chat/chat.service';
+import { ChatTypingDotsComponent } from '../chat-typing-dots/chat-typing-dots.component';
 
 /** What a row of the list tells of a chat. */
 interface ChatListRow {
@@ -13,6 +14,8 @@ interface ChatListRow {
 	last?: ChatMessage;
 	/** What the last message reads, with the name of whoever wrote it. */
 	preview: string;
+	/** Who is typing in the chat, in place of the last message, when someone is. */
+	typing?: string;
 	unread: number;
 	mentioned: boolean;
 }
@@ -24,7 +27,7 @@ interface ChatListRow {
  */
 @Component({
 	selector: 'ov-chat-list',
-	imports: [MatIconModule, TranslatePipe, DatePipe],
+	imports: [MatIconModule, TranslatePipe, DatePipe, ChatTypingDotsComponent],
 	templateUrl: './chat-list.component.html',
 	styleUrls: ['./chat-list.component.scss']
 })
@@ -45,9 +48,12 @@ export class ChatListComponent {
 				.filter(({ notice }) => !notice)
 				.at(-1);
 
+			const typing = typingNoticeOf(this.chatService.typingNames(channel));
+
 			return {
 				channel,
 				last,
+				typing: typing && this.translate.translate(typing.key, typing.params),
 				preview: last ? this.previewOf(last) : this.translate.translate('PANEL.CHAT.EMPTY'),
 				unread: state.unreadCount(),
 				mentioned: state.hasUnreadMention()

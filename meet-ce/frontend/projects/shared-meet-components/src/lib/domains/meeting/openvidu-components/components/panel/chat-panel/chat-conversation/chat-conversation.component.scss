@@ -411,6 +411,30 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	}
 }
 
+.typing-notice {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 6px;
+	box-sizing: border-box;
+	height: 24px;
+	margin: 0;
+	padding: 0 16px;
+	color: var(--ov-text-secondary-color);
+	font-size: 13px;
+	line-height: 24px;
+}
+
+.typing-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.typing-name {
+	font-weight: 500;
+}
+
 .composer {
 	position: relative;
 	padding: 6px 12px 12px;

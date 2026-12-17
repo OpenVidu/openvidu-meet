@@ -52,6 +52,34 @@ export const MAX_CHAT_EDIT_LENGTH = 4_000 + MAX_CHAT_MENTIONS_BYTES;
 export const MAX_CHAT_DELETE_LENGTH = 1_000;
 
 /**
+ * Longest text stream, in characters, a typing change may have: `{"typing":false}`.
+ * @internal
+ */
+export const MAX_CHAT_TYPING_LENGTH = 100;
+
+/** How often a participant who is typing says so again, so who joins meanwhile sees it and a lost connection ends it. */
+export const TYPING_RENEWAL_MS = 2_500;
+
+/** How long the participant leaves the input untouched before they no longer count as typing. */
+export const TYPING_PAUSE_MS = 5_000;
+
+/** How long after its last renewal a participant stops counting as typing for those who read the chat. */
+export const TYPING_EXPIRY_MS = 6_000;
+
+/** The translation key and parameters of what says who is typing, for the names in the order they started. */
+export const typingNoticeOf = (
+	names: readonly string[]
+): { key: string; params?: Record<string, string> } | undefined => {
+	if (names.length === 0) return undefined;
+
+	if (names.length === 1) return { key: 'PANEL.CHAT.TYPING_ONE', params: { name: names[0] } };
+
+	if (names.length === 2) return { key: 'PANEL.CHAT.TYPING_TWO', params: { first: names[0], second: names[1] } };
+
+	return { key: 'PANEL.CHAT.TYPING_SEVERAL' };
+};
+
+/**
  * The text a chat message is typed with: runs of spaces collapse into one and the edges are trimmed.
  * @internal
  */

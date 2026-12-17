@@ -1,6 +1,6 @@
 import { Overlay, OverlayRef } from '@angular/cdk/overlay';
 import { ComponentPortal } from '@angular/cdk/portal';
-import { computed, inject, Injector, Service, signal } from '@angular/core';
+import { computed, inject, Injector, Service, signal, untracked } from '@angular/core';
 import { NotificationsComponent } from '../components/notifications/notifications.component';
 import { NotificationOptions, NotificationText, ShownNotification } from '../models/notification.model';
 
@@ -87,6 +87,9 @@ export class NotificationService {
 	/** Takes a notification away. Dismissing one that is already gone does nothing. */
 	dismissNotification(id: number): void {
 		this.cancelDismissal(id);
+		untracked(this._notifications)
+			.find((notification) => notification.id === id)
+			?.reply?.typing?.('');
 		this._notifications.update((notifications) => notifications.filter((notification) => notification.id !== id));
 	}
 

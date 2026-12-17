@@ -5,7 +5,7 @@ import type {
 	MeetChatMessageParticipant,
 	MeetChatMessageReaction
 } from '@openvidu-meet/typings';
-import type { ChatMessage } from '../../models/chat.model';
+import { TYPING_EXPIRY_MS, type ChatMessage } from '../../models/chat.model';
 
 /** The reactions the server serves, by `messageKey` of the message that has them. */
 type ServedReactions = ReadonlyMap<string, readonly MeetChatMessageReaction[]>;
@@ -80,6 +80,8 @@ export class ChatChannelState {
 	private readonly firstLoaded = signal(false);
 	private readonly arrivedWhileClosed = signal<readonly ChatMessage[]>([]);
 	private readonly mentionsWhileClosed = signal<readonly ChatMessage[]>([]);
+	private readonly typingIdentities = signal<readonly string[]>([]);
+	private readonly typingExpiry = new Map<string, ReturnType<typeof setTimeout>>();
 
 	/** The messages shown, by sender and id. */
 	private readonly byKey = computed(() => {
@@ -112,6 +114,9 @@ export class ChatChannelState {
 	);
 	/** Whether an unread message, one that is not deleted, mentions the participant. */
 	readonly hasUnreadMention = computed(() => this.mentionsWhileClosed().some((message) => !this.isDeleted(message)));
+
+	/** Who is typing in the chat, by identity, in the order they started. */
+	readonly typing = this.typingIdentities.asReadonly();
 
 	/** Changes received before the history they may belong to is in place, applied quietly once it is. */
 	waiting: ((quiet: boolean) => unknown)[] = [];
@@ -276,6 +281,33 @@ export class ChatChannelState {
 		this.mentionsWhileClosed.set([]);
 	}
 
+	/** A participant is typing until they say they stopped or {@link TYPING_EXPIRY_MS} pass without their saying it again. */
+	setTyping(identity: string, typing: boolean): void {
+		clearTimeout(this.typingExpiry.get(identity));
+		this.typingExpiry.delete(identity);
+
+		if (typing) {
+			this.typingExpiry.set(
+				identity,
+				setTimeout(() => this.setTyping(identity, false), TYPING_EXPIRY_MS)
+			);
+		}
+
+		this.typingIdentities.update((identities) =>
+			typing
+				? identities.includes(identity)
+					? identities
+					: [...identities, identity]
+				: identities.filter((typist) => typist !== identity)
+		);
+	}
+
+	clearTyping(): void {
+		this.typingExpiry.forEach(clearTimeout);
+		this.typingExpiry.clear();
+		this.typingIdentities.set([]);
+	}
+
 	/** Forgets the meeting's messages and what depends on them, so the next meeting starts with an empty chat. */
 	reset(): void {
 		this.shown.set([]);
@@ -287,6 +319,7 @@ export class ChatChannelState {
 		this.firstLoaded.set(false);
 		this.clearUnread();
 		this.clearUnreadMentions();
+		this.clearTyping();
 		this.waiting = [];
 		this.gap = undefined;
 		this.draft = '';

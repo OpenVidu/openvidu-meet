@@ -111,6 +111,19 @@ $accent-surface: color-mix(in srgb, var(--ov-accent-action-color) 14%, var(--ov-
 	white-space: nowrap;
 }
 
+.chat-row .chat-preview.typing {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: $accent-text;
+	font-weight: 400;
+}
+
+.typing-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .chat-status {
 	display: flex;
 	flex-shrink: 0;

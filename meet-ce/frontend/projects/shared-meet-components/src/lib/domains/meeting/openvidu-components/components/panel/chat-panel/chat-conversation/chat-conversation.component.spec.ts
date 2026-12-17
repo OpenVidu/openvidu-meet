@@ -24,6 +24,13 @@ import { ChatEmojiPickerComponent } from '../chat-emoji-picker/chat-emoji-picker
 import { ChatMessageActionsComponent } from '../chat-message-actions/chat-message-actions.component';
 import { ChatConversationComponent } from './chat-conversation.component';
 
+/** The texts that say who is typing, as the translation engine holds them before it fills in the names. */
+const TYPING_TEXTS: Record<string, string> = {
+	'PANEL.CHAT.TYPING_ONE': '{name} is typing',
+	'PANEL.CHAT.TYPING_TWO': '{first} and {second} are typing',
+	'PANEL.CHAT.TYPING_SEVERAL': 'Several people are typing'
+};
+
 const at = (hours: number, minutes: number) => new Date(2026, 10, 30, hours, minutes).getTime();
 const message = (text: string, overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 	isLocal: false,
@@ -67,6 +74,9 @@ describe('ChatConversationComponent', () => {
 	let deleteMessage: jasmine.Spy;
 	let hasEarlier: WritableSignal<boolean>;
 	let sendMessage: jasmine.Spy;
+	let typed: jasmine.Spy;
+	let stopTyping: jasmine.Spy;
+	let typists: WritableSignal<Partial<Record<MeetChatChannel, string[]>>>;
 	let readable: WritableSignal<MeetChatChannel[]>;
 	/** What the state of each chat keeps of the unsent text. */
 	let channelStates: Map<
@@ -114,6 +124,9 @@ describe('ChatConversationComponent', () => {
 		deleteMessage = jasmine.createSpy('delete').and.resolveTo();
 		hasEarlier = signal(false);
 		sendMessage = jasmine.createSpy('sendMessage').and.resolveTo();
+		typed = jasmine.createSpy('typed');
+		stopTyping = jasmine.createSpy('stopTyping');
+		typists = signal({});
 		readable = signal<MeetChatChannel[]>(['all']);
 		channelStates = new Map();
 
@@ -124,7 +137,7 @@ describe('ChatConversationComponent', () => {
 					provide: TranslateService,
 					useValue: {
 						translate: (key: string, params?: Record<string, unknown>) =>
-							params ? `${key} ${Object.values(params).join(' ')}` : key,
+							TYPING_TEXTS[key] ?? (params ? `${key} ${Object.values(params).join(' ')}` : key),
 						translationsLoaded: signal(0),
 						locale: 'en',
 						selectedLanguageOption: signal({ name: 'English', lang: 'en' })
@@ -183,6 +196,9 @@ describe('ChatConversationComponent', () => {
 							canWrite() && messageId !== undefined && identity === 'me' && !deletions()[messageId],
 						edit: editMessage,
 						sendMessage,
+						typed,
+						stopTyping,
+						typingNames: (channel: MeetChatChannel) => typists()[channel] ?? [],
 						mentionsOf: ({ messageId }: ChatMessage) =>
 							deletions()[messageId!] ? undefined : mentions()[messageId!],
 						mentionsMe: ({ messageId, isLocal }: ChatMessage) =>
@@ -2987,16 +3003,17 @@ describe('ChatConversationComponent', () => {
 
 			it('asks for the emoji data of the first opening in the language at once', async () => {
 				spyOn(indexedDB, 'databases').and.resolveTo([]);
+				const append = spyOn(document.head, 'append').and.callThrough();
 				create();
 				await render();
 
 				await open();
 				await render();
 
-				const link = document.head.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
+				const links = append.calls.allArgs().flat() as HTMLLinkElement[];
 
-				expect(link?.getAttribute('href')).toBe('/assets/emoji/en.json');
-				link?.remove();
+				expect(links.map((link) => link.getAttribute('href'))).toEqual(['/assets/emoji/en.json']);
+				links.forEach((link) => link.remove());
 			});
 
 			it('looks for the emoji data in the browser only at the first opening in the language', async () => {
@@ -3342,6 +3359,218 @@ describe('ChatConversationComponent', () => {
 				expect(bigEmoji()).toEqual([true, true]);
 				expect(element('.reply-quote-text')!.closest('.only-emoji')).toBeNull();
 				expect(element('.deleted-message')!.classList).not.toContain('only-emoji');
+			});
+		});
+	});
+
+	describe('who is typing', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+		const notice = () => element('#chat-typing-notice');
+
+		const typeText = async (text: string) => {
+			input().value = text;
+			input().setSelectionRange(text.length, text.length);
+			input().dispatchEvent(new Event('input'));
+			await render();
+		};
+
+		describe('the notice', () => {
+			it('names one person in medium weight, with the dots before the text, above the input', async () => {
+				typists.set({ all: ['Lucia'] });
+				create();
+				await render();
+
+				expect(notice().textContent!.trim()).toBe('Lucia is typing');
+				expect(notice().querySelector('.typing-name')!.textContent).toBe('Lucia');
+				expect(notice().firstElementChild!.tagName).toBe('OV-CHAT-TYPING-DOTS');
+				expect(notice().firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+				expect(
+					notice().compareDocumentPosition(element('.composer')) & Node.DOCUMENT_POSITION_FOLLOWING
+				).toBeTruthy();
+			});
+
+			it('names two people, and says that several are typing from the third', async () => {
+				typists.set({ all: ['Ana', 'Marcos'] });
+				create();
+				await render();
+
+				expect(notice().textContent!.trim()).toBe('Ana and Marcos are typing');
+				expect([...notice().querySelectorAll('.typing-name')].map(({ textContent }) => textContent)).toEqual([
+					'Ana',
+					'Marcos'
+				]);
+
+				typists.set({ all: ['Ana', 'Marcos', 'Lucia'] });
+				await render();
+
+				expect(notice().textContent!.trim()).toBe('Several people are typing');
+				expect(notice().querySelector('.typing-name')).toBeNull();
+			});
+
+			it('shows only who types in its own chat', async () => {
+				typists.set({ moderators: ['Ana'], all: ['Marcos'] });
+				create('moderators');
+				await render();
+
+				expect(notice().textContent!.trim()).toBe('Ana is typing');
+			});
+
+			it('shows above the read-only notice to a participant who cannot write', async () => {
+				canWrite.set(false);
+				typists.set({ all: ['Lucia'] });
+				create();
+				await render();
+
+				expect(notice().textContent!.trim()).toBe('Lucia is typing');
+				expect(
+					notice().compareDocumentPosition(element('#chat-read-only-notice')) &
+						Node.DOCUMENT_POSITION_FOLLOWING
+				).toBeTruthy();
+			});
+
+			it('keeps its line, 24 pixels, whether it shows or not, so the messages do not move', async () => {
+				create();
+				await render();
+				const top = container().getBoundingClientRect().bottom;
+
+				expect(notice().getBoundingClientRect().height).toBe(24);
+				expect(notice().textContent!.trim()).toBe('');
+
+				typists.set({ all: ['Lucia'] });
+				await render();
+
+				expect(notice().getBoundingClientRect().height).toBe(24);
+				expect(container().getBoundingClientRect().bottom).toBe(top);
+			});
+
+			it('is not announced: it is no live region and holds no role', async () => {
+				typists.set({ all: ['Lucia'] });
+				create();
+				await render();
+
+				expect(notice().closest('[aria-live], [role="alert"], [role="status"]')).toBeNull();
+				expect(notice().querySelector('[aria-live], [role]')).toBeNull();
+			});
+
+			it('cuts what does not fit with an ellipsis, on one line', async () => {
+				typists.set({ all: ['Ana with a name so long it cannot fit in the width of the panel'] });
+				create();
+				await render();
+				expect(notice().getBoundingClientRect().height).toBe(24);
+				const text = getComputedStyle(notice().querySelector('.typing-text')!);
+
+				expect(text.textOverflow).toBe('ellipsis');
+				expect(text.whiteSpace).toBe('nowrap');
+			});
+		});
+
+		describe('what the participant does', () => {
+			it('tells the chat what the input holds each time it changes, in its chat', async () => {
+				create('moderators');
+				await render();
+
+				await typeText('hel');
+				await typeText('');
+
+				expect(typed.calls.allArgs()).toEqual([
+					['moderators', 'hel'],
+					['moderators', '']
+				]);
+			});
+
+			it('tells it when an emoji or a mention is chosen', async () => {
+				remoteParticipants.set([
+					{
+						identity: 'luis',
+						name: 'Luis Gil',
+						colorProfile: 'rgb(1, 2, 3)',
+						canReadChat: true,
+						getBadge: () => MeetRoomMemberUIBadge.OTHER
+					}
+				]);
+				create();
+				await render();
+
+				await typeText('hi @Lu');
+				typed.calls.reset();
+				fixture.componentInstance.insertMention({
+					mention: { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' },
+					name: 'Luis Gil'
+				});
+				await render();
+
+				expect(typed).toHaveBeenCalledOnceWith('all', 'hi @Luis Gil ');
+
+				typed.calls.reset();
+				fixture.componentInstance.insertEmoji('😀');
+
+				expect(typed).toHaveBeenCalledOnceWith('all', 'hi @Luis Gil 😀');
+			});
+
+			it('says it stopped, and nothing else, when an edit starts', async () => {
+				const mine = message('old', { isLocal: true, identity: 'me', messageId: 'o1' });
+				messages.set([mine]);
+				create();
+				await render();
+				await typeText('half a thought');
+				typed.calls.reset();
+
+				fixture.componentInstance.startEdit(mine);
+				await render();
+
+				expect(stopTyping).toHaveBeenCalledOnceWith('all');
+				expect(typed).not.toHaveBeenCalled();
+			});
+
+			it('tells nothing while the input holds the text of an edit, nor when the edit ends', async () => {
+				const mine = message('old', { isLocal: true, identity: 'me', messageId: 'o1' });
+				messages.set([mine]);
+				create();
+				await render();
+				fixture.componentInstance.startEdit(mine);
+				await render();
+
+				await typeText('older');
+				fixture.componentInstance.endEdit();
+				await render();
+
+				expect(typed).not.toHaveBeenCalled();
+			});
+
+			it('tells nothing for the draft that comes back when the panel opens', async () => {
+				create();
+				await render();
+				await typeText('half a thought');
+				fixture.destroy();
+				typed.calls.reset();
+
+				create();
+				await render();
+
+				expect(input().value).toBe('half a thought');
+				expect(typed).not.toHaveBeenCalled();
+			});
+
+			it('tells the chat the input is empty once the message is sent', async () => {
+				create();
+				await render();
+				await typeText('hello');
+				typed.calls.reset();
+
+				await fixture.componentInstance.sendMessage();
+
+				expect(sendMessage).toHaveBeenCalled();
+				expect(typed).toHaveBeenCalledOnceWith('all', '');
+			});
+
+			it('says it stopped when the chat is closed, with text left in the input', async () => {
+				create();
+				await render();
+				await typeText('half a thought');
+
+				fixture.destroy();
+
+				expect(stopTyping).toHaveBeenCalledOnceWith('all');
 			});
 		});
 	});

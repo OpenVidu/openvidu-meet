@@ -8,7 +8,9 @@ import {
 	expectChatMessageTextAt,
 	expectNoChat,
 	expectNoChatMessageNotification,
+	expectNoTyping,
 	expectNoUnreadChatMessages,
+	expectTyping,
 	expectUnreadChatMessages,
 	openChatListFromAnyScreen,
 	openChatOf,
@@ -20,7 +22,8 @@ import {
 	sendChatMessage,
 	sendFromModifiedClient,
 	toggleChatPanel,
-	trackLiveKitConnection
+	trackLiveKitConnection,
+	typeInChat
 } from './helpers/chat.helper';
 import {
 	expectOwnNameInSettings,
@@ -533,6 +536,52 @@ test.describe('E2EE E2E Tests', () => {
 					'ana: for moderators'
 				);
 				await expectNoUnreadChatMessages(marcos);
+			} finally {
+				await Promise.all([ana.close(), marcos.close(), lucia.close()]);
+			}
+		});
+
+		test('should show who is typing in each chat of an encrypted room, the moderators chat to the moderators only', async ({
+			browser
+		}) => {
+			const e2eeKey = 'shared-encryption-key-typing';
+			const room = await createRoom({ config: { e2ee: { enabled: true } } });
+			createdRoomIds.push(room.roomId);
+			const [anaMember, marcosMember, luciaMember] = await Promise.all([
+				createRoomMember(room.roomId, { name: 'ana', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, { name: 'marcos', baseRole: MeetRoomMemberRole.MODERATOR }),
+				createRoomMember(room.roomId, { name: 'lucia', baseRole: MeetRoomMemberRole.SPEAKER })
+			]);
+			const [ana, marcos, lucia] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+
+			try {
+				await recordDataChannelMessages(lucia);
+				await Promise.all([
+					openMeeting(ana, anaMember.accessUrl, { e2eeKey }),
+					openMeeting(marcos, marcosMember.accessUrl, { e2eeKey }),
+					openMeeting(lucia, luciaMember.accessUrl, { e2eeKey })
+				]);
+				await Promise.all([ana, marcos, lucia].map((page) => waitForRemoteStream(page, 2)));
+				await toggleChatPanel(lucia);
+				await openModeratorsChat(ana);
+				await openModeratorsChat(marcos);
+				const received = await receivedDataChannelMessageCount(lucia);
+
+				await typeInChat(ana, 'for moderators');
+
+				await expectTyping(marcos, 'ana is typing');
+				await expectNoTyping(lucia);
+				await lucia.waitForTimeout(3_000);
+				expect(await receivedDataChannelMessageCount(lucia)).toBe(received);
+
+				await openChatOf(ana, 'all');
+				await expectNoTyping(marcos, 2_000);
+				await typeInChat(ana, 'for everyone');
+				await chatBackButton(marcos).click();
+
+				await expect(chatRowOf(marcos, 'all').locator('.chat-preview')).toHaveText('ana is typing');
+				await expect(chatRowOf(marcos, 'moderators').locator('.chat-preview')).not.toHaveText('ana is typing');
+				await expectTyping(lucia, 'ana is typing');
 			} finally {
 				await Promise.all([ana.close(), marcos.close(), lucia.close()]);
 			}

@@ -20,7 +20,14 @@
 							<span class="moderators-label">{{ 'PANEL.CHAT.MODERATORS_ONLY' | translate }}</span>
 						}
 					</span>
-					<span class="chat-preview">{{ row.preview }}</span>
+					<span class="chat-preview" [class.typing]="row.typing">
+						@if (row.typing) {
+							<span class="typing-text">{{ row.typing }}</span>
+							<ov-chat-typing-dots />
+						} @else {
+							{{ row.preview }}
+						}
+					</span>
 				</span>
 				<span class="chat-status">
 					@if (row.last) {
