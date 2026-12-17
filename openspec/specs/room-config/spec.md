@@ -12,7 +12,7 @@ Surfaces: REST API (`config` of `roomCreate`, `roomGetConfig`, `roomUpdateConfig
 
 When `roomCreate` carries no `config`, the server SHALL give the room:
 
-- `chat`, `virtualBackground`, `captions`, `raiseHand` and `reactions` enabled, with `chat.persist` `true` and `chat.history` `current_meeting`;
+- `chat`, `file`, `virtualBackground`, `captions`, `raiseHand` and `reactions` enabled, with `chat.persist` `true` and `chat.history` `current_meeting`;
 - `e2ee` disabled;
 - `recording` enabled with layout `grid`, encoding `H264_720P_30` and no `autoStart`;
 - `broadcast` disabled with no destinations, layout `grid` and encoding `H264_720P_30`;
@@ -64,7 +64,7 @@ The server SHALL fill every top-level field missing from the `config` of a `room
 
 ### Requirement: Feature objects carry their switch
 
-Each feature object of a config (`chat`, `recording`, `broadcast`, `virtualBackground`, `e2ee`, `captions`, `raiseHand`, `reactions`) SHALL carry a boolean `enabled` whenever it is sent, at creation and on update; otherwise the server SHALL answer `422` naming the field and store nothing.
+Each feature object of a config (`chat`, `file`, `recording`, `broadcast`, `virtualBackground`, `e2ee`, `captions`, `raiseHand`, `reactions`) SHALL carry a boolean `enabled` whenever it is sent, at creation and on update; otherwise the server SHALL answer `422` naming the field and store nothing.
 
 #### Scenario: Missing switch
 
@@ -81,6 +81,11 @@ Each feature object of a config (`chat`, `recording`, `broadcast`, `virtualBackg
 - **GIVEN** a locked room without a lock message
 - **WHEN** `roomUpdateConfig` is called with `config` `{ "locked": { "message": "Please wait" } }`
 - **THEN** the room's lock is unchanged, because the lock is an access setting set with `roomUpdateAccess` (see `room-access`)
+
+#### Scenario: File object without its switch
+
+- **WHEN** `roomCreate` is called with `config.file` `{}`
+- **THEN** the server answers `422` naming `file.enabled` and no room is created
 
 ### Requirement: Meeting limit bounds
 
