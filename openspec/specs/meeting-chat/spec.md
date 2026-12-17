@@ -13,7 +13,7 @@ Surfaces: the meeting's chat panel and its toolbar button, the room config field
 REST operation `chatSendMessage` (`meet-ce/backend/openapi/meetings/`) and embedded command `chatSendMessage`, the
 embedded commands `chatReactToMessage`, `chatEditMessage` and `chatDeleteMessage`, the webhooks and embedded events
 `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated` and `chatMessageDeleted`; the internal `chatListMessages` serves a room's saved history to
-the meeting interface. Documented in openvidu.io
+the meeting interface. The files a message carries, and what they add to its webhooks, events and history, belong to `chat-files`. Documented in openvidu.io
 `docs/meet/features/meetings/chat.md`, `docs/meet/features/meetings/configuration.md`, `docs/meet/features/rooms/access.md`,
 `docs/meet/features/rooms/management.md`, `docs/meet/features/meetings/e2e-encryption.md` and, for filtering the webhooks by `channel`, `docs/meet/embedded/reference/webhooks.md`.
 

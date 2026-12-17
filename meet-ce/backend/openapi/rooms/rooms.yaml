@@ -419,3 +419,82 @@
                 $ref: '../shared/responses/errors/too-many-requests.yaml'
             '500':
                 $ref: '../shared/responses/errors/internal-server.yaml'
+/rooms/{roomId}/files/{fileId}:
+    get:
+        operationId: fileDownload
+        summary: Download a file shared in the chat
+        description: |
+            Downloads the content of a file a chat message of the room carries, served with a
+            `Content-Disposition: attachment` header that names the file, `X-Content-Type-Options: nosniff` and
+            `Cache-Control: private, no-transform`, so browsers save it instead of opening it.
+
+            This endpoint supports range requests (`Range: bytes=start-end`, the only form accepted), allowing
+            partial content retrieval and resuming a download.
+
+            Only a participant who is in the meeting reads it: the room member token must hold `chatRead` and the
+            media server must list the participant in the meeting. A file of the `moderators` chat is served only to a
+            moderator. A file of an earlier meeting of the room is served only while the room saves its chat with
+            `config.chat.history` `all_meetings`, and answers `404` otherwise. A file not sent in a message, one
+            that was deleted and one of another room answer `404`.
+
+            Authenticate it with a room member token: an API key or a user access token is answered with `401`.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - $ref: './parameters/file-id-path.yaml'
+            - $ref: '../recordings/parameters/recording-range.yaml'
+        responses:
+            '200':
+                description: Successfully retrieved the whole file
+                headers:
+                    Accept-Ranges:
+                        $ref: '../recordings/headers/accept-ranges.yaml'
+                    Content-Length:
+                        $ref: '../recordings/headers/content-length.yaml'
+                    Content-Disposition:
+                        description: Makes the browser save the file under its name.
+                        schema:
+                            type: string
+                        example: 'attachment; filename="Quarterly report.pdf"; filename*=UTF-8''Quarterly%20report.pdf'
+                content:
+                    application/octet-stream:
+                        schema:
+                            type: string
+                            format: binary
+            '206':
+                description: Successfully retrieved a partial range of the file
+                headers:
+                    Accept-Ranges:
+                        $ref: '../recordings/headers/accept-ranges.yaml'
+                    Content-Length:
+                        $ref: '../recordings/headers/content-length.yaml'
+                    Content-Range:
+                        $ref: '../recordings/headers/content-range.yaml'
+                    Content-Disposition:
+                        description: Makes the browser save the file under its name.
+                        schema:
+                            type: string
+                content:
+                    application/octet-stream:
+                        schema:
+                            type: string
+                            format: binary
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/file-error.yaml'
+            '416':
+                $ref: './responses/errors/file-error.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../shared/responses/errors/service-unavailable.yaml'

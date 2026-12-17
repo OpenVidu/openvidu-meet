@@ -29,11 +29,18 @@ describe('ChatMessageStoreService', () => {
 	let chatMessageRepository: {
 		save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>>;
 		saveMany: jest.Mock<(messages: Array<{ messageId: string }>) => Promise<SaveManyResult>>;
+		messageHasFile: jest.Mock<
+			(roomId: string, sender: string, messageId: string, fileId: string) => Promise<boolean>
+		>;
 	};
 	let webhookDispatcher: { sendChatMessageReceivedWebhooks: jest.Mock<(messages: MeetChatMessage[]) => void> };
 	const webhooksSent = () =>
 		webhookDispatcher.sendChatMessageReceivedWebhooks.mock.calls.flatMap(([messages]) => messages);
 	let livekitService: { findParticipant: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
+	let fileRepository: {
+		findSentOfMessage: jest.Mock<(message: unknown) => Promise<unknown[]>>;
+		markKept: jest.Mock<(fileIds: string[]) => Promise<void>>;
+	};
 	let service: ChatMessageStoreService;
 
 	beforeEach(() => {
@@ -43,15 +50,18 @@ describe('ChatMessageStoreService', () => {
 			saveMany: jest.fn(async (messages) => ({
 				inserted: messages.map(stored),
 				failedIndexes: new Set<number>()
-			}))
+			})),
+			messageHasFile: jest.fn(async () => true)
 		};
 		webhookDispatcher = { sendChatMessageReceivedWebhooks: jest.fn() };
 		livekitService = { findParticipant: jest.fn(async () => listedAs('moderator')) };
+		fileRepository = { findSentOfMessage: jest.fn(async () => []), markKept: jest.fn(async () => undefined) };
 		service = new ChatMessageStoreService(
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
 			webhookDispatcher as never,
-			new ChatAccessService(logger as unknown as LoggerService, livekitService as never)
+			new ChatAccessService(logger as unknown as LoggerService, livekitService as never),
+			fileRepository as never
 		);
 	});
 
@@ -345,6 +355,138 @@ describe('ChatMessageStoreService', () => {
 
 		await expect(service.store(meeting, alice, { messageId: MESSAGE_ID, text: 'hello' })).resolves.toBe(false);
 		expect(webhooksSent()).toEqual([]);
+	});
+
+	describe('files', () => {
+		const record = (fileId: string, name = `${fileId}.pdf`) => ({
+			fileId,
+			roomId: 'room-1',
+			meetingId: 'RM_meeting-1',
+			participant: alice,
+			name,
+			mimeType: 'application/pdf',
+			sizeBytes: 10,
+			messageId: MESSAGE_ID,
+			channel: 'all',
+			kept: false
+		});
+		const chatFile = (fileId: string, name = `${fileId}.pdf`) => ({
+			fileId,
+			name,
+			mimeType: 'application/pdf',
+			sizeBytes: 10
+		});
+		const storeFiles = (fileIds: unknown, text = 'here they are', channel: unknown = 'all') =>
+			service.store(meeting, alice, {
+				messageId: MESSAGE_ID,
+				text,
+				channel: channel as 'all',
+				fileIds: fileIds as string[]
+			});
+		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { files?: unknown; text: string };
+
+		it('stores the files the server recorded as sent in the message by its sender, in the order listed, and keeps them', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-b'), record('file-a', 'plan.pdf')]);
+
+			await expect(storeFiles(['file-a', 'file-b'])).resolves.toBe(true);
+
+			expect(fileRepository.findSentOfMessage).toHaveBeenCalledWith({
+				roomId: 'room-1',
+				meetingId: 'RM_meeting-1',
+				messageId: MESSAGE_ID,
+				channel: 'all',
+				sender: 'alice'
+			});
+			expect(savedMessage().files).toEqual([chatFile('file-a', 'plan.pdf'), chatFile('file-b')]);
+			expect(webhooksSent()).toEqual([
+				expect.objectContaining({ files: [chatFile('file-a', 'plan.pdf'), chatFile('file-b')] })
+			]);
+			expect(fileRepository.markKept).toHaveBeenCalledWith(['file-a', 'file-b']);
+		});
+
+		it('leaves out a file the server has no record of in the message, and stores the others', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a')]);
+
+			await expect(storeFiles(['file-x', 'file-a'])).resolves.toBe(true);
+
+			expect(savedMessage().files).toEqual([chatFile('file-a')]);
+		});
+
+		it('stores a message with only files, with empty text', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a')]);
+
+			await expect(storeFiles(['file-a'], '')).resolves.toBe(true);
+
+			expect(savedMessage()).toMatchObject({ text: '', files: [chatFile('file-a')] });
+		});
+
+		it.each([
+			['without any file recorded', ['file-a'], []],
+			['whose files were deleted', ['file-a'], []]
+		])('confirms a message without text %s without storing it', async (_case, fileIds, recorded) => {
+			fileRepository.findSentOfMessage.mockResolvedValue(recorded);
+
+			await expect(storeFiles(fileIds, '  ')).resolves.toBe(true);
+
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+			expect(fileRepository.markKept).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a list of more than ten', Array.from({ length: 11 }, (_, index) => `file-${index}`)],
+			['something that is not a list', 'file-a'],
+			['ids that are not strings', [1, 2]]
+		])('ignores %s, and does not store a message without text', async (_case, fileIds) => {
+			await expect(storeFiles(fileIds, '')).resolves.toBe(true);
+
+			expect(fileRepository.findSentOfMessage).not.toHaveBeenCalled();
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+		});
+
+		it('stores no files for a message that lists none', async () => {
+			await storeFiles(undefined);
+
+			expect(fileRepository.findSentOfMessage).not.toHaveBeenCalled();
+			expect(savedMessage()).not.toHaveProperty('files');
+			expect(fileRepository.markKept).not.toHaveBeenCalled();
+		});
+
+		it('asks again for the message when its files cannot be read, storing nothing', async () => {
+			fileRepository.findSentOfMessage.mockRejectedValue(new Error('mongo down'));
+
+			await expect(storeFiles(['file-a'])).resolves.toBe(false);
+
+			expect(chatMessageRepository.save).not.toHaveBeenCalled();
+		});
+
+		it('asks again for the message when its files cannot be kept', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a')]);
+			fileRepository.markKept.mockRejectedValue(new Error('mongo down'));
+
+			await expect(storeFiles(['file-a'])).resolves.toBe(false);
+		});
+
+		it('keeps only the files the message stored earlier lists when the message is sent again with others', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a'), record('file-b')]);
+			chatMessageRepository.save.mockResolvedValueOnce(undefined);
+			chatMessageRepository.messageHasFile.mockImplementation(
+				async (_room, _sender, _message, fileId) => fileId === 'file-a'
+			);
+
+			await expect(storeFiles(['file-a', 'file-b'])).resolves.toBe(true);
+
+			expect(chatMessageRepository.messageHasFile).toHaveBeenCalledWith('room-1', 'alice', MESSAGE_ID, 'file-b');
+			expect(fileRepository.markKept).toHaveBeenCalledWith(['file-a']);
+		});
+
+		it('keeps the files again when the message is sent again', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a')]);
+			chatMessageRepository.save.mockResolvedValueOnce(undefined);
+
+			await expect(storeFiles(['file-a'])).resolves.toBe(true);
+
+			expect(fileRepository.markKept).toHaveBeenCalledWith(['file-a']);
+		});
 	});
 
 	describe('grouped writes', () => {

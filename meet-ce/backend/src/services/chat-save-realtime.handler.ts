@@ -127,6 +127,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			messageId,
 			channel,
 			text,
+			fileIds,
 			sender,
 			reaction,
 			remove,
@@ -144,6 +145,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 						messageId,
 						channel: channel as MeetChatSaveRequest['channel'],
 						text,
+						fileIds: fileIds as MeetChatSaveRequest['fileIds'],
 						replyTo: replyTo as MeetChatSaveRequest['replyTo'],
 						mentions: mentions as MeetChatSaveRequest['mentions'],
 						sendDate: sendDate as MeetChatSaveRequest['sendDate']

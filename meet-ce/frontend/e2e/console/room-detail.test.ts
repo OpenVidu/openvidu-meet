@@ -122,8 +122,9 @@ test.describe('Console Room detail E2E Tests', () => {
 		await expect(permissionSwitch('chatRead')).toBeVisible({ timeout: 20_000 });
 
 		const chatRows = page.locator('.permission-group', { hasText: 'Chat' }).locator('.permission-row');
-		await expect(chatRows).toHaveCount(3);
+		await expect(chatRows).toHaveCount(4);
 		await expect(chatRows.nth(2)).toHaveAttribute('id', 'member-permission-chatAdmin');
+		await expect(chatRows.nth(3)).toHaveAttribute('id', 'member-permission-fileShare');
 		await expect(permissionSwitch('chatAdmin')).toHaveAttribute('aria-checked', 'false');
 
 		await page.locator('mat-select[formcontrolname="role"]').click();

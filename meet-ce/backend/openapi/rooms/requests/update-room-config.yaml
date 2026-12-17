@@ -25,5 +25,7 @@ content:
                     enabled: true
                     persist: true
                     history: current_meeting
+                file:
+                    enabled: true
                 virtualBackground:
                     enabled: true

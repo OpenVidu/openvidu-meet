@@ -56,6 +56,7 @@ describe('Room Header Fields Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 
@@ -156,6 +157,7 @@ describe('Room Header Fields Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 

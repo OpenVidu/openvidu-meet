@@ -69,6 +69,7 @@ describe('E2EE Room Configuration Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
@@ -118,6 +119,7 @@ describe('E2EE Room Configuration Tests', () => {
 						},
 						captions: { enabled: true },
 						raiseHand: { enabled: true },
+						file: { enabled: true },
 						reactions: { enabled: true }
 					}
 				},
@@ -205,6 +207,26 @@ describe('E2EE Room Configuration Tests', () => {
 		});
 	});
 
+	describe('E2EE and File Sharing', () => {
+		const sharesFiles = async (roomId: string) => (await getRoomConfig(roomId)).body.file.enabled;
+
+		it('Should answer 200 and keep file sharing on when an update turns E2EE on', async () => {
+			const room = await createRoom({ roomName: 'Files then encrypted' });
+
+			const response = await updateRoomConfig(room.roomId, { e2ee: { enabled: true } });
+
+			expect(response.status).toBe(200);
+			expect(response.body.file).toEqual({ enabled: true });
+			expect(await sharesFiles(room.roomId)).toBe(true);
+		});
+
+		it('Should create an encrypted room with the file setting it asked for', async () => {
+			const room = await createRoom({ roomName: 'Encrypted files', config: { e2ee: { enabled: true } } });
+
+			expect(await sharesFiles(room.roomId)).toBe(true);
+		});
+	});
+
 	describe('E2EE Validation Tests', () => {
 		it('Should fail when e2ee is not an object', async () => {
 			const payload = {
@@ -224,6 +246,7 @@ describe('E2EE Room Configuration Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
@@ -255,6 +278,7 @@ describe('E2EE Room Configuration Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
@@ -296,6 +320,7 @@ describe('E2EE Room Configuration Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			});
 
@@ -327,6 +352,7 @@ describe('E2EE Room Configuration Tests', () => {
 						},
 						captions: { enabled: true },
 						raiseHand: { enabled: true },
+						file: { enabled: true },
 						reactions: { enabled: true }
 					}
 				},
@@ -352,6 +378,7 @@ describe('E2EE Room Configuration Tests', () => {
 						},
 						captions: { enabled: true },
 						raiseHand: { enabled: true },
+						file: { enabled: true },
 						reactions: { enabled: true }
 					}
 				},

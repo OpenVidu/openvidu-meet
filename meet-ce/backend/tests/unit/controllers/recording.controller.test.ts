@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { MeetRecordingStatus } from '@openvidu-meet/typings';
 import express from 'express';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { Readable } from 'stream';
 import request from 'supertest';
 import { container, registerDependencies } from '../../../src/config/dependency-injector.config.js';
@@ -92,5 +94,40 @@ describe('sendRecordingStream', () => {
 		const response = await request(app).get('/streams/a');
 
 		expect(response.status).toBe(404);
+	});
+
+	it('destroys the stream when the client left while it was opening', async () => {
+		const fileStream = new Readable({ read() {} });
+		let clientLeft!: () => void;
+		const gone = new Promise<void>((resolve) => (clientLeft = resolve));
+		let opening!: () => void;
+		const started = new Promise<void>((resolve) => (opening = resolve));
+		openStream = async () => {
+			opening();
+			await gone;
+			return { fileSize: 10, fileStream, contentType: 'video/mp4', attachmentName: 'a.mp4' };
+		};
+		const server = http
+			.createServer(
+				express().get('/streams/:name', (req, res) => {
+					res.on('close', clientLeft);
+					return sendRecordingStream(req, res, 'stream', () => openStream());
+				})
+			)
+			.listen(0);
+
+		try {
+			const req = http.request({ port: (server.address() as AddressInfo).port, path: '/streams/a' });
+			req.on('error', () => undefined);
+			req.end();
+			await started;
+			req.destroy();
+			await gone;
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(fileStream.destroyed).toBe(true);
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+		}
 	});
 });

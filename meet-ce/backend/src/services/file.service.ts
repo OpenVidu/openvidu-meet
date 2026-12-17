@@ -1,0 +1,587 @@
+import type {
+	MeetChatChannel,
+	MeetChatFile,
+	MeetChatFilesSendRequest,
+	MeetRoomMemberPermissions
+} from '@openvidu-meet/typings';
+import { chatAccessOf, isChatMessageIdOf, MEET_CHAT_MAX_FILES, MeetChatHistory } from '@openvidu-meet/typings';
+import type { MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
+import { randomUUID } from 'crypto';
+import { inject, injectable } from 'inversify';
+import { Readable } from 'stream';
+import { INTERNAL_CONFIG } from '../config/internal-config.js';
+import { MEET_ENV } from '../environment.js';
+import {
+	FILE_HEAD_BYTES,
+	fileExtensionOf,
+	headMatchesExtension,
+	mimeTypeOfExtension,
+	normalizeFileName
+} from '../helpers/file-type.helper.js';
+import { MeetRoomHelper } from '../helpers/room.helper.js';
+import type { MeetFile, MeetFileOwner } from '../models/file.model.js';
+import { toChatFile } from '../models/file.model.js';
+import {
+	errorChatReaderNotInMeeting,
+	errorFileContentMismatch,
+	errorFileDeletionNotAllowed,
+	errorFileEmpty,
+	errorFileLengthRequired,
+	errorFileNotFound,
+	errorFilesNotSendable,
+	errorFilesNotShared,
+	errorFileTooLarge,
+	errorFileTypeNotAllowed,
+	errorFileUnavailable,
+	errorInsufficientPermissions,
+	errorTooManyUnsentFiles,
+	OpenViduMeetError
+} from '../models/error.model.js';
+import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { FileRepository } from '../repositories/file.repository.js';
+import { RoomRepository } from '../repositories/room.repository.js';
+import { runConcurrently } from '../utils/concurrency.utils.js';
+import { parseRangeHeader } from '../utils/http-range.utils.js';
+import { ChatAccessService } from './chat-access.service.js';
+import { LiveKitService } from './livekit.service.js';
+import { LoggerService } from './logger.service.js';
+import type { StoredMedia } from './storage/blob-storage.service.js';
+import { BlobStorageService } from './storage/blob-storage.service.js';
+
+const BYTES_PER_MB = 1024 * 1024;
+
+/** An upload as the server receives it: the raw body is the content of the file. */
+export interface FileUpload {
+	roomId: string;
+	participantIdentity: string;
+	/** The percent-encoded name the client sent. */
+	encodedName: string | undefined;
+	contentLength: number | undefined;
+	body: Readable;
+	/** Aborted when the client cuts the request. */
+	signal: AbortSignal;
+}
+
+/** The meeting a participant is in. */
+interface FileMeeting {
+	meetingId: string;
+	metadata: string | undefined;
+	participantName: string;
+}
+
+/**
+ * The files participants share in the chat: their upload, sending, download and deletion, and the clean-up of
+ * what a meeting, a message or a room no longer needs. A file's record is written before its content and deleted
+ * after it, and a file being deleted is no longer served, so a replica that stops half way leaves nothing a
+ * participant can reach and the periodic clean-up finishes the job.
+ */
+@injectable()
+export class FileService {
+	constructor(
+		@inject(LoggerService) protected logger: LoggerService,
+		@inject(FileRepository) protected fileRepository: FileRepository,
+		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
+		@inject(RoomRepository) protected roomRepository: RoomRepository,
+		@inject(BlobStorageService) protected blobStorage: BlobStorageService,
+		@inject(LiveKitService) protected livekitService: LiveKitService,
+		@inject(ChatAccessService) protected chatAccess: ChatAccessService
+	) {}
+
+	/**
+	 * Stores the content of a file the participant uploaded and answers the file as it is stored. The file stays
+	 * unsent until the participant sends it in a message.
+	 *
+	 * @throws 403 when the participant is not in the meeting or the meeting shares no files, 411 without a content
+	 * length, 413 over the limit, 415 for an empty file, a type not allowed or a content that is not what its
+	 * extension says, 409 beyond {@link MEET_CHAT_MAX_FILES} unsent files and 503 when the storage or the media
+	 * server is unavailable
+	 */
+	async upload({
+		roomId,
+		participantIdentity,
+		encodedName,
+		contentLength,
+		body,
+		signal
+	}: FileUpload): Promise<MeetChatFile> {
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+
+		if (!MeetRoomHelper.metadataSharesFiles(meeting.metadata)) throw errorFilesNotShared(roomId);
+
+		const name = normalizeFileName(encodedName ?? '');
+		const extension = fileExtensionOf(name);
+		const maxSizeBytes = MEET_ENV.FILE_MAX_SIZE_MB * BYTES_PER_MB;
+
+		if (contentLength === undefined) throw errorFileLengthRequired();
+
+		if (contentLength > maxSizeBytes) throw errorFileTooLarge(maxSizeBytes);
+
+		if (!MEET_ENV.FILE_ALLOWED_TYPES.includes(extension)) throw errorFileTypeNotAllowed(name);
+
+		if (contentLength === 0) throw errorFileEmpty(name);
+
+		const owner = { roomId, meetingId: meeting.meetingId, participantIdentity };
+		const file: MeetFile = {
+			fileId: randomUUID(),
+			roomId,
+			meetingId: meeting.meetingId,
+			participant: { participantIdentity, participantName: meeting.participantName },
+			name,
+			mimeType: mimeTypeOfExtension(extension),
+			sizeBytes: contentLength,
+			kept: false
+		};
+
+		await this.available(() => this.fileRepository.create(file));
+
+		try {
+			await this.checkUnsentLimit(owner);
+
+			const { head, content } = await this.takeHead(body, Math.min(FILE_HEAD_BYTES, contentLength));
+
+			if (!headMatchesExtension(extension, head)) throw errorFileContentMismatch(name);
+
+			await this.available(() =>
+				this.blobStorage.putFile(roomId, file.fileId, content, {
+					contentLength,
+					contentType: file.mimeType,
+					signal
+				})
+			);
+
+			signal.throwIfAborted();
+
+			if (!(await this.fileRepository.markUploaded(file.fileId, Date.now()))) {
+				throw errorFileNotFound(file.fileId);
+			}
+		} catch (error) {
+			await this.discardFailedUpload(file);
+			throw error;
+		}
+
+		return toChatFile(file);
+	}
+
+	/**
+	 * Gives uploaded files to the message that will carry them, in the order asked.
+	 *
+	 * @returns The files as the server knows them
+	 * @throws 403 when the participant is not in the meeting, the meeting shares no files or the participant does
+	 * not write in the chat, 409 when a file is not the participant's, of this meeting, uploaded and unsent (or sent in
+	 * this same message) and 503 when the media server or the database is unavailable
+	 */
+	async send(
+		roomId: string,
+		participantIdentity: string,
+		{ messageId, channel, fileIds }: MeetChatFilesSendRequest
+	): Promise<MeetChatFile[]> {
+		const ids = [...new Set(fileIds)];
+
+		if (
+			ids.length === 0 ||
+			ids.length > MEET_CHAT_MAX_FILES ||
+			!isChatMessageIdOf(messageId, participantIdentity)
+		) {
+			throw errorFilesNotSendable();
+		}
+
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+
+		if (!MeetRoomHelper.metadataSharesFiles(meeting.metadata)) throw errorFilesNotShared(roomId);
+
+		await this.requireWrite(roomId, participantIdentity, channel, errorInsufficientPermissions);
+
+		const files = await this.available(() =>
+			this.fileRepository.assignToMessage(
+				{ roomId, meetingId: meeting.meetingId, participantIdentity },
+				ids,
+				messageId,
+				channel
+			)
+		);
+
+		if (!files) throw errorFilesNotSendable();
+
+		return files.map(toChatFile);
+	}
+
+	/**
+	 * Deletes the files the participant uploaded in the meeting and has not sent.
+	 */
+	async discardUnsent(roomId: string, participantIdentity: string): Promise<void> {
+		const owner = await this.findOwner(roomId, participantIdentity);
+		await this.available(async () => this.removeFiles(await this.fileRepository.markDeletingUnsent(owner)));
+	}
+
+	/**
+	 * Deletes a file the participant uploaded in the meeting, unless a stored message keeps it. One that is not there
+	 * is deleted already. A file that was sent (one whose delivery failed after its `send`) is deleted only by a
+	 * participant who still writes in its chat.
+	 *
+	 * @throws 403 when the participant is not in the meeting or the file was sent and they may no longer write in its chat
+	 */
+	async discardFile(
+		roomId: string,
+		participantIdentity: string,
+		fileId: string,
+		permissions: MeetRoomMemberPermissions | undefined
+	): Promise<void> {
+		const { meetingId } = await this.findMeeting(roomId, participantIdentity);
+		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
+
+		if (
+			file?.roomId !== roomId ||
+			file.meetingId !== meetingId ||
+			file.participant.participantIdentity !== participantIdentity
+		) {
+			return;
+		}
+
+		if (file.messageId) {
+			if (!permissions?.chatRead || !permissions.chatWrite) throw errorInsufficientPermissions();
+
+			await this.requireWrite(roomId, participantIdentity, file.channel!, errorInsufficientPermissions);
+		}
+
+		await this.available(async () => this.removeFiles(await this.fileRepository.markDeletingUnkept(file)));
+	}
+
+	/**
+	 * Deletes the files of a message of a room that does not save its chat, which whoever writes in its chat may do
+	 * when they sent it or hold `chatAdmin`.
+	 *
+	 * @throws 403 when the participant is not in the meeting, the room saves its chat (its files go with the stored
+	 * message) or the participant may not delete one of the files
+	 */
+	async deleteOfMessage(roomId: string, participantIdentity: string, messageId: string): Promise<void> {
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+
+		if (MeetRoomHelper.metadataSavesChat(meeting.metadata)) throw errorFileDeletionNotAllowed();
+
+		const message = { roomId, meetingId: meeting.meetingId, messageId };
+		const files = await this.available(() => this.fileRepository.findSentOfMessage(message));
+
+		for (const { channel, participant } of files) {
+			await this.requireWrite(roomId, participantIdentity, channel!, errorFileDeletionNotAllowed, {
+				chatAdmin: participant.participantIdentity !== participantIdentity
+			});
+		}
+
+		await this.available(async () => this.removeFiles(await this.fileRepository.markDeletingOfMessage(message)));
+	}
+
+	/**
+	 * Marks the files of a stored message that is being deleted as no longer served. Their content is deleted by
+	 * {@link removeFiles}, once the message is marked.
+	 */
+	markDeletingOfStoredMessage(message: {
+		roomId: string;
+		messageId: string;
+		channel: MeetChatChannel;
+		sender: string;
+	}): Promise<MeetFile[]> {
+		return this.fileRepository.markDeletingOfMessage(message);
+	}
+
+	/**
+	 * Deletes the content of files marked as being deleted and then their records. When the content cannot be
+	 * deleted the records stay, no longer served, for the clean-up.
+	 */
+	async removeFiles(files: MeetFile[]): Promise<void> {
+		try {
+			await this.blobStorage.deleteFiles(files);
+			await this.fileRepository.deleteByFileIds(files.map(({ fileId }) => fileId));
+		} catch (error) {
+			this.logger.warn('Error deleting the content of files, the clean-up deletes it later:', error);
+		}
+	}
+
+	/**
+	 * Deletes every file of a room that was deleted, or later when the storage fails.
+	 */
+	async deleteOfRoom(roomId: string): Promise<void> {
+		try {
+			const files = await this.fileRepository.markDeletingOfRoom(roomId);
+			await this.blobStorage.deleteRoomFiles(roomId);
+			await this.fileRepository.deleteByFileIds(files.map(({ fileId }) => fileId));
+		} catch (error) {
+			this.logger.warn(`Error deleting the files of room '${roomId}', the clean-up deletes them later:`, error);
+		}
+	}
+
+	/**
+	 * Opens a sent file for the participant who asks for it, after checking that they are in the meeting and read the
+	 * chat it was sent to.
+	 *
+	 * @param rangeHeader - The `Range` header of the request
+	 * @throws 403 when the participant is not in the meeting or does not read the chat of the file, 404 when the file
+	 * does not exist, is not sent, is being deleted or is of an earlier meeting the room does not serve, 416 for a
+	 * range outside the file and 503 when the storage or the media server is unavailable
+	 */
+	async download(
+		roomId: string,
+		participantIdentity: string,
+		fileId: string,
+		reader: { badge?: MeetRoomMemberUIBadge; permissions?: MeetRoomMemberPermissions },
+		rangeHeader?: string
+	): Promise<{ file: MeetFile; media: StoredMedia }> {
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
+
+		if (!file || file.roomId !== roomId || !file.messageId || file.deleting) throw errorFileNotFound(fileId);
+
+		if (!chatAccessOf(file.channel!, reader).read) throw errorInsufficientPermissions();
+
+		const isOfEarlierMeeting = file.meetingId !== meeting.meetingId;
+
+		if (
+			isOfEarlierMeeting &&
+			!(
+				file.kept &&
+				MeetRoomHelper.metadataSavesChat(meeting.metadata) &&
+				MeetRoomHelper.metadataChatHistory(meeting.metadata) === MeetChatHistory.ALL_MEETINGS
+			)
+		) {
+			throw errorFileNotFound(fileId);
+		}
+
+		const range = rangeHeader ? parseRangeHeader(rangeHeader) : undefined;
+		const media = await this.available(() => this.blobStorage.getFileMedia(file, range));
+
+		return { file, media };
+	}
+
+	/**
+	 * Settles the files of a meeting that ended: the ones no stored message keeps are deleted, except the sent
+	 * ones of a room that saves its chat, whose message may still be on its way to the database; the periodic
+	 * clean-up decides about them.
+	 */
+	async settleMeeting(roomId: string, meetingId: string): Promise<void> {
+		try {
+			const room = await this.roomRepository.findByRoomId(roomId, ['config']);
+
+			if (!room) return await this.deleteOfRoom(roomId);
+
+			const { chat, e2ee } = room.config;
+			const onlyUnsent = chat.enabled && chat.persist && !e2ee.enabled;
+			await this.removeFiles(await this.fileRepository.markDeletingOfMeeting(roomId, meetingId, onlyUnsent));
+		} catch (error) {
+			this.logger.warn(`Error deleting the files of the meeting '${meetingId}' of room '${roomId}':`, error);
+		}
+	}
+
+	/**
+	 * The periodic clean-up: deletes what is being deleted, the files of rooms that no longer exist and the files
+	 * that do not outlive their meeting once it is over, unless a stored message lists them, which then keeps them. A
+	 * file whose meeting LiveKit cannot say is over is left for the next run.
+	 */
+	async cleanUp(): Promise<void> {
+		await this.cleanUpUnkept();
+		await this.cleanUpRooms();
+	}
+
+	protected async cleanUpUnkept(): Promise<void> {
+		let after: string | undefined;
+
+		do {
+			const page = await this.fileRepository.findUnkeptPage(after, INTERNAL_CONFIG.BATCH_SIZE_FILES_GC);
+			const liveMeetings = new Map<string, Promise<string | undefined | null>>();
+
+			const meetingOf = (roomId: string) => {
+				if (!liveMeetings.has(roomId)) liveMeetings.set(roomId, this.findLiveMeetingId(roomId));
+
+				return liveMeetings.get(roomId)!;
+			};
+
+			await runConcurrently(
+				page.files,
+				async (file) => {
+					try {
+						await this.settle(file, meetingOf);
+					} catch (error) {
+						this.logger.warn(`Error cleaning up file '${file.fileId}':`, error);
+					}
+				},
+				{ concurrency: INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE }
+			);
+
+			after = page.next;
+		} while (after);
+	}
+
+	protected async cleanUpRooms(): Promise<void> {
+		let after: string | undefined;
+
+		for (;;) {
+			const roomIds = await this.fileRepository.findRoomIdsPage(after, INTERNAL_CONFIG.BATCH_SIZE_FILES_GC);
+
+			for (const roomId of roomIds) {
+				if (!(await this.roomRepository.findByRoomId(roomId, ['roomId']))) {
+					await this.deleteOfRoom(roomId);
+				}
+			}
+
+			if (roomIds.length < INTERNAL_CONFIG.BATCH_SIZE_FILES_GC) return;
+
+			after = roomIds.at(-1);
+		}
+	}
+
+	/**
+	 * Settles one file that does not outlive its meeting.
+	 *
+	 * @param meetingOf - The id of the meeting that runs in a room, undefined when none does and null when LiveKit
+	 * cannot say
+	 */
+	protected async settle(
+		file: MeetFile,
+		meetingOf: (roomId: string) => Promise<string | undefined | null>
+	): Promise<void> {
+		if (!file.deleting) {
+			const liveMeetingId = await meetingOf(file.roomId);
+
+			if (liveMeetingId === null || liveMeetingId === file.meetingId) return;
+
+			if (await this.isListedInStoredMessage(file)) {
+				await this.fileRepository.markKept([file.fileId]);
+				return;
+			}
+
+			if ((await this.fileRepository.markDeletingUnkept(file)).length === 0) return;
+		}
+
+		await this.blobStorage.deleteFiles([file]);
+		await this.fileRepository.deleteByFileIds([file.fileId]);
+	}
+
+	protected async isListedInStoredMessage({ roomId, participant, messageId, fileId }: MeetFile): Promise<boolean> {
+		return (
+			messageId !== undefined &&
+			(await this.chatMessageRepository.messageHasFile(
+				roomId,
+				participant.participantIdentity,
+				messageId,
+				fileId
+			))
+		);
+	}
+
+	protected async findLiveMeetingId(roomId: string): Promise<string | undefined | null> {
+		try {
+			return (await this.livekitService.findRoom(roomId))?.sid;
+		} catch (error) {
+			this.logger.warn(`Could not ask LiveKit whether room '${roomId}' runs a meeting`, error);
+			return null;
+		}
+	}
+
+	/**
+	 * Deletes what a failed upload left. Its content goes even when its record is gone already (the room was deleted
+	 * or the meeting ended meanwhile), as no clean-up would find it.
+	 */
+	protected async discardFailedUpload(file: MeetFile): Promise<void> {
+		try {
+			await this.fileRepository.markDeletingUnkept(file);
+		} catch (error) {
+			this.logger.warn(`Error discarding file '${file.fileId}' of a failed upload:`, error);
+		}
+
+		await this.removeFiles([file]);
+	}
+
+	/**
+	 * @throws The refusal when the participant does not write in the chat (and hold `chatAdmin`, if asked) and 503
+	 * when the media server cannot say
+	 */
+	protected async requireWrite(
+		roomId: string,
+		participantIdentity: string,
+		channel: MeetChatChannel,
+		refusal: () => OpenViduMeetError,
+		options?: { chatAdmin: boolean }
+	): Promise<void> {
+		const verdict = await this.chatAccess.canWrite(roomId, participantIdentity, channel, options);
+
+		if (verdict === 'unconfirmed') throw errorFileUnavailable('the media server did not answer');
+
+		if (verdict === 'refused') throw refusal();
+	}
+
+	protected async checkUnsentLimit(owner: MeetFileOwner): Promise<void> {
+		if ((await this.available(() => this.fileRepository.countUnsent(owner))) > MEET_CHAT_MAX_FILES) {
+			throw errorTooManyUnsentFiles(MEET_CHAT_MAX_FILES);
+		}
+	}
+
+	/**
+	 * Reads the start of the upload to check it against the extension.
+	 *
+	 * @returns The head and the whole content again, the head included. A cut upload rejects.
+	 */
+	protected async takeHead(body: Readable, size: number): Promise<{ head: Buffer; content: Readable }> {
+		const chunks = body[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+		const read: Buffer[] = [];
+		let length = 0;
+
+		while (length < size) {
+			const next = await chunks.next();
+
+			if (next.done) break;
+
+			read.push(next.value);
+			length += next.value.length;
+		}
+
+		const start = Buffer.concat(read);
+		const content = Readable.from(
+			(async function* () {
+				yield start;
+
+				for (let next = await chunks.next(); !next.done; next = await chunks.next()) yield next.value;
+			})(),
+			{ objectMode: false }
+		);
+
+		return { head: start.subarray(0, size), content };
+	}
+
+	protected async findOwner(roomId: string, participantIdentity: string): Promise<MeetFileOwner> {
+		const { meetingId } = await this.findMeeting(roomId, participantIdentity);
+		return { roomId, meetingId, participantIdentity };
+	}
+
+	/**
+	 * The meeting the participant is in.
+	 *
+	 * @throws 403 when they are in none and 503 when the media server cannot say
+	 */
+	protected findMeeting(roomId: string, participantIdentity: string): Promise<FileMeeting> {
+		return this.available(async () => {
+			const room = await this.livekitService.findRoomOrUnavailable(roomId);
+			const participant = room && (await this.livekitService.findParticipant(roomId, participantIdentity));
+
+			if (!room || !participant) throw errorChatReaderNotInMeeting(participantIdentity, roomId);
+
+			return {
+				meetingId: room.sid,
+				metadata: room.metadata,
+				participantName: participant.name || participantIdentity
+			};
+		});
+	}
+
+	/**
+	 * Runs a step that depends on the storage, the media server or the database, answering 503 when it fails for any
+	 * reason other than the request being refused.
+	 */
+	protected async available<T>(step: () => Promise<T>): Promise<T> {
+		try {
+			return await step();
+		} catch (error) {
+			if (error instanceof OpenViduMeetError && error.statusCode < 500) throw error;
+
+			this.logger.error('A step of a file operation failed:', error);
+			throw errorFileUnavailable(error instanceof OpenViduMeetError ? error.message : error);
+		}
+	}
+}

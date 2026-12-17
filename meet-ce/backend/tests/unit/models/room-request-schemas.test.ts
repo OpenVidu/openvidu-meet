@@ -84,6 +84,7 @@ describe('RoomOptionsSchema defaults', () => {
 				recording: { enabled: true, layout: 'grid', encoding: 'H264_720P_30' },
 				broadcast: { enabled: false, destinations: [], layout: 'grid', encoding: 'H264_720P_30' },
 				chat: { enabled: true, persist: true, history: 'current_meeting' },
+				file: { enabled: true },
 				virtualBackground: { enabled: true },
 				e2ee: { enabled: false },
 				captions: { enabled: true },
@@ -165,7 +166,7 @@ describe('RoomOptionsSchema defaults', () => {
 		expect(parseRoom({ config: { broadcast } }).config.broadcast).toEqual(broadcast);
 	});
 
-	it.each(['chat', 'virtualBackground', 'e2ee', 'captions', 'raiseHand', 'reactions'])(
+	it.each(['chat', 'file', 'virtualBackground', 'e2ee', 'captions', 'raiseHand', 'reactions'])(
 		'requires the %s switch when its config is present',
 		(feature) => {
 			expect(configIssues({ [feature]: {} })).toEqual([`config.${feature}.enabled: Required`]);
@@ -307,6 +308,16 @@ describe('RoomOptionsSchema config', () => {
 
 			expect(config.recording.enabled).toBe(false);
 			expect(config.captions.enabled).toBe(false);
+		});
+
+		it('leaves file sharing on, which an encrypted room only does not offer', () => {
+			expect(parseRoom({ config: { e2ee: { enabled: true } } }).config.file).toEqual({ enabled: true });
+			expect(parseRoom({ config: { e2ee: { enabled: true }, file: { enabled: false } } }).config.file).toEqual({
+				enabled: false
+			});
+			expect(UpdateRoomConfigReqSchema.parse({ config: { e2ee: { enabled: true } } }).config).not.toHaveProperty(
+				'file'
+			);
 		});
 
 		it('leaves the features alone when it is off', () => {

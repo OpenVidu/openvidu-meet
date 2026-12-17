@@ -40,6 +40,7 @@ export const MEET_ROOM_MEMBER_PERMISSIONS_FIELDS = [
 	'chatRead',
 	'chatWrite',
 	'chatAdmin',
+	'fileShare',
 	'mediaChangeVirtualBackground'
 ] as const satisfies readonly (keyof MeetRoomMemberPermissions)[];
 

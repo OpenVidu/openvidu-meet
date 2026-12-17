@@ -217,6 +217,10 @@
           "LABEL": "Berichten van anderen verwijderen",
           "DESCRIPTION": "Chatberichten van andere deelnemers verwijderen toestaan. Vereist \"Lezen\" en \"Schrijven\""
         },
+        "fileShare": {
+          "LABEL": "Bestanden delen",
+          "DESCRIPTION": "Staat toe bestanden aan chatberichten toe te voegen. Vereist \"Lezen\" en \"Schrijven\""
+        },
         "accessBypassLock": {
           "LABEL": "Deelnemen aan een vergrendelde kamer",
           "DESCRIPTION": "Deelnemen aan een vergrendelde kamer toestaan zonder op toelating te wachten"

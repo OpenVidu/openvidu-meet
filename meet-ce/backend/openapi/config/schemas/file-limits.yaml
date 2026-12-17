@@ -1,0 +1,15 @@
+type: object
+properties:
+    maxSizeBytes:
+        type: integer
+        description: Largest size of a file, in bytes
+        example: 52428800
+    allowedTypes:
+        type: array
+        description: Accepted extensions, in lower case and without the dot
+        items:
+            type: string
+        example: [pdf, png, docx]
+required:
+    - maxSizeBytes
+    - allowedTypes

@@ -1,12 +1,15 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
 import {
 	chatAccessOf,
 	chatMessageIdOf,
 	isChatMessageIdOf,
 	MEET_CHAT_CHANNELS,
+	MEET_CHAT_MAX_FILES,
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetChatChannel,
+	MeetChatFile,
 	MeetChatHistory,
 	MeetChatMessage,
 	MeetChatMessageMention,
@@ -17,6 +20,7 @@ import {
 	MeetChatReactionChange,
 	MeetChatSaveMessageType,
 	MeetChatStreamAttribute,
+	MeetFileLimits,
 	MeetReaction,
 	MeetRoomMemberRole,
 	participantRoleOf
@@ -24,6 +28,8 @@ import {
 import {
 	ChatMessage,
 	ChatSender,
+	fileExtensionOf,
+	filesSummaryOf,
 	isChatTextValid,
 	mentionsFrom,
 	normalizeChatText,
@@ -34,6 +40,7 @@ import { ChatTopicKind, chatTopicOf } from '../../models/data-topic.model';
 import { PanelType } from '../../models/panel.model';
 import {
 	parseMeetingChatHistory,
+	parseMeetingFilesEnabled,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
 } from '../../../utils/room-metadata.utils';
@@ -43,13 +50,15 @@ import { PanelService } from '../panel/panel.service';
 import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
 import { AssetsService } from '../../../../../shared/services/assets.service';
+import { TranslateService } from '../../../../../shared/services/i18n/translate.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { NotificationService } from '../../../../../shared/services/notification.service';
 import type { ILogger } from '../../../../../shared/models/logger.model';
 import { RoomMemberContextService } from '../../../../room-members/services/room-member-context.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
 import { ChatSaveWebSocketService } from '../../../services/websocket.service';
-import { ChatChannelState, keyOf, MessageDeletion, messageKey } from './chat-channel-state';
+import { ChatChannelState, DraftFile, DraftFileReason, keyOf, MessageDeletion, messageKey } from './chat-channel-state';
+import { ChatFilesService } from './chat-files.service';
 import { ChatHistoryService, HISTORY_PAGE_SIZE } from './chat-history.service';
 import { ChatNotices } from './chat-notices';
 import { ChatTyping } from './chat-typing';
@@ -58,6 +67,7 @@ import {
 	attributesOf,
 	channelOf,
 	dateOf,
+	filesOfAttributes,
 	isDeleteChange,
 	isEdit,
 	isEditChange,
@@ -71,6 +81,7 @@ import {
 	PendingReaction,
 	reactionParticipant,
 	replyToOf,
+	streamHeaderBytes,
 	streamOfChange,
 	typingBody,
 	Unconfirmed,
@@ -82,6 +93,8 @@ import {
 const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
 /** How far above its estimate of the server's time a browser leaves a date unchanged: the estimate lags by a request's latency. */
 const DATE_TOLERANCE_MS = 5_000;
+/** The bytes the header of a text stream holds, shared by the attributes of a message and the identity of each reader. */
+const MAX_STREAM_HEADER_BYTES = 15_000;
 /** The newest unconfirmed messages a participant who starts reading the chat gets from their sender. */
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
 
@@ -131,6 +144,8 @@ export class ChatService {
 	private readonly history = inject(ChatHistoryService);
 	private readonly saveSocket = inject(ChatSaveWebSocketService);
 	private readonly roomMemberContext = inject(RoomMemberContextService);
+	private readonly chatFiles = inject(ChatFilesService);
+	private readonly translate = inject(TranslateService);
 	private readonly queue = new ChatSaveQueue(this.saveSocket);
 	private readonly notices = new ChatNotices(
 		inject(NotificationService),
@@ -178,6 +193,8 @@ export class ChatService {
 	 * `chatRead` and `chatWrite` turn on.
 	 */
 	readonly canSend = computed(() => this.uiConfig.chatPanelButtonSignal() && this.uiConfig.chatInputEnabledSignal());
+	/** The limits of the deployment for the files, once known. */
+	readonly fileLimits = signal<MeetFileLimits | undefined>(undefined);
 	/** How many unread messages the participant has in every chat: those the chat button counts. */
 	readonly unreadMessages = computed(() =>
 		[...this.states().values()].reduce((count, state) => count + state.unreadCount(), 0)
@@ -195,6 +212,8 @@ export class ChatService {
 	 * for the meeting and readable once the connection is up.
 	 */
 	readonly savesChat = computed(() => parseMeetingSavesChat(this.metadata()));
+	/** Whether the room has files on, by the config its LiveKit room carries, whoever may share them. */
+	readonly filesEnabled = computed(() => parseMeetingFilesEnabled(this.metadata()));
 	/** Whether a participant who joins finds the saved messages, which `chat.history` `none` turns off. */
 	readonly showsHistory = computed(
 		() => this.savesChat() && parseMeetingChatHistory(this.metadata()) !== MeetChatHistory.NONE
@@ -229,6 +248,10 @@ export class ChatService {
 	private epoch = 0;
 	private tokenRenewedAfterForbidden = false;
 	private saveFailureWarned = false;
+	/** The uploads under way, by the id of the draft file they upload. */
+	private readonly uploads = new Map<string, AbortController>();
+	/** The request that discards what an earlier page of the participant left uploaded, made once per meeting. */
+	private leftoversDiscarded?: Promise<void>;
 
 	/** Each chat appears when the participant starts reading it and goes when they stop. */
 	private readonly chatAppearsEffects = MEET_CHAT_CHANNELS.map((channel) =>
@@ -291,6 +314,22 @@ export class ChatService {
 			}
 
 			if (writable.length === 0) this.stopSending();
+		});
+	});
+	/**
+	 * The files attached to a chat the participant can no longer share in are discarded, their text stays: the ones of a
+	 * message on its way once it has gone, so that the message does not arrive with files that were deleted.
+	 */
+	private readonly fileShareLostEffect = effect(() => {
+		const attachable = MEET_CHAT_CHANNELS.filter((channel) => this.canAttachTo(channel));
+		const idle = MEET_CHAT_CHANNELS.filter((channel) => !this.stateOf(channel)?.sending());
+
+		untracked(() => {
+			for (const channel of idle) {
+				if (!attachable.includes(channel)) this.discardDraftFiles(channel);
+			}
+
+			if (attachable.length > 0) void this.loadFileLimits();
 		});
 	});
 	/** The mention notice on screen has its field to reply only while the participant can send in its chat. */
@@ -439,6 +478,13 @@ export class ChatService {
 
 		const replyTo = replyToOf(attributes);
 		const mentions = mentionsOfAttributes(attributes);
+		const files = filesOfAttributes(attributes);
+
+		if (normalizeChatText(message) === '' && !files) {
+			this.log.w('Discarding a chat message with neither text nor files', sender.identity);
+			return;
+		}
+
 		const received: ChatMessage = {
 			isLocal: false,
 			participantName: sender.name || sender.identity || 'Unknown',
@@ -449,7 +495,8 @@ export class ChatService {
 			identity: sender.identity,
 			type: sender.type,
 			...(replyTo && { replyTo }),
-			...(mentions && { mentions })
+			...(mentions && { mentions }),
+			...(files && { files })
 		};
 
 		this.receive(channel, received, attributes[MeetChatStreamAttribute.FORWARDED] === 'true');
@@ -483,31 +530,102 @@ export class ChatService {
 	 *
 	 * @returns The message appended to the chat, `undefined` when the text is blank or the participant does not read the chat
 	 */
-	async sendMessage(
+	sendMessage(
 		message: string,
 		replyTo?: MeetChatMessageReplyTo,
 		mentions?: MeetChatMessageMention[],
 		channel: MeetChatChannel = 'all'
 	): Promise<ChatMessage | undefined> {
-		const plainTextMessage = normalizeChatText(message);
+		return this.send(channel, message, [], undefined, replyTo, mentions);
+	}
+
+	/**
+	 * Sends what the input of a chat holds: the text, which may be blank when it has files, and the files uploaded to it,
+	 * in the order they were attached. Nothing is sent while a file uploads or has failed, nor while a message with files
+	 * is being sent. While that one is on its way the draft of the chat cannot change; when it goes, the draft loses the
+	 * text and the files it took, those kept out of it included, and when it does not, the draft stays as it was and the
+	 * chat says so.
+	 *
+	 * @returns The message appended to the chat, `undefined` when there was nothing to send
+	 */
+	async sendDraft(
+		message: string,
+		replyTo?: MeetChatMessageReplyTo,
+		mentions?: MeetChatMessageMention[],
+		channel: MeetChatChannel = 'all'
+	): Promise<ChatMessage | undefined> {
 		const state = this.stateOf(channel);
 
-		if (plainTextMessage !== '' && state) {
+		if (!state?.readyToSend()) return undefined;
+
+		const taken = state.files();
+		const files = taken.flatMap(({ uploaded }) => uploaded ?? []);
+		const withFiles = files.length > 0;
+		const epoch = this.epoch;
+
+		state.setSendFailed(false);
+
+		if (withFiles) state.setSending(true);
+
+		try {
+			const sent = await this.send(
+				channel,
+				message,
+				files,
+				withFiles ? state.draftMessageId : undefined,
+				replyTo,
+				mentions
+			);
+
+			if (sent && epoch === this.epoch) {
+				taken.forEach(({ id }) => state.removeFile(id));
+
+				if (withFiles) {
+					state.draft = '';
+					state.draftMentions = new Map();
+				}
+			}
+
+			return sent;
+		} catch (error) {
+			if (epoch === this.epoch) state.setSendFailed(true);
+
+			throw error;
+		} finally {
+			if (withFiles && epoch === this.epoch) state.setSending(false);
+		}
+	}
+
+	private async send(
+		channel: MeetChatChannel,
+		message: string,
+		files: MeetChatFile[],
+		draftMessageId: string | undefined,
+		replyTo?: MeetChatMessageReplyTo,
+		mentions?: MeetChatMessageMention[]
+	): Promise<ChatMessage | undefined> {
+		const plainTextMessage = normalizeChatText(message);
+		const state = this.stateOf(channel);
+		const epoch = this.epoch;
+
+		if ((plainTextMessage !== '' || files.length > 0) && state) {
 			this.typing.cancel(channel);
 
 			try {
 				const identity = this.participantService.getMyIdentity()!;
-				const messageId = chatMessageIdOf(identity, crypto.randomUUID());
+				const messageId = draftMessageId ?? chatMessageIdOf(identity, crypto.randomUUID());
 				const saves = this.savesChat();
 				const mentioned = mentionsFrom(mentions);
-				const sent: UnconfirmedMessage = {
+				const draft: UnconfirmedMessage = {
 					messageId,
 					...withChannel(channel),
 					text: plainTextMessage,
 					sendDate: Date.now(),
 					...(replyTo && { replyTo }),
-					...(mentioned && { mentions: mentioned })
+					...(mentioned && { mentions: mentioned }),
+					...(files.length > 0 && { files })
 				};
+				const sent = files.length > 0 ? { ...draft, files: await this.giveFiles(draft, epoch) } : draft;
 
 				const sendToServer = saves && this.queue.isIdle();
 
@@ -517,7 +635,7 @@ export class ChatService {
 				}
 
 				try {
-					await this.deliver(sent, sendToServer);
+					await this.deliver(sent, sendToServer, epoch);
 				} catch (error) {
 					if (saves) this.queue.release(messageId);
 
@@ -534,7 +652,8 @@ export class ChatService {
 					identity,
 					type: this.participantService.getMyType(),
 					...(replyTo && { replyTo }),
-					...(mentioned && { mentions: mentioned })
+					...(mentioned && { mentions: mentioned }),
+					...(sent.files && { files: sent.files })
 				};
 				this.append(state, appended, false);
 
@@ -548,6 +667,221 @@ export class ChatService {
 		}
 
 		return undefined;
+	}
+
+	/**
+	 * Gives the files to the message, which the server confirms as it knows them. A message whose header would not fit
+	 * in a text stream is not given anything, nor is one whose participant left the meeting or lost the right to write
+	 * in the chat while the server answered.
+	 */
+	private async giveFiles(message: UnconfirmedMessage, epoch: number): Promise<MeetChatFile[]> {
+		const channel = channelOf(message);
+		const header = streamHeaderBytes(attributesOf(message), this.readers(channel));
+
+		if (header > MAX_STREAM_HEADER_BYTES) throw new Error(`The header of the message is ${header} bytes`);
+
+		const files = await this.chatFiles.send({
+			messageId: message.messageId,
+			channel,
+			fileIds: message.files!.map(({ fileId }) => fileId)
+		});
+
+		if (epoch !== this.epoch || !this.canSendTo(channel)) throw new Error('The message cannot be sent any more');
+
+		return files;
+	}
+
+	/** Whether the participant may attach files to the chat: the room shares them, they may write in it and hold `fileShare`. */
+	canAttachTo(channel: MeetChatChannel): boolean {
+		return this.meetingContext.meetingUI().showFileSharing && this.writes(channel);
+	}
+
+	/**
+	 * Attaches files to the message being written in a chat. Each is checked against the limits of the deployment, which
+	 * leaves out the ones that do not comply with their reason, and uploads at once.
+	 *
+	 * @returns Whether some were not attached because the message already holds {@link MEET_CHAT_MAX_FILES}
+	 */
+	async attachFiles(channel: MeetChatChannel, files: readonly File[]): Promise<boolean> {
+		const state = this.stateOf(channel);
+
+		if (!state || state.sending() || !this.canAttachTo(channel) || files.length === 0) return false;
+
+		const limits = await this.chatFiles.limits().catch(() => undefined);
+		let leftOut = false;
+
+		if (state.sending() || !this.canAttachTo(channel)) return false;
+
+		for (const file of files) {
+			if (state.files().length >= MEET_CHAT_MAX_FILES) {
+				leftOut = true;
+				break;
+			}
+
+			state.draftMessageId ??= chatMessageIdOf(this.participantService.getMyIdentity()!, crypto.randomUUID());
+
+			const entry = this.draftFileOf(file, limits);
+
+			state.addFile(entry);
+
+			if (entry.status === 'uploading') this.upload(state, entry.id);
+		}
+
+		return leftOut;
+	}
+
+	/** Takes a file out of the message being written, cutting its upload or discarding what it uploaded. */
+	removeFile(channel: MeetChatChannel, id: string): void {
+		const state = this.stateOf(channel);
+		const file = state?.fileOf(id);
+
+		if (!state || state.sending() || !file) return;
+
+		state.removeFile(id);
+		this.dropUpload(file);
+	}
+
+	/** Uploads a file that failed once more, if the message does not already hold {@link MEET_CHAT_MAX_FILES} in transit. */
+	retryFile(channel: MeetChatChannel, id: string): void {
+		const state = this.stateOf(channel);
+
+		if (state?.sending() || state?.fileOf(id)?.status !== 'failed') return;
+
+		state.updateFile(id, { status: 'uploading', loaded: 0, reason: undefined });
+		this.upload(state, id);
+	}
+
+	private draftFileOf(file: File, limits?: MeetFileLimits): DraftFile {
+		const reason = this.refusalOf(file, limits);
+
+		return {
+			id: crypto.randomUUID(),
+			file,
+			loaded: 0,
+			...(reason ? { status: 'refused', reason } : { status: 'uploading' })
+		};
+	}
+
+	private refusalOf({ name, size }: File, limits?: MeetFileLimits): DraftFileReason | undefined {
+		if (limits && !limits.allowedTypes.includes(fileExtensionOf(name))) return { kind: 'type' };
+
+		if (size === 0) return { kind: 'empty' };
+
+		if (limits && size > limits.maxSizeBytes) {
+			return { kind: 'too-large', sizeBytes: size, limitBytes: limits.maxSizeBytes };
+		}
+
+		return undefined;
+	}
+
+	/**
+	 * Uploads an attached file, which counts with the others of both drafts that are in transit: past
+	 * {@link MEET_CHAT_MAX_FILES} it is marked as failed without a request.
+	 */
+	private upload(state: ChatChannelState, id: string): void {
+		if (this.filesInTransit() > MEET_CHAT_MAX_FILES) {
+			state.updateFile(id, { status: 'failed', reason: { kind: 'failed' } });
+			return;
+		}
+
+		const abort = new AbortController();
+
+		this.uploads.set(id, abort);
+		void this.runUpload(state, state.fileOf(id)!, abort).finally(() => this.uploads.delete(id));
+	}
+
+	private async runUpload(state: ChatChannelState, { id, file }: DraftFile, abort: AbortController): Promise<void> {
+		try {
+			await this.discardLeftovers();
+
+			if (abort.signal.aborted) return;
+
+			const uploaded = await this.chatFiles.upload(
+				file,
+				(loaded) => state.updateFile(id, { loaded }),
+				abort.signal
+			);
+
+			state.updateFile(id, { status: 'uploaded', uploaded, loaded: file.size });
+		} catch (error) {
+			if (!abort.signal.aborted) state.updateFile(id, this.failureOf(error, file));
+		}
+	}
+
+	private failureOf(error: unknown, file: File): Pick<DraftFile, 'status' | 'reason'> {
+		const status = error instanceof HttpErrorResponse ? error.status : 0;
+
+		if (status === 413) {
+			return {
+				status: 'refused',
+				reason: { kind: 'too-large', sizeBytes: file.size, limitBytes: this.fileLimits()?.maxSizeBytes }
+			};
+		}
+
+		return status === 415
+			? { status: 'refused', reason: { kind: 'content' } }
+			: { status: 'failed', reason: { kind: 'failed' } };
+	}
+
+	/** How many files of both drafts are uploading or uploaded: the ones that count toward the limit of the participant. */
+	private filesInTransit(): number {
+		return [...this.states().values()].reduce(
+			(count, state) =>
+				count + state.files().filter(({ status }) => status === 'uploading' || status === 'uploaded').length,
+			0
+		);
+	}
+
+	/**
+	 * Asks the server to discard what an earlier page of the participant left uploaded, which would use up their places:
+	 * once for each meeting the participant enters, not for each reconnection. When the server does not answer, the
+	 * uploads that waited for it fail and retrying asks again.
+	 */
+	private discardLeftovers(): Promise<void> {
+		this.leftoversDiscarded ??= this.chatFiles.discardAll().catch((error) => {
+			this.leftoversDiscarded = undefined;
+			this.log.w('Could not discard the files left uploaded:', error);
+
+			throw error;
+		});
+
+		return this.leftoversDiscarded;
+	}
+
+	/** Cuts the upload of a file taken out of a draft, or discards what it uploaded. */
+	private dropUpload({ id, uploaded }: DraftFile): void {
+		this.uploads.get(id)?.abort();
+
+		if (uploaded) {
+			this.chatFiles.discard(uploaded.fileId).catch((error) => this.log.w('Could not discard a file:', error));
+		}
+	}
+
+	private discardDraftFiles(channel: MeetChatChannel): void {
+		const state = this.stateOf(channel);
+
+		state?.files().forEach((file) => this.dropUpload(file));
+		state?.clearFiles();
+	}
+
+	private async loadFileLimits(): Promise<void> {
+		try {
+			this.fileLimits.set(await this.chatFiles.limits());
+		} catch (error) {
+			this.log.w('Could not load the limits of the files:', error);
+		}
+	}
+
+	/** Deletes the files of a message in a room that does not save its chat, asking again once if the server fails. */
+	private async deleteFilesOf(messageId: string): Promise<void> {
+		for (const attempt of [1, 2]) {
+			try {
+				await this.chatFiles.deleteOfMessage(messageId);
+				return;
+			} catch (error) {
+				if (attempt === 2) this.log.w('Could not delete the files of a deleted message:', error);
+			}
+		}
 	}
 
 	/** The participant changed the text of the input of a chat: the readers of the chat see them typing while it holds text. */
@@ -586,6 +920,20 @@ export class ChatService {
 	/** The text of a message: the one it was sent with, or the one of its last edit; none once it is deleted. */
 	textOf(message: ChatMessage): string {
 		return this.stateOfMessage(message).textOf(message);
+	}
+
+	/**
+	 * What stands for the message where its text does: the text, or when it has none the name of its first file and how
+	 * many more it has; none once it is deleted.
+	 */
+	summaryOf(message: ChatMessage): string {
+		const text = this.textOf(message);
+
+		if (text || this.isDeleted(message)) return text;
+
+		this.translate.translationsLoaded();
+
+		return filesSummaryOf(message.files, (key, params) => this.translate.translate(key, params));
 	}
 
 	/** Who the message mentions: the ones it was sent with, or the ones of its last edit; none once it is deleted. */
@@ -787,6 +1135,8 @@ export class ChatService {
 			},
 			'a deletion'
 		);
+
+		if (!this.savesChat() && message.files) await this.deleteFilesOf(messageId!);
 	}
 
 	/**
@@ -992,6 +1342,9 @@ export class ChatService {
 	/** Forgets the meeting's messages and its notices, so the next meeting starts with an empty chat. */
 	clear(): void {
 		this.epoch++;
+		this.uploads.forEach((abort) => abort.abort());
+		this.uploads.clear();
+		this.leftoversDiscarded = undefined;
 		this.all.reset();
 		this.states.set(new Map([['all', this.all]]));
 		this.reading.clear();
@@ -1043,6 +1396,7 @@ export class ChatService {
 			return;
 		}
 
+		this.discardDraftFiles(channel);
 		this.states.update((states) => new Map([...states].filter(([entry]) => entry !== channel)));
 		this.notices.dismissWhere((message) => channelOf(message) === channel);
 	}
@@ -1172,7 +1526,7 @@ export class ChatService {
 		return reactionParticipant(this.participantService.getMyIdentity()!, this.participantService.getMyName());
 	}
 
-	private async deliver(message: UnconfirmedMessage, sendToServer: boolean) {
+	private async deliver(message: UnconfirmedMessage, sendToServer: boolean, epoch: number) {
 		const channel = channelOf(message);
 		const readers = this.readers(channel);
 
@@ -1183,6 +1537,8 @@ export class ChatService {
 				attributes: attributesOf(message)
 			});
 		}
+
+		if (epoch !== this.epoch) throw new Error('The meeting of the message is over');
 
 		if (sendToServer) this.queue.send(message);
 	}

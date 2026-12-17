@@ -236,3 +236,93 @@ describe('RoomAccessComponent (locked room)', () => {
 		expect(permissionSwitch('speaker', 'waitingParticipantAdmin')!.disabled).toBeFalse();
 	});
 });
+
+/**
+ * A role's `fileShare` is disabled, keeping its value, while the room's chat or files are off, encryption is on, or
+ * the role lacks `chatRead` or `chatWrite`.
+ */
+describe('RoomAccessComponent (fileShare)', () => {
+	let wizardService: RoomWizardStateService;
+	let fixture: ComponentFixture<RoomAccessComponent>;
+
+	const settle = async (): Promise<void> => {
+		await fixture.whenStable();
+		fixture.detectChanges();
+		await fixture.whenStable();
+	};
+
+	const render = async (config: MeetRoomOptions['config'] = {}): Promise<void> => {
+		wizardService.initializeWizard(false);
+		wizardService.updateStepData({ config });
+		fixture = TestBed.createComponent(RoomAccessComponent);
+		await settle();
+	};
+
+	const permissionSwitch = (role: 'moderator' | 'speaker', key: string): HTMLButtonElement =>
+		(fixture.nativeElement as HTMLElement).querySelector(`#${role}-permission-${key} button[role="switch"]`)!;
+
+	const expectFileShare = (enabled: boolean) => {
+		for (const role of ['moderator', 'speaker'] as const) {
+			expect(permissionSwitch(role, 'fileShare').disabled).withContext(role).toBe(!enabled);
+			expect(permissionSwitch(role, 'fileShare').getAttribute('aria-checked'))
+				.withContext(`${role} keeps it`)
+				.toBe('true');
+		}
+	};
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{ provide: AuthService, useValue: { getUserId: async () => 'admin' } },
+				{
+					provide: TranslateService,
+					useValue: { translationsLoaded: () => true, translate: (key: string) => key }
+				}
+			]
+		});
+		wizardService = TestBed.inject(RoomWizardStateService);
+	});
+
+	it('is on and available for both roles of a room with chat and files', async () => {
+		await render();
+
+		expectFileShare(true);
+	});
+
+	it('is disabled, and still on, while files are off', async () => {
+		await render({ file: { enabled: false } });
+
+		expectFileShare(false);
+	});
+
+	it('is disabled, and still on, while chat is off', async () => {
+		await render({ chat: { enabled: false } });
+
+		expectFileShare(false);
+	});
+
+	it('is disabled, and still on, while encryption is on', async () => {
+		await render({ e2ee: { enabled: true } });
+
+		expectFileShare(false);
+	});
+
+	it('is disabled, and still on, while the role lacks chatRead or chatWrite', async () => {
+		await render();
+
+		permissionSwitch('speaker', 'chatWrite').click();
+		await settle();
+
+		expect(permissionSwitch('speaker', 'fileShare').disabled).toBeTrue();
+		expect(permissionSwitch('speaker', 'fileShare').getAttribute('aria-checked')).toBe('true');
+		expect(permissionSwitch('moderator', 'fileShare').disabled).toBeFalse();
+
+		permissionSwitch('speaker', 'chatWrite').click();
+		permissionSwitch('speaker', 'chatRead').click();
+		await settle();
+
+		expect(permissionSwitch('speaker', 'fileShare').disabled).toBeTrue();
+	});
+});

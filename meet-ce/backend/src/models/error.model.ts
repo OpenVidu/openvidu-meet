@@ -6,7 +6,7 @@ import type {
 import { MeetBroadcastErrorCode, MeetWaitingParticipantErrorCode } from '@openvidu-meet/typings';
 import { DocumentNotFoundError } from './database.model.js';
 
-type StatusError = 400 | 401 | 402 | 403 | 404 | 409 | 413 | 415 | 416 | 422 | 500 | 503;
+type StatusError = 400 | 401 | 402 | 403 | 404 | 409 | 411 | 413 | 415 | 416 | 422 | 500 | 503;
 /** Data a refusal carries in its body next to `error` and `message`, for a client to act on. */
 export interface OpenViduMeetErrorFields {
 	status?: MeetWaitingParticipantStatus;
@@ -585,6 +585,72 @@ export const errorReactionSenderNotInMeeting = (participantIdentity: string, roo
 		`Participant '${participantIdentity}' is not in the meeting of room '${roomId}'`,
 		403
 	);
+};
+
+// File errors
+
+export const errorFilesNotShared = (roomId: string): OpenViduMeetError => {
+	return new OpenViduMeetError(
+		'File Error',
+		`The meeting of room '${roomId}' does not let participants share files`,
+		403
+	);
+};
+
+export const errorFileLengthRequired = (): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', 'The upload must carry a Content-Length header', 411);
+};
+
+export const errorFileTooLarge = (maxSizeBytes: number): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `The file exceeds the limit of ${maxSizeBytes} bytes`, 413);
+};
+
+export const errorFileTypeNotAllowed = (name: string): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `The type of file '${name}' is not allowed`, 415);
+};
+
+export const errorFileContentTypeNotSupported = (): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', 'The content type of an upload must be application/octet-stream', 415);
+};
+
+export const errorFileEmpty = (name: string): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `The file '${name}' is empty`, 415);
+};
+
+export const errorFileContentMismatch = (name: string): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `The content of file '${name}' does not match its type`, 415);
+};
+
+export const errorTooManyUnsentFiles = (maxFiles: number): OpenViduMeetError => {
+	return new OpenViduMeetError(
+		'File Error',
+		`A participant can have up to ${maxFiles} files uploaded and not sent`,
+		409
+	);
+};
+
+export const errorFilesNotSendable = (): OpenViduMeetError => {
+	return new OpenViduMeetError(
+		'File Error',
+		'Some of the files are not uploaded, were sent already or do not belong to the sender',
+		409
+	);
+};
+
+export const errorFileRangeNotSatisfiable = (fileId: string, fileSize: number): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `File '${fileId}' range not satisfiable. File size: ${fileSize}`, 416);
+};
+
+export const errorFileNotFound = (fileId: string): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `File '${fileId}' does not exist`, 404);
+};
+
+export const errorFileUnavailable = (error: unknown): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', `The files are not available ${String(error)}`, 503);
+};
+
+export const errorFileDeletionNotAllowed = (): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', 'The files of a stored message are deleted with the message', 403);
 };
 
 // Waiting participant errors

@@ -67,7 +67,7 @@ export interface MeetChatMessage {
 	/**
 	 * Timestamp of the deletion (milliseconds since epoch), absent while the message is not deleted: the time the
 	 * deleting browser stamped, bounded like `sendDate` but from the message's `sendDate`. A deleted message has
-	 * `text` `""` and neither `reactions` nor `editDate`.
+	 * `text` `""` and no `reactions`, `files` or `editDate`.
 	 */
 	deleteDate?: number;
 	/**
@@ -92,7 +92,7 @@ export interface MeetChatMessage {
 	 */
 	meetingStartDate: number;
 	/**
-	 * Text of the message.
+	 * Text of the message, `""` when it carries only `files` and once it is deleted.
 	 */
 	text: string;
 	/**
@@ -104,6 +104,34 @@ export interface MeetChatMessage {
 	 * added. Absent when the message has none. See {@link MeetChatMessageReaction}.
 	 */
 	reactions?: MeetChatMessageReaction[];
+	/**
+	 * Files the message carries, in the order the sender attached them. Absent when it carries none and once the
+	 * message is deleted. See {@link MeetChatFile}.
+	 */
+	files?: MeetChatFile[];
+}
+
+/**
+ * A file shared in a chat message. Its content is served by the `fileDownload` REST operation.
+ */
+export interface MeetChatFile {
+	/**
+	 * Identifier of the file, a UUID.
+	 */
+	fileId: string;
+	/**
+	 * Name of the file, with its extension.
+	 */
+	name: string;
+	/**
+	 * MIME type of the file, the one its extension names, or `application/octet-stream` when OpenVidu Meet does not
+	 * know the extension.
+	 */
+	mimeType: string;
+	/**
+	 * Size of the file in bytes.
+	 */
+	sizeBytes: number;
 }
 
 /**

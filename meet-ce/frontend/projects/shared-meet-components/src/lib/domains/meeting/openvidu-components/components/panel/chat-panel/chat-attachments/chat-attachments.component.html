@@ -1,0 +1,50 @@
+<ul class="attachments" [attr.aria-label]="'PANEL.CHAT.ATTACHED_FILES' | translate">
+	@for (row of rows(); track row.file.id) {
+		<li class="attachment" [attr.data-status]="row.file.status" [attr.data-tone]="row.tone">
+			<span class="file-chip" aria-hidden="true">{{ row.chip }}</span>
+			<div class="attachment-info">
+				<span class="attachment-name">{{ row.file.file.name }}</span>
+				@if (row.file.status === 'uploading') {
+					<span
+						class="upload-bar"
+						role="progressbar"
+						aria-valuemin="0"
+						aria-valuemax="100"
+						[attr.aria-valuenow]="row.percent"
+						[attr.aria-label]="'PANEL.CHAT.FILE_UPLOADING_NAME' | translate: { name: row.file.file.name }"
+					>
+						<span [style.width.%]="row.percent"></span>
+					</span>
+				}
+				<span class="attachment-status">
+					@if (row.file.status === 'uploaded') {
+						<mat-icon class="material-symbols-outlined">check</mat-icon>
+					} @else if (row.file.status !== 'uploading') {
+						<mat-icon class="material-symbols-outlined">error</mat-icon>
+					}
+					<span>{{ row.status }}</span>
+				</span>
+			</div>
+			@if (row.file.status === 'failed') {
+				<button
+					type="button"
+					class="attachment-retry"
+					[disabled]="disabled()"
+					(click)="retried.emit(row.file.id)"
+				>
+					{{ 'PANEL.CHAT.FILE_RETRY' | translate }}
+				</button>
+			}
+			<button
+				type="button"
+				class="attachment-remove"
+				[disabled]="disabled()"
+				[attr.aria-label]="'PANEL.CHAT.FILE_REMOVE' | translate: { name: row.file.file.name }"
+				[matTooltip]="'PANEL.CHAT.FILE_REMOVE_TOOLTIP' | translate"
+				(click)="removed.emit(row.file.id)"
+			>
+				<mat-icon class="material-symbols-outlined">close</mat-icon>
+			</button>
+		</li>
+	}
+</ul>

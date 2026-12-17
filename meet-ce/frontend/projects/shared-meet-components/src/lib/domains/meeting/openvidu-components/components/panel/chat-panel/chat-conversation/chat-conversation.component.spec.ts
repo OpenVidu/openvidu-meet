@@ -6,6 +6,7 @@ import {
 	MeetChatChannel,
 	MeetChatMessageMention,
 	MeetChatMessageReaction,
+	MeetFileLimits,
 	MeetParticipantType,
 	MeetReaction,
 	MeetRoomMemberUIBadge
@@ -14,6 +15,7 @@ import { AssetsService } from '../../../../../../../shared/services/assets.servi
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../../models/layout/layout.model';
 import { ChatMessage } from '../../../../models/chat.model';
+import { DraftFile } from '../../../../services/chat/chat-channel-state';
 import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
 import { MeetingThemeService } from '../../../../services/theme/meeting-theme.service';
 import { MeetingThemeMode } from '../../../../models/theme.model';
@@ -74,6 +76,12 @@ describe('ChatConversationComponent', () => {
 	let deleteMessage: jasmine.Spy;
 	let hasEarlier: WritableSignal<boolean>;
 	let sendMessage: jasmine.Spy;
+	let filesEnabled: WritableSignal<boolean>;
+	let attachable: WritableSignal<boolean>;
+	let fileLimits: WritableSignal<MeetFileLimits | undefined>;
+	let attachFiles: jasmine.Spy;
+	let retryFile: jasmine.Spy;
+	let removeFile: jasmine.Spy;
 	let typed: jasmine.Spy;
 	let stopTyping: jasmine.Spy;
 	let typists: WritableSignal<Partial<Record<MeetChatChannel, string[]>>>;
@@ -124,6 +132,12 @@ describe('ChatConversationComponent', () => {
 		deleteMessage = jasmine.createSpy('delete').and.resolveTo();
 		hasEarlier = signal(false);
 		sendMessage = jasmine.createSpy('sendMessage').and.resolveTo();
+		filesEnabled = signal(false);
+		attachable = signal(false);
+		fileLimits = signal(undefined);
+		attachFiles = jasmine.createSpy('attachFiles').and.resolveTo(false);
+		retryFile = jasmine.createSpy('retryFile');
+		removeFile = jasmine.createSpy('removeFile');
 		typed = jasmine.createSpy('typed');
 		stopTyping = jasmine.createSpy('stopTyping');
 		typists = signal({});
@@ -150,11 +164,24 @@ describe('ChatConversationComponent', () => {
 					useValue: {
 						stateOf: (channel: MeetChatChannel) => {
 							if (!channelStates.has(channel)) {
+								const files = signal<DraftFile[]>([]);
+								const sending = signal(false);
+								const sendFailed = signal(false);
+
 								channelStates.set(channel, {
 									messages,
 									loading: loadingHistory,
 									hasEarlierMessages: hasEarlier,
 									reactions,
+									files,
+									sending,
+									sendFailed,
+									setSendFailed: (failed: boolean) => sendFailed.set(failed),
+									readyToSend: computed(
+										() =>
+											!sending() &&
+											!files().some(({ status }) => status === 'uploading' || status === 'failed')
+									),
 									draft: '',
 									draftMentions: new Map()
 								});
@@ -195,7 +222,27 @@ describe('ChatConversationComponent', () => {
 						canEdit: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity === 'me' && !deletions()[messageId],
 						edit: editMessage,
-						sendMessage,
+						sendDraft: async (...args: unknown[]) => {
+							const state = channelStates.get(args[3] as MeetChatChannel)!;
+
+							(state['sendFailed'] as WritableSignal<boolean>).set(false);
+
+							try {
+								return await sendMessage(...args);
+							} catch (error) {
+								(state['sendFailed'] as WritableSignal<boolean>).set(true);
+								throw error;
+							}
+						},
+						filesEnabled,
+						fileLimits,
+						canAttachTo: () => attachable(),
+						attachFiles,
+						retryFile,
+						removeFile,
+						summaryOf: ({ messageId, message: text, files }: ChatMessage) =>
+							(edits()[messageId!]?.text ?? text) ||
+							(files ? `${files[0].name}${files.length > 1 ? ` and ${files.length - 1} more` : ''}` : ''),
 						typed,
 						stopTyping,
 						typingNames: (channel: MeetChatChannel) => typists()[channel] ?? [],
@@ -3359,6 +3406,598 @@ describe('ChatConversationComponent', () => {
 				expect(bigEmoji()).toEqual([true, true]);
 				expect(element('.reply-quote-text')!.closest('.only-emoji')).toBeNull();
 				expect(element('.deleted-message')!.classList).not.toContain('only-emoji');
+			});
+		});
+	});
+
+	describe('sharing files', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+		const stateOf = (channel: MeetChatChannel = 'all') =>
+			TestBed.inject(ChatService).stateOf(channel) as unknown as {
+				files: WritableSignal<DraftFile[]>;
+				sending: WritableSignal<boolean>;
+				draft: string;
+				sendFailed: WritableSignal<boolean>;
+			};
+		const filesIn = (channel: MeetChatChannel = 'all') => stateOf(channel).files;
+		const draft = (name: string, status: DraftFile['status'], extra: Partial<DraftFile> = {}): DraftFile => ({
+			id: `draft-${name}`,
+			file: new File([new Uint8Array(2048)], name),
+			status,
+			loaded: status === 'uploaded' ? 2048 : 0,
+			...extra
+		});
+
+		const transferOf = (...files: File[]) => {
+			const transfer = new DataTransfer();
+
+			files.forEach((file) => transfer.items.add(file));
+
+			return transfer;
+		};
+
+		const dragEvent = (type: string, transfer: DataTransfer) =>
+			new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true });
+		const slides = new File(['pdf'], 'slides.pdf');
+		const panel = new File(['png'], 'panel.png');
+
+		beforeEach(() => {
+			filesEnabled.set(false);
+			attachable.set(true);
+		});
+
+		const open = async (channel: MeetChatChannel = 'all') => {
+			create(channel);
+			await render();
+		};
+
+		describe('the notice of a chat that is not saved', () => {
+			it('says messages and files are removed when the room shares files', async () => {
+				filesEnabled.set(true);
+				await open();
+
+				expect(element('.storage-notice').textContent).toContain('PANEL.CHAT.NOT_SAVED_FILES');
+			});
+
+			it('says only that messages are removed when the room shares no files', async () => {
+				await open();
+
+				expect(element('.storage-notice').textContent).not.toContain('PANEL.CHAT.NOT_SAVED_FILES');
+				expect(element('.storage-notice').textContent).toContain('PANEL.CHAT.NOT_SAVED');
+			});
+
+			it('says it in the moderators chat too', async () => {
+				filesEnabled.set(true);
+				await open('moderators');
+
+				expect(element('.storage-notice').textContent).toContain('PANEL.CHAT.MODERATORS_NOT_SAVED_FILES');
+			});
+		});
+
+		describe('the attach button', () => {
+			it('is there for a participant who can attach, with the file picker it opens', async () => {
+				await open();
+
+				expect(element('#attach-btn')).not.toBeNull();
+				expect(element('#attach-input').getAttribute('type')).toBe('file');
+				expect(element('#attach-input').hasAttribute('multiple')).toBeTrue();
+			});
+
+			it('is not there for a participant who cannot attach', async () => {
+				attachable.set(false);
+				await open();
+
+				expect(element('#attach-btn')).toBeNull();
+			});
+
+			it('is not there while a message is being edited', async () => {
+				messages.set([message('mine', { isLocal: true, identity: 'me', messageId: 'o1' })]);
+				await open();
+
+				fixture.componentInstance.startEdit(messages()[0]);
+				await render();
+
+				expect(element('#attach-btn')).toBeNull();
+			});
+
+			it('attaches the files chosen in the picker to the chat and lets the same ones be chosen again', async () => {
+				await open();
+				const picker = element('#attach-input') as HTMLInputElement;
+
+				picker.files = transferOf(slides, panel).files;
+				picker.dispatchEvent(new Event('change'));
+				await render();
+
+				expect(attachFiles).toHaveBeenCalledOnceWith('all', [slides, panel]);
+				expect(picker.value).toBe('');
+			});
+
+			it('attaches to the chat that is open', async () => {
+				await open('moderators');
+				const picker = element('#attach-input') as HTMLInputElement;
+
+				picker.files = transferOf(slides).files;
+				picker.dispatchEvent(new Event('change'));
+
+				expect(attachFiles).toHaveBeenCalledOnceWith('moderators', [slides]);
+			});
+		});
+
+		describe('pasting', () => {
+			const paste = (transfer: DataTransfer) => {
+				const event = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true });
+
+				input().dispatchEvent(event);
+
+				return event;
+			};
+
+			it('attaches pasted files and keeps them out of the text', async () => {
+				await open();
+
+				const event = paste(transferOf(panel));
+
+				expect(attachFiles).toHaveBeenCalledOnceWith('all', [panel]);
+				expect(event.defaultPrevented).toBeTrue();
+			});
+
+			it('leaves the text to the input when the clipboard holds an image beside it, as spreadsheets put', async () => {
+				await open();
+				const transfer = transferOf(panel);
+
+				transfer.setData('text/plain', 'A1\tB1');
+				const event = paste(transfer);
+
+				expect(attachFiles).not.toHaveBeenCalled();
+				expect(event.defaultPrevented).toBeFalse();
+			});
+
+			it('leaves pasted text to the input', async () => {
+				await open();
+				const transfer = new DataTransfer();
+
+				transfer.setData('text/plain', 'some words');
+				const event = paste(transfer);
+
+				expect(attachFiles).not.toHaveBeenCalled();
+				expect(event.defaultPrevented).toBeFalse();
+			});
+
+			it('attaches nothing for a participant who cannot', async () => {
+				attachable.set(false);
+				await open();
+
+				const event = paste(transferOf(panel));
+
+				expect(attachFiles).not.toHaveBeenCalled();
+				expect(event.defaultPrevented).toBeFalse();
+			});
+		});
+
+		describe('dropping', () => {
+			const overlay = () => element('#chat-drop-overlay');
+			const host = () => fixture.nativeElement as HTMLElement;
+
+			it('says with whom the files will be shared while files are over the chat, and stops when they leave', async () => {
+				await open();
+
+				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
+				await render();
+
+				expect(overlay().textContent).toContain('PANEL.CHAT.DROP_EVERYONE');
+
+				host().dispatchEvent(dragEvent('dragleave', transferOf(slides)));
+				await render();
+
+				expect(overlay()).toBeNull();
+			});
+
+			it('says it is for the moderators in their chat', async () => {
+				await open('moderators');
+
+				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
+				await render();
+
+				expect(overlay().textContent).toContain('PANEL.CHAT.DROP_MODERATORS');
+			});
+
+			it('names the limits once they are known', async () => {
+				fileLimits.set({ maxSizeBytes: 50 * 1024 * 1024, allowedTypes: ['pdf', 'png'] });
+				await open();
+
+				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
+				await render();
+
+				expect(overlay().textContent).toContain('PANEL.CHAT.DROP_LIMITS 10 50 MB pdf, png');
+			});
+
+			it('attaches the files dropped to the chat that is open, and the overlay goes', async () => {
+				await open('moderators');
+				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
+				const drop = dragEvent('drop', transferOf(slides, panel));
+
+				host().dispatchEvent(drop);
+				await render();
+
+				expect(attachFiles).toHaveBeenCalledOnceWith('moderators', [slides, panel]);
+				expect(drop.defaultPrevented).toBeTrue();
+				expect(overlay()).toBeNull();
+			});
+
+			it('shows no overlay and attaches nothing for a participant who cannot, and keeps the browser from opening the file', async () => {
+				attachable.set(false);
+				await open();
+
+				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
+				const drop = dragEvent('drop', transferOf(slides));
+				host().dispatchEvent(drop);
+				await render();
+
+				expect(overlay()).toBeNull();
+				expect(attachFiles).not.toHaveBeenCalled();
+				expect(drop.defaultPrevented).toBeTrue();
+			});
+
+			it('ignores what is dragged over it when it is not a file', async () => {
+				await open();
+				const transfer = new DataTransfer();
+
+				transfer.setData('text/plain', 'words');
+				host().dispatchEvent(dragEvent('dragenter', transfer));
+				await render();
+
+				expect(overlay()).toBeNull();
+			});
+		});
+
+		describe('the files attached', () => {
+			const rows = () => [...fixture.nativeElement.querySelectorAll('.attachment')] as HTMLElement[];
+
+			it('shows each with its name and what it is doing, and a counter of what is uploaded', async () => {
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded'), draft('panel.png', 'uploading', { loaded: 1024 })]);
+				await render();
+
+				expect(rows().map((row) => row.querySelector('.attachment-name')!.textContent)).toEqual([
+					'slides.pdf',
+					'panel.png'
+				]);
+				expect(rows()[0].dataset['status']).toBe('uploaded');
+				expect(rows()[1].querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('50');
+				expect(element('#chat-files-hint').textContent).toContain('PANEL.CHAT.FILES_UPLOADING_COUNT 1 2');
+			});
+
+			it('counts the files once they have all uploaded', async () => {
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded'), draft('panel.png', 'uploaded')]);
+				await render();
+
+				expect(element('#chat-files-hint').textContent).toContain('PANEL.CHAT.FILES_COUNT 2');
+			});
+
+			it('names the limits under the input once they are known', async () => {
+				fileLimits.set({ maxSizeBytes: 50 * 1024 * 1024, allowedTypes: ['pdf', 'png'] });
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded')]);
+				await render();
+
+				expect(element('#chat-files-hint').textContent).toContain(
+					'PANEL.CHAT.FILES_LIMITS_HINT 10 50 MB pdf, png'
+				);
+			});
+
+			it('says why a file is refused and offers only Remove, and Retry as well for one that failed', async () => {
+				await open();
+				filesIn().set([
+					draft('demo.mov', 'refused', {
+						reason: { kind: 'too-large', sizeBytes: 180 * 1024 * 1024, limitBytes: 50 * 1024 * 1024 }
+					}),
+					draft('installer.exe', 'refused', { reason: { kind: 'type' } }),
+					draft('slides.pdf', 'failed', { reason: { kind: 'failed' } })
+				]);
+				await render();
+
+				expect(rows()[0].querySelector('.attachment-status')!.textContent).toContain(
+					'PANEL.CHAT.FILE_TOO_LARGE 2 KB 50 MB'
+				);
+				expect(rows()[1].querySelector('.attachment-status')!.textContent).toContain(
+					'PANEL.CHAT.FILE_TYPE_NOT_ALLOWED'
+				);
+				expect(rows()[2].querySelector('.attachment-status')!.textContent).toContain(
+					'PANEL.CHAT.FILE_UPLOAD_FAILED'
+				);
+				expect(rows().map((row) => row.querySelector('.attachment-retry') !== null)).toEqual([
+					false,
+					false,
+					true
+				]);
+				expect(rows().every((row) => row.querySelector('.attachment-remove') !== null)).toBeTrue();
+			});
+
+			it('retries a file that failed and removes any, in the chat that is open', async () => {
+				await open('moderators');
+				filesIn('moderators').set([draft('slides.pdf', 'failed', { reason: { kind: 'failed' } })]);
+				await render();
+
+				(rows()[0].querySelector('.attachment-retry') as HTMLElement).click();
+				(rows()[0].querySelector('.attachment-remove') as HTMLElement).click();
+
+				expect(retryFile).toHaveBeenCalledOnceWith('moderators', 'draft-slides.pdf');
+				expect(removeFile).toHaveBeenCalledOnceWith('moderators', 'draft-slides.pdf');
+			});
+
+			it('says only the files of this message do not fit when some were left out, until one is removed', async () => {
+				attachFiles.and.resolveTo(true);
+				await open();
+
+				await fixture.componentInstance.attachFiles([slides]);
+				await render();
+
+				expect(element('#chat-files-limit').textContent).toContain('PANEL.CHAT.FILES_LIMIT_REACHED 10');
+
+				filesIn().set([draft('slides.pdf', 'uploaded')]);
+				fixture.componentInstance.removeFile('draft-slides.pdf');
+				await render();
+
+				expect(element('#chat-files-limit')).toBeNull();
+			});
+		});
+
+		describe('sending', () => {
+			const press = async () => {
+				element('#send-btn').click();
+
+				for (let i = 0; i < 5; i++) await Promise.resolve();
+
+				await render();
+			};
+
+			it('keeps the send button off, and sends nothing with Enter, while a file uploads', async () => {
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded'), draft('panel.png', 'uploading')]);
+				await render();
+
+				expect((element('#send-btn') as HTMLButtonElement).disabled).toBeTrue();
+
+				input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true }));
+				await render();
+
+				expect(sendMessage).not.toHaveBeenCalled();
+			});
+
+			it('turns the send button on again once the second file has uploaded', async () => {
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded'), draft('panel.png', 'uploading')]);
+				await render();
+
+				filesIn().set([draft('slides.pdf', 'uploaded'), draft('panel.png', 'uploaded')]);
+				await render();
+
+				expect((element('#send-btn') as HTMLButtonElement).disabled).toBeFalse();
+			});
+
+			it('sends a message of only files, with the chat it was written in', async () => {
+				await open('moderators');
+				filesIn('moderators').set([draft('slides.pdf', 'uploaded')]);
+				await render();
+
+				await press();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('', undefined, [], 'moderators');
+			});
+
+			it('sends the text typed with the files, and clears the input', async () => {
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded')]);
+				fixture.componentInstance.message.set('here they are');
+				await render();
+
+				await press();
+
+				expect(sendMessage).toHaveBeenCalledOnceWith('here they are', undefined, jasmine.anything(), 'all');
+				expect(input().value).toBe('');
+			});
+
+			it('keeps the text and says the message could not be sent when the server cannot be reached', async () => {
+				sendMessage.and.rejectWith(new Error('offline'));
+				await open();
+				filesIn().set([draft('slides.pdf', 'uploaded')]);
+				fixture.componentInstance.message.set('here it is');
+				await render();
+
+				await press();
+
+				expect(element('#chat-send-error').textContent).toContain('PANEL.CHAT.SEND_FAILED');
+				expect(fixture.componentInstance.message()).toBe('here it is');
+
+				sendMessage.and.resolveTo(undefined);
+				await press();
+
+				expect(element('#chat-send-error')).toBeNull();
+				expect(fixture.componentInstance.message()).toBe('');
+			});
+
+			it('sends nothing while a file has failed to upload, until it is removed', async () => {
+				await open();
+				filesIn().set([
+					draft('slides.pdf', 'uploaded'),
+					draft('panel.png', 'failed', { reason: { kind: 'failed' } })
+				]);
+				await render();
+
+				expect((element('#send-btn') as HTMLButtonElement).disabled).toBeTrue();
+
+				input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true }));
+				await render();
+
+				expect(sendMessage).not.toHaveBeenCalled();
+
+				filesIn().set([draft('slides.pdf', 'uploaded')]);
+				await render();
+
+				expect((element('#send-btn') as HTMLButtonElement).disabled).toBeFalse();
+			});
+
+			it('sends a file that was refused as nothing: it does not keep the message from going', async () => {
+				await open();
+				filesIn().set([
+					draft('slides.pdf', 'uploaded'),
+					draft('run.exe', 'refused', { reason: { kind: 'type' } })
+				]);
+				await render();
+
+				expect((element('#send-btn') as HTMLButtonElement).disabled).toBeFalse();
+			});
+
+			describe('while the message with files is on its way to the server', () => {
+				const sendingNow = async () => {
+					await open();
+					filesIn().set([draft('slides.pdf', 'uploaded')]);
+					fixture.componentInstance.message.set('here they are');
+					await render();
+					stateOf().sending.set(true);
+					await render();
+				};
+
+				it('disables the input, the attach and emoji buttons, the files and the send button', async () => {
+					await sendingNow();
+
+					expect(input().disabled).toBeTrue();
+					expect((element('#attach-btn') as HTMLButtonElement).disabled).toBeTrue();
+					expect((element('#emoji-btn') as HTMLButtonElement).disabled).toBeTrue();
+					expect((element('#send-btn') as HTMLButtonElement).disabled).toBeTrue();
+					expect((element('.attachment-remove') as HTMLButtonElement).disabled).toBeTrue();
+				});
+
+				it('sends nothing more, and attaches nothing pasted or dropped', async () => {
+					await sendingNow();
+
+					await fixture.componentInstance.sendMessage();
+					fixture.nativeElement.dispatchEvent(dragEvent('drop', transferOf(panel)));
+
+					expect(sendMessage).not.toHaveBeenCalled();
+					expect(attachFiles).not.toHaveBeenCalled();
+				});
+
+				it('gives the focus back to the input when it ends', async () => {
+					await sendingNow();
+
+					stateOf().sending.set(false);
+					await render();
+					await render();
+
+					expect(input().disabled).toBeFalse();
+					expect(document.activeElement).toBe(input());
+				});
+
+				it('starts no edit and no reply from the menu of a message', async () => {
+					const own = message('mine', { messageId: 'o1', identity: 'me', isLocal: true });
+
+					messages.set([own]);
+					await sendingNow();
+
+					fixture.componentInstance.startEdit(own);
+					fixture.componentInstance.startReply(own);
+					await render();
+
+					expect(fixture.componentInstance.editing()).toBeUndefined();
+					expect(fixture.componentInstance.replyingTo()).toBeUndefined();
+				});
+
+				it('says the message could not be sent to a panel opened after it failed', async () => {
+					await sendingNow();
+
+					fixture.destroy();
+					stateOf().sendFailed.set(true);
+					stateOf().sending.set(false);
+					create();
+					await render();
+
+					expect(element('#chat-send-error').textContent).toContain('PANEL.CHAT.SEND_FAILED');
+				});
+
+				it('shows an empty input to a panel opened meanwhile, once the message went', async () => {
+					await sendingNow();
+					fixture.destroy();
+					create();
+					await render();
+
+					expect(input().value).toBe('here they are');
+					expect(input().disabled).toBeTrue();
+
+					stateOf().draft = '';
+					stateOf().sending.set(false);
+					await render();
+					await render();
+
+					expect(input().value).toBe('');
+				});
+			});
+		});
+
+		describe('a message with files', () => {
+			const files = [
+				{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 },
+				{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 }
+			];
+			const cards = () => [...fixture.nativeElement.querySelectorAll('ov-chat-file-card')] as HTMLElement[];
+			const bubbles = () => [...fixture.nativeElement.querySelectorAll('.chat-message')] as HTMLElement[];
+
+			it('shows a card for each file under its text', async () => {
+				messages.set([message('here they are', { messageId: 'a1', identity: 'alice', files })]);
+				await open();
+
+				expect(cards().map((card) => card.querySelector('.file-name')!.textContent)).toEqual([
+					'slides.pdf',
+					'panel.png'
+				]);
+				expect(bubbles().length).toBe(1);
+			});
+
+			it('shows no bubble for a message without text', async () => {
+				messages.set([message('', { messageId: 'a1', identity: 'alice', files })]);
+				await open();
+
+				expect(bubbles().length).toBe(0);
+				expect(cards().length).toBe(2);
+			});
+
+			it('shows no card for a message that was deleted', async () => {
+				messages.set([message('', { messageId: 'a1', identity: 'alice', files })]);
+				deletions.set({ a1: 'author' });
+				await open();
+
+				expect(cards().length).toBe(0);
+				expect(element('.deleted-message')).not.toBeNull();
+			});
+
+			it('shows the name of the first file and how many more in the quote of a reply to a message without text', async () => {
+				messages.set([
+					message('', {
+						messageId: 'a1',
+						identity: 'alice',
+						files: [...files, { ...files[0], fileId: 'f3' }]
+					}),
+					message('thanks', {
+						messageId: 'b1',
+						identity: 'bob',
+						replyTo: { messageId: 'a1', participantIdentity: 'alice' }
+					})
+				]);
+				await open();
+
+				expect(element('.reply-quote-text').textContent).toBe('slides.pdf and 2 more');
+			});
+
+			it('shows the same in the banner above the input while replying to it', async () => {
+				const original = message('', { messageId: 'a1', identity: 'alice', files });
+				messages.set([original]);
+				await open();
+
+				fixture.componentInstance.startReply(original);
+				await render();
+
+				expect(element('.composer-banner-preview').textContent).toBe('slides.pdf and 1 more');
 			});
 		});
 	});

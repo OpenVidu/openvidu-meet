@@ -28,6 +28,7 @@ import {
  * the "Meeting" step — and are restored when the feature is turned back on ("keep as-is"):
  *   - Chat feature off        -> chatRead / chatWrite / chatAdmin disabled for both roles.
  *   - Virtual background off  -> mediaChangeVirtualBackground disabled for both roles.
+ *   - Share files off, chat off or encryption on -> fileShare disabled for both roles, keeping its value.
  * A permission that only takes effect with another one is disabled likewise while its role lacks that
  * other ones (chatWrite / chatRead, chatAdmin / chatRead and chatWrite, mediaChangeVirtualBackground /
  * mediaPublishVideo, broadcastEdit / broadcastControl).
@@ -172,9 +173,11 @@ test.describe('Room wizard E2E Tests', () => {
 			.locator('#moderator-permissions-panel .permission-group', { hasText: 'Chat' })
 			.locator('.permission-row');
 
-		await expect(chatGroupKeys).toHaveCount(3);
+		await expect(chatGroupKeys).toHaveCount(4);
 		await expect(chatGroupKeys.nth(2)).toHaveAttribute('id', 'moderator-permission-chatAdmin');
 		await expect(chatGroupKeys.nth(2)).toContainText("Delete others' messages");
+		await expect(chatGroupKeys.nth(3)).toHaveAttribute('id', 'moderator-permission-fileShare');
+		await expect(chatGroupKeys.nth(3)).toContainText('Share files');
 	});
 
 	test('chat disabled: chat role permissions are disabled and cannot be enabled', async ({ page }) => {
@@ -202,6 +205,132 @@ test.describe('Room wizard E2E Tests', () => {
 		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toBeEnabled();
 		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
 		await expect(permissionSwitch(page, 'speaker', 'chatAdmin')).toHaveAttribute('aria-checked', 'false');
+	});
+
+	// ── Sharing files ───────────────────────────────────────────────────────────
+
+	test('files: "Share files" starts on in a new room and sits under the chat', async ({ page }) => {
+		await openWizardAtMeeting(page);
+
+		await expect(page.locator('#room-feature-files')).toContainText('Share files');
+		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
+		await expect(page.locator('#room-feature-files button')).toBeEnabled();
+		await expect(page.locator('#files-e2ee-warning')).toHaveCount(0);
+	});
+
+	test('files turned off: fileShare is disabled for both roles and keeps its value', async ({ page }) => {
+		await openWizardAtMeeting(page);
+		await setFeature(page, 'room-feature-files', false);
+		await gotoRoomAccess(page);
+
+		for (const role of ROLES) {
+			await expect(permissionSwitch(page, role, 'fileShare')).toBeDisabled();
+			await expect(permissionSwitch(page, role, 'fileShare')).toHaveAttribute('aria-checked', 'true');
+			// Chat stays interactive.
+			await expect(permissionSwitch(page, role, 'chatWrite')).toBeEnabled();
+		}
+
+		await gotoMeeting(page);
+		await setFeature(page, 'room-feature-files', true);
+		await gotoRoomAccess(page);
+
+		for (const role of ROLES) {
+			await expect(permissionSwitch(page, role, 'fileShare')).toBeEnabled();
+			await expect(permissionSwitch(page, role, 'fileShare')).toHaveAttribute('aria-checked', 'true');
+		}
+	});
+
+	test('chat turned off: "Share files" and fileShare are disabled, keeping their values', async ({ page }) => {
+		await openWizardAtMeeting(page);
+		await setFeature(page, 'room-feature-chat', false);
+
+		await expect(page.locator('#room-feature-files button')).toBeDisabled();
+		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
+
+		await gotoRoomAccess(page);
+
+		for (const role of ROLES) {
+			await expect(permissionSwitch(page, role, 'fileShare')).toBeDisabled();
+			await expect(permissionSwitch(page, role, 'fileShare')).toHaveAttribute('aria-checked', 'true');
+		}
+	});
+
+	test('encryption on: "Share files" says it is not available yet and fileShare is disabled, both coming back after', async ({
+		page
+	}) => {
+		await openWizardAtMeeting(page);
+
+		await setFeature(page, 'room-feature-e2ee', true);
+
+		await expect(page.locator('#room-feature-files button')).toBeDisabled();
+		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
+		await expect(page.locator('#files-e2ee-warning')).toContainText(
+			'Sharing files is not available yet with end-to-end encryption'
+		);
+
+		await gotoRoomAccess(page);
+
+		for (const role of ROLES) {
+			await expect(permissionSwitch(page, role, 'fileShare')).toBeDisabled();
+			await expect(permissionSwitch(page, role, 'fileShare')).toHaveAttribute('aria-checked', 'true');
+		}
+
+		await gotoMeeting(page);
+		await setFeature(page, 'room-feature-e2ee', false);
+
+		await expect(page.locator('#room-feature-files button')).toBeEnabled();
+		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
+		await expect(page.locator('#files-e2ee-warning')).toHaveCount(0);
+	});
+
+	test('fileShare needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
+		page
+	}) => {
+		await openWizardAtMeeting(page);
+		await gotoRoomAccess(page);
+		await openRolePermissions(page, 'speaker');
+
+		for (const parent of ['chatWrite', 'chatRead'] as const) {
+			await setPermission(page, 'speaker', parent, false);
+			await expect(permissionSwitch(page, 'speaker', 'fileShare')).toBeDisabled();
+			await expect(permissionSwitch(page, 'speaker', 'fileShare')).toHaveAttribute('aria-checked', 'true');
+			await expect(permissionSwitch(page, 'moderator', 'fileShare')).toBeEnabled();
+
+			await setPermission(page, 'speaker', parent, true);
+			await expect(permissionSwitch(page, 'speaker', 'fileShare')).toBeEnabled();
+		}
+	});
+
+	test('files: what is chosen reaches the created room, with fileShare in both roles', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await page.locator('input[formcontrolname="roomName"]').fill('wizard-files-create');
+		await gotoMeeting(page);
+		await setFeature(page, 'room-feature-files', false);
+
+		await gotoRoomAccess(page);
+		await page.locator('#wizard-finish-btn').click();
+
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		expect((await getRoomConfig(roomId)).file.enabled).toBe(false);
+
+		const roles = await getRoomRoles(roomId);
+
+		expect(roles.moderator.permissions.fileShare).toBe(true);
+		expect(roles.speaker.permissions.fileShare).toBe(true);
+	});
+
+	test('files: editing a room that does not share files shows the toggle off', async ({ page }) => {
+		const room = await createRoom({ roomName: 'wizard-files-edit', config: { file: { enabled: false } } });
+		createdRoomIds.push(room.roomId);
+
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
+		await gotoMeeting(page);
+
+		await expect(page.locator('#room-feature-files button')).toBeEnabled();
+		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'false');
 	});
 
 	test('virtual background disabled: its role permission is disabled', async ({ page }) => {

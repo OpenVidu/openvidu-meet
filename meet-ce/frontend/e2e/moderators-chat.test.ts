@@ -358,7 +358,7 @@ test.describe('Moderators chat E2E Tests', () => {
 
 			const container = ana.page.locator('#chat-container');
 			await expect(container.locator('.storage-notice')).toContainText(
-				'Only moderators read this chat. It is deleted when the meeting ends'
+				'Only moderators read this chat. Messages and files are deleted when the meeting ends'
 			);
 			await expect(container.locator('.empty-title')).toHaveText('No messages yet');
 			await expect(container.locator('.empty-hint')).toHaveText('Only the moderators of this meeting write here');

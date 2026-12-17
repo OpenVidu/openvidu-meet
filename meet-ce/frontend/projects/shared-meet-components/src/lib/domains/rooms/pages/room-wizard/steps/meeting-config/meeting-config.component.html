@@ -335,6 +335,30 @@
 							/>
 						</div>
 
+						<div class="feature-row sub-feature-row" id="room-feature-files">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">attach_file</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.FILES' | translate }}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.FILES_DESC' | translate
+									}}</span>
+									@if (e2eeEnabled) {
+										<span class="feature-description" id="files-e2ee-warning">{{
+											'ROOMS.WIZARD.MEETING.FILES_E2EE_WARNING' | translate
+										}}</span>
+									}
+								</div>
+							</div>
+							<mat-slide-toggle
+								[checked]="fileEnabled"
+								[disabled]="!chatEnabled || e2eeEnabled"
+								(change)="onFileToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
+						</div>
+
 						<div class="feature-row sub-feature-row history-row" id="room-feature-chat-history">
 							<div class="feature-info">
 								<div class="feature-text">

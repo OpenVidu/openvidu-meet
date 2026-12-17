@@ -64,6 +64,7 @@ describe('RoomService.getRequestRoom', () => {
 			{} as never,
 			requestSessionService,
 			{} as never,
+			{} as never,
 			{} as never
 		);
 	});
@@ -152,6 +153,7 @@ describe('RoomService.updateMeetRoomAccess (lock)', () => {
 			{} as never,
 			{} as never,
 			{ letEveryoneIn } as never,
+			{} as never,
 			{} as never
 		);
 		return { roomService, updateIdleRoomAccess, letEveryoneIn };
@@ -223,6 +225,7 @@ describe('RoomService.createMeetRoom (default roles)', () => {
 			{} as never,
 			requestSessionService,
 			{} as never,
+			{} as never,
 			{} as never
 		);
 
@@ -244,6 +247,13 @@ describe('RoomService.createMeetRoom (default roles)', () => {
 		expect(Object.keys(roles.speaker.permissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
 	});
 
+	it('grants fileShare to both roles', async () => {
+		const roles = await createWithRoles();
+
+		expect(roles.moderator.permissions.fileShare).toBe(true);
+		expect(roles.speaker.permissions.fileShare).toBe(true);
+	});
+
 	it('lets a request override chatAdmin in a role', async () => {
 		const roles = await createWithRoles({
 			moderator: { permissions: { chatAdmin: false } },
@@ -259,6 +269,7 @@ describe('RoomService.deleteMeetRoom (a meeting that starts or ends while the ro
 	const buildDeletionService = (statuses: MeetRoomStatus[], repository: Record<string, unknown>) => {
 		const deleteAllByRoomId = jest.fn(async (_roomId: string) => {});
 		const deleteChatMessages = jest.fn(async (_roomId: string) => {});
+		const deleteFiles = jest.fn(async (_roomId: string) => {});
 		const roomService = new RoomService(
 			{ verbose: () => {}, debug: () => {} } as unknown as LoggerService,
 			{ findByRoomId: async () => ({ status: statuses.shift() }), ...repository } as unknown as RoomRepository,
@@ -267,14 +278,15 @@ describe('RoomService.deleteMeetRoom (a meeting that starts or ends while the ro
 			{} as never,
 			{} as never,
 			{ closeRoom: async () => {} } as never,
-			{ deleteAllByRoomId: deleteChatMessages } as never
+			{ deleteAllByRoomId: deleteChatMessages } as never,
+			{ deleteOfRoom: deleteFiles } as never
 		);
-		return { roomService, deleteAllByRoomId, deleteChatMessages };
+		return { roomService, deleteAllByRoomId, deleteChatMessages, deleteFiles };
 	};
 
 	it('deletes the room at once when its meeting ended before the deletion could be scheduled', async () => {
 		const deleteIdleRoom = jest.fn(async (_roomId: string) => true);
-		const { roomService, deleteAllByRoomId, deleteChatMessages } = buildDeletionService(
+		const { roomService, deleteAllByRoomId, deleteChatMessages, deleteFiles } = buildDeletionService(
 			[MeetRoomStatus.ACTIVE_MEETING, MeetRoomStatus.OPEN],
 			{ scheduleMeetingEndAction: async () => null, deleteIdleRoom }
 		);
@@ -287,10 +299,11 @@ describe('RoomService.deleteMeetRoom (a meeting that starts or ends while the ro
 		expect(deleteIdleRoom).toHaveBeenCalledWith('room-1');
 		expect(deleteAllByRoomId).toHaveBeenCalledWith('room-1');
 		expect(deleteChatMessages).toHaveBeenCalledWith('room-1');
+		expect(deleteFiles).toHaveBeenCalledWith('room-1');
 	});
 
 	it('answers 409 and keeps the room when its meeting started before the deletion was written', async () => {
-		const { roomService, deleteAllByRoomId, deleteChatMessages } = buildDeletionService(
+		const { roomService, deleteAllByRoomId, deleteChatMessages, deleteFiles } = buildDeletionService(
 			[MeetRoomStatus.OPEN, MeetRoomStatus.ACTIVE_MEETING],
 			{ deleteIdleRoom: async () => false }
 		);
@@ -301,6 +314,7 @@ describe('RoomService.deleteMeetRoom (a meeting that starts or ends while the ro
 		});
 		expect(deleteAllByRoomId).not.toHaveBeenCalled();
 		expect(deleteChatMessages).not.toHaveBeenCalled();
+		expect(deleteFiles).not.toHaveBeenCalled();
 	});
 });
 
@@ -342,7 +356,8 @@ describe('RoomService.deleteMeetRoom policies', () => {
 			{ deleteRoom: async () => actions.push('endMeeting') } as never,
 			{} as never,
 			{ closeRoom: async () => actions.push('endWaits') } as never,
-			{ deleteAllByRoomId: async () => actions.push('deleteChatMessages') } as never
+			{ deleteAllByRoomId: async () => actions.push('deleteChatMessages') } as never,
+			{ deleteOfRoom: async () => actions.push('deleteFiles') } as never
 		);
 		return { roomService, actions };
 	};
@@ -359,7 +374,7 @@ describe('RoomService.deleteMeetRoom policies', () => {
 			M_FAIL,
 			R_FAIL,
 			MeetRoomDeletionSuccessCode.ROOM_DELETED,
-			['deleteRoom', 'deleteMembers', 'deleteChatMessages', 'endWaits'],
+			['deleteRoom', 'deleteMembers', 'deleteChatMessages', 'deleteFiles', 'endWaits'],
 			false
 		],
 		[
@@ -367,7 +382,7 @@ describe('RoomService.deleteMeetRoom policies', () => {
 			M_FORCE,
 			R_CLOSE,
 			MeetRoomDeletionSuccessCode.ROOM_DELETED,
-			['deleteRoom', 'deleteMembers', 'deleteChatMessages', 'endWaits'],
+			['deleteRoom', 'deleteMembers', 'deleteChatMessages', 'deleteFiles', 'endWaits'],
 			false
 		],
 		[
@@ -375,7 +390,7 @@ describe('RoomService.deleteMeetRoom policies', () => {
 			M_FAIL,
 			R_FORCE,
 			MeetRoomDeletionSuccessCode.ROOM_AND_RECORDINGS_DELETED,
-			['deleteRoom', 'deleteRecordings', 'deleteMembers', 'deleteChatMessages', 'endWaits'],
+			['deleteRoom', 'deleteRecordings', 'deleteMembers', 'deleteChatMessages', 'deleteFiles', 'endWaits'],
 			false
 		],
 		[withRecordings, M_FAIL, R_CLOSE, MeetRoomDeletionSuccessCode.ROOM_CLOSED, ['status:closed', 'endWaits'], true],

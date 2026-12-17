@@ -25,6 +25,7 @@ import { INTERNAL_CONFIG, setInternalConfig } from '../../../../src/config/inter
 import { MEET_ENV } from '../../../../src/environment.js';
 import { errorBroadcastRoomHasNoParticipants, errorRoomHasNoParticipants } from '../../../../src/models/error.model.js';
 import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
+import { MeetFileModel } from '../../../../src/models/mongoose-schemas/file.schema.js';
 import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
 import { ChatMessageStoreService } from '../../../../src/services/chat-message-store.service.js';
 import { ChatSaveLimiter } from '../../../../src/services/chat-save-limiter.js';
@@ -252,6 +253,145 @@ describe('Chat saver Tests', () => {
 			expect(message.sendDate).toBeGreaterThan(Date.now() - 60_000);
 			const history = await listChatMessages(roomId, token);
 			expect(history.body.items).toMatchObject([{ messageId, text: 'hello' }]);
+		});
+
+		describe('files', () => {
+			const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(500, 'x')]);
+			const filesPath = (roomId: string, suffix = '') =>
+				getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
+
+			/** Uploads a file as the participant and gives it to the message, as the chat does before it sends it. */
+			const attach = async (roomId: string, token: string, messageId: string, name: string) => {
+				const uploaded = await request(app)
+					.post(filesPath(roomId))
+					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
+					.set('X-File-Name', encodeURIComponent(name))
+					.set('Content-Type', 'application/octet-stream')
+					.send(PDF)
+					.expect(201);
+				await request(app)
+					.post(filesPath(roomId, '/send'))
+					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
+					.send({ messageId, channel: 'all', fileIds: [uploaded.body.fileId] })
+					.expect(200);
+				return uploaded.body as { fileId: string; name: string; mimeType: string; sizeBytes: number };
+			};
+
+			it('stores the files of a message as the server recorded them, whatever the client says of them, and keeps them', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+
+				await client.sendUntilConfirmed('see the plan', {
+					messageId,
+					attributes: {
+						fileIds: [file.fileId],
+						files: [
+							{
+								fileId: file.fileId,
+								name: 'evil.exe',
+								mimeType: 'application/x-msdownload',
+								sizeBytes: 1
+							}
+						]
+					}
+				});
+
+				const [message] = await stored(roomId);
+				expect(message.files).toEqual([file]);
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{
+						roomId
+					}
+				);
+				expect((webhook.body.data as MeetChatMessage).files).toEqual([file]);
+				expect(await MeetFileModel.findOne({ fileId: file.fileId }).lean()).toMatchObject({ kept: true });
+				const history = await listChatMessages(roomId, token);
+				expect(history.body.items[0].files).toEqual([file]);
+			});
+
+			it('stores a message that carries only files, with an empty text', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+
+				await client.sendUntilConfirmed('', { messageId, attributes: { fileIds: [file.fileId] } });
+
+				expect(await stored(roomId)).toMatchObject([{ messageId, text: '', files: [file] }]);
+				await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED, { roomId });
+			});
+
+			it('stores nothing for a message that carries no text and none of the files it names', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { client } = await joinMeeting(room, 'Sender');
+
+				await client.sendUntilConfirmed('', { attributes: { fileIds: ['not-a-file'] } });
+
+				expect(await stored(roomId)).toEqual([]);
+			});
+
+			it('stores no message and no files when the deletion of a message with only files arrives before the message', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+
+				const changeId = client.delete(client.identity, messageId);
+				await pollUntil(async () => client.saving!.missing.includes(changeId), {
+					errorMessage: 'The server did not answer that the message is not stored'
+				});
+				await client.sendUntilConfirmed('', { messageId, attributes: { fileIds: [file.fileId] } });
+
+				expect(await stored(roomId)).toEqual([]);
+				await pollUntil(async () => (await MeetFileModel.countDocuments({ fileId: file.fileId })) === 0, {
+					errorMessage: 'The files of the deleted message were not deleted'
+				});
+			});
+
+			it('deletes the files of a stored message with the message, and answers 404 to their download', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+				await client.sendUntilConfirmed('see the plan', { messageId, attributes: { fileIds: [file.fileId] } });
+
+				await client.deleteUntilConfirmed(client.identity, messageId);
+
+				await pollUntil(async () => (await MeetFileModel.countDocuments({ fileId: file.fileId })) === 0, {
+					errorMessage: 'The files of the deleted message were not deleted'
+				});
+				const [message] = await stored(roomId);
+				expect(message.files).toBeUndefined();
+				await request(app)
+					.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${file.fileId}`))
+					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
+					.expect(404);
+			});
+
+			it('sends the chatMessageDeleted webhook of a message whose files were deleted, without its files', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+				await client.sendUntilConfirmed('see the plan', { messageId, attributes: { fileIds: [file.fileId] } });
+
+				await client.deleteUntilConfirmed(client.identity, messageId);
+
+				const webhook = await waitForWebhookEvent(receivedWebhooks, MeetWebhookEventType.CHAT_MESSAGE_DELETED, {
+					roomId
+				});
+				expect((webhook.body.data as MeetChatMessage).files).toBeUndefined();
+			});
 		});
 
 		describe('chatMessageReceived webhook', () => {

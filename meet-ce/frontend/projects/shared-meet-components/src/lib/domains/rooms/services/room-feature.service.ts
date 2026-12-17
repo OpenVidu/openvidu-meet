@@ -35,6 +35,7 @@ const DEFAULT_FEATURES: RoomFeatures = {
 	showReactions: true,
 	showChat: true,
 	showChatInput: true,
+	showFileSharing: false,
 	showParticipantList: true,
 	showSettings: true,
 	showThemeSelector: true,

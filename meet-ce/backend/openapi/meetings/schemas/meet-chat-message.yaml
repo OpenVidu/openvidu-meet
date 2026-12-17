@@ -145,7 +145,17 @@ properties:
     text:
         type: string
         example: 'Hello everyone'
-        description: Text of the message. Empty once the message is deleted.
+        description: Text of the message. Empty when the message carries only `files`, and once it is deleted.
+    files:
+        type: array
+        maxItems: 10
+        description: >
+            The files the message carries, in the order the sender attached them. Absent when it carries none, and
+            once the message is deleted; a message of a room that saves its chat carries them in the chat history
+            and in the [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) webhook. A participant who is in
+            the meeting downloads each one with `fileDownload`. The `chatSendMessage` operation sends none.
+        items:
+            $ref: ./meet-chat-file.yaml
     participant:
         type: object
         description: Who sent the message.

@@ -71,6 +71,10 @@ export interface MeetRoomConfig {
 	 * Configuration for the reactions feature. See {@link MeetReactionsConfig} for details.
 	 */
 	reactions: MeetReactionsConfig;
+	/**
+	 * Configuration for the files shared in the chat. See {@link MeetFileConfig} for details.
+	 */
+	file: MeetFileConfig;
 	// appearance: MeetAppearanceConfig;
 }
 
@@ -381,6 +385,18 @@ export interface MeetReactionsConfig {
 	/**
 	 * Indicates if participants can send reactions in the room. The server rejects a reaction while
 	 * it is `false`.
+	 */
+	enabled: boolean;
+}
+
+/**
+ * Interface representing the config for the files shared in the chat of a room.
+ */
+export interface MeetFileConfig {
+	/**
+	 * Indicates if participants can share files in the chat of the room. It has no effect while the chat is
+	 * disabled or end-to-end encryption is enabled. While it is `false` the server rejects new files; those already
+	 * shared can still be downloaded.
 	 */
 	enabled: boolean;
 }

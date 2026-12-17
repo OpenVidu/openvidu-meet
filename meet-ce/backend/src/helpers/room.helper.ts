@@ -257,6 +257,17 @@ export class MeetRoomHelper {
 	}
 
 	/**
+	 * Whether the meeting a LiveKit room hosts lets its participants share files: its chat is on, its room has files
+	 * on and it is not end-to-end encrypted.
+	 *
+	 * @param metadata - The raw LiveKit room metadata.
+	 */
+	static metadataSharesFiles(metadata?: string): boolean {
+		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
+		return !!config?.chat?.enabled && !!config.file?.enabled && !config.e2ee?.enabled;
+	}
+
+	/**
 	 * What a participant who joins the meeting a LiveKit room hosts sees of its saved chat: the setting the
 	 * meeting started with, which its metadata carries. A meeting that started before the setting existed
 	 * shows its own messages.

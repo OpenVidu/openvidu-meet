@@ -9,6 +9,7 @@ import { errorAzureNotAvailable, internalError } from '../../../../models/error.
 import { runConcurrently } from '../../../../utils/concurrency.utils.js';
 import { withKeyPrefix } from '../../../../utils/storage-key.utils.js';
 import { LoggerService } from '../../../logger.service.js';
+import type { PutObjectOptions } from '../../storage.interface.js';
 
 /** Type guard: narrows an unknown error to one exposing a matching `code` property. */
 const hasErrorCode = (error: unknown, code: string): boolean =>
@@ -16,6 +17,10 @@ const hasErrorCode = (error: unknown, code: string): boolean =>
 
 const hasStatusCode = (error: unknown, statusCode: number): boolean =>
 	typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === statusCode;
+
+/** Size of each block an upload stages, which is also what one upload holds in memory per concurrent block */
+const UPLOAD_BLOCK_BYTES = 4 * 1024 * 1024;
+const UPLOAD_MAX_CONCURRENCY = 2;
 
 @injectable()
 export class ABSService {
@@ -35,6 +40,34 @@ export class ABSService {
 		);
 
 		this.logger.debug('Azure Client initialized');
+	}
+
+	/**
+	 * Writes a blob from a stream, in blocks that become the blob only once all of them are staged, so a write that
+	 * is aborted or fails leaves no blob.
+	 *
+	 * @param blobName - The name of the blob, relative to the key prefix of the service.
+	 * @param body - The content of the blob.
+	 * @param options - The type of the content, and the signal that aborts the write.
+	 */
+	async putObject(blobName: string, body: Readable, { contentType, signal }: PutObjectOptions): Promise<void> {
+		const fullKey = this.getFullKey(blobName);
+
+		try {
+			this.logger.verbose(`Azure putObject: writing blob '${fullKey}'`);
+			await this.containerClient
+				.getBlockBlobClient(fullKey)
+				.uploadStream(body, UPLOAD_BLOCK_BYTES, UPLOAD_MAX_CONCURRENCY, {
+					abortSignal: signal,
+					blobHTTPHeaders: { blobContentType: contentType }
+				});
+		} catch (error) {
+			if (!signal?.aborted) {
+				this.logger.error(`Error writing blob '${fullKey}'`, error);
+			}
+
+			throw error;
+		}
 	}
 
 	/**

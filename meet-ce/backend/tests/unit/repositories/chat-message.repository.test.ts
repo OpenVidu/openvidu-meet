@@ -412,7 +412,7 @@ describe('ChatMessageRepository reactions', () => {
 			});
 			expect(update).toEqual([
 				{ $set: { text: '', deleteDate: { $toLong: '$$NOW' }, deletedBy: { $literal: deletedBy } } },
-				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 			]);
 			expect(message).not.toHaveProperty('replyTo');
 		});
@@ -425,7 +425,7 @@ describe('ChatMessageRepository reactions', () => {
 			const [, update] = findOneAndUpdate.mock.calls[0];
 			expect(update).toEqual([
 				{ $set: { text: '', deleteDate: bounded(9400, '$sendDate'), deletedBy: { $literal: deletedBy } } },
-				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 			]);
 		});
 	});

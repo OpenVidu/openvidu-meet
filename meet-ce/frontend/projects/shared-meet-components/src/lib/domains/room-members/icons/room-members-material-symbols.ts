@@ -3,6 +3,7 @@ export const ROOM_MEMBERS_MATERIAL_SYMBOLS = [
 	'add_link',
 	'add_reaction',
 	'admin_panel_settings',
+	'attach_file',
 	'autorenew',
 	'background_replace',
 	'badge',

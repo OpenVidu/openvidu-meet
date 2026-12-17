@@ -1,7 +1,7 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MeetReaction } from '@openvidu-meet/typings';
+import { MeetChatFile, MeetReaction } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { ChatMessage } from '../../../../models/chat.model';
 import { ChatService } from '../../../../services/chat/chat.service';
@@ -16,6 +16,8 @@ const message = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 	identity: 'alice',
 	...overrides
 });
+
+const FILE: MeetChatFile = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
 
 describe('ChatMessageActionsComponent', () => {
 	let fixture: ComponentFixture<ChatMessageActionsComponent>;
@@ -86,6 +88,8 @@ describe('ChatMessageActionsComponent', () => {
 						isDeleted: () => deletedTextKey !== undefined,
 						deletionTextKeyOf: () => deletedTextKey,
 						textOf: ({ message: text }: ChatMessage) => editedText ?? text,
+						summaryOf: ({ message: text, files }: ChatMessage) =>
+							(editedText ?? text) || (files ? `${files[0].name} and ${files.length - 1} more` : ''),
 						hasReacted: (_: ChatMessage, reaction: MeetReaction) => mine.has(reaction),
 						toggleReaction
 					}
@@ -504,6 +508,23 @@ describe('ChatMessageActionsComponent', () => {
 			await render();
 
 			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.EDIT', 'PANEL.CHAT.COPY']);
+		});
+
+		it('offers Reply, Edit and Delete, and not Copy, on a message of its own with only files', async () => {
+			canEdit = true;
+			canDelete = true;
+			await create(message({ isLocal: true, identity: 'me', message: '', files: [FILE] }));
+
+			element('.more-button').click();
+			await render();
+
+			expect(labels()).toEqual(['PANEL.CHAT.REPLY', 'PANEL.CHAT.EDIT', 'PANEL.CHAT.DELETE']);
+		});
+
+		it('names a message with only files by its first file and how many more it has', async () => {
+			await create(message({ message: '', files: [FILE, { ...FILE, fileId: 'f2' }, { ...FILE, fileId: 'f3' }] }));
+
+			expect(host().getAttribute('aria-label')).toBe('Alice: slides.pdf and 2 more');
 		});
 
 		it('asks to edit the message and folds the bar when Edit is chosen', async () => {

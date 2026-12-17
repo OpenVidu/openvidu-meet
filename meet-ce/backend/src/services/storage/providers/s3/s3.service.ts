@@ -11,6 +11,7 @@ import {
 	GetObjectCommand,
 	HeadObjectCommand,
 	ListObjectsV2Command,
+	PutObjectCommand,
 	S3Client
 } from '@aws-sdk/client-s3';
 import type { SmithyResolvedConfiguration } from '@smithy/core/client';
@@ -27,6 +28,7 @@ import {
 import { errorS3NotAvailable, internalError } from '../../../../models/error.model.js';
 import { withKeyPrefix } from '../../../../utils/storage-key.utils.js';
 import { LoggerService } from '../../../logger.service.js';
+import type { PutObjectOptions } from '../../storage.interface.js';
 
 /** Type guard: narrows an unknown error to one exposing a matching `code` property. */
 const hasErrorCode = (error: unknown, code: string): boolean =>
@@ -74,6 +76,44 @@ export class S3Service {
 	}
 
 	/**
+	 * Writes an object from a stream, with the server-side encryption the configuration asks for. The write is
+	 * cut by aborting its command, never by destroying the stream with an error.
+	 * @param name Key of the object, relative to the key prefix of the service
+	 * @param body Content of the object
+	 * @param options Size and type of the content, and the signal that aborts the write
+	 * @param bucket S3 bucket name (default: S3_BUCKET)
+	 */
+	async putObject(
+		name: string,
+		body: Readable,
+		{ contentLength, contentType, signal }: PutObjectOptions,
+		bucket: string = MEET_ENV.S3_BUCKET
+	): Promise<void> {
+		const fullKey = this.getFullKey(name);
+
+		try {
+			this.logger.verbose(`Putting object '${fullKey}' in bucket '${bucket}'`);
+			await this.s3.send(
+				new PutObjectCommand({
+					Bucket: bucket,
+					Key: fullKey,
+					Body: body,
+					ContentLength: contentLength,
+					ContentType: contentType,
+					...this.sseParams()
+				}),
+				{ abortSignal: signal }
+			);
+		} catch (error) {
+			if (!signal?.aborted) {
+				this.logger.error(`Error putting object '${fullKey}' in bucket '${bucket}'`, error);
+			}
+
+			throw error;
+		}
+	}
+
+	/**
 	 * Bulk deletes objects from S3.
 	 * @param keys Array of object keys to delete
 	 * @param bucket S3 bucket name (default: S3_BUCKET)
@@ -91,6 +131,11 @@ export class S3Service {
 				}
 			});
 			const result = await this.run(command);
+
+			if (result.Errors?.length) {
+				throw new Error(`Could not delete ${result.Errors.length} objects: ${result.Errors[0].Message}`);
+			}
+
 			this.logger.verbose(`Successfully deleted ${keys.length} objects from bucket '${bucket}'`);
 			return result;
 		} catch (error) {

@@ -1,0 +1,179 @@
+import type { MeetChatFilesSendRequest, MeetChatFilesSendResponse } from '@openvidu-meet/typings';
+import { MEET_FILE_NAME_HEADER } from '@openvidu-meet/typings';
+import type { Request, Response } from 'express';
+import { container } from '../config/dependency-injector.config.js';
+import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
+import { errorFileContentTypeNotSupported, errorInsufficientPermissions } from '../models/error.model.js';
+import { FileService } from '../services/file.service.js';
+import { LoggerService } from '../services/logger.service.js';
+import { RequestSessionService } from '../services/request-session.service.js';
+import { sendStoredMedia } from './media-response.js';
+
+/**
+ * The participant the request's token belongs to, or the answer that refuses the request when it names none.
+ */
+const participantOf = ({ params: { roomId } }: Request, res: Response): string | undefined => {
+	const participantIdentity = container.get(RequestSessionService).getParticipantIdentity();
+
+	if (!participantIdentity) {
+		container
+			.get(LoggerService)
+			.warn(
+				`Could not resolve the participant identity from the token when using the files of room '${String(roomId)}'`
+			);
+		rejectRequestFromMeetError(res, errorInsufficientPermissions());
+	}
+
+	return participantIdentity;
+};
+
+/**
+ * The size an upload declares, undefined when it declares none (a chunked body) or something that is not a size.
+ */
+const declaredLength = (req: Request): number | undefined => {
+	const header = req.headers['content-length'];
+	return header !== undefined && /^\d+$/.test(header) ? Number(header) : undefined;
+};
+
+export const uploadFile = async (req: Request, res: Response) => {
+	const logger = container.get(LoggerService);
+	const roomId = req.params.roomId as string;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	const aborter = new AbortController();
+	req.on('error', () => undefined);
+	res.on('close', () => {
+		if (!res.writableFinished) aborter.abort();
+	});
+
+	try {
+		if (req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') {
+			throw errorFileContentTypeNotSupported();
+		}
+
+		const file = await container.get(FileService).upload({
+			roomId,
+			participantIdentity,
+			encodedName: req.header(MEET_FILE_NAME_HEADER),
+			contentLength: declaredLength(req),
+			body: req,
+			signal: aborter.signal
+		});
+		return res.status(201).json(file);
+	} catch (error) {
+		if (aborter.signal.aborted || (req.destroyed && !req.complete)) {
+			logger.debug(`The upload of a file of '${participantIdentity}' to room '${roomId}' was cut`);
+			return;
+		}
+
+		// A refusal answers before the body is read: the connection does not wait for the rest of it
+		res.set('Connection', 'close');
+		handleError(res, error, `uploading a file to room '${roomId}'`);
+	}
+};
+
+export const sendFiles = async (req: Request, res: Response) => {
+	const roomId = req.params.roomId as string;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	try {
+		const files = await container
+			.get(FileService)
+			.send(roomId, participantIdentity, req.body as MeetChatFilesSendRequest);
+		const response: MeetChatFilesSendResponse = { files };
+		return res.status(200).json(response);
+	} catch (error) {
+		handleError(res, error, `sending files in room '${roomId}'`);
+	}
+};
+
+export const discardFiles = async (req: Request, res: Response) => {
+	const roomId = req.params.roomId as string;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	try {
+		await container.get(FileService).discardUnsent(roomId, participantIdentity);
+		return res.status(204).end();
+	} catch (error) {
+		handleError(res, error, `discarding the files of room '${roomId}'`);
+	}
+};
+
+export const discardFile = async (req: Request, res: Response) => {
+	const { roomId, fileId } = req.params as Record<string, string>;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	try {
+		await container
+			.get(FileService)
+			.discardFile(
+				roomId,
+				participantIdentity,
+				fileId,
+				container.get(RequestSessionService).getRoomMemberPermissions()
+			);
+		return res.status(204).end();
+	} catch (error) {
+		handleError(res, error, `discarding file '${fileId}' of room '${roomId}'`);
+	}
+};
+
+export const deleteMessageFiles = async (req: Request, res: Response) => {
+	const { roomId, messageId } = req.params as Record<string, string>;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	try {
+		await container.get(FileService).deleteOfMessage(roomId, participantIdentity, messageId);
+		return res.status(204).end();
+	} catch (error) {
+		handleError(res, error, `deleting the files of message '${messageId}' of room '${roomId}'`);
+	}
+};
+
+/**
+ * `Content-Disposition` that makes the browser save the file under its name: the name in UTF-8 (RFC 5987) and an
+ * ASCII fallback for the clients that do not read it.
+ */
+const attachmentHeader = (name: string): string => {
+	const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+	return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+};
+
+export const downloadFile = async (req: Request, res: Response) => {
+	const { roomId, fileId } = req.params as Record<string, string>;
+	const session = container.get(RequestSessionService);
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	return sendStoredMedia(req, res, `file '${fileId}' of room '${roomId}'`, async () => {
+		const { file, media } = await container
+			.get(FileService)
+			.download(
+				roomId,
+				participantIdentity,
+				fileId,
+				{ badge: session.getRoomMemberBadge(), permissions: session.getRoomMemberPermissions() },
+				req.headers.range
+			);
+		return {
+			...media,
+			headers: {
+				'Content-Type': file.mimeType,
+				'Content-Disposition': attachmentHeader(file.name),
+				'Cache-Control': 'private, no-transform',
+				'X-Content-Type-Options': 'nosniff'
+			}
+		};
+	});
+};

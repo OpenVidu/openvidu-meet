@@ -1,5 +1,6 @@
 import type {
 	MeetChatChannel,
+	MeetChatFile,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo
@@ -105,8 +106,10 @@ export interface MeetChatSaveRequest {
 	messageId: string;
 	/** The chat of the message, `all` when absent. Only on the saving connection: a text stream is on the topic of its chat */
 	channel?: MeetChatChannel;
-	/** Text of the message */
+	/** Text of the message, `""` when it carries only files */
 	text: string;
+	/** `fileId` of the files it carries, in order, given before to the message with a {@link MeetChatFilesSendRequest} */
+	fileIds?: string[];
 	/**
 	 * The message it replies to, as {@link MeetChatStreamAttribute.REPLY_TO_MESSAGE_ID} and
 	 * {@link MeetChatStreamAttribute.REPLY_TO_PARTICIPANT_IDENTITY} name it
@@ -216,5 +219,50 @@ export enum MeetChatStreamAttribute {
 	 * Time the sender's browser stamped when it sent the message (milliseconds since epoch, as a decimal string),
 	 * the same on every delivery of the message
 	 */
-	SEND_DATE = 'meet.sendDate'
+	SEND_DATE = 'meet.sendDate',
+	/** The files the message carries, a JSON array of {@link MeetChatFile} */
+	FILES = 'meet.files'
+}
+
+/**
+ * Most files a chat message carries, and most files a participant holds uploaded and not sent.
+ * @internal
+ */
+export const MEET_CHAT_MAX_FILES = 10;
+
+/**
+ * Request header that carries the percent-encoded name of an uploaded file, whose content is the whole body.
+ * @internal
+ */
+export const MEET_FILE_NAME_HEADER = 'X-File-Name';
+
+/**
+ * Asks the server to give uploaded files to a message before it is sent. The server answers with a
+ * {@link MeetChatFilesSendResponse}. Internal.
+ */
+export interface MeetChatFilesSendRequest {
+	/** Identifier of the message that will carry the files, the one of {@link MeetChatStreamAttribute.MESSAGE_ID} */
+	messageId: string;
+	/** The chat of the message */
+	channel: MeetChatChannel;
+	/** `fileId` of each file, in the order the message carries them */
+	fileIds: string[];
+}
+
+/**
+ * The files given to a message, as the server knows them and in the order of the request. Internal.
+ */
+export interface MeetChatFilesSendResponse {
+	/** The files of the message */
+	files: MeetChatFile[];
+}
+
+/**
+ * Limits of the deployment for the files shared in the chat. Internal.
+ */
+export interface MeetFileLimits {
+	/** Largest size of a file, in bytes */
+	maxSizeBytes: number;
+	/** Accepted extensions, in lower case and without the dot */
+	allowedTypes: string[];
 }

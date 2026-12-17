@@ -1,0 +1,8 @@
+description: The file operation failed. The `error` of the body is always `File Error`; the `message` tells why.
+content:
+    application/json:
+        schema:
+            $ref: '../../../shared/schemas/error.yaml'
+        example:
+            error: File Error
+            message: "File '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10' does not exist"

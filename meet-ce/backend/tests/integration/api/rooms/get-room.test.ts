@@ -84,6 +84,7 @@ describe('Room API Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
