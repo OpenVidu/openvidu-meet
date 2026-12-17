@@ -148,7 +148,7 @@ backend serves it at `<basePath>/`.
     `console-e2e`, one job, selected by a change the console can see (not the meeting or embedded
     domains). A test signs in with `signInAdminBeforeEach()` of `console.helper.ts`.
   - `spa` (every other spec, `./meet.sh test-e2e-frontend`): the meeting and its access, split into
-    five jobs by domain (the `frontend-e2e` matrix in `.github/workflows/ci.yaml`, each passing its
+    six jobs by domain, the chat having its own (the `frontend-e2e` matrix in `.github/workflows/ci.yaml`, each passing its
     files through `./meet.sh test-e2e-frontend -- <args>`); the last one runs every spec the others do
     not list, so a new spec file runs there until it is given a group.
 
