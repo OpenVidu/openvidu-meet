@@ -65,6 +65,7 @@
 					[attr.placeholder]="reply.placeholder"
 					[attr.aria-label]="reply.placeholder"
 					(keydown.enter)="sendReply(notification, reply, replyInput.value)"
+					(input)="reply.typing?.(replyInput.value)"
 				/>
 				<button
 					type="button"

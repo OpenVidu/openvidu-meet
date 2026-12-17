@@ -35,7 +35,8 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	mentionableReaders,
 	normalizeMentions,
-	textHoldsMention
+	textHoldsMention,
+	typingNoticeOf
 } from '../../../../models/chat.model';
 import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
 import { LinkifyPipe } from '../../../../pipes/linkify.pipe';
@@ -53,6 +54,7 @@ import { ParticipantAvatarComponent } from '../../../participant-avatar/particip
 import { emojiDataOf, pickerI18nOf, preloadEmojiData } from '../chat-emoji-picker/chat-emoji-data';
 import { ChatEmojiPickerComponent } from '../chat-emoji-picker/chat-emoji-picker.component';
 import { ChatMessageActionsComponent } from '../chat-message-actions/chat-message-actions.component';
+import { ChatTypingDotsComponent } from '../chat-typing-dots/chat-typing-dots.component';
 
 /** Avatar color of a sender who is no longer in the meeting. */
 const FORMER_PARTICIPANT_AVATAR_COLOR = '#d5dae0';
@@ -130,7 +132,8 @@ const AT_END_TOLERANCE_PX = 4;
 		DatePipe,
 		ParticipantAvatarComponent,
 		ChatMessageActionsComponent,
-		ChatEmojiPickerComponent
+		ChatEmojiPickerComponent,
+		ChatTypingDotsComponent
 	],
 	host: { '(keydown.escape)': 'closeEmojiPicker($event)' },
 	templateUrl: './chat-conversation.component.html',
@@ -292,6 +295,25 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		return this.chatService.readableChannels().length > 1
 			? 'PANEL.CHAT.PLACEHOLDER_EVERYONE'
 			: 'PANEL.CHAT.PLACEHOLDER';
+	});
+	/**
+	 * What says who is typing, cut into the text and the names it holds so the names can be set apart; `undefined` when
+	 * nobody is.
+	 * @ignore
+	 */
+	readonly typingNotice = computed(() => {
+		this.translate.translationsLoaded();
+
+		const notice = typingNoticeOf(this.chatService.typingNames(this.channel()));
+
+		return (
+			notice &&
+			this.translate
+				.translate(notice.key)
+				.split(/\{(\w+)\}/)
+				.map((part, index) => (index % 2 ? { text: notice.params?.[part] ?? '', name: true } : { text: part }))
+				.filter(({ text }) => text !== '')
+		);
 	});
 	/** The messages the participant may edit, oldest first. */
 	private readonly editable = computed(() =>
@@ -523,7 +545,10 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	});
 
 	constructor() {
-		this.destroyRef.onDestroy(() => this.keepDraft());
+		this.destroyRef.onDestroy(() => {
+			this.keepDraft();
+			this.chatService.stopTyping(this.channel());
+		});
 	}
 
 	/**
@@ -771,6 +796,8 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	startEdit(message: ChatMessage): void {
 		if (!this.chatService.canEdit(message)) return;
 
+		this.chatService.stopTyping(this.channel());
+
 		if (!this.editing()) {
 			this.setAside = this.message();
 			this.setAsideInserted = this.inserted;
@@ -857,6 +884,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 				this.channel()
 			);
 			this.setMessage('');
+			this.reportTyping();
 			this.inserted = new Map();
 			this.replyingTo.set(undefined);
 		}
@@ -924,6 +952,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 */
 	onInput(input: HTMLTextAreaElement): void {
 		this.message.set(input.value);
+		this.reportTyping();
 		this.syncCaret(input);
 		this.mentionIndex.set(0);
 
@@ -957,6 +986,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 
 		this.dismissed.set({ start: query.start, typed: inserted.slice(0, caret) });
 		this.message.set(inserted);
+		this.reportTyping();
 		this.caret.set(caret);
 		this.focusInput(caret);
 	}
@@ -1055,6 +1085,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 			},
 			{ injector: this.injector }
 		);
+	}
+
+	/** Tells the readers of the chat what the input holds, unless it holds the text of an edit, which nobody is told about. */
+	private reportTyping(): void {
+		if (!this.editing()) this.chatService.typed(this.channel(), this.message());
 	}
 
 	/** Takes the unsent text of the input back from the chat's state, where it waited since the panel was last closed. */

@@ -35,6 +35,7 @@ interface ReplyView {
 	placeholder: string;
 	maxLength: number;
 	send: (text: string) => void;
+	typing?: (text: string) => void;
 }
 
 interface AvatarView {
@@ -89,8 +90,8 @@ export class NotificationsComponent {
 	protected sendReply(notification: NotificationView, reply: ReplyView, text: string): void {
 		if (!text.trim()) return;
 
-		this.dismiss(notification.id);
 		reply.send(text);
+		this.dismiss(notification.id);
 	}
 
 	protected dismiss(id: number): void {

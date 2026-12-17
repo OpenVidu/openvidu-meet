@@ -144,6 +144,12 @@ export const isDeleteChange = (change: unknown): change is MeetChatDeleteChange 
 	return typeof messageId === 'string' && typeof sender === 'string';
 };
 
+/** The body of the text stream that says whether the participant is typing. */
+export const typingBody = (typing: boolean): string => JSON.stringify({ typing });
+
+export const isTypingChange = (change: unknown): change is { typing: boolean } =>
+	typeof (change as { typing?: unknown } | null)?.typing === 'boolean';
+
 /** The kind of topic and the body of the text stream a change travels in. */
 export const streamOfChange = (change: PendingChange): [ChatTopicKind, string] => {
 	if (isReaction(change)) {

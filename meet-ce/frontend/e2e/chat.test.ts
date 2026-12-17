@@ -38,7 +38,9 @@ import {
 	expectChatMessageTexts,
 	expectFirstMessageSender,
 	expectNoChatMessageNotification,
+	expectNoTyping,
 	expectSystemChatMessage,
+	expectTyping,
 	expectUnreadChatMessages,
 	expectFormerMemberLabelAt,
 	expectChatAtEnd,
@@ -99,6 +101,7 @@ import {
 	toggleChatPanel,
 	trackChatHistoryRequests,
 	trackRoomMemberToken,
+	typingNotice,
 	waitForChatHistoryResponse,
 	waitForChatStored
 } from './helpers/chat.helper';
@@ -4486,6 +4489,283 @@ test.describe('Chat E2E Tests', () => {
 				await page.keyboard.insertText('👍');
 
 				await expect(charactersCounter(page)).toHaveText('452 / 500');
+			});
+		});
+	});
+
+	test.describe('Who is typing', () => {
+		const pages: Page[] = [];
+
+		test.afterEach(async () => {
+			await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+		});
+
+		/** Opens the meeting in a browser of its own, with the chat panel open unless the test needs it closed. */
+		const join = async (
+			browser: Browser,
+			name: string,
+			options: { url?: string; chat?: boolean; alerts?: boolean } = {}
+		): Promise<Page> => {
+			const page = await browser.newPage();
+			pages.push(page);
+
+			if (options.alerts) await recordChatAlerts(page);
+
+			await openMeeting(page, options.url ?? accessUrl, { name });
+
+			if (options.chat !== false) await toggleChatPanel(page);
+
+			return page;
+		};
+
+		const joinPair = async (browser: Browser, options: { chat?: boolean; alerts?: boolean } = {}) => {
+			const ana = await join(browser, 'ana', options);
+			const luis = await join(browser, 'luis', options);
+			await Promise.all([waitForRemoteStream(ana, 1), waitForRemoteStream(luis, 1)]);
+
+			return { ana, luis };
+		};
+
+		test('should show the others who is typing, and not the one who types', async ({ browser }) => {
+			const { ana, luis } = await joinPair(browser);
+
+			await typeInChat(ana, 'hel');
+
+			await expectTyping(luis, 'ana is typing');
+			await expectNoTyping(ana);
+			await expect(typingNotice(luis).locator('.typing-name')).toHaveText('ana');
+		});
+
+		test('should name two people, in the order they started, and say that several are typing from the third', async ({
+			browser
+		}) => {
+			const names = ['ana', 'luis', 'sara', 'eva'];
+			const [ana, luis, sara, eva] = await Promise.all(names.map((name) => join(browser, name)));
+			await Promise.all([ana, luis, sara, eva].map((page) => waitForRemoteStream(page, 3)));
+
+			await typeInChat(ana, 'one');
+			await expectTyping(eva, 'ana is typing');
+			await typeInChat(luis, 'two');
+			await expectTyping(eva, 'ana and luis are typing');
+			await typeInChat(sara, 'three');
+			await expectTyping(eva, 'Several people are typing');
+
+			await Promise.all([ana, luis].map((page) => chatInput(page).pressSequentially('!')));
+			await typeInChat(sara, '');
+			await expectTyping(eva, 'ana and luis are typing');
+		});
+
+		test('should give the line a height of its own, so the messages do not move', async ({ browser }) => {
+			const { ana, luis } = await joinPair(browser);
+			await sendChatMessage(ana, 'a message');
+			const height = () => typingNotice(luis).evaluate((line) => line.getBoundingClientRect().height);
+			const messageTop = () =>
+				luis
+					.locator('.message')
+					.first()
+					.evaluate((row) => row.getBoundingClientRect().top);
+			const before = await messageTop();
+
+			expect(await height()).toBe(24);
+
+			await typeInChat(ana, 'hel');
+			await expectTyping(luis, 'ana is typing');
+
+			expect(await height()).toBe(24);
+			expect(await messageTop()).toBe(before);
+		});
+
+		test('should go away as soon as the message arrives, and not be announced to a screen reader', async ({
+			browser
+		}) => {
+			const { ana, luis } = await joinPair(browser);
+
+			await typeInChat(ana, 'hello there');
+			await expectTyping(luis, 'ana is typing');
+			const live = 'xpath=ancestor-or-self::*[@aria-live or @role="alert" or @role="status" or @role="log"]';
+			expect(await typingNotice(luis).locator(live).count()).toBe(0);
+
+			await ana.locator('#send-btn').click();
+
+			await expectChatMessageTexts(luis, ['hello there']);
+			await expectNoTyping(luis, 1_000);
+			await ana.waitForTimeout(3_000);
+			await expectNoTyping(luis, 1_000);
+		});
+
+		test('should go away as soon as the input is emptied, or holds only spaces, and come back when typing again', async ({
+			browser
+		}) => {
+			const { ana, luis } = await joinPair(browser);
+
+			await typeInChat(ana, 'hello');
+			await expectTyping(luis, 'ana is typing');
+			await typeInChat(ana, '');
+			await expectNoTyping(luis, 2_000);
+
+			await typeInChat(ana, 'hello');
+			await expectTyping(luis, 'ana is typing');
+			await typeInChat(ana, '   ');
+			await expectNoTyping(luis, 2_000);
+
+			await typeInChat(ana, 'hello again');
+			await expectTyping(luis, 'ana is typing');
+		});
+
+		test('should go away after 5 seconds without typing, with the text left in the input, and come back when typing again', async ({
+			browser
+		}) => {
+			const { ana, luis } = await joinPair(browser);
+
+			await typeInChat(ana, 'hello');
+			await expectTyping(luis, 'ana is typing');
+
+			await expectNoTyping(luis, 9_000);
+			await expect(chatInput(ana)).toHaveValue('hello');
+
+			await chatInput(ana).pressSequentially('!');
+			await expectTyping(luis, 'ana is typing');
+		});
+
+		test('should stay while the person types with pauses of 4 seconds', async ({ browser }) => {
+			const { ana, luis } = await joinPair(browser);
+
+			for (const text of ['a', 'ab', 'abc']) {
+				await typeInChat(ana, text);
+				await expectTyping(luis, 'ana is typing');
+				await ana.waitForTimeout(4_000);
+				await expectTyping(luis, 'ana is typing', 500);
+			}
+		});
+
+		test('should go away without waiting when the person closes the chat with text in the input', async ({
+			browser
+		}) => {
+			const { ana, luis } = await joinPair(browser);
+
+			await typeInChat(ana, 'hello');
+			await expectTyping(luis, 'ana is typing');
+			await toggleChatPanel(ana, 'close');
+
+			await expectNoTyping(luis, 2_000);
+		});
+
+		test('should show nothing of an edit to the others, and go away without waiting when an edit starts', async ({
+			browser
+		}) => {
+			const { ana, luis } = await joinPair(browser);
+			await sendChatMessage(ana, 'first');
+			await expectChatMessageTexts(luis, ['first']);
+
+			await typeInChat(ana, 'a draft');
+			await expectTyping(luis, 'ana is typing');
+			await startEditingFromMenu(ana, 'first');
+			await expectNoTyping(luis, 2_000);
+
+			await chatInput(ana).pressSequentially(' corrected');
+			await ana.waitForTimeout(1_000);
+			await expectNoTyping(luis, 1_000);
+		});
+
+		test('should show a read-only participant who is typing above the read-only notice', async ({ browser }) => {
+			const member = await createRoomMember(roomId, {
+				name: 'reader',
+				baseRole: MeetRoomMemberRole.SPEAKER,
+				customPermissions: { chatWrite: false }
+			});
+			const ana = await join(browser, 'ana');
+			const reader = await join(browser, 'reader', { url: member.accessUrl });
+			await Promise.all([waitForRemoteStream(ana, 1), waitForRemoteStream(reader, 1)]);
+
+			await expect(reader.locator('#chat-read-only-notice')).toBeVisible();
+			await typeInChat(ana, 'hello');
+
+			await expectTyping(reader, 'ana is typing');
+		});
+
+		test('should show it within 3 seconds to who joins while the person keeps typing', async ({ browser }) => {
+			const ana = await join(browser, 'ana');
+			let typing = true;
+			await typeInChat(ana, 'a long message ');
+			const keepTyping = (async () => {
+				while (typing) {
+					await ana.waitForTimeout(1_000);
+					await chatInput(ana).pressSequentially('x');
+				}
+			})();
+
+			try {
+				const luis = await join(browser, 'luis', { chat: false });
+				await waitForRemoteStream(luis, 1);
+				await toggleChatPanel(luis);
+
+				await expectTyping(luis, 'ana is typing', 3_000);
+			} finally {
+				typing = false;
+				await keepTyping;
+			}
+		});
+
+		test('should show nothing, count nothing and sound nothing with the chat panel closed', async ({ browser }) => {
+			const ana = await join(browser, 'ana');
+			const luis = await join(browser, 'luis', { chat: false, alerts: true });
+			await Promise.all([waitForRemoteStream(ana, 1), waitForRemoteStream(luis, 1)]);
+
+			await typeInChat(ana, 'hello');
+			await ana.waitForTimeout(3_000);
+
+			await expect(luis.locator('#chat-container')).toHaveCount(0);
+			await expectNoChatMessageNotification(luis);
+			await expectNoUnreadChatMessages(luis);
+			expect(await chatAlerts(luis)).toEqual({ notices: 0, sounds: 0, unread: 0 });
+		});
+
+		test.describe('From a mention notice', () => {
+			/** `ana` with the chat open, and `sara` with it closed, to whom `ana` sends a mention. */
+			const joinWithSaraMentioned = async (browser: Browser) => {
+				const ana = await join(browser, 'ana');
+				const sara = await join(browser, 'sara', { chat: false });
+				await Promise.all([waitForRemoteStream(ana, 1), waitForRemoteStream(sara, 1)]);
+				const luis = await join(browser, 'luis');
+				await Promise.all([ana, sara, luis].map((page) => waitForRemoteStream(page, 2)));
+				await sendMention(luis, '', 'sa', ' look at this');
+				await expect(mentionNotice(sara)).toBeVisible();
+
+				return { ana, sara };
+			};
+
+			test('should show the others who types in its reply field, and go away when it is closed without sending', async ({
+				browser
+			}) => {
+				const { ana, sara } = await joinWithSaraMentioned(browser);
+
+				await mentionNoticeReply(sara).fill('on my way');
+				await expectTyping(ana, 'sara is typing');
+
+				await mentionNotice(sara).locator('.notification-dismiss').click();
+
+				await expectNoTyping(ana, 2_000);
+			});
+
+			test('should go away with the reply that is sent', async ({ browser }) => {
+				const { ana, sara } = await joinWithSaraMentioned(browser);
+
+				await mentionNoticeReply(sara).fill('on my way');
+				await expectTyping(ana, 'sara is typing');
+				await mentionNoticeReply(sara).press('Enter');
+
+				await expectChatMessageTexts(ana, ['@sara look at this', 'on my way']);
+				await expectNoTyping(ana, 1_000);
+			});
+
+			test('should go away when the notice is closed by opening the chat', async ({ browser }) => {
+				const { ana, sara } = await joinWithSaraMentioned(browser);
+
+				await mentionNoticeReply(sara).fill('on my way');
+				await expectTyping(ana, 'sara is typing');
+				await openMentionFromNotice(sara);
+
+				await expectNoTyping(ana, 2_000);
 			});
 		});
 	});

@@ -225,6 +225,17 @@
 	}
 </div>
 
+<p class="typing-notice" id="chat-typing-notice">
+	@if (typingNotice(); as notice) {
+		<ov-chat-typing-dots />
+		<span class="typing-text">
+			@for (part of notice; track $index) {
+				<span [class.typing-name]="part.name">{{ part.text }}</span>
+			}
+		</span>
+	}
+</p>
+
 @if (canWrite()) {
 	<div class="composer">
 		@let target = editing() ?? replyingTo();

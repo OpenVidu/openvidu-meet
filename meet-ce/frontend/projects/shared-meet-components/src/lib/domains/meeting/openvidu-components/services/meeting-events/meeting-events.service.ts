@@ -15,7 +15,8 @@ import {
 	MAX_CHAT_DELETE_LENGTH,
 	MAX_CHAT_EDIT_LENGTH,
 	MAX_CHAT_MESSAGE_LENGTH,
-	MAX_CHAT_REACTION_LENGTH
+	MAX_CHAT_REACTION_LENGTH,
+	MAX_CHAT_TYPING_LENGTH
 } from '../../models/chat.model';
 import { ChatTopicKind, chatTopicOf } from '../../models/data-topic.model';
 import {
@@ -360,7 +361,7 @@ export class MeetingEventsService {
 	/**
 	 * Chat travels as text streams, not as data packets: in an encrypted room a packet hides its recipients
 	 * from the media server, which then delivers it to everyone, while a stream keeps them visible. A message,
-	 * a reaction to one, an edit of one and a deletion of one have a topic each.
+	 * a reaction to one, an edit of one, a deletion of one and whether someone is typing have a topic each.
 	 */
 	private subscribeToChat(room: Room) {
 		for (const channel of MEET_CHAT_CHANNELS) {
@@ -412,6 +413,9 @@ export class MeetingEventsService {
 						streamDate,
 						channel
 					)
+			);
+			this.onChatStream(room, channel, ChatTopicKind.TYPING, MAX_CHAT_TYPING_LENGTH, (text, sender) =>
+				this.chatService.addRemoteTyping(safeJsonParse(text), sender, channel)
 			);
 		}
 	}

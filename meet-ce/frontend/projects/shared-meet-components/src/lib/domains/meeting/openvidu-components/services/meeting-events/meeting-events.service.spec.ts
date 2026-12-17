@@ -13,7 +13,8 @@ import {
 	MAX_CHAT_DELETE_LENGTH,
 	MAX_CHAT_EDIT_LENGTH,
 	MAX_CHAT_MESSAGE_LENGTH,
-	MAX_CHAT_REACTION_LENGTH
+	MAX_CHAT_REACTION_LENGTH,
+	MAX_CHAT_TYPING_LENGTH
 } from '../../models/chat.model';
 import { ChatTopicKind, chatTopicOf } from '../../models/data-topic.model';
 import { ParticipantModel } from '../../models/participant.model';
@@ -37,6 +38,7 @@ const chatServiceSpy = () =>
 		'addRemoteReaction',
 		'addRemoteEdit',
 		'addRemoteDelete',
+		'addRemoteTyping',
 		'addSystemMessage',
 		'forwardUnconfirmedTo',
 		'forgetHeldOfUnlistedChats',
@@ -471,6 +473,15 @@ describe('MeetingEventsService', () => {
 				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
 			});
 
+			it('delivers a typing notice from a participant who may write in it, and discards one from a participant who may not', async () => {
+				const typing = streamOf(ChatTopicKind.TYPING);
+
+				await typing(stream('{"typing":true}'), { identity: moderator.identity });
+				await typing(stream('{"typing":true}'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteTyping).toHaveBeenCalledOnceWith({ typing: true }, moderator, 'moderators');
+			});
+
 			it('does not deliver a message of the chat with everyone as one of the moderators chat', async () => {
 				await onChat(stream('hello'), { identity: moderator.identity });
 
@@ -613,6 +624,49 @@ describe('MeetingEventsService', () => {
 
 				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
 				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('typing', () => {
+			const onTyping = (...args: Parameters<typeof onChat>) => streams.get('chat.all.typing')!(...args);
+
+			it('delivers whether a participant of the meeting is typing, parsed, with who it is', async () => {
+				await onTyping(stream('{"typing":', 'false}'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteTyping).toHaveBeenCalledOnceWith(
+					{ typing: false },
+					storedParticipant,
+					'all'
+				);
+			});
+
+			it('delivers text that is not JSON for the chat to drop', async () => {
+				await onTyping(stream('typing'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteTyping).toHaveBeenCalledOnceWith(null, storedParticipant, 'all');
+			});
+
+			it('discards a notice from a participant that is not in the roster', async () => {
+				await onTyping(stream('{"typing":true}'), { identity: 'unknown' });
+
+				expect(chatService.addRemoteTyping).not.toHaveBeenCalled();
+			});
+
+			it('discards a notice longer than one can be', async () => {
+				await onTyping(stream('a'.repeat(MAX_CHAT_TYPING_LENGTH), 'a'), {
+					identity: storedParticipant.identity
+				});
+
+				expect(chatService.addRemoteTyping).not.toHaveBeenCalled();
+			});
+
+			it('does not deliver it as a chat message, a reaction, an edit or a deletion', async () => {
+				await onTyping(stream('{"typing":true}'), { identity: storedParticipant.identity });
+
+				expect(chatService.addRemoteMessage).not.toHaveBeenCalled();
+				expect(chatService.addRemoteReaction).not.toHaveBeenCalled();
+				expect(chatService.addRemoteEdit).not.toHaveBeenCalled();
+				expect(chatService.addRemoteDelete).not.toHaveBeenCalled();
 			});
 		});
 

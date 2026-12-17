@@ -892,3 +892,20 @@ export const openChatOf = async (page: Page, channel: MeetChatChannel): Promise<
 /** Whether the screen is one whose main pointer is coarse and cannot hover, as a phone's. */
 export const hasTouchScreen = (page: Page): Promise<boolean> =>
 	page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches);
+
+/** The line above the input of the open chat that says who is typing in it, empty when nobody is. */
+export const typingNotice = (page: Page) => page.locator('#chat-typing-notice');
+
+/** What the row of a chat in the list reads: the last message, or who is typing in the chat while someone is. */
+export const chatRowPreview = (page: Page, channel: MeetChatChannel) =>
+	chatRowOf(page, channel).locator('.chat-preview');
+
+/** Asserts the open chat says who is typing, as the person reads it. */
+export const expectTyping = async (page: Page, text: string, timeout?: number): Promise<void> => {
+	await expect(typingNotice(page)).toHaveText(text, { timeout });
+};
+
+/** Asserts the open chat says nobody is typing. */
+export const expectNoTyping = async (page: Page, timeout?: number): Promise<void> => {
+	await expect(typingNotice(page)).toHaveText('', { timeout });
+};
