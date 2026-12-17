@@ -4,6 +4,7 @@ import {
 	MeetChatChannel,
 	MeetChatDeleteChange,
 	MeetChatEditChange,
+	MeetChatFile,
 	MeetChatMessageMention,
 	MeetChatMessageParticipant,
 	MeetChatMessageReactionParticipant,
@@ -15,7 +16,7 @@ import {
 	MeetParticipantType,
 	MeetReaction
 } from '@openvidu-meet/typings';
-import { isBoundedString, isChatTextValid, mentionsFrom } from '../../models/chat.model';
+import { chatFilesFrom, isBoundedString, isChatTextValid, mentionsFrom } from '../../models/chat.model';
 import { ChatTopicKind } from '../../models/data-topic.model';
 import { safeJsonParse } from '../../utils/utils';
 
@@ -27,6 +28,8 @@ export interface UnconfirmedMessage {
 	sendDate: number;
 	replyTo?: MeetChatMessageReplyTo;
 	mentions?: MeetChatMessageMention[];
+	/** The files the server gave to the message, in order. */
+	files?: MeetChatFile[];
 }
 
 /** A reaction change this participant made that the server has not confirmed storing. */
@@ -91,13 +94,29 @@ export const attributesOf = ({
 	messageId,
 	sendDate,
 	replyTo,
-	mentions
+	mentions,
+	files
 }: UnconfirmedMessage): Record<string, string> => ({
 	[MeetChatStreamAttribute.MESSAGE_ID]: messageId,
 	[MeetChatStreamAttribute.SEND_DATE]: String(sendDate),
 	...(replyTo && replyAttributesOf(replyTo)),
-	...(mentions?.length ? { [MeetChatStreamAttribute.MENTIONS]: JSON.stringify(mentions) } : {})
+	...(mentions?.length ? { [MeetChatStreamAttribute.MENTIONS]: JSON.stringify(mentions) } : {}),
+	...(files?.length ? { [MeetChatStreamAttribute.FILES]: JSON.stringify(files) } : {})
 });
+
+/** The files a text stream carries, when its attributes hold a well-formed list of them. */
+export const filesOfAttributes = (attributes: Record<string, string>): MeetChatFile[] | undefined =>
+	chatFilesFrom(safeJsonParse(attributes[MeetChatStreamAttribute.FILES]));
+
+/** The bytes of the header of the text stream a message travels in to the readers: its attributes and their identities. */
+export const streamHeaderBytes = (attributes: Record<string, string>, readers: readonly string[]): number => {
+	const encoder = new TextEncoder();
+
+	return [...Object.entries(attributes).flat(), ...readers].reduce(
+		(bytes, text) => bytes + encoder.encode(text).length,
+		0
+	);
+};
 
 /** The message a text stream replies to, when its attributes name one well. */
 export const replyToOf = (attributes: Record<string, string>): MeetChatMessageReplyTo | undefined => {
@@ -177,7 +196,14 @@ export const streamOfChange = (change: PendingChange): [ChatTopicKind, string] =
 
 /** The type and the body of the frame that has the server store a message or a change. */
 export const savingFrameOf = (item: Unconfirmed): [MeetChatSaveMessageType, unknown] => {
-	if (!isPendingChange(item)) return [MeetChatSaveMessageType.SAVE, item satisfies MeetChatSaveRequest];
+	if (!isPendingChange(item)) {
+		const { files, ...message } = item;
+
+		return [
+			MeetChatSaveMessageType.SAVE,
+			{ ...message, ...(files && { fileIds: files.map(({ fileId }) => fileId) }) } satisfies MeetChatSaveRequest
+		];
+	}
 
 	if (isReaction(item)) return [MeetChatSaveMessageType.REACT, item satisfies MeetChatReactionChange];
 

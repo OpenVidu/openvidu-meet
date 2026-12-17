@@ -4,7 +4,7 @@
 
 Operator-facing behavior of the Meet server: how it is configured, where it serves the app and the API, how it starts, and the guarantees that let it run as one replica or as several replicas sharing MongoDB, Redis and object storage on every OpenVidu deployment type.
 
-Surfaces: environment variables (the `meet.env` file of OpenVidu deployments), the `openvidu/openvidu-meet` Docker image, the base path, `<base path>/health` and `<base path>/info` (undocumented on purpose), the LiveKit webhook endpoint `/livekit/webhook`, the REST API reference at `<base path>/api/v1/docs`, rate limiting and server logs. Documented in openvidu.io `docs/meet/deployment/`, `docs/docs/self-hosting/configuration/reference.md` (`meet.env`) and `docs/docs/self-hosting/how-to-guides/customize-meet-base-path.md`.
+Surfaces: environment variables (the `meet.env` file of OpenVidu deployments), the `openvidu/openvidu-meet` Docker image, the base path, `<base path>/health` and `<base path>/info` (undocumented on purpose), the LiveKit webhook endpoint `/livekit/webhook`, the REST API reference at `<base path>/api/v1/docs`, rate limiting and server logs. The variables `MEET_FILE_MAX_SIZE_MB` and `MEET_FILE_ALLOWED_TYPES` set the limits of the files shared in the chat, specified in `chat-files`. Documented in openvidu.io `docs/meet/deployment/`, `docs/docs/self-hosting/configuration/reference.md` (`meet.env`, with those two variables) and `docs/docs/self-hosting/how-to-guides/customize-meet-base-path.md`.
 
 ## Requirements
 

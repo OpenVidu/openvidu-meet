@@ -1,6 +1,7 @@
 import type { MeetParticipantHandOptions, MeetParticipantReactionOptions } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_CHANNELS,
+	MEET_CHAT_MAX_FILES,
 	MEET_MEETING_EXTRA_FIELDS,
 	MeetParticipantModerationAction,
 	MeetReaction,
@@ -24,6 +25,12 @@ export const ListChatMessagesQuerySchema = z.object({
 export const SendChatSystemMessageReqSchema = z.object({
 	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),
 	text: z.string().trim().min(1).max(INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH)
+});
+
+export const SendChatFilesReqSchema = z.object({
+	messageId: z.string().min(1).max(INTERNAL_CONFIG.CHAT_FIELD_MAX_LENGTH),
+	channel: z.enum(MEET_CHAT_CHANNELS),
+	fileIds: z.array(z.string().min(1).max(INTERNAL_CONFIG.CHAT_FIELD_MAX_LENGTH)).min(1).max(MEET_CHAT_MAX_FILES)
 });
 
 export const UpdateParticipantRoleReqSchema = z.object({

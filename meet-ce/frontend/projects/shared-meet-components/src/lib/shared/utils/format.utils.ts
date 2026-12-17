@@ -24,6 +24,15 @@ export const formatBytes = (bytes?: number): string => {
 	return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 };
 
+/** A size as "812 B", "312 KB" or "4.1 MB", in the number format of `locale`: a MB is 1,048,576 bytes. */
+export const formatFileSize = (bytes: number, locale?: string): string => {
+	const units = ['B', 'KB', 'MB', 'GB'];
+	const unit = Math.min(Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)), units.length - 1);
+	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: unit < 2 ? 0 : 1 });
+
+	return `${number.format(bytes / 1024 ** unit)} ${units[unit]}`;
+};
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();

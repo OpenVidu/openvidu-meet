@@ -85,7 +85,7 @@ conflicting pair, tokens normalized). The code rules behind it:
   migration **step of its own** that re-runs the permission normalization (`room` v4→v5 and
   `roomMember` v2→v3 for `participantMute`, v5→v6 / v3→v4 for `participantLowerHand`, v6→v7 / v4→v5
   for `participantSendReaction`, v8→v9 / v5→v6 for the broadcast permissions, v9→v10 / v6→v7 for the
-  locked room permissions, v13→v14 / v7→v8 for `chatAdmin`): documents already at the previous version are up to date as far as the
+  locked room permissions, v13→v14 / v7→v8 for `chatAdmin`, v14→v15 / v8→v9 for `fileShare`): documents already at the previous version are up to date as far as the
   runner is concerned, so extending the previous step would never reach them.
 - Decoding a token normalizes old names through the same `MeetPermissionsSchema` the API uses.
 
@@ -193,6 +193,18 @@ what LiveKit's webhooks never told.
   and the `participant_left` and `room_finished` webhooks. The integration tests put their participants in the meeting
   with the `lk` CLI (`tests/helpers/chat-client.ts`), so what the media server delivers is proven by the Playwright
   suites only.
+- **Chat files** (`FileService`, `FileRepository`, `file.controller.ts`): a file is uploaded as the raw body of
+  `POST /internal-api/v1/rooms/{roomId}/files` (name in `X-File-Name`), which streams it to the storage under
+  `files/<roomId>/<fileId>` (`BlobStorageService.putFile`, never buffered) after the checks of the server (meeting,
+  `Content-Length`, limit, extension and the start of the content); any other body type answers `415`. An upload that
+  fails removes its own content, also when its record went with the room (`discardFailedUpload`). The record (`MeetFile`) is written before the content
+  and deleted after it, and a record with `deleting` is no longer served, so a replica that stops half way leaves nothing
+  a participant reaches and the `fileCleanupGC` task (`FileService.cleanUp`) finishes it: it also deletes the files of a
+  meeting that is over and no stored message lists, and those of rooms that no longer exist. A file belongs to one
+  participant of one meeting until `POST .../files/send` gives it to a message (`assignToMessage`, one conditional update);
+  a saved chat stores it with the message (`ChatMessageStoreService` reads the records, never the client's copy) and
+  sets `kept`. Downloads go through `fileDownload` after a check that the participant is in the meeting and reads the chat
+  of the file. Never wait on a request stream with `read(size)` plus `once('readable')`: `takeHead` iterates it.
 - **Scheduled tasks**: `TaskSchedulerService` + `*-scheduled-tasks.service.ts` (cron), plus
   `MeetingDurationLimitService`, which owns its sweep next to the per-meeting timers. Intervals,
   batch sizes and concurrency limits are all constants in `config/internal-config.ts`; reuse them

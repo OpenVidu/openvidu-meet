@@ -84,6 +84,11 @@ export interface RoomFeatures {
 	 */
 	showChatInput: boolean;
 	/**
+	 * Indicates if files can be attached to the messages of the chat: the room has the chat and files on, and the
+	 * participant may write in the chat and share files. Never in an encrypted meeting.
+	 */
+	showFileSharing: boolean;
+	/**
 	 * Indicates if the participant list is shown in the UI
 	 */
 	showParticipantList: boolean;

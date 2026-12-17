@@ -1,0 +1,458 @@
+# chat-files Delta
+
+## Purpose
+
+Files shared in the chat of a meeting: who may share them and where, which ones are accepted, how they travel with their message, who downloads them and when they are deleted. Participants share and download them, room managers decide whether a room has them and who shares, integrators learn of them through the chat messages they already receive, and operators set their size and types.
+
+Surfaces: the message input and the messages of the meeting's chat panel; the room config field `config.file.enabled` (`roomCreate`, `roomUpdateConfig`, `roomGetConfig`; `meet-ce/backend/openapi/rooms/`) with its toggle in the console room wizard; the permission `fileShare` (`permissions`); the public REST operation `fileDownload` (`GET /rooms/{roomId}/files/{fileId}`, `meet-ce/backend/openapi/rooms/`); the `files` of a chat message in the chat webhooks and embedded events (`meeting-chat`); the environment variables `MEET_FILE_MAX_SIZE_MB` and `MEET_FILE_ALLOWED_TYPES`. Uploading is internal to the meeting interface. Documented in openvidu.io `docs/meet/features/meetings/chat.md`, `docs/meet/features/meetings/configuration.md`, `docs/meet/features/meetings/e2e-encryption.md`, `docs/meet/features/rooms/access.md`, `docs/meet/embedded/reference/webhooks.md` and `docs/docs/self-hosting/configuration/reference.md`.
+
+## ADDED Requirements
+
+### Requirement: Who can share files
+
+The chat input SHALL offer to attach files only to a participant holding `fileShare`, `chatRead` and `chatWrite`, in the chats they can write in, while the room has `config.chat.enabled` and `config.file.enabled` `true` and no end-to-end encryption. Permission changes SHALL apply without rejoining, and whoever stops sharing in a chat SHALL lose the files attached there, which are deleted. Whoever reads a chat SHALL see and download its files without `fileShare`.
+
+#### Scenario: Participant with fileShare
+
+- **GIVEN** a room with files enabled and a participant holding `chatRead`, `chatWrite` and `fileShare`
+- **WHEN** they open the chat
+- **THEN** the input shows the attach button
+
+#### Scenario: Participant without fileShare
+
+- **GIVEN** a participant holding `chatRead` and `chatWrite` but not `fileShare`
+- **WHEN** they open a chat that shows a message with `plan.pdf`
+- **THEN** the input shows no attach button, dropping or pasting a file attaches nothing, and they can download `plan.pdf`
+
+#### Scenario: Files disabled in the room
+
+- **GIVEN** a room with `config.file.enabled` `false`
+- **WHEN** a moderator holding `fileShare` opens the chat
+- **THEN** the input shows no attach button
+
+#### Scenario: fileShare revoked during the meeting
+
+- **GIVEN** a participant with a file attached and not sent
+- **WHEN** a room manager updates the member with `fileShare` `false`
+- **THEN** the attach button and the attached file disappear, and the text typed stays
+
+#### Scenario: Demoted with a file attached in the moderators chat
+
+- **GIVEN** a moderator with a file attached and not sent in the moderators chat
+- **WHEN** they are demoted to speaker
+- **THEN** that file is deleted, and they can attach files in the chat with everyone
+
+#### Scenario: Encrypted meeting
+
+- **GIVEN** a room with `config.e2ee.enabled` and `config.file.enabled` `true`
+- **WHEN** a participant holding `fileShare` opens the chat
+- **THEN** the input shows no attach button
+- **AND** a modified client of theirs that uploads a file gets `403`
+
+### Requirement: Room file switch
+
+`config.file.enabled` SHALL be `true` in a room created without it and `false` in the rooms that existed before the upgrade. Turning the chat off or end-to-end encryption on SHALL NOT change it. Turning it off SHALL only stop new files: those already shared stay downloadable while their message can be seen.
+
+#### Scenario: Room created without file config
+
+- **WHEN** `roomCreate` is called without `config.file`
+- **THEN** the room's `config.file.enabled` is `true`
+
+#### Scenario: Room that existed before the upgrade
+
+- **GIVEN** a room created by a previous version of Meet
+- **WHEN** `roomGetConfig` is called for it after the upgrade
+- **THEN** it returns `file.enabled` `false`
+
+#### Scenario: Encryption turned on
+
+- **GIVEN** a room with `config.file.enabled` `true`
+- **WHEN** `roomUpdateConfig` sets `e2ee.enabled` to `true`
+- **THEN** the server answers `200` and `file.enabled` stays `true`
+
+#### Scenario: Switched off with files already shared
+
+- **GIVEN** a room with `chat.history` `all_meetings` where `plan.pdf` was shared in an earlier meeting
+- **WHEN** its owner sets `config.file.enabled` to `false` and a participant joins the next meeting and scrolls to it
+- **THEN** they can download `plan.pdf` and share no other file
+
+### Requirement: File sharing in the room wizard
+
+The wizard's Meeting step SHALL offer a "Share files" toggle, disabled while chat is off and, while end-to-end encryption is on, with the warning that sharing files is not available yet with encryption, keeping its value in both cases. The Room Access step SHALL show a role's `fileShare` disabled, keeping its value, while chat or files are off, encryption is on, or the role lacks `chatRead` or `chatWrite`.
+
+#### Scenario: Files turned off
+
+- **GIVEN** a room manager creating a room in the wizard, where "Share files" starts on
+- **WHEN** they turn it off and open the role permissions
+- **THEN** the `fileShare` toggles of both roles are disabled and still on
+
+#### Scenario: Encryption turned on in the wizard
+
+- **GIVEN** the wizard with "Share files" on
+- **WHEN** the user turns end-to-end encryption on and later off again
+- **THEN** "Share files" is disabled with its warning while encryption is on, and on and available afterwards
+
+### Requirement: Attaching files
+
+A participant who can share SHALL attach files with the attach button, by pasting them or by dropping them on the chat, which says with whom they will be shared, and SHALL remove any before sending. Each SHALL upload as soon as it is attached and show its name, size and progress, and each chat SHALL keep its own with its draft. One whose upload fails SHALL say "Couldn't upload" and offer Retry and Remove.
+
+#### Scenario: Two files attached
+
+- **GIVEN** a participant holding `fileShare` with the chat open
+- **WHEN** they attach `slides.pdf` and `panel.png`
+- **THEN** both show in the input with their upload progress, and each can be removed
+
+#### Scenario: Dragging over the chat with everyone
+
+- **GIVEN** a participant holding `fileShare` with the chat with everyone open
+- **WHEN** they drag a file over it
+- **THEN** it says "Drop to share with everyone"
+
+#### Scenario: Dragging over the moderators chat
+
+- **GIVEN** a moderator holding `fileShare` with the moderators chat open
+- **WHEN** they drag a file over it
+- **THEN** it says "Drop to share with the moderators", and dropping attaches the file there and not in the chat with everyone
+
+#### Scenario: Drafts of both chats over ten files
+
+- **GIVEN** a moderator with 6 files attached in the chat with everyone
+- **WHEN** they attach 5 in the moderators chat
+- **THEN** four upload and the fifth says "Couldn't upload" with Retry and Remove
+
+#### Scenario: Upload interrupted
+
+- **GIVEN** a participant whose connection drops while `slides.pdf` uploads
+- **WHEN** the upload fails
+- **THEN** the file says "Couldn't upload", and using Retry once the connection is back uploads it
+
+### Requirement: Accepted files
+
+A message SHALL carry at most 10 files. Each file SHALL be at most `MEET_FILE_MAX_SIZE_MB` and hold at least one byte, have an extension of `MEET_FILE_ALLOWED_TYPES`, in any letter case, and hold content of the type its extension names, when Meet knows how that type starts. The browser SHALL mark a file that does not comply with the reason and keep it out of the message, without affecting the others, and the server SHALL check every upload again, whatever the client did.
+
+#### Scenario: One file too large and one not allowed
+
+- **GIVEN** a deployment with the default limits
+- **WHEN** a participant attaches `slides.pdf` of 4 MB, `demo.mov` of 180 MB and `installer.exe`
+- **THEN** `demo.mov` says "180 MB. The limit is 50 MB" and `installer.exe` "This type of file is not allowed"
+- **AND** sending delivers the message with `slides.pdf` alone
+
+#### Scenario: Eleventh file
+
+- **GIVEN** a participant with 10 files attached
+- **WHEN** they attach another one
+- **THEN** it is not attached and the input says "Up to 10 files per message"
+
+#### Scenario: Renamed program
+
+- **WHEN** a participant attaches a Windows program renamed to `report.pdf`
+- **THEN** the server refuses it with `415` and the file says "The content of this file does not match its type"
+
+#### Scenario: Oversized upload from a modified client
+
+- **WHEN** a modified client of a participant holding `fileShare` uploads a file over the limit
+- **THEN** the server answers `413`, naming the limit, and stores nothing
+
+#### Scenario: Extension Meet does not know
+
+- **GIVEN** a deployment whose `MEET_FILE_ALLOWED_TYPES` includes `dwg`
+- **WHEN** a participant attaches `floor.dwg`
+- **THEN** it is accepted by its extension alone
+
+### Requirement: Uploads are checked by the server
+
+The server SHALL accept an upload only from a participant in the meeting whose token grants `chatRead`, `chatWrite` and `fileShare`, in a room that can share files, and answer `403` otherwise. It SHALL hold at most 10 unsent files of one participant, in both chats and across all replicas, answering `409` to one more, and SHALL answer `503` while the storage or the media server is unavailable. An upload cut halfway SHALL leave no file that can be sent or downloaded.
+
+#### Scenario: Upload without fileShare
+
+- **WHEN** a modified client of a participant without `fileShare` uploads a file
+- **THEN** the server answers `403` and stores nothing
+
+#### Scenario: Token that is not in the meeting
+
+- **GIVEN** a room member token of the room granting `fileShare`, whose holder is not in its meeting
+- **WHEN** they upload a file
+- **THEN** the server answers `403`
+
+#### Scenario: Eleventh unsent file on another replica
+
+- **GIVEN** two Meet replicas and a participant whose modified client uploaded 10 files through replica A without sending them
+- **WHEN** it uploads another one through replica B
+- **THEN** the server answers `409`
+
+#### Scenario: Page reloaded with files attached
+
+- **GIVEN** a room member who attached 10 files, sent none and reloaded the page
+- **WHEN** they join the meeting again and attach a file
+- **THEN** it is accepted, and the 10 earlier ones are deleted
+
+#### Scenario: Storage unavailable
+
+- **GIVEN** a deployment whose storage does not answer
+- **WHEN** a participant attaches a file
+- **THEN** the server answers `503` and the file says "Couldn't upload" with Retry
+
+### Requirement: Sending files
+
+Attached files SHALL be sent in the message, with or without text and in the order they were attached, once every accepted one has uploaded; such a message SHALL be delivered, notified and stored as any other (`meeting-chat`). The server SHALL let a participant send only their own files, uploaded in the current meeting and not sent yet, to a chat they can write in; if it does not confirm them, nothing SHALL be sent and the input SHALL keep text and files.
+
+#### Scenario: Message with text and files
+
+- **GIVEN** a participant with `here they are` typed and `slides.pdf` and `panel.png` uploaded
+- **WHEN** they send the message
+- **THEN** every participant holding `chatRead` sees one message with that text and both files, in that order
+
+#### Scenario: Still uploading
+
+- **GIVEN** a participant with one file uploaded and another uploading
+- **WHEN** they press Enter
+- **THEN** nothing is sent, and the send button is enabled once the second one has uploaded
+
+#### Scenario: Only files
+
+- **GIVEN** a participant with `slides.pdf` uploaded and no text
+- **WHEN** they send the message
+- **THEN** every participant holding `chatRead` sees a message with `slides.pdf` and no text
+
+#### Scenario: Another participant's file
+
+- **GIVEN** `alice` uploaded a file and did not send it
+- **WHEN** a modified client of `mallory` sends a message that names it
+- **THEN** the server answers `409`, and neither the history nor any webhook holds that file in `mallory`'s message
+
+#### Scenario: Server out of reach when sending
+
+- **GIVEN** a participant with `here it is` typed and `slides.pdf` uploaded
+- **WHEN** they press Enter and their client cannot reach the server
+- **THEN** no participant receives the message, and the input keeps the text and the file and says "Couldn't send. Try again"
+
+#### Scenario: Joining later
+
+- **GIVEN** a meeting of a room that saves its chat with `chat.history` `current_meeting`, where `alice` sent `slides.pdf`
+- **WHEN** `carol` joins and opens the chat
+- **THEN** she sees the message with `slides.pdf` and can download it
+
+### Requirement: How files show in a message
+
+Each file of a message SHALL show as a card with its name, its type and its size and a button to download it. Where the text of a message stands for it (the list of chats, the quote of a reply, "Replying to"), a message without text SHALL show the name of its first file and how many more it has, as "slides.pdf and 2 more". Editing a message SHALL change its text alone, and a message with only files can be given one; an edit SHALL NOT leave it blank (`meeting-chat`).
+
+#### Scenario: Card of a document
+
+- **WHEN** a participant opens a chat that shows a message with `contract.docx` of 312 KB
+- **THEN** its card shows `contract.docx`, "Word", "312 KB" and the download button
+
+#### Scenario: Reply to a message with only files
+
+- **GIVEN** a message of `alice` with `slides.pdf`, `panel.png` and `notes.md` and no text
+- **WHEN** `bob` replies to it
+- **THEN** the quote above his reply shows `alice` and "slides.pdf and 2 more"
+
+#### Scenario: Text added to a message with only files
+
+- **GIVEN** `alice`, holding `chatRead` and `chatWrite`, who sent `slides.pdf` without text
+- **WHEN** she edits the message and saves `final version`
+- **THEN** everyone sees `final version` and `slides.pdf` in it, marked "edited"
+
+### Requirement: Downloading a file
+
+`fileDownload` SHALL serve a sent file under its name (`200`, or `206` for a `Range` and `416` for one outside it) only to a room member token with `chatRead` of a participant in the meeting who reads the chat it was sent to (`401` without a valid token, `403` otherwise). A file that does not exist, was deleted, is not sent yet, or is of an earlier meeting whose history the room does not serve SHALL get `404`, and any of them `503` while the storage or the media server is unavailable.
+
+#### Scenario: Participant downloads a file
+
+- **GIVEN** a participant holding `chatRead` whose chat shows `plan.pdf`
+- **WHEN** they use its download button
+- **THEN** their browser saves `plan.pdf` with the content its sender uploaded
+
+#### Scenario: Part of a file
+
+- **WHEN** a participant's client calls `fileDownload` with `Range: bytes=0-999`
+- **THEN** the server answers `206` with the first 1000 bytes
+
+#### Scenario: Speaker asks for a file of the moderators chat
+
+- **GIVEN** a file sent to the moderators chat
+- **WHEN** a speaker holding `chatRead` calls `fileDownload` with its `fileId`
+- **THEN** the server answers `403`
+
+#### Scenario: Moderator demoted
+
+- **GIVEN** a moderator who was demoted to speaker during the meeting
+- **WHEN** their client calls `fileDownload`, with its renewed token, for a file of the moderators chat
+- **THEN** the server answers `403`
+
+#### Scenario: Participant who left
+
+- **GIVEN** a participant who left the meeting with a token that has not expired
+- **WHEN** they call `fileDownload`
+- **THEN** the server answers `403`
+
+#### Scenario: File of an earlier meeting
+
+- **GIVEN** a room that saves its chat with `chat.history` `current_meeting` and a file sent in its previous meeting
+- **WHEN** a participant of the current meeting calls `fileDownload` with its `fileId`
+- **THEN** the server answers `404`
+
+#### Scenario: File of an earlier meeting in the history
+
+- **GIVEN** a room that saves its chat with `chat.history` `all_meetings` and a file sent in its previous meeting
+- **WHEN** a participant of the current meeting calls `fileDownload` with its `fileId`
+- **THEN** the server answers `200`
+
+#### Scenario: Range outside the file
+
+- **WHEN** a participant's client calls `fileDownload` for a file of 1000 bytes with `Range: bytes=5000-`
+- **THEN** the server answers `416`
+
+#### Scenario: Storage unavailable when downloading
+
+- **GIVEN** a deployment whose storage does not answer
+- **WHEN** a participant calls `fileDownload` for a sent file
+- **THEN** the server answers `503`
+
+#### Scenario: API key
+
+- **WHEN** an integrator calls `fileDownload` with the API key
+- **THEN** the server answers `401`
+
+#### Scenario: File that has not been sent
+
+- **GIVEN** a file `alice` uploaded and has not sent
+- **WHEN** another participant calls `fileDownload` with its `fileId`
+- **THEN** the server answers `404`
+
+#### Scenario: File no longer there
+
+- **GIVEN** a participant whose chat still shows the card of a file that was deleted
+- **WHEN** they use its download button
+- **THEN** the card says "This file is no longer available"
+
+#### Scenario: Another replica serves it
+
+- **GIVEN** two Meet replicas and a file uploaded through replica A
+- **WHEN** a participant downloads it through replica B
+- **THEN** replica B serves it
+
+### Requirement: Deleting a message deletes its files
+
+Deleting a message (`meeting-chat`) SHALL remove its cards for everyone and delete its files, in any room: from then on `fileDownload` answers `404`. Only who may delete the message may have its files deleted. A file that cannot be deleted from the storage at that moment SHALL stop being served at once and be deleted later. In a room that does not save its chat, files whose deletion does not reach the server SHALL be deleted when the meeting ends.
+
+#### Scenario: Own message deleted
+
+- **GIVEN** `alice` sent `plan.pdf` in a room that saves its chat
+- **WHEN** she deletes the message
+- **THEN** everyone sees "This message was deleted" without its card, and `fileDownload` answers `404`
+
+#### Scenario: Deleted by a moderator in a room that does not save its chat
+
+- **GIVEN** a room with `config.chat.persist` `false` where `mallory` sent `spam.pdf`
+- **WHEN** a participant holding `chatRead`, `chatWrite` and `chatAdmin` deletes the message
+- **THEN** `fileDownload` answers `404` for `spam.pdf`
+
+#### Scenario: Server out of reach when deleting in a room that does not save its chat
+
+- **GIVEN** a room with `config.chat.persist` `false` where `alice` sent `plan.pdf`
+- **WHEN** she deletes the message and her client cannot reach the server
+- **THEN** everyone sees the message deleted without its card, and `plan.pdf` is deleted when the meeting ends
+
+#### Scenario: Deletion without the permission
+
+- **GIVEN** `alice` sent `plan.pdf`
+- **WHEN** a modified client of `mallory`, who does not hold `chatAdmin`, asks the server to delete it
+- **THEN** the server answers `403` and `plan.pdf` can still be downloaded
+
+#### Scenario: Storage unavailable
+
+- **GIVEN** a deployment whose storage does not answer
+- **WHEN** `alice` deletes her message with `plan.pdf`
+- **THEN** the message shows deleted and `fileDownload` answers `404`
+- **AND** the content is deleted once the storage is back
+
+### Requirement: How long files are kept
+
+A file of a stored message SHALL be kept until its message or its room is deleted, however the room is. A file removed before sending SHALL be deleted at once, and any other (never sent, or of a message that is not stored) when its meeting ends or, if it was sent in a room that saves its chat, by the next clean-up. A periodic clean-up, run once per cluster, SHALL delete whatever a replica that stops or a storage failure leaves behind.
+
+#### Scenario: Room that saves its chat
+
+- **GIVEN** a room that saves its chat whose meeting shared `plan.pdf` and ended
+- **WHEN** the room is deleted
+- **THEN** `plan.pdf` was kept until then and is deleted with the room
+
+#### Scenario: Room that does not save its chat
+
+- **GIVEN** a room with `config.chat.persist` `false` whose meeting shared `plan.pdf`
+- **WHEN** the meeting ends
+- **THEN** `plan.pdf` is deleted from the storage
+
+#### Scenario: File never sent
+
+- **GIVEN** a meeting of a room that saves its chat where a participant uploaded `draft.pdf`, did not send it and left
+- **WHEN** the meeting ends
+- **THEN** `draft.pdf` is deleted from the storage
+
+#### Scenario: Replica that stops at the end of the meeting
+
+- **GIVEN** two Meet replicas, and the one handling the end of a meeting of a room that does not save its chat stops before deleting its files
+- **WHEN** the next periodic clean-up runs
+- **THEN** the other replica deletes them
+
+#### Scenario: Upload that finishes after the room was deleted
+
+- **GIVEN** a participant uploading a large file
+- **WHEN** the room is deleted with its meeting before the upload finishes
+- **THEN** the upload fails and nothing of that file stays in the storage
+
+### Requirement: Files in chat messages for integrators
+
+A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, sizeBytes }` per file in order, wherever it is served: the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events and the history. Its `text` SHALL be `""` when it has none. A message without files, a deleted one included, SHALL carry no `files`. In a stored message the server SHALL write `files` from what was uploaded, not from what the sender's client says.
+
+#### Scenario: Webhook for a message with only files
+
+- **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room that saves its chat
+- **WHEN** a participant sends `plan.pdf` without text
+- **THEN** one webhook is delivered whose `data` has `text` `""` and `files` with one entry holding its `fileId`, `name` `plan.pdf`, `mimeType` `application/pdf` and `sizeBytes`
+
+#### Scenario: Embedded event in a room that does not save
+
+- **GIVEN** an embedded participant holding `chatRead` in a meeting of a room with `config.chat.persist` `false`
+- **WHEN** another participant sends `plan.pdf`
+- **THEN** the host receives `chatMessageReceived` with `files`
+
+#### Scenario: Deleted message
+
+- **GIVEN** a registered webhook subscribed to `chatMessageDeleted` and a stored message with `plan.pdf`
+- **WHEN** its sender deletes it
+- **THEN** the webhook's `data` carries no `files`
+
+#### Scenario: Client that lies about a file
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a modified client uploads `plan.pdf` and sends a message that calls it `salary.xlsx`
+- **THEN** the history and the webhook carry `name` `plan.pdf`
+
+### Requirement: File limits of the deployment
+
+`MEET_FILE_MAX_SIZE_MB` SHALL set the largest size of a file in MB, 50 by default, and `MEET_FILE_ALLOWED_TYPES` the accepted extensions, separated by commas, by default `pdf,md,txt,csv,docx,xlsx,pptx,odt,ods,odp,zip,png,jpg,jpeg,gif,webp,mp4,webm,mov,mp3,m4a,ogg,wav`. The input SHALL name the limits in force. Meet SHALL refuse to start, naming the variable, when the first is not a whole number above 0 or the second is empty or holds something that is not an extension.
+
+#### Scenario: Smaller limit
+
+- **GIVEN** `MEET_FILE_MAX_SIZE_MB=10`
+- **WHEN** a participant attaches a file of 12 MB
+- **THEN** it says "12 MB. The limit is 10 MB"
+
+#### Scenario: Only PDF
+
+- **GIVEN** `MEET_FILE_ALLOWED_TYPES=PDF`
+- **WHEN** a participant attaches `plan.pdf` and `panel.png`
+- **THEN** `plan.pdf` is accepted and `panel.png` is refused by its type
+
+#### Scenario: Invalid size
+
+- **GIVEN** `MEET_FILE_MAX_SIZE_MB=50MB`
+- **WHEN** Meet starts
+- **THEN** it logs that `MEET_FILE_MAX_SIZE_MB` must be a whole number above 0 and exits with a non-zero status, without serving
+
+#### Scenario: Invalid extension list
+
+- **GIVEN** `MEET_FILE_ALLOWED_TYPES=` empty
+- **WHEN** Meet starts
+- **THEN** it logs that `MEET_FILE_ALLOWED_TYPES` must list at least one extension and exits with a non-zero status, without serving

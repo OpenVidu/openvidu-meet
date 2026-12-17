@@ -62,6 +62,15 @@ export const parseMeetingSavesChat = (metadata?: string): boolean => {
 };
 
 /**
+ * Whether the meeting's room lets participants share files, by the room config the LiveKit room metadata carries.
+ *
+ * @param metadata - The raw LiveKit room metadata.
+ * @returns `true` when the room has `config.file.enabled`, which a meeting that started before the setting existed lacks.
+ */
+export const parseMeetingFilesEnabled = (metadata?: string): boolean =>
+	parseRoomConfig(metadata)?.file?.enabled === true;
+
+/**
  * Which saved chat messages a participant who joins the meeting sees, by the room config the LiveKit
  * room metadata carries.
  *

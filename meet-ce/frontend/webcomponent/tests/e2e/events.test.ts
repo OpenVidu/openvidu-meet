@@ -84,6 +84,9 @@ import {
 } from '../helpers/testapp.helper';
 import { getWebhookFromStorage, webhooksFromStorage } from '../helpers/ui-utils.helper';
 
+/** A PDF of 2 KB: it starts as one and holds nothing else. */
+const PLAN = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2039)]);
+
 const LEAVE_REDIRECT_URL = `${MEET_TESTAPP_URL.replace(/\/$/, '')}/?left`;
 
 /** The connection a participant's browser opens to have its chat messages saved. */
@@ -653,6 +656,73 @@ for (const integration of INTEGRATIONS) {
 					messageId: questionId,
 					participantIdentity: aliceIdentity
 				});
+
+				await bob.context.close();
+			});
+
+			/** Has the second participant send `plan.pdf` without text, and gives the host the chat panel on it. */
+			const sendPlanFromObserver = async (page: Page, bob: { page: Page }, unsavedRoomId: string) => {
+				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
+				await openChatPanel(page, integration);
+				await openChatPanel(bob.page, 'webcomponent');
+				await meetLocator(bob.page, 'webcomponent', '#attach-input').setInputFiles({
+					name: 'plan.pdf',
+					mimeType: 'application/pdf',
+					buffer: PLAN
+				});
+				await expect(
+					meetLocator(bob.page, 'webcomponent', '.attachment[data-status="uploaded"]')
+				).toBeVisible();
+				await meetLocator(bob.page, 'webcomponent', '#send-btn').click();
+			};
+
+			test('should tell the host about a message with files, in a room that does not save its chat', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+
+				await sendPlanFromObserver(page, bob, unsavedRoomId);
+
+				const received = chatMessageReceivedLocator(page, '');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').files).toEqual([
+					{
+						fileId: expect.any(String),
+						name: 'plan.pdf',
+						mimeType: 'application/pdf',
+						sizeBytes: PLAN.length
+					}
+				]);
+
+				await bob.context.close();
+			});
+
+			test('should save a file of the chat from a host on another origin, with the content its sender uploaded', async ({
+				page,
+				browser
+			}) => {
+				const { roomId: unsavedRoomId } = await createRoom({
+					config: { chat: { enabled: true, persist: false } }
+				});
+				createdRoomIds.push(unsavedRoomId);
+				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
+				await sendPlanFromObserver(page, bob, unsavedRoomId);
+
+				const [download] = await Promise.all([
+					page.waitForEvent('download'),
+					meetLocator(page, integration, 'ov-chat-file-card .file-download').click()
+				]);
+				const chunks: Buffer[] = [];
+
+				for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+
+				expect(download.suggestedFilename()).toBe('plan.pdf');
+				expect(Buffer.concat(chunks).equals(PLAN)).toBe(true);
 
 				await bob.context.close();
 			});

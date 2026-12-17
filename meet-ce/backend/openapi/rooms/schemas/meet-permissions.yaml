@@ -161,6 +161,14 @@ properties:
             `chatWrite`; deleting one's own messages needs only those two. Has no deprecated `can*`
             equivalent. Granted to the moderator role and denied to the speaker role by default, also in the
             rooms and members that existed before 3.11.0.
+    fileShare:
+        type: boolean
+        example: true
+        description: >
+            Can share files in the chat (`config.file.enabled` must be true too). Only effective together with
+            `chatRead` and `chatWrite`, since a file travels in a message; downloading the files of a chat needs
+            only `chatRead`. Has no deprecated `can*` equivalent. Granted to both roles by default, also in the
+            rooms and members that existed before 3.11.0.
     mediaChangeVirtualBackground:
         type: boolean
         example: true

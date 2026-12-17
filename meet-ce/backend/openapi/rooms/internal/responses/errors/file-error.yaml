@@ -1,0 +1,8 @@
+description: The file operation failed. The `error` of the body is always `File Error`; the `message` tells why.
+content:
+    application/json:
+        schema:
+            $ref: '../../../../shared/schemas/error.yaml'
+        example:
+            error: File Error
+            message: 'The file exceeds the limit of 52428800 bytes'

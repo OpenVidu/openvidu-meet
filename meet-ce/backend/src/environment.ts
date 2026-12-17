@@ -16,6 +16,31 @@ if (process.env.MEET_CONFIG_DIR) {
 
 dotenv.config({ quiet: true, ...(envPath ? { path: envPath } : {}) });
 
+const DEFAULT_FILE_ALLOWED_TYPES =
+	'pdf,md,txt,csv,docx,xlsx,pptx,odt,ods,odp,zip,png,jpg,jpeg,gif,webp,mp4,webm,mov,mp3,m4a,ogg,wav';
+
+/** The largest size of a file shared in the chat, in MB: a whole number above 0. */
+const parseFileMaxSizeMb = (value = '50'): number => {
+	if (!/^[1-9]\d*$/.test(value.trim())) {
+		throw new Error(`MEET_FILE_MAX_SIZE_MB must be a whole number above 0, got '${value}'`);
+	}
+
+	return Number(value);
+};
+
+/** The extensions of the files shared in the chat, in lower case and without duplicates. */
+const parseFileAllowedTypes = (value = DEFAULT_FILE_ALLOWED_TYPES): string[] => {
+	const types = value.split(',').map((type) => type.trim().toLowerCase());
+
+	if (value.trim() === '' || !types.every((type) => /^[a-z0-9]+$/.test(type))) {
+		throw new Error(
+			`MEET_FILE_ALLOWED_TYPES must list at least one extension, separated by commas and without dots, got '${value}'`
+		);
+	}
+
+	return [...new Set(types)];
+};
+
 // Extract environment variables with defaults
 export const MEET_ENV = {
 	SERVER_PORT: process.env.SERVER_PORT || '6080',
@@ -104,6 +129,10 @@ export const MEET_ENV = {
 	// Live Captions configuration
 	CAPTIONS_ENABLED: process.env.MEET_CAPTIONS_ENABLED || 'false',
 
+	// Files shared in the chat
+	FILE_MAX_SIZE_MB: parseFileMaxSizeMb(process.env.MEET_FILE_MAX_SIZE_MB),
+	FILE_ALLOWED_TYPES: parseFileAllowedTypes(process.env.MEET_FILE_ALLOWED_TYPES),
+
 	// Deployment configuration
 	MODULES_FILE: process.env.MODULES_FILE || undefined,
 	MODULE_NAME: process.env.MODULE_NAME || 'openviduMeet',
@@ -141,6 +170,8 @@ export const logEnvVars = () => {
 	console.log('TRUST PROXY:', text(MEET_ENV.SERVER_TRUST_PROXY));
 	console.log('LOG LEVEL: ', text(MEET_ENV.LOG_LEVEL));
 	console.log('BLOB STORAGE MODE:', text(MEET_ENV.BLOB_STORAGE_MODE));
+	console.log('FILE MAX SIZE MB:', text(MEET_ENV.FILE_MAX_SIZE_MB));
+	console.log('FILE ALLOWED TYPES:', text(MEET_ENV.FILE_ALLOWED_TYPES.join(',')));
 	console.log('INITIAL ADMIN USER: ', credential('****' + MEET_ENV.INITIAL_ADMIN_USER.slice(-3)));
 	console.log('INITIAL ADMIN PASSWORD: ', credential('****' + MEET_ENV.INITIAL_ADMIN_PASSWORD.slice(-3)));
 

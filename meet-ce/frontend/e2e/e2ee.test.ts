@@ -23,8 +23,10 @@ import {
 	sendFromModifiedClient,
 	toggleChatPanel,
 	trackLiveKitConnection,
+	trackRoomMemberToken,
 	typeInChat
 } from './helpers/chat.helper';
+import { uploadFile } from './helpers/chat-files.helper';
 import {
 	expectOwnNameInSettings,
 	expectUnmaskedParticipantPanelNames,
@@ -231,6 +233,29 @@ test.describe('E2EE E2E Tests', () => {
 			} finally {
 				await Promise.all([senderPage.close(), readerPage.close(), nonReaderPage.close()]);
 			}
+		});
+
+		test('should offer no files in an encrypted meeting and refuse an upload from a modified client', async ({
+			page
+		}) => {
+			const e2eeKey = 'shared-encryption-key-987';
+			const room = await createRoom({ config: { e2ee: { enabled: true }, file: { enabled: true } } });
+			createdRoomIds.push(room.roomId);
+			const member = await createRoomMember(room.roomId, {
+				name: 'sharer',
+				baseRole: MeetRoomMemberRole.MODERATOR
+			});
+			const roomMemberToken = trackRoomMemberToken(page);
+
+			await openMeeting(page, member.accessUrl, { e2eeKey, videoEnabled: false, audioEnabled: false });
+			await toggleChatPanel(page);
+
+			await expect(page.locator('#chat-input')).toBeVisible();
+			await expect(page.locator('#attach-btn')).toHaveCount(0);
+
+			const upload = await uploadFile(room.roomId, await roomMemberToken(), { name: 'plan.pdf' });
+
+			expect(upload.status).toBe(403);
 		});
 
 		test('should forward an encrypted message a modified client addresses to a participant without chatRead, which shows nothing of it', async ({

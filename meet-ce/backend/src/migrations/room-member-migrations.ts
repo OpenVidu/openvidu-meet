@@ -12,6 +12,7 @@ const roomMemberMigrationV4ToV5Name = generateSchemaMigrationName(meetRoomMember
 const roomMemberMigrationV5ToV6Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 5, 6);
 const roomMemberMigrationV6ToV7Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 6, 7);
 const roomMemberMigrationV7ToV8Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 7, 8);
+const roomMemberMigrationV8ToV9Name = generateSchemaMigrationName(meetRoomMemberCollectionName, 8, 9);
 
 // Brings customPermissions and effectivePermissions to the current key set through
 // normalizePermissions(), which does both halves of the job. It renames the deprecated `can*` spellings
@@ -87,6 +88,14 @@ const roomMemberMigrationV7ToV8Transform: SchemaTransform<MeetRoomMemberDocument
 	return roomMember;
 };
 
+// v9 adds the `fileShare` permission: the normalization completes it, and every member is then granted it, as the
+// roles of every room are.
+const roomMemberMigrationV8ToV9Transform: SchemaTransform<MeetRoomMemberDocument> = (roomMember) => {
+	normalizeMemberPermissionsTransform(roomMember);
+	roomMember.effectivePermissions.fileShare = true;
+	return roomMember;
+};
+
 /**
  * Schema migrations for MeetRoomMember.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -98,5 +107,6 @@ export const roomMemberMigrations: SchemaMigrationMap<MeetRoomMemberDocument> = 
 	[roomMemberMigrationV4ToV5Name, normalizeMemberPermissionsTransform],
 	[roomMemberMigrationV5ToV6Name, normalizeMemberPermissionsTransform],
 	[roomMemberMigrationV6ToV7Name, roomMemberMigrationV6ToV7Transform],
-	[roomMemberMigrationV7ToV8Name, roomMemberMigrationV7ToV8Transform]
+	[roomMemberMigrationV7ToV8Name, roomMemberMigrationV7ToV8Transform],
+	[roomMemberMigrationV8ToV9Name, roomMemberMigrationV8ToV9Transform]
 ]);

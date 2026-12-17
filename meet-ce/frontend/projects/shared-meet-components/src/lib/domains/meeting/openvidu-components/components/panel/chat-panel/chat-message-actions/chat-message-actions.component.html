@@ -49,10 +49,12 @@
 				<span>{{ 'PANEL.CHAT.EDIT' | translate }}</span>
 			</button>
 		}
-		<button mat-menu-item class="copy-action" (click)="copy()">
-			<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
-			<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>
-		</button>
+		@if (canCopy()) {
+			<button mat-menu-item class="copy-action" (click)="copy()">
+				<mat-icon class="material-symbols-outlined">content_copy</mat-icon>
+				<span>{{ 'PANEL.CHAT.COPY' | translate }}</span>
+			</button>
+		}
 		@if (canDelete()) {
 			<button mat-menu-item class="delete-action" (click)="delete()">
 				<mat-icon class="material-symbols-outlined">delete</mat-icon>

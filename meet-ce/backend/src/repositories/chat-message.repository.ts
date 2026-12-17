@@ -305,13 +305,25 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 							deletedBy: { $literal: deletedBy }
 						}
 					},
-					{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+					{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();
 
 		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * @returns Whether the stored message of the sender lists the file, read from the primary
+	 */
+	async messageHasFile(roomId: string, sender: string, messageId: string, fileId: string): Promise<boolean> {
+		const found = await this.model
+			.exists({ roomId, 'participant.participantIdentity': sender, messageId, 'files.fileId': fileId })
+			.read('primary')
+			.exec();
+
+		return found !== null;
 	}
 
 	/**

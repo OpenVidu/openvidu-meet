@@ -37,3 +37,6 @@ configRouter.get('/rooms/appearance', withAuth(allowAnonymous), globalConfigCtrl
 
 // Captions config
 configRouter.get('/captions', withAuth(allowAnonymous), globalConfigCtrl.getCaptionsConfig);
+
+// Limits of the files shared in the chat
+configRouter.get('/files', withAuth(allowAnonymous), globalConfigCtrl.getFileLimits);

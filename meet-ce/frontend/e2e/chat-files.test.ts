@@ -1,0 +1,673 @@
+import {
+	MeetChatHistory,
+	MeetRoomMemberRole,
+	type MeetChatMessage,
+	type MeetPermissionKey,
+	type MeetRoomOptions
+} from '@openvidu-meet/typings';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import {
+	confirmDeletion,
+	chatInput,
+	DELETED_BY_AUTHOR,
+	DELETED_BY_MODERATOR,
+	deleteDialog,
+	deleteFromMenu,
+	expectQuoteOf,
+	openChatOf,
+	openModeratorsChat,
+	replyingBanner,
+	toggleChatPanel,
+	trackRoomMemberToken,
+	waitForChatStored
+} from './helpers/chat.helper';
+import {
+	attachButton,
+	attachFiles,
+	chooseFromMenuOfFile,
+	contentOf,
+	dragAwayFromChat,
+	dragOverChat,
+	downloadFromCard,
+	draftFile,
+	draftFiles,
+	dropOverlay,
+	expectDraftFile,
+	fileCard,
+	filesLimitNotice,
+	MAX_FILES,
+	removeDraftFile,
+	requestFile,
+	retryDraftFile,
+	rowOfFile,
+	sendError,
+	settle,
+	shownFileNames,
+	deleteFilesOfMessage,
+	type TestFile
+} from './helpers/chat-files.helper';
+import {
+	createRoom,
+	createRoomMember,
+	deleteRooms,
+	endMeeting,
+	getChatHistory,
+	updateRoomConfig,
+	updateRoomMemberPermissions,
+	waitForNoActiveMeeting
+} from './helpers/meet-api.helper';
+import { clickJoinMeeting, openMeeting, reopenPrejoin } from './helpers/meeting-navigation.helper';
+import { toggleParticipantsPanel } from './helpers/panels.helper';
+import {
+	disconnectAllBrowserFakeParticipants,
+	getParticipantIdByName,
+	makeParticipantModerator,
+	removeParticipantModerator
+} from './helpers/participant-management.helper';
+
+const MODERATOR = MeetRoomMemberRole.MODERATOR;
+const SPEAKER = MeetRoomMemberRole.SPEAKER;
+const UPLOADS = '**/internal-api/v1/rooms/*/files';
+const SENDS = '**/internal-api/v1/rooms/*/files/send';
+const FILE_DELETIONS = '**/internal-api/v1/rooms/*/files/messages/*';
+const MB = 1024 * 1024;
+
+test.describe('Chat files E2E Tests', () => {
+	const createdRoomIds: string[] = [];
+	const pages: Page[] = [];
+
+	test.afterEach(async () => {
+		await Promise.all(pages.splice(0).map((page) => page.close().catch(() => undefined)));
+	});
+
+	test.afterAll(async () => {
+		await Promise.all([disconnectAllBrowserFakeParticipants(), deleteRooms(createdRoomIds)]);
+	});
+
+	const createChatRoom = async (options: MeetRoomOptions = {}) => {
+		const room = await createRoom(options);
+		createdRoomIds.push(room.roomId);
+
+		return room;
+	};
+
+	/** Opens the meeting of a new member of the room in a browser of its own, without camera or microphone, and its chat. */
+	const join = async (
+		browser: Browser,
+		roomId: string,
+		name: string,
+		role: MeetRoomMemberRole,
+		customPermissions?: Partial<Record<MeetPermissionKey, boolean>>
+	) => {
+		const member = await createRoomMember(roomId, { name, baseRole: role, customPermissions });
+		const page = await browser.newPage();
+		pages.push(page);
+		const roomMemberToken = trackRoomMemberToken(page);
+
+		await openMeeting(page, member.accessUrl, { name, videoEnabled: false, audioEnabled: false });
+		await toggleChatPanel(page);
+
+		return { page, member, roomMemberToken, roomId };
+	};
+
+	type Joined = Awaited<ReturnType<typeof join>>;
+
+	/** Limits what the browser of the page uploads per second, or lifts the limit. */
+	const limitUploads = async (page: Page, bytesPerSecond = -1) => {
+		const cdp = await page.context().newCDPSession(page);
+
+		await cdp.send('Network.emulateNetworkConditions', {
+			offline: false,
+			latency: 50,
+			downloadThroughput: -1,
+			uploadThroughput: bytesPerSecond
+		});
+	};
+
+	const names = (count: number, prefix: string, extension = 'txt'): TestFile[] =>
+		Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index + 1}.${extension}`, size: 100 }));
+
+	const uploadedCount = (page: Page) => draftFiles(page).and(page.locator('[data-status="uploaded"]'));
+
+	/** The message of the history of the room whose text is this one, as its server stored it. */
+	const storedMessage = async (joined: Joined, text: string): Promise<MeetChatMessage> =>
+		(await getChatHistory(joined.roomId, await joined.roomMemberToken())).find((message) => message.text === text)!;
+
+	const openParticipantsPanel = async (page: Page) => {
+		if (!(await page.locator('ov-participants-panel').isVisible())) await toggleParticipantsPanel(page);
+	};
+
+	test('should show the progress of each file, refuse the ones that do not comply and send the others', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+
+		await test.step('Attaching two files, one of them slow', async () => {
+			await expect(attachButton(alice.page)).toBeVisible();
+			await limitUploads(alice.page, MB / 2);
+			await attachFiles(alice.page, [{ name: 'slides.pdf', size: 2 * MB }, { name: 'panel.png' }]);
+
+			await expectDraftFile(alice.page, 'slides.pdf', 'uploading');
+			await expect(draftFile(alice.page, 'slides.pdf').locator('.attachment-status')).toContainText('of 2 MB');
+			await expect
+				.poll(() =>
+					draftFile(alice.page, 'slides.pdf').evaluate(
+						(row) => row.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? '100'
+					)
+				)
+				.not.toBe('0');
+			await expect(draftFile(alice.page, 'panel.png')).toBeVisible();
+			await expect(alice.page.locator('#chat-files-hint')).toContainText('Up to 10 files of 50 MB');
+		});
+
+		await test.step('Pressing Enter while one of them uploads sends nothing', async () => {
+			await chatInput(alice.page).fill('here they are');
+			await chatInput(alice.page).press('Enter');
+
+			await expect(alice.page.locator('#send-btn')).toBeDisabled();
+			await expect(bob.page.locator('#chat-container .chat-message')).toHaveCount(0);
+
+			await limitUploads(alice.page);
+			await expectDraftFile(alice.page, 'slides.pdf', 'uploaded');
+			await expect(alice.page.locator('#send-btn')).toBeEnabled();
+		});
+
+		await test.step('Removing a file', async () => {
+			await removeDraftFile(alice.page, 'panel.png');
+
+			await expect(draftFiles(alice.page)).toHaveCount(1);
+		});
+
+		await test.step('Dragging files over the chat, dropping a too large one, a program and an empty one', async () => {
+			await dragOverChat(alice.page);
+			await expect(dropOverlay(alice.page)).toContainText('Drop to share with everyone');
+
+			await dragAwayFromChat(alice.page);
+			await expect(dropOverlay(alice.page)).toHaveCount(0);
+
+			await dragOverChat(alice.page);
+			await attachFiles(
+				alice.page,
+				[{ name: 'demo.mov', size: 51 * MB }, { name: 'installer.exe' }, { name: 'empty.txt', size: 0 }],
+				'drop'
+			);
+
+			await expect(dropOverlay(alice.page)).toHaveCount(0);
+			await expectDraftFile(alice.page, 'demo.mov', 'refused', '51 MB. The limit is 50 MB');
+			await expectDraftFile(alice.page, 'installer.exe', 'refused', 'This type of file is not allowed');
+			await expectDraftFile(alice.page, 'empty.txt', 'refused', 'This file is empty');
+		});
+
+		await test.step('Pasting a file', async () => {
+			await attachFiles(alice.page, [{ name: 'notes.md' }], 'paste');
+
+			await expectDraftFile(alice.page, 'notes.md', 'uploaded');
+			await expect(chatInput(alice.page)).toHaveValue('here they are');
+		});
+
+		await test.step('Sending delivers the message with the accepted files alone, in order', async () => {
+			await alice.page.locator('#send-btn').click();
+
+			await expect(bob.page.locator('#chat-container .chat-message p')).toHaveText(['here they are']);
+			await expect(shownFileNames(bob.page)).toHaveText(['slides.pdf', 'notes.md']);
+			await expect(draftFiles(alice.page)).toHaveCount(0);
+		});
+
+		await test.step('Attaching an eleventh file', async () => {
+			await attachFiles(alice.page, names(MAX_FILES, 'ten'));
+			await expect(uploadedCount(alice.page)).toHaveCount(MAX_FILES);
+
+			await attachFiles(alice.page, [{ name: 'eleven.txt' }]);
+
+			await expect(filesLimitNotice(alice.page)).toHaveText('Up to 10 files per message');
+			await expect(draftFile(alice.page, 'eleven.txt')).toHaveCount(0);
+			await expect(draftFiles(alice.page)).toHaveCount(MAX_FILES);
+		});
+	});
+
+	test('should keep what is attached when an upload is interrupted or a message does not reach the server, and say why a program renamed to .pdf is refused', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+
+		await test.step('Upload interrupted', async () => {
+			await alice.page.route(UPLOADS, (route) =>
+				route.request().method() === 'POST' ? route.abort('connectionreset') : route.fallback()
+			);
+			await attachFiles(alice.page, [{ name: 'slides.pdf' }]);
+
+			await expectDraftFile(alice.page, 'slides.pdf', 'failed', "Couldn't upload");
+			await expect(draftFile(alice.page, 'slides.pdf').locator('.attachment-remove')).toBeVisible();
+
+			await chatInput(alice.page).fill('not yet');
+			await chatInput(alice.page).press('Enter');
+
+			await expect(alice.page.locator('#send-btn')).toBeDisabled();
+			await expect(bob.page.locator('#chat-container .chat-message')).toHaveCount(0);
+
+			await chatInput(alice.page).clear();
+			await alice.page.unroute(UPLOADS);
+			await retryDraftFile(alice.page, 'slides.pdf');
+
+			await expectDraftFile(alice.page, 'slides.pdf', 'uploaded');
+		});
+
+		await test.step('Server out of reach when sending', async () => {
+			await alice.page.route(SENDS, (route) => route.abort('connectionreset'));
+			await chatInput(alice.page).fill('here it is');
+			await chatInput(alice.page).press('Enter');
+
+			await expect(sendError(alice.page)).toHaveText("Couldn't send. Try again");
+			await expect(chatInput(alice.page)).toHaveValue('here it is');
+			await expectDraftFile(alice.page, 'slides.pdf', 'uploaded');
+			await expect(bob.page.locator('#chat-container .chat-message')).toHaveCount(0);
+
+			await alice.page.unroute(SENDS);
+			await chatInput(alice.page).press('Enter');
+
+			await expect(bob.page.locator('#chat-container .chat-message p')).toHaveText(['here it is']);
+			await expect(fileCard(bob.page, 'slides.pdf')).toBeVisible();
+			await expect(sendError(alice.page)).toHaveCount(0);
+			await expect(draftFiles(alice.page)).toHaveCount(0);
+		});
+
+		await test.step('While the message goes to the server nothing of the draft can change, and one message arrives', async () => {
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+
+			await alice.page.route(SENDS, async (route) => {
+				await held;
+				await route.fallback();
+			});
+			await attachFiles(alice.page, [{ name: 'a.pdf' }, { name: 'b.png' }]);
+			await expect(uploadedCount(alice.page)).toHaveCount(2);
+			await chatInput(alice.page).fill('one message');
+			await chatInput(alice.page).press('Enter');
+
+			await expect(chatInput(alice.page)).toBeDisabled();
+			await expect(attachButton(alice.page)).toBeDisabled();
+			await expect(alice.page.locator('#send-btn')).toBeDisabled();
+			await expect(draftFile(alice.page, 'a.pdf').locator('.attachment-remove')).toBeDisabled();
+
+			await toggleChatPanel(alice.page);
+			await toggleChatPanel(alice.page);
+
+			await expect(chatInput(alice.page)).toBeDisabled();
+			await expect(alice.page.locator('#send-btn')).toBeDisabled();
+			await expect(draftFiles(alice.page)).toHaveCount(2);
+
+			release();
+
+			await expect(bob.page.locator('#chat-container .chat-message p')).toHaveText(['here it is', 'one message']);
+			await expect(shownFileNames(bob.page)).toHaveText(['slides.pdf', 'a.pdf', 'b.png']);
+			await expect(draftFiles(alice.page)).toHaveCount(0);
+			await expect(chatInput(alice.page)).toBeEnabled();
+			await expect(chatInput(alice.page)).toBeFocused();
+			await expect(chatInput(alice.page)).toHaveValue('');
+
+			await alice.page.unroute(SENDS);
+		});
+
+		await test.step('A program of 20 MB renamed to report.pdf, over a slow connection', async () => {
+			await limitUploads(alice.page, MB / 2);
+			await attachFiles(alice.page, [{ name: 'report.pdf', size: 20 * MB, startsAs: 'exe' }]);
+
+			await expectDraftFile(
+				alice.page,
+				'report.pdf',
+				'refused',
+				'The content of this file does not match its type'
+			);
+			await expect(draftFile(alice.page, 'report.pdf').locator('.attachment-retry')).toHaveCount(0);
+		});
+	});
+
+	test('should deliver, quote, edit, download and delete the messages with files, and show them to who joins later', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob, ana] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER),
+			join(browser, room.roomId, 'ana', MODERATOR)
+		]);
+		const slides = { name: 'slides.pdf' };
+
+		await test.step('Message with text and files', async () => {
+			await attachFiles(alice.page, [slides, { name: 'panel.png' }, { name: 'contract.docx', size: 312 * 1024 }]);
+			await expect(uploadedCount(alice.page)).toHaveCount(3);
+			await chatInput(alice.page).fill('here they are');
+			await alice.page.locator('#send-btn').click();
+
+			for (const reader of [bob, ana]) {
+				await expect(reader.page.locator('#chat-container .chat-message p')).toHaveText(['here they are']);
+				await expect(shownFileNames(reader.page)).toHaveText(['slides.pdf', 'panel.png', 'contract.docx']);
+			}
+
+			await expect(fileCard(bob.page, 'contract.docx').locator('.file-details')).toHaveText('Word · 312 KB');
+		});
+
+		await test.step('Downloading a file', async () => {
+			const { filename, content } = await downloadFromCard(bob.page, 'slides.pdf');
+
+			expect(filename).toBe('slides.pdf');
+			expect(content.equals(contentOf(slides))).toBe(true);
+		});
+
+		await test.step('Message of only files, and a reply to it', async () => {
+			await attachFiles(alice.page, [{ name: 'a.pdf' }, { name: 'b.png' }, { name: 'c.md' }]);
+			await expect(uploadedCount(alice.page)).toHaveCount(3);
+			await alice.page.locator('#send-btn').click();
+
+			await expect(shownFileNames(bob.page)).toHaveCount(6);
+			await expect(rowOfFile(bob.page, 'a.pdf').locator('.chat-message')).toHaveCount(0);
+
+			await chooseFromMenuOfFile(bob.page, 'a.pdf', 'reply-action');
+			await expect(replyingBanner(bob.page)).toContainText('a.pdf and 2 more');
+			await chatInput(bob.page).fill('got them');
+			await chatInput(bob.page).press('Enter');
+
+			await expectQuoteOf(bob.page, 'got them', 'alice', 'a.pdf and 2 more');
+			await expectQuoteOf(alice.page, 'got them', 'alice', 'a.pdf and 2 more');
+		});
+
+		await test.step('Giving text to a message of only files', async () => {
+			await chooseFromMenuOfFile(alice.page, 'a.pdf', 'edit-action');
+			await expect(chatInput(alice.page)).toHaveValue('');
+			await chatInput(alice.page).fill('final version');
+			await chatInput(alice.page).press('Enter');
+
+			for (const reader of [alice, bob, ana]) {
+				await expect(rowOfFile(reader.page, 'a.pdf').locator('.chat-message p')).toHaveText('final version');
+				await expect(rowOfFile(reader.page, 'a.pdf').locator('.edited-mark')).toHaveText('edited');
+				await expect(rowOfFile(reader.page, 'a.pdf').locator('ov-chat-file-card')).toHaveCount(3);
+			}
+		});
+
+		const carol = await test.step('Joining later', async () => {
+			await waitForChatStored(room.roomId, alice.roomMemberToken, ['here they are', 'final version', 'got them']);
+			const late = await join(browser, room.roomId, 'carol', SPEAKER);
+
+			await expect(shownFileNames(late.page)).toHaveCount(6);
+
+			const { filename, content } = await downloadFromCard(late.page, 'panel.png');
+
+			expect(filename).toBe('panel.png');
+			expect(content.equals(contentOf({ name: 'panel.png' }))).toBe(true);
+
+			return late;
+		});
+
+		await test.step('Deleting a message deletes its files', async () => {
+			const { files } = await storedMessage(alice, 'here they are');
+			const deleted = files!.map(({ fileId }) => fileId);
+
+			expect((await requestFile(room.roomId, deleted[0], await bob.roomMemberToken())).status).toBe(200);
+
+			await deleteFromMenu(alice.page, 'here they are');
+			await confirmDeletion(alice.page);
+
+			for (const reader of [alice, bob, ana, carol]) {
+				await expect(reader.page.locator('.deleted-message span')).toHaveText([DELETED_BY_AUTHOR]);
+				await expect(fileCard(reader.page, 'slides.pdf')).toHaveCount(0);
+			}
+
+			for (const fileId of deleted) {
+				expect((await requestFile(room.roomId, fileId, await bob.roomMemberToken())).status).toBe(404);
+			}
+		});
+
+		await expect(deleteDialog(alice.page)).toHaveCount(0);
+	});
+
+	test('should keep a draft per chat, count the files of both against ten and drop the moderators ones when the moderator is demoted', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [ana, marcos] = await Promise.all([
+			join(browser, room.roomId, 'ana', MODERATOR),
+			join(browser, room.roomId, 'marcos', SPEAKER)
+		]);
+
+		await openParticipantsPanel(ana.page);
+		await makeParticipantModerator(ana.page, await getParticipantIdByName(ana.page, 'marcos'));
+
+		await test.step('Six files in the chat with everyone', async () => {
+			await attachFiles(marcos.page, names(6, 'all'));
+
+			await expect(uploadedCount(marcos.page)).toHaveCount(6);
+		});
+
+		await test.step('Dragging a file over the moderators chat', async () => {
+			await openModeratorsChat(marcos.page);
+			await dragOverChat(marcos.page);
+
+			await expect(dropOverlay(marcos.page)).toContainText('Drop to share with the moderators');
+
+			await attachFiles(marcos.page, names(1, 'mod'), 'drop');
+
+			await expect(draftFiles(marcos.page)).toHaveCount(1);
+			await expectDraftFile(marcos.page, 'mod1.txt', 'uploaded');
+		});
+
+		await test.step('Five files in the moderators chat, the fifth over the ten', async () => {
+			await attachFiles(marcos.page, names(4, 'more'));
+
+			await expectDraftFile(marcos.page, 'more1.txt', 'uploaded');
+			await expectDraftFile(marcos.page, 'more3.txt', 'uploaded');
+			await expectDraftFile(marcos.page, 'more4.txt', 'failed', "Couldn't upload");
+			await expect(draftFile(marcos.page, 'more4.txt').locator('.attachment-retry')).toBeVisible();
+			await expect(draftFile(marcos.page, 'more4.txt').locator('.attachment-remove')).toBeVisible();
+			await expect(marcos.page.locator('#send-btn')).toBeDisabled();
+		});
+
+		await test.step('The chat with everyone keeps its own six', async () => {
+			await openChatOf(marcos.page, 'all');
+
+			await expect(draftFiles(marcos.page)).toHaveCount(6);
+			await expect(draftFile(marcos.page, 'mod1.txt')).toHaveCount(0);
+
+			await openModeratorsChat(marcos.page);
+		});
+
+		await test.step('Demoted with files attached in the moderators chat', async () => {
+			await removeParticipantModerator(ana.page, await getParticipantIdByName(ana.page, 'marcos'));
+
+			await expect(marcos.page.locator('#chat-list')).toHaveCount(0);
+			await expect(attachButton(marcos.page)).toBeVisible();
+			await expect(draftFiles(marcos.page)).toHaveCount(6);
+
+			await attachFiles(marcos.page, [{ name: 'after.txt' }]);
+
+			await expectDraftFile(marcos.page, 'after.txt', 'uploaded');
+		});
+	});
+
+	test('should offer no files to who cannot share, drop the draft of who stops being able to and start afresh after a reload', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [eve, dora] = await Promise.all([
+			join(browser, room.roomId, 'eve', SPEAKER),
+			join(browser, room.roomId, 'dora', SPEAKER, { fileShare: false })
+		]);
+
+		await test.step('A participant without fileShare', async () => {
+			await attachFiles(eve.page, [{ name: 'plan.pdf' }]);
+			await expectDraftFile(eve.page, 'plan.pdf', 'uploaded');
+			await chatInput(eve.page).fill('the plan');
+			await eve.page.locator('#send-btn').click();
+			await expect(fileCard(dora.page, 'plan.pdf')).toBeVisible();
+
+			await expect(attachButton(dora.page)).toHaveCount(0);
+
+			await attachFiles(dora.page, [{ name: 'mine.pdf' }], 'drop');
+			await attachFiles(dora.page, [{ name: 'mine.pdf' }], 'paste');
+			await settle(dora.page);
+
+			await expect(draftFiles(dora.page)).toHaveCount(0);
+
+			const { content } = await downloadFromCard(dora.page, 'plan.pdf');
+
+			expect(content.equals(contentOf({ name: 'plan.pdf' }))).toBe(true);
+		});
+
+		await test.step('fileShare revoked during the meeting', async () => {
+			await attachFiles(eve.page, [{ name: 'slides.pdf' }]);
+			await expectDraftFile(eve.page, 'slides.pdf', 'uploaded');
+			await chatInput(eve.page).fill('still here');
+
+			await updateRoomMemberPermissions(room.roomId, eve.member.memberId, {
+				customPermissions: { fileShare: false }
+			});
+
+			await expect(attachButton(eve.page)).toHaveCount(0);
+			await expect(draftFiles(eve.page)).toHaveCount(0);
+			await expect(chatInput(eve.page)).toHaveValue('still here');
+		});
+
+		await test.step('Ten files attached, then the page reloaded', async () => {
+			const frank = await join(browser, room.roomId, 'frank', SPEAKER);
+
+			await attachFiles(frank.page, names(MAX_FILES, 'before'));
+			await expect(uploadedCount(frank.page)).toHaveCount(MAX_FILES);
+
+			await reopenPrejoin(frank.page, frank.member.accessUrl);
+			await clickJoinMeeting(frank.page);
+			await toggleChatPanel(frank.page);
+
+			await expect(draftFiles(frank.page)).toHaveCount(0);
+
+			await attachFiles(frank.page, [{ name: 'after.txt' }]);
+
+			await expectDraftFile(frank.page, 'after.txt', 'uploaded');
+		});
+	});
+
+	test('should offer no files in a room that does not share them', async ({ browser }) => {
+		const room = await createChatRoom({ config: { file: { enabled: false } } });
+		const ana = await join(browser, room.roomId, 'ana', MODERATOR);
+
+		await expect(ana.page.locator('#chat-input')).toBeVisible();
+		await expect(attachButton(ana.page)).toHaveCount(0);
+
+		await attachFiles(ana.page, [{ name: 'plan.pdf' }], 'drop');
+		await settle(ana.page);
+
+		await expect(draftFiles(ana.page)).toHaveCount(0);
+	});
+
+	test('should delete the files of a room that does not save its chat with their message, and say when one is gone', async ({
+		browser
+	}) => {
+		const room = await createChatRoom({ config: { chat: { enabled: true, persist: false } } });
+		const [alice, bob, ana] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER),
+			join(browser, room.roomId, 'ana', MODERATOR)
+		]);
+
+		/** Sends a message with one file and gives the id of the message and the one of its file. */
+		const sendFile = async (sender: Joined, name: string, text: string) => {
+			await attachFiles(sender.page, [{ name }]);
+			await expectDraftFile(sender.page, name, 'uploaded');
+			await chatInput(sender.page).fill(text);
+
+			const [request, response] = await Promise.all([
+				sender.page.waitForRequest((candidate) => candidate.url().endsWith('/files/send')),
+				sender.page.waitForResponse((candidate) => candidate.url().endsWith('/files/send')),
+				sender.page.locator('#send-btn').click()
+			]);
+
+			return {
+				messageId: (request.postDataJSON() as { messageId: string }).messageId,
+				fileId: ((await response.json()) as { files: { fileId: string }[] }).files[0].fileId
+			};
+		};
+
+		await test.step('The panel says the files are removed when the meeting ends', async () => {
+			await expect(bob.page.locator('#chat-container .storage-notice')).toContainText(
+				'Messages and files are removed when the meeting ends'
+			);
+		});
+
+		await test.step('A file that is no longer there', async () => {
+			const { messageId } = await sendFile(alice, 'plan.pdf', 'the plan');
+			await expect(fileCard(bob.page, 'plan.pdf')).toBeVisible();
+
+			expect((await deleteFilesOfMessage(room.roomId, messageId, await alice.roomMemberToken())).status).toBe(
+				204
+			);
+
+			await fileCard(bob.page, 'plan.pdf').locator('.file-download').click();
+
+			await expect(fileCard(bob.page, 'plan.pdf')).toContainText('This file is no longer available');
+		});
+
+		await test.step('Deleted by a moderator', async () => {
+			const { fileId } = await sendFile(bob, 'spam.pdf', 'spam');
+			await expect(fileCard(ana.page, 'spam.pdf')).toBeVisible();
+
+			expect((await requestFile(room.roomId, fileId, await ana.roomMemberToken())).status).toBe(200);
+
+			await deleteFromMenu(ana.page, 'spam');
+			await confirmDeletion(ana.page);
+
+			await expect(bob.page.locator('.deleted-message span')).toHaveText([DELETED_BY_MODERATOR]);
+			await expect(fileCard(bob.page, 'spam.pdf')).toHaveCount(0);
+			expect((await requestFile(room.roomId, fileId, await ana.roomMemberToken())).status).toBe(404);
+		});
+
+		await test.step('Deleted while the server cannot be reached', async () => {
+			await sendFile(alice, 'later.pdf', 'later');
+			await expect(fileCard(bob.page, 'later.pdf')).toBeVisible();
+
+			await alice.page.route(FILE_DELETIONS, (route) => route.abort('connectionreset'));
+			await deleteFromMenu(alice.page, 'later');
+			await confirmDeletion(alice.page);
+
+			for (const reader of [alice, bob, ana]) {
+				await expect(fileCard(reader.page, 'later.pdf')).toHaveCount(0);
+				await expect(reader.page.locator('.deleted-message span')).toHaveText([
+					DELETED_BY_MODERATOR,
+					DELETED_BY_AUTHOR
+				]);
+			}
+		});
+	});
+
+	test('should keep serving the files already shared in a room that stops sharing more', async ({ browser }) => {
+		const room = await createChatRoom({
+			config: { chat: { enabled: true, history: MeetChatHistory.ALL_MEETINGS } }
+		});
+		const alice = await join(browser, room.roomId, 'alice', SPEAKER);
+
+		await attachFiles(alice.page, [{ name: 'plan.pdf' }]);
+		await expectDraftFile(alice.page, 'plan.pdf', 'uploaded');
+		await chatInput(alice.page).fill('the plan');
+		await alice.page.locator('#send-btn').click();
+		await waitForChatStored(room.roomId, alice.roomMemberToken, ['the plan']);
+
+		await alice.page.close();
+		await endMeeting(room.roomId);
+		await waitForNoActiveMeeting(room.roomId);
+		await updateRoomConfig(room.roomId, { file: { enabled: false } });
+
+		const bob = await join(browser, room.roomId, 'bob', SPEAKER);
+
+		await expect(fileCard(bob.page, 'plan.pdf')).toBeVisible();
+		await expect(attachButton(bob.page)).toHaveCount(0);
+
+		const { content } = await downloadFromCard(bob.page, 'plan.pdf');
+
+		expect(content.equals(contentOf({ name: 'plan.pdf' }))).toBe(true);
+	});
+});

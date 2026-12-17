@@ -23,6 +23,7 @@ describe('Room API Tests', () => {
 		},
 		captions: { enabled: true },
 		raiseHand: { enabled: true },
+		file: { enabled: true },
 		reactions: { enabled: true },
 		initialAudioActive: true,
 		initialVideoActive: true
@@ -66,6 +67,7 @@ describe('Room API Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true },
 					initialAudioActive: false,
 					initialVideoActive: true

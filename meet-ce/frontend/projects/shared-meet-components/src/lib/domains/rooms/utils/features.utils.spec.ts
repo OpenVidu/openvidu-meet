@@ -31,6 +31,7 @@ describe('FeatureCalculator.applyPermissions', () => {
 			showStartStopRecording: true,
 			showBroadcastControls: true,
 			showChat: true,
+			showFileSharing: true,
 			showReactions: true,
 			showBackgrounds: true
 		}) as RoomFeatures;
@@ -141,6 +142,47 @@ describe('FeatureCalculator.applyPermissions', () => {
  * Pins the precedence of `FeatureCalculator.resolveInitialMediaState`: permission above the embedding
  * application's request, request above the room-wide default, and `true` when nothing says anything.
  */
+describe('file sharing of the meeting', () => {
+	const roomConfig = (overrides: Partial<MeetRoomConfig> = {}): MeetRoomConfig =>
+		({
+			recording: { enabled: true },
+			broadcast: { enabled: true },
+			chat: { enabled: true },
+			file: { enabled: true },
+			e2ee: { enabled: false },
+			virtualBackground: { enabled: true },
+			captions: { enabled: true },
+			raiseHand: { enabled: true },
+			reactions: { enabled: true },
+			...overrides
+		}) as MeetRoomConfig;
+
+	const sharesFiles = (config: MeetRoomConfig, permissions: Partial<MeetRoomMemberPermissions> = {}): boolean => {
+		const features = {} as RoomFeatures;
+
+		FeatureCalculator.applyRoomConfig(features, config, true);
+		FeatureCalculator.applyPermissions(features, buildPermissions(permissions));
+
+		return features.showFileSharing;
+	};
+
+	it('is on when the room has chat and files, encryption is off and the participant holds chatRead, chatWrite and fileShare', () => {
+		expect(sharesFiles(roomConfig())).toBeTrue();
+	});
+
+	it('is off when the room has files off, chat off or encryption on', () => {
+		expect(sharesFiles(roomConfig({ file: { enabled: false } }))).toBeFalse();
+		expect(sharesFiles(roomConfig({ chat: { enabled: false } as MeetRoomConfig['chat'] }))).toBeFalse();
+		expect(sharesFiles(roomConfig({ e2ee: { enabled: true } }))).toBeFalse();
+	});
+
+	it('is off without fileShare, and without chatRead or chatWrite although the participant holds fileShare', () => {
+		expect(sharesFiles(roomConfig(), { fileShare: false })).toBeFalse();
+		expect(sharesFiles(roomConfig(), { chatWrite: false })).toBeFalse();
+		expect(sharesFiles(roomConfig(), { chatRead: false })).toBeFalse();
+	});
+});
+
 describe('FeatureCalculator.resolveInitialMediaState', () => {
 	const stateFor = (
 		request: InitialMediaRequest,

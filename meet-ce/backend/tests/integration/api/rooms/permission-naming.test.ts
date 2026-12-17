@@ -183,13 +183,13 @@ describe('Permission naming', () => {
 			}
 		});
 
-		it('should serve the permissions born after the rename under their current names only, chatAdmin included', async () => {
+		it('should serve the permissions born after the rename under their current names only, chatAdmin and fileShare included', async () => {
 			const response = await rawGetRoom(roomId);
 
 			for (const role of ['moderator', 'speaker'] as const) {
 				const permissions = response.body.roles[role].permissions;
 
-				for (const key of ['meetingRead', 'participantLowerHand', 'chatAdmin']) {
+				for (const key of ['meetingRead', 'participantLowerHand', 'chatAdmin', 'fileShare']) {
 					expect(typeof permissions[key]).toBe('boolean');
 				}
 
@@ -202,6 +202,8 @@ describe('Permission naming', () => {
 
 			expect(response.body.roles.moderator.permissions.chatAdmin).toBe(true);
 			expect(response.body.roles.speaker.permissions.chatAdmin).toBe(false);
+			expect(response.body.roles.moderator.permissions.fileShare).toBe(true);
+			expect(response.body.roles.speaker.permissions.fileShare).toBe(true);
 		});
 
 		it('should serialize member permissions with both key sets too', async () => {

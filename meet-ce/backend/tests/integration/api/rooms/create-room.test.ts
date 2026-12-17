@@ -109,6 +109,7 @@ describe('Room API Tests', () => {
 					},
 					captions: { enabled: false },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
@@ -160,6 +161,7 @@ describe('Room API Tests', () => {
 						enabled: true
 					},
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			};
@@ -183,6 +185,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Partial Config Room', {
@@ -231,6 +234,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true }, // Default value
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Partial Config Room', {
@@ -280,6 +284,28 @@ describe('Room API Tests', () => {
 				persist: false,
 				history: 'current_meeting'
 			});
+		});
+
+		it('Should share files in a room created without config', async () => {
+			const room = await createRoom({ roomName: 'Files by default' });
+
+			expect((await getRoomConfig(room.roomId)).body.file).toEqual({ enabled: true });
+		});
+
+		it('Should keep the file setting of a room created with files off', async () => {
+			const room = await createRoom({ roomName: 'Files off', config: { file: { enabled: false } } });
+
+			expect((await getRoomConfig(room.roomId)).body.file).toEqual({ enabled: false });
+		});
+
+		it('Should fail when file carries no switch and create no room', async () => {
+			const response = await request(app)
+				.post(ROOMS_PATH)
+				.set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY)
+				.send({ roomName: 'File without switch', config: { file: {} } })
+				.expect(422);
+
+			expectValidationError(response, 'config.file.enabled', 'Required');
 		});
 
 		it('Should fail when chat.persist is not a boolean and create no room', async () => {
@@ -572,6 +598,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Room without encoding', { roomIdPrefix: 'room_without_encoding' });
@@ -614,6 +641,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, '1080p Preset Room', { roomIdPrefix: '1080p_preset_room' });
@@ -654,6 +682,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Portrait 720p Room', { roomIdPrefix: 'portrait_720p_room' });
@@ -724,6 +753,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Full Advanced Encoding Room', { roomIdPrefix: 'full_advanced_encoding_room' });
@@ -748,7 +778,8 @@ describe('Room API Tests', () => {
 			'mediaShareScreen',
 			'mediaChangeVirtualBackground',
 			'chatRead',
-			'chatWrite'
+			'chatWrite',
+			'fileShare'
 		];
 		const SPEAKER_DENIED = [
 			'recordingControl',
@@ -770,10 +801,10 @@ describe('Room API Tests', () => {
 			...Object.fromEntries(denied.map((key) => [key, false]))
 		});
 
-		it('should grant the moderator role all 25 permissions and the speaker role its 12 by default', async () => {
+		it('should grant the moderator role all 26 permissions and the speaker role its 13 by default', async () => {
 			const room = await createRoom({ roomName: 'default-roles' }, undefined, { xExtraFields: 'roles' });
 
-			expect(MEET_PERMISSION_KEYS).toHaveLength(25);
+			expect(MEET_PERMISSION_KEYS).toHaveLength(26);
 			expect(room.roles.moderator.permissions).toMatchObject(permissionsOf([...MEET_PERMISSION_KEYS], []));
 			expect(room.roles.speaker.permissions).toMatchObject(permissionsOf(SPEAKER_GRANTED, SPEAKER_DENIED));
 			expect([...SPEAKER_GRANTED, ...SPEAKER_DENIED].sort()).toEqual([...MEET_PERMISSION_KEYS].sort());

@@ -55,6 +55,7 @@ describe('Room API Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			});
@@ -76,6 +77,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			const updateResponse = await updateRoomConfig(createdRoom.roomId, updatedConfig);
@@ -187,6 +189,7 @@ describe('Room API Tests', () => {
 					},
 					captions: { enabled: true },
 					raiseHand: { enabled: true },
+					file: { enabled: true },
 					reactions: { enabled: true }
 				}
 			});
@@ -224,6 +227,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true },
 				initialAudioActive: true, // Creation default
 				initialVideoActive: true // Creation default
@@ -443,11 +447,24 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true },
 				initialAudioActive: true, // Creation default
 				initialVideoActive: true // Creation default
 			};
 			expect(getResponse.body.config).toEqual(expectedConfig);
+		});
+
+		it('should turn file sharing off and on, and keep it when the update leaves it out', async () => {
+			const createdRoom = await createRoom({ roomName: 'file-toggle' });
+
+			const off = await updateRoomConfig(createdRoom.roomId, { file: { enabled: false } });
+			const kept = await updateRoomConfig(createdRoom.roomId, { chat: { enabled: true } });
+			const on = await updateRoomConfig(createdRoom.roomId, { file: { enabled: true } });
+
+			expect(off.body.file).toEqual({ enabled: false });
+			expect(kept.body.file).toEqual({ enabled: false });
+			expect(on.body.file).toEqual({ enabled: true });
 		});
 
 		it('should keep the chat saving setting when the chat is switched off', async () => {
@@ -525,6 +542,17 @@ describe('Room API Tests', () => {
 			expect(response.status).toBe(422);
 			expect(response.body.error).toContain('Unprocessable Entity');
 			expect(JSON.stringify(response.body.details)).toContain('recording.enabled');
+		});
+
+		it('should reject a file setting that is not a boolean and keep the stored config', async () => {
+			const createdRoom = await createRoom({ roomName: 'file-type-test' });
+
+			const response = await updateRoomConfig(createdRoom.roomId, {
+				file: { enabled: 'true' }
+			} as unknown as MeetRoomConfig);
+
+			expectValidationError(response, 'config.file.enabled', 'Expected boolean, received string');
+			expect((await getRoomConfig(createdRoom.roomId)).body.file.enabled).toBe(true);
 		});
 
 		it('should reject a chat saving setting that is not a boolean', async () => {

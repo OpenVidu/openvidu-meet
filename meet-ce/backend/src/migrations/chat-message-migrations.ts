@@ -22,6 +22,11 @@ const chatMessageMigrationV3ToV4Name = generateSchemaMigrationName(meetChatMessa
 // only the version moves, and the indexes are rebuilt at startup.
 const chatMessageMigrationV3ToV4Transform: SchemaTransform<MeetChatMessageDocument> = (message) => message;
 
+const chatMessageMigrationV4ToV5Name = generateSchemaMigrationName(meetChatMessageCollectionName, 4, 5);
+
+// v5 adds the optional `files`: a message stored before it carries none, so only the version moves.
+const chatMessageMigrationV4ToV5Transform: SchemaTransform<MeetChatMessageDocument> = (message) => message;
+
 /**
  * Schema migrations for MeetChatMessage.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -29,5 +34,6 @@ const chatMessageMigrationV3ToV4Transform: SchemaTransform<MeetChatMessageDocume
 export const chatMessageMigrations: SchemaMigrationMap<MeetChatMessageDocument> = new Map([
 	[chatMessageMigrationV1ToV2Name, chatMessageMigrationV1ToV2Transform],
 	[chatMessageMigrationV2ToV3Name, chatMessageMigrationV2ToV3Transform],
-	[chatMessageMigrationV3ToV4Name, chatMessageMigrationV3ToV4Transform]
+	[chatMessageMigrationV3ToV4Name, chatMessageMigrationV3ToV4Transform],
+	[chatMessageMigrationV4ToV5Name, chatMessageMigrationV4ToV5Transform]
 ]);

@@ -163,6 +163,7 @@ const expectedCurrentModeratorPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: true,
+	fileShare: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -191,6 +192,7 @@ const expectedCurrentSpeakerPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: false,
+	fileShare: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -210,6 +212,7 @@ const expectMigratedRoomToCurrentVersion = (migratedRoom: Record<string, unknown
 		creationDate: expect.any(Number),
 		config: {
 			chat: { enabled: true, persist: false, history: 'current_meeting' },
+			file: { enabled: false },
 			recording: {
 				enabled: true,
 				layout: MeetRecordingLayout.GRID,
@@ -304,7 +307,8 @@ const buildLegacyRoomV7 = (roomId: string) => ({
 				'broadcast',
 				'accessBypassLock',
 				'waitingParticipantAdmin',
-				'chatAdmin'
+				'chatAdmin',
+				'fileShare'
 			)
 		},
 		speaker: {
@@ -313,7 +317,8 @@ const buildLegacyRoomV7 = (roomId: string) => ({
 				'broadcast',
 				'accessBypassLock',
 				'waitingParticipantAdmin',
-				'chatAdmin'
+				'chatAdmin',
+				'fileShare'
 			)
 		}
 	},
@@ -352,7 +357,8 @@ const buildLegacyRoomV9 = (roomId: string) => {
 					expectedCurrentModeratorPermissions,
 					'accessBypassLock',
 					'waitingParticipantAdmin',
-					'chatAdmin'
+					'chatAdmin',
+					'fileShare'
 				)
 			},
 			speaker: {
@@ -360,7 +366,8 @@ const buildLegacyRoomV9 = (roomId: string) => {
 					expectedCurrentSpeakerPermissions,
 					'accessBypassLock',
 					'waitingParticipantAdmin',
-					'chatAdmin'
+					'chatAdmin',
+					'fileShare'
 				)
 			}
 		}
@@ -376,9 +383,15 @@ const buildLegacyRoomV10 = (roomId: string) => {
 		schemaVersion: 10,
 		roles: {
 			moderator: {
-				permissions: withoutPermissionsStartingWith(expectedCurrentModeratorPermissions, 'chatAdmin')
+				permissions: withoutPermissionsStartingWith(
+					expectedCurrentModeratorPermissions,
+					'chatAdmin',
+					'fileShare'
+				)
 			},
-			speaker: { permissions: withoutPermissionsStartingWith(expectedCurrentSpeakerPermissions, 'chatAdmin') }
+			speaker: {
+				permissions: withoutPermissionsStartingWith(expectedCurrentSpeakerPermissions, 'chatAdmin', 'fileShare')
+			}
 		},
 		access: { ...roomV9.access, lock: { enabled: false } }
 	};
@@ -408,6 +421,23 @@ const buildLegacyRoomV12 = (roomId: string) => {
 
 // v13 is what the builds before the chat administration store: v12 with the meeting identity, without `chatAdmin`.
 const buildLegacyRoomV13 = (roomId: string) => ({ ...buildLegacyRoomV12(roomId), schemaVersion: 13 });
+
+// v14 is what the builds before file sharing store: v13 with the chat administration permission, without `fileShare`
+// and without the file config.
+const buildLegacyRoomV14 = (roomId: string) => {
+	const roomV13 = buildLegacyRoomV13(roomId);
+
+	return {
+		...roomV13,
+		schemaVersion: 14,
+		roles: {
+			moderator: {
+				permissions: withoutPermissionsStartingWith(expectedCurrentModeratorPermissions, 'fileShare')
+			},
+			speaker: { permissions: withoutPermissionsStartingWith(expectedCurrentSpeakerPermissions, 'fileShare') }
+		}
+	};
+};
 
 describe('Room Schema Migrations', () => {
 	/**
@@ -593,9 +623,13 @@ describe('Room Schema Migrations', () => {
 				participantLowerHand: false,
 				accessBypassLock: false,
 				waitingParticipantAdmin: false,
-				chatAdmin: false
+				chatAdmin: false,
+				fileShare: false
 			});
-			expect(migratedRoom.roles.speaker.permissions).toEqual(expectedCurrentSpeakerPermissions);
+			expect(migratedRoom.roles.speaker.permissions).toEqual({
+				...expectedCurrentSpeakerPermissions,
+				fileShare: false
+			});
 		});
 
 		it('should transform room schema from v9 to v10 adding the lock, off, and granting its permissions to the moderator role', () => {
@@ -608,9 +642,13 @@ describe('Room Schema Migrations', () => {
 			expect(migratedRoom.access.lock).toEqual({ enabled: false });
 			expect(migratedRoom.roles.moderator.permissions).toEqual({
 				...expectedCurrentModeratorPermissions,
-				chatAdmin: false
+				chatAdmin: false,
+				fileShare: false
 			});
-			expect(migratedRoom.roles.speaker.permissions).toEqual(expectedCurrentSpeakerPermissions);
+			expect(migratedRoom.roles.speaker.permissions).toEqual({
+				...expectedCurrentSpeakerPermissions,
+				fileShare: false
+			});
 		});
 
 		it('should transform room schema from v13 to v14 granting chatAdmin to the moderator role and denying it to the speaker role', () => {
@@ -621,10 +659,30 @@ describe('Room Schema Migrations', () => {
 			roomV13.roles.speaker.permissions.participantKick = true;
 			const migratedRoom = transform!(roomV13 as unknown as MeetRoomDocument);
 
+			expect(migratedRoom.roles.moderator.permissions).toEqual({
+				...expectedCurrentModeratorPermissions,
+				fileShare: false
+			});
+			expect(migratedRoom.roles.speaker.permissions).toEqual({
+				...expectedCurrentSpeakerPermissions,
+				participantKick: true,
+				fileShare: false
+			});
+		});
+
+		it('should transform room schema from v14 to v15 turning files off and granting fileShare to both roles', () => {
+			const transform = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 14, 15));
+			expect(transform).toBeDefined();
+
+			const roomV14 = buildLegacyRoomV14('room-v14');
+			roomV14.roles.speaker.permissions.chatWrite = false;
+			const migratedRoom = transform!(roomV14 as unknown as MeetRoomDocument);
+
+			expect(migratedRoom.config.file).toEqual({ enabled: false });
 			expect(migratedRoom.roles.moderator.permissions).toEqual(expectedCurrentModeratorPermissions);
 			expect(migratedRoom.roles.speaker.permissions).toEqual({
 				...expectedCurrentSpeakerPermissions,
-				participantKick: true
+				chatWrite: false
 			});
 		});
 	});
@@ -688,7 +746,9 @@ describe('Room Schema Migrations', () => {
 			{ fromVersion: 9, buildDocument: buildLegacyRoomV9 },
 			{ fromVersion: 10, buildDocument: buildLegacyRoomV10 },
 			{ fromVersion: 11, buildDocument: buildLegacyRoomV11 },
-			{ fromVersion: 12, buildDocument: buildLegacyRoomV12 }
+			{ fromVersion: 12, buildDocument: buildLegacyRoomV12 },
+			{ fromVersion: 13, buildDocument: buildLegacyRoomV13 },
+			{ fromVersion: 14, buildDocument: buildLegacyRoomV14 }
 		])(
 			'should migrate a legacy room document from v$fromVersion to the current version',
 			async ({ buildDocument }) => {

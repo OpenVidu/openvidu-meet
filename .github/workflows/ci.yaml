@@ -453,10 +453,10 @@ jobs:
           - group: Locked room
             specs: locked-room.test.ts
           - group: Chat
-            specs: chat.test.ts
+            specs: chat.test.ts chat-files.test.ts
           # Every spec the groups above leave out, so a new one runs here until it joins a group.
           - group: Meeting features
-            specs: --grep-invert (layout|access|permissions|token-refresh|share-link|participants|stream|media-devices|locked-room|chat)\.test\.ts
+            specs: --grep-invert (layout|access|permissions|token-refresh|share-link|participants|stream|media-devices|locked-room|chat|chat-files)\.test\.ts
     steps:
       - *checkout
       - *setup-node

@@ -1,6 +1,7 @@
 import { inject, Service, untracked } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MeetRecordingFilters, MeetRecordingInfo, MeetRecordingsSummary } from '@openvidu-meet/typings';
+import { FileDownloadService } from '../../../shared/services/file-download.service';
 import { HttpService } from '../../../shared/services/http.service';
 import { NavigationService } from '../../../shared/services/navigation.service';
 import { RuntimeConfigService } from '../../../shared/services/runtime-config.service';
@@ -12,6 +13,7 @@ import { LoggerService } from '../../../shared/services/logger.service';
 @Service()
 export class RecordingService {
 	private httpService = inject(HttpService);
+	private fileDownload = inject(FileDownloadService);
 	private navigationService = inject(NavigationService);
 	private runtimeConfigService = inject(RuntimeConfigService);
 	protected tokenStorageService = inject(TokenStorageService);
@@ -260,60 +262,9 @@ export class RecordingService {
 		const recordingUrl = this.getRecordingDownloadUrl(recording.recordingId, recordingSecret);
 		const filename = recording.filename || `${recording.recordingId}.mp4`;
 
-		void this.triggerDownload(recordingUrl, filename).catch((error) => {
+		void this.fileDownload.download(recordingUrl, filename).catch((error) => {
 			this.log.e('Error downloading recording:', error);
 		});
-	}
-
-	/**
-	 * Triggers a browser download for the given URL.
-	 *
-	 * The `<a download>` attribute is honored only for same-origin URLs. When the
-	 * element is embedded as a webcomponent the recording media lives on the
-	 * (cross-origin) Meet server and the `/media` endpoint streams it inline, so the
-	 * browser would ignore `download` and navigate to the video instead. In that
-	 * case fetch the file and download it through a same-origin object URL.
-	 */
-	private async triggerDownload(url: string, filename: string): Promise<void> {
-		if (!this.isCrossOriginUrl(url)) {
-			this.clickDownloadLink(url, filename);
-			return;
-		}
-
-		const response = await fetch(url);
-
-		if (!response.ok) {
-			throw new Error(`Download request failed with status ${response.status}`);
-		}
-
-		const objectUrl = URL.createObjectURL(await response.blob());
-		this.clickDownloadLink(objectUrl, this.filenameFrom(response) ?? filename);
-
-		// Defer revocation so the browser has captured the blob for the download.
-		// FIXME: This may lead to increased memory usage if the user triggers many downloads in a short period of time.
-		setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-	}
-
-	private filenameFrom(response: Response): string | undefined {
-		const header = response.headers.get('Content-Disposition') ?? '';
-		const encoded = header.match(/filename\*=[^']*'[^']*'([^;]+)/i)?.[1].trim();
-
-		return encoded ? decodeURIComponent(encoded) : header.match(/filename="?([^";]+)"?/i)?.[1].trim();
-	}
-
-	private clickDownloadLink(href: string, filename: string): void {
-		const link = document.createElement('a');
-		link.href = href;
-		link.download = filename;
-		link.click();
-	}
-
-	private isCrossOriginUrl(url: string): boolean {
-		try {
-			return new URL(url, window.location.href).origin !== window.location.origin;
-		} catch {
-			return false;
-		}
 	}
 
 	/**
@@ -333,7 +284,7 @@ export class RecordingService {
 		const downloadUrl = this.runtimeConfigService.resolveUrl(
 			`${this.RECORDINGS_API}/download?${params.toString()}`
 		);
-		this.clickDownloadLink(downloadUrl, 'recordings.zip');
+		this.fileDownload.clickLink(downloadUrl, 'recordings.zip');
 	}
 
 	/**

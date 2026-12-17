@@ -1,0 +1,27 @@
+type: object
+description: A file shared in a chat message. Its content is served by the `fileDownload` operation.
+required:
+    - fileId
+    - name
+    - mimeType
+    - sizeBytes
+properties:
+    fileId:
+        type: string
+        example: '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10'
+        description: Identifier of the file, a UUID.
+    name:
+        type: string
+        example: 'Quarterly report.pdf'
+        description: Name of the file, with its extension.
+    mimeType:
+        type: string
+        example: 'application/pdf'
+        description: >
+            MIME type of the file, the one its extension names, or `application/octet-stream` when OpenVidu Meet
+            does not know the extension.
+    sizeBytes:
+        type: integer
+        format: int64
+        example: 204800
+        description: Size of the file in bytes.

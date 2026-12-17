@@ -4,6 +4,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'add',
 	'add_reaction',
 	'arrow_back',
+	'attach_file',
 	'auto_awesome',
 	'auto_delete',
 	'autorenew',

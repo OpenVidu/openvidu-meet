@@ -116,6 +116,8 @@ content:
                                   enabled: true
                                   persist: true
                                   history: current_meeting
+                              file:
+                                  enabled: true
                               virtualBackground:
                                   enabled: true
                               e2ee:
@@ -153,6 +155,7 @@ content:
                                       chatRead: true
                                       chatWrite: true
                                       chatAdmin: true
+                                      fileShare: true
                                       mediaChangeVirtualBackground: true
                               speaker:
                                   permissions:
@@ -180,6 +183,7 @@ content:
                                       chatRead: true
                                       chatWrite: true
                                       chatAdmin: false
+                                      fileShare: true
                                       mediaChangeVirtualBackground: true
                           access:
                               anonymous:
@@ -229,6 +233,8 @@ content:
                                   enabled: false
                                   persist: true
                                   history: current_meeting
+                              file:
+                                  enabled: true
                               virtualBackground:
                                   enabled: false
                               e2ee:
@@ -264,6 +270,7 @@ content:
                                       chatRead: true
                                       chatWrite: true
                                       chatAdmin: true
+                                      fileShare: true
                                       mediaChangeVirtualBackground: true
                               speaker:
                                   permissions:
@@ -291,6 +298,7 @@ content:
                                       chatRead: true
                                       chatWrite: true
                                       chatAdmin: false
+                                      fileShare: true
                                       mediaChangeVirtualBackground: true
                           access:
                               anonymous:
@@ -331,6 +339,8 @@ content:
                                   enabled: true
                                   persist: true
                                   history: current_meeting
+                              file:
+                                  enabled: true
                               virtualBackground:
                                   enabled: true
                               e2ee:
@@ -355,6 +365,8 @@ content:
                                   enabled: false
                                   persist: true
                                   history: current_meeting
+                              file:
+                                  enabled: true
                               virtualBackground:
                                   enabled: false
                               e2ee:

@@ -1,18 +1,18 @@
 import type { MeetRecordingField } from '@openvidu-meet/typings';
 import type { Request, Response } from 'express';
-import type { Readable } from 'stream';
 import type { z } from 'zod';
-import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
+import { handleError } from '../middlewares/error-handler.middleware.js';
 import type { StartRecordingReqSchema } from '../models/zod-schemas/recording.schema.js';
 import { container } from '../config/dependency-injector.config.js';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { RecordingHelper } from '../helpers/recording.helper.js';
-import { errorRecordingsZipEmpty, internalError } from '../models/error.model.js';
+import { errorRecordingsZipEmpty } from '../models/error.model.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { LoggerService } from '../services/logger.service.js';
 import type { RecordingMedia, RecordingStream } from '../services/recording.service.js';
 import { RecordingService } from '../services/recording.service.js';
 import { getBaseUrl } from '../utils/url.utils.js';
+import { sendStoredMedia } from './media-response.js';
 
 export const startRecording = async (req: Request, res: Response) => {
 	const logger = container.get(LoggerService);
@@ -158,87 +158,24 @@ export const deleteRecording = async (req: Request, res: Response) => {
  * @param what - What is streamed, for logs and errors (for example `recording 'roomId--EG_x--uid'`)
  * @param openStream - Opens the stream; its errors are answered like those of any controller
  */
-export const sendRecordingStream = async (
+export const sendRecordingStream = (
 	req: Request,
 	res: Response,
 	what: string,
 	openStream: () => Promise<RecordingStream>,
 	asAttachment = false
-) => {
-	const logger = container.get(LoggerService);
-	const range = req.headers.range;
-	let fileStream: Readable | undefined;
-
-	try {
-		logger.debug(`Streaming ${what}${asAttachment ? ' as attachment' : ''}`);
-		const result = await openStream();
-		const { fileSize, start, end, contentType, attachmentName } = result;
-		const contentDisposition = asAttachment ? `attachment; filename="${attachmentName}"` : undefined;
-		fileStream = result.fileStream;
-
-		fileStream.on('error', (streamError) => {
-			logger.warn(`Error streaming ${what}`, streamError);
-
-			if (!res.headersSent) {
-				const error = internalError(`streaming ${what}`);
-				rejectRequestFromMeetError(res, error);
-			}
-
-			res.end();
-		});
-
-		// Handle client disconnection
-		req.on('close', () => {
-			if (fileStream && !fileStream.destroyed) {
-				logger.debug(`Client closed connection for ${what}`);
-				fileStream.destroy();
-			}
-		});
-
-		// Handle partial requests (HTTP Range requests)
-		if (range && fileSize && start !== undefined && end !== undefined) {
-			const contentLength = end - start + 1;
-
-			// Set headers for partial content response
-			res.writeHead(206, {
-				'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-				'Accept-Ranges': 'bytes',
-				'Content-Length': contentLength,
+) =>
+	sendStoredMedia(req, res, `${what}${asAttachment ? ' as attachment' : ''}`, async () => {
+		const { contentType, attachmentName, ...media } = await openStream();
+		return {
+			...media,
+			headers: {
 				'Content-Type': contentType,
 				'Cache-Control': 'public, max-age=3600',
-				...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {})
-			});
-		} else {
-			// Set headers for full content response
-			res.writeHead(200, {
-				...(fileSize ? { 'Accept-Ranges': 'bytes', 'Content-Length': fileSize } : {}),
-				'Content-Type': contentType,
-				'Cache-Control': 'public, max-age=3600',
-				...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {})
-			});
-		}
-
-		fileStream
-			.pipe(res)
-			.on('finish', () => {
-				logger.debug(`Finished streaming ${what}`);
-				res.end();
-			})
-			.on('error', (err) => {
-				logger.warn(`Error in response stream for ${what}`, err);
-
-				if (!res.headersSent) {
-					res.status(500).end();
-				}
-			});
-	} catch (error) {
-		if (fileStream && !fileStream.destroyed) {
-			fileStream.destroy();
-		}
-
-		handleError(res, error, `streaming ${what}`);
-	}
-};
+				...(asAttachment && { 'Content-Disposition': `attachment; filename="${attachmentName}"` })
+			}
+		};
+	});
 
 /** Streams the recording of the request inline, or as an attachment for its download. */
 const streamRecordingMedia = (req: Request, res: Response, asAttachment: boolean) => {

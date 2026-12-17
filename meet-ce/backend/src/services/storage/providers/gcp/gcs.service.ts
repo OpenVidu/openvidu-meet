@@ -2,12 +2,14 @@ import type { Bucket, CreateReadStreamOptions, FileMetadata } from '@google-clou
 import { Storage } from '@google-cloud/storage';
 import { inject, injectable } from 'inversify';
 import type { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { INTERNAL_CONFIG } from '../../../../config/internal-config.js';
 import { MEET_ENV } from '../../../../environment.js';
 import { errorS3NotAvailable, internalError } from '../../../../models/error.model.js';
 import { runConcurrently } from '../../../../utils/concurrency.utils.js';
 import { withKeyPrefix } from '../../../../utils/storage-key.utils.js';
 import { LoggerService } from '../../../logger.service.js';
+import type { PutObjectOptions } from '../../storage.interface.js';
 
 /**
  * Extracts a `code` property (string or number) from an unknown error value, if present.
@@ -34,6 +36,30 @@ export class GCSService {
 		this.storage = new Storage();
 		this.bucket = this.storage.bucket(MEET_ENV.S3_BUCKET); // Use S3_BUCKET as GCS bucket name
 		this.logger.debug('GCS Storage Client initialized');
+	}
+
+	/**
+	 * Writes an object from a stream in one upload request, which creates the object only once it is complete: a
+	 * write that is aborted or fails leaves no object.
+	 * @param name Key of the object, relative to the key prefix of the service
+	 * @param body Content of the object
+	 * @param options Type of the content, and the signal that aborts the write
+	 */
+	async putObject(name: string, body: Readable, { contentType, signal }: PutObjectOptions): Promise<void> {
+		const fullKey = this.getFullKey(name);
+
+		try {
+			this.logger.verbose(`GCS putObject: writing object '${fullKey}'`);
+			await pipeline(body, this.bucket.file(fullKey).createWriteStream({ resumable: false, contentType }), {
+				signal
+			});
+		} catch (error) {
+			if (!signal?.aborted) {
+				this.logger.error(`Error writing object '${fullKey}'`, error);
+			}
+
+			throw error;
+		}
 	}
 
 	/**

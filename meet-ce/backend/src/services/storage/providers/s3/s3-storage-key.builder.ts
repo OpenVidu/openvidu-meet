@@ -10,4 +10,12 @@ export class S3KeyBuilder implements StorageKeyBuilder {
 	buildRecordingOutputKey(roomId: string, recordingName: string): string {
 		return `recordings/${roomId}/${recordingName}`;
 	}
+
+	buildFileKey(roomId: string, fileId: string): string {
+		return `${this.buildRoomFilesPrefix(roomId)}${fileId}`;
+	}
+
+	buildRoomFilesPrefix(roomId: string): string {
+		return `files/${roomId}/`;
+	}
 }

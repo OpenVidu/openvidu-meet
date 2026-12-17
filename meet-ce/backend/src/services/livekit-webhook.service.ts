@@ -21,6 +21,7 @@ import { RoomMemberRepository } from '../repositories/room-member.repository.js'
 import { RoomRepository } from '../repositories/room.repository.js';
 import { AiAssistantService } from './ai-assistant.service.js';
 import { BroadcastService } from './broadcast.service.js';
+import { FileService } from './file.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { WaitingParticipantService } from './waiting-participants/waiting-participant.service.js';
@@ -57,7 +58,8 @@ export class LivekitWebhookService {
 		@inject(MeetingDurationLimitService) protected meetingDurationLimitService: MeetingDurationLimitService,
 		@inject(WaitingParticipantService) protected waitingParticipantService: WaitingParticipantService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(WebSocketService) protected webSocketService: WebSocketService
+		@inject(WebSocketService) protected webSocketService: WebSocketService,
+		@inject(FileService) protected fileService: FileService
 	) {
 		this.webhookReceiver = new WebhookReceiver(MEET_ENV.LIVEKIT_API_KEY, MEET_ENV.LIVEKIT_API_SECRET);
 	}
@@ -556,12 +558,17 @@ export class LivekitWebhookService {
 					this.recordingService.deleteAllRoomRecordings(roomId),
 					this.roomMemberRepository.deleteAllByRoomId(roomId),
 					this.chatMessageRepository.deleteAllByRoomId(roomId),
+					this.fileService.deleteOfRoom(roomId),
 					this.waitingParticipantService.closeRoom(roomId),
 					this.deleteOtherMeetingOfRoom(roomId, meetingId)
 				);
-			} else if (endedRoom.status === MeetRoomStatus.CLOSED) {
-				this.logger.info(`Closed room '${roomId}' after its meeting finished`);
-				tasks.push(this.waitingParticipantService.closeRoom(roomId));
+			} else {
+				if (meetingId) tasks.push(this.fileService.settleMeeting(roomId, meetingId));
+
+				if (endedRoom.status === MeetRoomStatus.CLOSED) {
+					this.logger.info(`Closed room '${roomId}' after its meeting finished`);
+					tasks.push(this.waitingParticipantService.closeRoom(roomId));
+				}
 			}
 
 			const reason = await this.meetingDurationLimitService.getMeetingEndedReason(roomId, meetingId);

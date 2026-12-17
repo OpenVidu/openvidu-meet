@@ -94,6 +94,7 @@ const allPermissions: MeetRoomMemberPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: true,
+	fileShare: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -122,6 +123,7 @@ const recordingReadOnlyPermissions: MeetRoomMemberPermissions = {
 	chatRead: false,
 	chatWrite: false,
 	chatAdmin: false,
+	fileShare: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -150,6 +152,7 @@ const noPermissions: MeetRoomMemberPermissions = {
 	chatRead: false,
 	chatWrite: false,
 	chatAdmin: false,
+	fileShare: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -765,6 +768,7 @@ describe('Room Members API Tests', () => {
 					chatRead: false,
 					chatWrite: false,
 					chatAdmin: false,
+					fileShare: false,
 					mediaChangeVirtualBackground: false
 				}
 			});

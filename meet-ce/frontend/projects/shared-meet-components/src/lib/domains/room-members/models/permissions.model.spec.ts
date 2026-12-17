@@ -49,17 +49,24 @@ describe('PERMISSION_GROUPS', () => {
 			['mediaChangeVirtualBackground', ['mediaPublishVideo']],
 			['broadcastEdit', ['broadcastControl']],
 			['chatWrite', ['chatRead']],
-			['chatAdmin', ['chatRead', 'chatWrite']]
+			['chatAdmin', ['chatRead', 'chatWrite']],
+			['fileShare', ['chatRead', 'chatWrite']]
 		]);
 	});
 
-	it('should list each dependent permission right after the last one it depends on, since its row is drawn under it', () => {
+	it('should list each dependent permission below the last one it depends on, with only dependents between, since its row is drawn under it', () => {
 		for (const group of PERMISSION_GROUPS) {
+			const keys = group.permissions.map(({ key }) => key);
+
 			group.permissions.forEach((item, index) => {
 				if (item.dependsOn) {
-					expect(group.permissions[index - 1]?.key)
+					const last = keys.indexOf(item.dependsOn.at(-1)!);
+
+					expect(last).withContext(item.key).toBeGreaterThanOrEqual(0);
+					expect(last).withContext(item.key).toBeLessThan(index);
+					expect(group.permissions.slice(last + 1, index).every(({ dependsOn }) => dependsOn))
 						.withContext(item.key)
-						.toBe(item.dependsOn.at(-1)!);
+						.toBeTrue();
 				}
 			});
 		}

@@ -217,6 +217,10 @@
           "LABEL": "Fremde Nachrichten löschen",
           "DESCRIPTION": "Erlaubt das Löschen von Chat-Nachrichten anderer Teilnehmender. Erfordert „Lesen“ und „Schreiben“"
         },
+        "fileShare": {
+          "LABEL": "Dateien teilen",
+          "DESCRIPTION": "Erlaubt, Dateien an Chat-Nachrichten anzuhängen. Benötigt \"Lesen\" und \"Schreiben\""
+        },
         "accessBypassLock": {
           "LABEL": "Gesperrtem Raum beitreten",
           "DESCRIPTION": "Erlaubt, einem gesperrten Raum beizutreten, ohne auf die Zulassung zu warten"
