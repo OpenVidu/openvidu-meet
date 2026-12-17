@@ -12,6 +12,9 @@ import type {
 	ProjectedMeetRoomMember
 } from '@openvidu-meet/typings';
 import {
+	chatAccessOf,
+	MEET_CHAT_CHANNELS,
+	MEET_CHAT_TOPIC_PREFIXES,
 	MEET_PERMISSION_KEYS,
 	MeetAssistantCapabilityName,
 	MeetDataTopicPrefix,
@@ -57,7 +60,7 @@ import {
 	errorWaitEnded,
 	OpenViduMeetError
 } from '../models/error.model.js';
-import type { DataTopics } from '../models/data-topic.model.js';
+import type { DataTopicMember, DataTopics } from '../models/data-topic.model.js';
 import { DATA_PERMISSIONS_ATTRIBUTE, TRANSCRIPTION_TOPIC } from '../models/data-topic.model.js';
 import type { RequestRoomSnapshot } from '../models/request-context.model.js';
 import type { ParticipantWait } from '../models/waiting-participant.model.js';
@@ -721,7 +724,7 @@ export class RoomMemberService {
 	): Promise<string> {
 		const { livekitPermissions, attributes } = this.getLiveKitPermissions(
 			room.roomId,
-			tokenMetadata.permissions,
+			tokenMetadata,
 			room.config.chat.enabled
 		);
 		return this.tokenService.generateRoomMemberToken({
@@ -773,7 +776,7 @@ export class RoomMemberService {
 		);
 		const { livekitPermissions, attributes } = this.getLiveKitPermissions(
 			roomId,
-			tokenMetadata.permissions,
+			tokenMetadata,
 			room.config.chat.enabled
 		);
 		return this.tokenService.generateRoomMemberToken({
@@ -1067,19 +1070,20 @@ export class RoomMemberService {
 	}
 
 	/**
-	 * Gets the LiveKit grant and the data topics attribute for a room member based on their Meet permissions. A
-	 * token never grants the transcription: a session starts with captions off.
+	 * Gets the LiveKit grant and the data topics attribute for a room member based on their Meet permissions and
+	 * role. A token never grants the transcription: a session starts with captions off.
 	 *
 	 * @param roomId - The ID of the room
+	 * @param member - The member's effective permissions and UI badge
 	 * @param chatEnabled - The room's `config.chat.enabled`
 	 * @returns The LiveKit permissions and attributes for the room member
 	 */
 	protected getLiveKitPermissions(
 		roomId: string,
-		permissions: MeetRoomMemberPermissions,
+		member: DataTopicMember,
 		chatEnabled: boolean
 	): { livekitPermissions: LiveKitPermissions; attributes: Record<string, string> } {
-		const topics = this.buildDataTopics(permissions, chatEnabled, false);
+		const topics = this.buildDataTopics(member, chatEnabled, false);
 
 		return {
 			livekitPermissions: {
@@ -1087,7 +1091,7 @@ export class RoomMemberService {
 				roomJoin: true,
 				canSubscribe: true,
 				canUpdateOwnMetadata: false,
-				...this.buildPublishGrant(permissions, topics)
+				...this.buildPublishGrant(member.permissions, topics)
 			},
 			attributes: this.toDataTopicsAttributes(topics)
 		};
@@ -1095,26 +1099,26 @@ export class RoomMemberService {
 
 	/**
 	 * The data topics a participant publishes and receives, always in the same order so that equal inputs give the
-	 * same attribute value. The signals the server sends are always received, and only the chat is published.
+	 * same attribute value. The signals the server sends are always received, and only the chats are published, the
+	 * one with everyone first and then the moderators one.
 	 *
 	 * @param chatEnabled - The room's `config.chat.enabled`
 	 * @param captionsOn - Whether the participant is counted as using the room's captions
 	 */
-	protected buildDataTopics(
-		permissions: MeetRoomMemberPermissions,
-		chatEnabled: boolean,
-		captionsOn: boolean
-	): DataTopics {
-		const chatRead = chatEnabled && permissions.chatRead;
-		const chatWrite = chatRead && permissions.chatWrite;
-		const chat = `${MeetDataTopicPrefix.CHAT}*`;
+	protected buildDataTopics(member: DataTopicMember, chatEnabled: boolean, captionsOn: boolean): DataTopics {
+		const chats = chatEnabled
+			? MEET_CHAT_CHANNELS.map((channel) => ({
+					topic: `${MEET_CHAT_TOPIC_PREFIXES[channel]}*`,
+					...chatAccessOf(channel, member)
+				}))
+			: [];
 
 		return {
-			publish: chatWrite ? [chat] : [],
+			publish: chats.filter(({ write }) => write).map(({ topic }) => topic),
 			subscribe: [
 				`${MeetDataTopicPrefix.SIGNALS}*`,
-				...(permissions.waitingParticipantAdmin ? [`${MeetDataTopicPrefix.WAITING_ADMINS}*`] : []),
-				...(chatRead ? [chat] : []),
+				...(member.permissions.waitingParticipantAdmin ? [`${MeetDataTopicPrefix.WAITING_ADMINS}*`] : []),
+				...chats.filter(({ read }) => read).map(({ topic }) => topic),
 				...(captionsOn ? [TRANSCRIPTION_TOPIC] : [])
 			]
 		};
@@ -1160,7 +1164,7 @@ export class RoomMemberService {
 	protected async buildLiveParticipantPermission(
 		roomId: string,
 		participant: ParticipantInfo,
-		permissions: MeetRoomMemberPermissions,
+		member: DataTopicMember,
 		chatEnabled: boolean
 	): Promise<{ permission?: Partial<ParticipantPermission>; attributes: Record<string, string> }> {
 		const captionsOn = await this.aiAssistantStateService.isParticipant(
@@ -1168,12 +1172,12 @@ export class RoomMemberService {
 			MeetAssistantCapabilityName.LIVE_CAPTIONS,
 			participant.sid
 		);
-		const topics = this.buildDataTopics(permissions, chatEnabled, captionsOn);
+		const topics = this.buildDataTopics(member, chatEnabled, captionsOn);
 
 		return {
 			permission: participant.permission && {
 				...participant.permission,
-				...this.buildPublishGrant(permissions, topics)
+				...this.buildPublishGrant(member.permissions, topics)
 			},
 			attributes: this.toDataTopicsAttributes(topics)
 		};
@@ -1199,7 +1203,7 @@ export class RoomMemberService {
 			const { attributes } = await this.buildLiveParticipantPermission(
 				roomId,
 				participant,
-				metadata.permissions,
+				metadata,
 				config.chat.enabled
 			);
 			await this.livekitService.updateParticipant(roomId, participantIdentity, { attributes });
@@ -1275,12 +1279,7 @@ export class RoomMemberService {
 				);
 				return this.livekitService.updateParticipant(roomId, participantIdentity, {
 					metadata: JSON.stringify(metadata),
-					...(await this.buildLiveParticipantPermission(
-						roomId,
-						participant,
-						metadata.permissions,
-						config.chat.enabled
-					))
+					...(await this.buildLiveParticipantPermission(roomId, participant, metadata, config.chat.enabled))
 				});
 			});
 
@@ -1356,12 +1355,7 @@ export class RoomMemberService {
 			);
 			await this.livekitService.updateParticipant(roomId, participantIdentity, {
 				metadata: JSON.stringify(metadata),
-				...(await this.buildLiveParticipantPermission(
-					roomId,
-					participant,
-					metadata.permissions,
-					config.chat.enabled
-				))
+				...(await this.buildLiveParticipantPermission(roomId, participant, metadata, config.chat.enabled))
 			});
 			return participant;
 		});

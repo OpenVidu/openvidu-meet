@@ -1,0 +1,13 @@
+name: channel
+in: query
+required: false
+description: >
+    The chat whose history is read: `all`, the one everyone in the meeting shares, or `moderators`, the one only its
+    moderators read. Any other value is answered with `422`, and `moderators` with `403` to a participant who is not
+    a moderator.
+schema:
+    type: string
+    enum:
+        - all
+        - moderators
+    default: all

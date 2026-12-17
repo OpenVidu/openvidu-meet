@@ -1,5 +1,6 @@
 import type {
 	MeetChatChangeMissing,
+	MeetChatChannel,
 	MeetChatDeleteChange,
 	MeetChatEditChange,
 	MeetChatReactionChange,
@@ -115,6 +116,8 @@ interface SendOptions {
 
 interface EditOptions {
 	changeId?: string;
+	/** The chat of the message the change names, the one with everyone when absent. */
+	channel?: MeetChatChannel;
 }
 
 interface EditMessageOptions extends EditOptions {
@@ -194,15 +197,19 @@ export class ChatClient {
 		sender: string,
 		messageId: string,
 		reaction: MeetReaction,
-		{ changeId = randomUUID(), remove = false }: ReactOptions = {}
+		{ changeId = randomUUID(), remove = false, channel }: ReactOptions = {}
 	): string {
-		this.saving?.react({ changeId, messageId, sender, reaction, remove });
+		this.saving?.react({ changeId, messageId, channel, sender, reaction, remove });
 		return changeId;
 	}
 
 	/** Sends the deletion of the message of `sender` the way the chat does, on the saving connection. */
-	delete(sender: string, messageId: string, { changeId = randomUUID(), deleteDate }: DeleteOptions = {}): string {
-		this.saving?.delete({ changeId, messageId, sender, deleteDate });
+	delete(
+		sender: string,
+		messageId: string,
+		{ changeId = randomUUID(), deleteDate, channel }: DeleteOptions = {}
+	): string {
+		this.saving?.delete({ changeId, messageId, channel, sender, deleteDate });
 		return changeId;
 	}
 
@@ -210,9 +217,9 @@ export class ChatClient {
 	edit(
 		messageId: string,
 		text: string,
-		{ changeId = randomUUID(), mentions, editDate }: EditMessageOptions = {}
+		{ changeId = randomUUID(), mentions, editDate, channel }: EditMessageOptions = {}
 	): string {
-		this.saving?.edit({ changeId, messageId, text, mentions, editDate });
+		this.saving?.edit({ changeId, messageId, channel, text, mentions, editDate });
 		return changeId;
 	}
 

@@ -315,9 +315,9 @@ chatMessageReceived:
             once the message is stored, and not again when a participant's browser sends it again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
-            > meeting started) stores messages, so a room that does not save sends no webhook. Only the general
-            > chat (`channel` `all`) sends it. The delivery is not retried if the server stops between storing the
-            > message and sending it.
+            > meeting started) stores messages, so a room that does not save sends no webhook. The messages of the
+            > moderators chat are sent too, with `channel` `moderators`: filter by it before showing the chat to
+            > everyone. The delivery is not retried if the server stops between storing the message and sending it.
             >
             > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, with the `sendDate` its
             > sender's browser stamped, bounded by the server, the same the participants and the history see.
@@ -378,7 +378,9 @@ chatMessageReactionsChanged:
             > meeting started) stores reactions, so a room that does not save sends no webhook. Two changes of one
             > message stored at once by two replicas of Meet may be delivered in either order, each with the state
             > after its own change. The delivery is not retried if the server stops between storing the change and
-            > sending it. `messageId` ties it to the `chatMessageReactionsChanged` embedded event.
+            > sending it. The reactions to a message of the moderators chat are sent too, with `channel`
+            > `moderators`: filter by it before showing the chat to everyone. `messageId` ties it to the
+            > `chatMessageReactionsChanged` embedded event.
         operationId: chatMessageReactionsChangedWebhook
         parameters:
             - $ref: ./parameters/x-timestamp.yaml
@@ -425,7 +427,8 @@ chatMessageUpdated:
             > meeting started) stores edits, so a room that does not save sends no webhook. Two changes of one
             > message stored at once by two replicas of Meet (an edit and a reaction) may be delivered in either
             > order, each with the state after its own change. The delivery is not retried if the server stops
-            > between storing the edit and sending it.
+            > between storing the edit and sending it. The edits of the moderators chat are sent too, with `channel`
+            > `moderators`: filter by it before showing the chat to everyone.
             >
             > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, of the meeting the message
             > was sent in. `messageId` ties it to the `chatMessageUpdated` embedded event.
@@ -487,7 +490,8 @@ chatMessageDeleted:
             > meeting started) stores deletions, so a room that does not save sends no webhook. Two changes of one
             > message stored at once by two replicas of Meet (a deletion and an edit or a reaction) may be delivered
             > in either order, and the message stays deleted. The delivery is not retried if the server stops
-            > between storing the deletion and sending it.
+            > between storing the deletion and sending it. The deletions of the moderators chat are sent too, with
+            > `channel` `moderators`: filter by it before showing the chat to everyone.
             >
             > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, of the meeting the message
             > was sent in. `messageId` ties it to the `chatMessageDeleted` embedded event.

@@ -133,8 +133,8 @@ describe('Meetings API Tests', () => {
 				roomData.moderatorToken
 			);
 			expect(await topicsInMeeting()).toEqual({
-				publish: ['chat.all.*'],
-				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+				publish: ['chat.all.*', 'chat.moderators.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*']
 			});
 
 			await updateParticipant(
@@ -164,7 +164,7 @@ describe('Meetings API Tests', () => {
 			);
 			expect(
 				dataTopicsOf(await livekitService.getParticipant(roomData.room.roomId, participantIdentity)).subscribe
-			).toEqual(['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'lk.transcription']);
+			).toEqual(['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*', 'lk.transcription']);
 
 			await updateParticipant(
 				roomData.room.roomId,

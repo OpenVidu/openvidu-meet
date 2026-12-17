@@ -9,6 +9,7 @@ export const SHARED_MATERIAL_SYMBOLS = [
 	'error',
 	'info',
 	'send',
+	'shield',
 	'translate',
 	'warning'
 ] as const;

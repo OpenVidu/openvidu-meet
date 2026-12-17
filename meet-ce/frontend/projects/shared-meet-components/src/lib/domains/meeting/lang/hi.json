@@ -138,10 +138,25 @@
 			"MENTIONED_YOU": "{name} ने आपका उल्लेख किया",
 			"MENTION_REPLY_PLACEHOLDER": "{name} को उत्तर दें",
 			"MENTION_MARK": "आपका उल्लेख किया गया",
+			"TYPING_ONE": "{name} टाइप कर रहे हैं",
+			"TYPING_TWO": "{first} और {second} टाइप कर रहे हैं",
+			"TYPING_SEVERAL": "कई लोग टाइप कर रहे हैं",
 			"NEW_MESSAGES_MENTIONED": "आपका उल्लेख किया गया · {count} नए",
 			"EMOJI": "इमोजी चुनें",
 			"CHARACTERS_USED": "{max} में से {used} अक्षर उपयोग किए गए",
-			"EMOJI_UNAVAILABLE": "इमोजी लोड नहीं हो सके"
+			"EMOJI_UNAVAILABLE": "इमोजी लोड नहीं हो सके",
+			"EVERYONE": "सभी",
+			"MODERATORS": "मॉडरेटर",
+			"MODERATORS_ONLY": "केवल मॉडरेटर",
+			"PLACEHOLDER_EVERYONE": "सभी को लिखें",
+			"PLACEHOLDER_MODERATORS": "मॉडरेटरों को लिखें",
+			"MODERATORS_SAVED": "इस चैट को केवल मॉडरेटर पढ़ सकते हैं। संदेश सहेजे जाएँगे",
+			"MODERATORS_NOT_SAVED": "इस चैट को केवल मॉडरेटर पढ़ सकते हैं। मीटिंग समाप्त होने पर यह हटा दी जाती है",
+			"MODERATORS_ENCRYPTED_BODY": "केवल इस मीटिंग के मॉडरेटर ये संदेश पढ़ सकते हैं। मीटिंग समाप्त होने पर ये सहेजे नहीं जाते।",
+			"MODERATORS_EMPTY_HINT": "यहाँ केवल इस मीटिंग के मॉडरेटर लिखते हैं",
+			"BACK_TO_CHATS": "चैट सूची पर वापस जाएँ",
+			"BACK_TO_CHATS_UNREAD": "चैट सूची पर वापस जाएँ, {count, plural, one {# अपठित संदेश} other {# अपठित संदेश}}",
+			"UNREAD": "{count, plural, one {# अपठित संदेश} other {# अपठित संदेश}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "गतिविधियाँ"
@@ -445,7 +460,10 @@
 		"MUTED_BY_MODERATOR": "एक मॉडरेटर ने आपका एक डिवाइस बंद कर दिया",
 		"PROMOTED_TO_MODERATOR": "आपको मॉडरेटर बनाया गया है",
 		"MODERATOR_ROLE_REMOVED": "आपकी मॉडरेटर भूमिका हटा दी गई है",
-		"PERMISSIONS_UPDATED": "आपकी अनुमतियाँ अपडेट कर दी गई हैं"
+		"PERMISSIONS_UPDATED": "आपकी अनुमतियाँ अपडेट कर दी गई हैं",
+		"MODERATORS_CHAT_READ_WRITE": "अब आप मॉडरेटर चैट में पढ़ और लिख सकते हैं",
+		"MODERATORS_CHAT_READ": "अब आप मॉडरेटर चैट पढ़ सकते हैं",
+		"MODERATORS_CHAT_CLOSED": "मॉडरेटर चैट आपके लिए बंद हो गई है"
 	},
 	"HAND": {
 		"RAISE": "हाथ उठाएँ",

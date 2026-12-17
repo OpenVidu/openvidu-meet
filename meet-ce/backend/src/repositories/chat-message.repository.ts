@@ -1,4 +1,5 @@
 import type {
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageParticipant,
@@ -31,11 +32,12 @@ const DUPLICATE_KEY_ERROR_CODE = 11000;
  */
 export type ChatMessageToSave = Omit<MeetChatMessage, 'sendDate' | 'reactions'> & { sendDate?: number };
 
-/** The message a change names: its sender and its id, in a room. */
+/** The message a change names: its sender and its id, in a chat of a room. */
 export interface ChatMessageKey {
 	roomId: string;
 	sender: string;
 	messageId: string;
+	channel: MeetChatChannel;
 }
 
 const NOW_MILLIS = { $toLong: '$$NOW' };
@@ -211,7 +213,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async updateReaction(
-		{ roomId, sender, messageId }: ChatMessageKey,
+		{ roomId, sender, messageId, channel }: ChatMessageKey,
 		{ reaction, participantIdentity, participantName }: MeetChatMessageReactionEntry,
 		remove: boolean
 	): Promise<MeetChatMessage | undefined> {
@@ -223,6 +225,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					roomId,
 					'participant.participantIdentity': sender,
 					messageId,
+					channel,
 					deleteDate: { $exists: false },
 					reactionEntries: remove ? reacted : { $not: reacted }
 				},
@@ -245,7 +248,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async updateContent(
-		{ roomId, sender, messageId }: ChatMessageKey,
+		{ roomId, sender, messageId, channel }: ChatMessageKey,
 		text: string,
 		mentions: MeetChatMessageMention[],
 		editDate?: number
@@ -257,6 +260,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 					roomId,
 					'participant.participantIdentity': sender,
 					messageId,
+					channel,
 					deleteDate: { $exists: false },
 					$or: [{ text: { $ne: text } }, { mentions: hasMentions ? { $ne: mentions } : { $exists: true } }]
 				},
@@ -280,13 +284,19 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async markDeleted(
-		{ roomId, sender, messageId }: ChatMessageKey,
+		{ roomId, sender, messageId, channel }: ChatMessageKey,
 		deletedBy: MeetChatMessageParticipant,
 		deleteDate?: number
 	): Promise<MeetChatMessage | undefined> {
 		const stored = await this.model
 			.findOneAndUpdate(
-				{ roomId, 'participant.participantIdentity': sender, messageId, deleteDate: { $exists: false } },
+				{
+					roomId,
+					'participant.participantIdentity': sender,
+					messageId,
+					channel,
+					deleteDate: { $exists: false }
+				},
 				[
 					{
 						$set: {
@@ -307,9 +317,9 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	/**
 	 * @returns Whether the message is stored, read from the primary
 	 */
-	async messageExists({ roomId, sender, messageId }: ChatMessageKey): Promise<boolean> {
+	async messageExists({ roomId, sender, messageId, channel }: ChatMessageKey): Promise<boolean> {
 		const found = await this.model
-			.exists({ roomId, 'participant.participantIdentity': sender, messageId })
+			.exists({ roomId, 'participant.participantIdentity': sender, messageId, channel })
 			.read('primary')
 			.exec();
 
@@ -317,31 +327,38 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Returns a page of the messages of one meeting, newest first.
+	 * Returns a page of the messages of one chat of one meeting, newest first.
 	 *
 	 * @param roomId - The room the meeting belongs to
 	 * @param meetingId - The LiveKit sid of the meeting
+	 * @param channel - The chat
 	 * @param options - The page size and the token of the page to continue from
 	 */
 	findByMeeting(
 		roomId: string,
 		meetingId: string,
+		channel: MeetChatChannel,
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany({ roomId, meetingId }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
+		return this.findMany(
+			{ roomId, meetingId, channel },
+			{ ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC }
+		);
 	}
 
 	/**
-	 * Returns a page of the messages of all the meetings of a room, newest first.
+	 * Returns a page of the messages of one chat across all the meetings of a room, newest first.
 	 *
 	 * @param roomId - The ID of the room
+	 * @param channel - The chat
 	 * @param options - The page size and the token of the page to continue from
 	 */
 	findByRoom(
 		roomId: string,
+		channel: MeetChatChannel,
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany({ roomId }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
+		return this.findMany({ roomId, channel }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
 	}
 
 	/**

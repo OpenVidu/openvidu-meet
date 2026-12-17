@@ -516,8 +516,8 @@ describe('AI Assistant API Tests', () => {
 			expectValidAssistantResponse(captions);
 			expect(promotion.status).toBe(200);
 			expect(await topicsOf(speaker)).toEqual({
-				publish: ['chat.all.*'],
-				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'lk.transcription']
+				publish: ['chat.all.*', 'chat.moderators.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*', 'lk.transcription']
 			});
 		});
 

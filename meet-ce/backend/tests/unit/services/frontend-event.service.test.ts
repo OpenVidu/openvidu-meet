@@ -239,7 +239,7 @@ describe('FrontendEventService signal payloads', () => {
 
 	it('sends a system message to the chat topic and a wait change to the waiting admitters topic, naming no recipient', async () => {
 		const { service, sent } = buildService();
-		const message = { messageId: 'm-1', roomId: 'room-1', text: 'hello' } as MeetChatMessage;
+		const message = { messageId: 'm-1', roomId: 'room-1', channel: 'all', text: 'hello' } as MeetChatMessage;
 		const change = {
 			roomId: 'room-1',
 			status: 'admitted'
@@ -254,6 +254,21 @@ describe('FrontendEventService signal payloads', () => {
 				roomName: 'room-1',
 				data: change,
 				options: { topic: MeetSignalType.MEET_WAITING_PARTICIPANT_STATUS_CHANGED }
+			}
+		]);
+	});
+
+	it('sends a system message to the topic of its chat', async () => {
+		const { service, sent } = buildService();
+		const message = { messageId: 'm-1', roomId: 'room-1', channel: 'moderators', text: 'hello' } as MeetChatMessage;
+
+		await service.sendChatSystemMessageSignal(message);
+
+		expect(sent).toEqual([
+			{
+				roomName: 'room-1',
+				data: message,
+				options: { topic: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE }
 			}
 		]);
 	});

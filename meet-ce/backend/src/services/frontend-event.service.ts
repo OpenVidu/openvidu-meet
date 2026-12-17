@@ -1,5 +1,6 @@
 import type {
 	MeetBroadcastInfo,
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetBroadcastUpdatedPayload,
 	MeetWaitingParticipantListUpdatedPayload,
@@ -19,6 +20,11 @@ import type { SendDataOptions } from 'livekit-server-sdk';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
 import { WebSocketService } from './websocket.service.js';
+
+const CHAT_SYSTEM_MESSAGE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
+	all: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE,
+	moderators: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE
+};
 
 /**
  * Service responsible for all communication with the frontend
@@ -154,9 +160,9 @@ export class FrontendEventService {
 		await this.sendSignal(roomId, signalPayload, { topic: MeetSignalType.MEET_PARTICIPANT_REACTION_SENT });
 	}
 
-	/** Sends a system message to the meeting's chat topic, which the media server delivers only to its readers. */
+	/** Sends a system message to the topic of its chat, which the media server delivers only to its readers. */
 	async sendChatSystemMessageSignal(message: MeetChatMessage): Promise<void> {
-		await this.sendSignal(message.roomId, message, { topic: MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE });
+		await this.sendSignal(message.roomId, message, { topic: CHAT_SYSTEM_MESSAGE_SIGNALS[message.channel] });
 	}
 
 	/**

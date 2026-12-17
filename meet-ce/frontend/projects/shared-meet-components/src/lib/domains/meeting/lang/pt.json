@@ -138,10 +138,25 @@
 			"MENTIONED_YOU": "{name} mencionou-o",
 			"MENTION_REPLY_PLACEHOLDER": "Responder a {name}",
 			"MENTION_MARK": "Foi mencionado",
+			"TYPING_ONE": "{name} está escrevendo",
+			"TYPING_TWO": "{first} e {second} estão escrevendo",
+			"TYPING_SEVERAL": "Várias pessoas estão escrevendo",
 			"NEW_MESSAGES_MENTIONED": "Foi mencionado · {count, plural, one {# nova} other {# novas}}",
 			"EMOJI": "Escolher um emoji",
 			"CHARACTERS_USED": "{used} de {max} caracteres usados",
-			"EMOJI_UNAVAILABLE": "Não foi possível carregar os emoji"
+			"EMOJI_UNAVAILABLE": "Não foi possível carregar os emoji",
+			"EVERYONE": "Todos",
+			"MODERATORS": "Moderadores",
+			"MODERATORS_ONLY": "Só moderadores",
+			"PLACEHOLDER_EVERYONE": "Escrever a todos",
+			"PLACEHOLDER_MODERATORS": "Escrever aos moderadores",
+			"MODERATORS_SAVED": "Só os moderadores leem este chat. As mensagens serão guardadas",
+			"MODERATORS_NOT_SAVED": "Só os moderadores leem este chat. É apagado quando a reunião termina",
+			"MODERATORS_ENCRYPTED_BODY": "Só os moderadores desta reunião podem ler estas mensagens. Não são guardadas quando termina.",
+			"MODERATORS_EMPTY_HINT": "Aqui só escrevem os moderadores desta reunião",
+			"BACK_TO_CHATS": "Voltar aos chats",
+			"BACK_TO_CHATS_UNREAD": "Voltar aos chats, {count, plural, one {# mensagem por ler} other {# mensagens por ler}}",
+			"UNREAD": "{count, plural, one {# mensagem por ler} other {# mensagens por ler}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Atividades"
@@ -445,7 +460,10 @@
 		"MUTED_BY_MODERATOR": "Um moderador desligou um dos seus dispositivos",
 		"PROMOTED_TO_MODERATOR": "Foi promovido a moderador",
 		"MODERATOR_ROLE_REMOVED": "A sua função de moderador foi removida",
-		"PERMISSIONS_UPDATED": "As suas permissões foram atualizadas"
+		"PERMISSIONS_UPDATED": "As suas permissões foram atualizadas",
+		"MODERATORS_CHAT_READ_WRITE": "Já pode ler e escrever no chat dos moderadores",
+		"MODERATORS_CHAT_READ": "Já pode ler o chat dos moderadores",
+		"MODERATORS_CHAT_CLOSED": "O chat dos moderadores foi fechado para si"
 	},
 	"HAND": {
 		"RAISE": "Levantar a mão",

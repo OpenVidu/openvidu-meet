@@ -551,6 +551,22 @@ describe('Room Members API Tests', () => {
 			});
 		});
 
+		it('should give the moderators chat topics when the base role becomes moderator and take them back when it returns to speaker', async () => {
+			const memberId = await joinSpeaker('Role Member');
+
+			await updateRoomMember(roomId, memberId, { baseRole: MeetRoomMemberRole.MODERATOR });
+			expect(await topicsOf(memberId)).toEqual({
+				publish: ['chat.all.*', 'chat.moderators.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*']
+			});
+
+			await updateRoomMember(roomId, memberId, { baseRole: MeetRoomMemberRole.SPEAKER });
+			expect(await topicsOf(memberId)).toEqual({
+				publish: ['chat.all.*'],
+				subscribe: ['meet.all.*', 'chat.all.*']
+			});
+		});
+
 		it('should keep the transcription of a member using captions when their permissions change', async () => {
 			const memberId = await joinSpeaker('Captions Member');
 			const { sid } = await container.get(LiveKitService).getParticipant(roomId, memberId);

@@ -74,6 +74,8 @@ export interface NotificationReply {
 	maxLength: number;
 	/** Gives the answer, which takes the notification away. */
 	send: (text: string) => void;
+	/** Reports what the field holds as the reader types, and an empty text when the notification goes away, however it does. */
+	typing?: (text: string) => void;
 }
 
 /**
@@ -89,6 +91,8 @@ export interface NotificationOptions {
 	avatars?: NotificationAvatar[];
 	/** Omit for a one-liner, where the message says it all. */
 	title?: NotificationText;
+	/** A tag under the title that says whom the notification is for or where it comes from. */
+	label?: NotificationText;
 	message: NotificationText;
 	/** Whose `@name` the message highlights. */
 	mentions?: readonly MeetChatMessageMention[];

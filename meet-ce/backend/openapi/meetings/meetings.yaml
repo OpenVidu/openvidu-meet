@@ -650,9 +650,11 @@
         summary: Send a chat system message
         description: >
             Sends a new system message to the chat of the meeting in progress of a room, as a notice that does
-            not come from any participant (`participant.type` is `system`). The participants holding the
-            `chatRead` permission receive it live, whatever the room, end-to-end encrypted ones included, and
-            nobody else does. The chat panel shows it as a notice, and a notification previews it to the
+            not come from any participant (`participant.type` is `system`), to the chat `channel` names: `all`, by
+            default, or `moderators`. The participants holding the `chatRead` permission receive it live in `all`,
+            and in `moderators` those of them whose role is moderator, whatever the room, end-to-end encrypted ones
+            included, and nobody else does. A message for `moderators` is accepted also when the meeting has no
+            moderator in it, and a room that saves its chat serves it to the moderators who join later. The chat panel shows it as a notice, and a notification previews it to the
             participants whose chat panel is closed.
 
             A room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
@@ -665,8 +667,9 @@
             twice. There is no rate limit besides the general one.
 
             Only the API key is accepted. The request answers `404` when the room does not exist or has no
-            meeting in progress, `409` when its chat is disabled and `500`, delivering nothing, when a room that
-            saves its chat cannot store the message.
+            meeting in progress, `409` when its chat is disabled, `422` for a blank or too long `text` or a `channel`
+            that is not one of the two, and `500`, delivering nothing, when a room that saves its chat cannot store
+            the message.
         tags:
             - OpenVidu Meet - Meetings
         security:

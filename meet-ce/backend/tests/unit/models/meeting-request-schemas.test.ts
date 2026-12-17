@@ -7,6 +7,7 @@ import {
 	BulkRejectWaitingParticipantsReqSchema,
 	GetMeetingQuerySchema,
 	WaitingParticipantLeaveReqSchema,
+	ListChatMessagesQuerySchema,
 	LowerAllHandsReqSchema,
 	MuteParticipantMediaReqSchema,
 	SendChatSystemMessageReqSchema,
@@ -46,13 +47,34 @@ describe('GetMeetingQuerySchema', () => {
 	});
 });
 
+describe('ListChatMessagesQuerySchema', () => {
+	it('reads the chat with everyone by default and the moderators chat when asked', () => {
+		expect(ListChatMessagesQuerySchema.parse({}).channel).toBe('all');
+		expect(ListChatMessagesQuerySchema.parse({ channel: 'moderators' }).channel).toBe('moderators');
+	});
+
+	it('rejects a chat that does not exist', () => {
+		expect(issues(ListChatMessagesQuerySchema, { channel: 'speakers' })).toHaveLength(1);
+	});
+});
+
 describe('SendChatSystemMessageReqSchema', () => {
 	const { CHAT_MESSAGE_MAX_LENGTH } = INTERNAL_CONFIG;
 
 	it('keeps the text trimmed', () => {
 		expect(SendChatSystemMessageReqSchema.parse({ text: '  The session ends  ' })).toEqual({
+			channel: 'all',
 			text: 'The session ends'
 		});
+	});
+
+	it('sends to the chat with everyone by default and takes the moderators chat', () => {
+		expect(SendChatSystemMessageReqSchema.parse({ text: 'hi' }).channel).toBe('all');
+		expect(SendChatSystemMessageReqSchema.parse({ text: 'hi', channel: 'moderators' }).channel).toBe('moderators');
+	});
+
+	it('rejects a chat that does not exist', () => {
+		expect(issues(SendChatSystemMessageReqSchema, { text: 'hi', channel: 'speakers' })).toHaveLength(1);
 	});
 
 	it('accepts a text of the longest length after trimming, and no longer', () => {

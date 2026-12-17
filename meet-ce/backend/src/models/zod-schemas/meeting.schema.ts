@@ -1,5 +1,6 @@
 import type { MeetParticipantHandOptions, MeetParticipantReactionOptions } from '@openvidu-meet/typings';
 import {
+	MEET_CHAT_CHANNELS,
 	MEET_MEETING_EXTRA_FIELDS,
 	MeetParticipantModerationAction,
 	MeetReaction,
@@ -15,11 +16,13 @@ export const GetMeetingQuerySchema = z.object({
 });
 
 export const ListChatMessagesQuerySchema = z.object({
+	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),
 	maxItems: pageSizeSchema.default(20),
 	nextPageToken: z.string().optional()
 });
 
 export const SendChatSystemMessageReqSchema = z.object({
+	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),
 	text: z.string().trim().min(1).max(INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH)
 });
 

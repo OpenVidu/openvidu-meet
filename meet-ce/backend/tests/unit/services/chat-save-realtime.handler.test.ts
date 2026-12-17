@@ -551,6 +551,42 @@ describe('ChatSaveRealtimeHandler', () => {
 			expect(sent).toEqual([]);
 		});
 
+		it('hands the chat a message and each change name to the store as the client sent it', async () => {
+			const { connection } = await connectionOf();
+			const channel = 'moderators';
+
+			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, {
+				messageId: MESSAGE_ID,
+				channel,
+				text: 'hi'
+			});
+			await handler.onMessage(connection, MeetChatSaveMessageType.REACT, { ...react, channel });
+			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, { ...edit, channel: 'speakers' });
+			await handler.onMessage(connection, MeetChatSaveMessageType.DELETE, { ...deletion, channel });
+
+			const { meeting, participant } = connection.context;
+			expect(chatMessageStore.store).toHaveBeenCalledWith(meeting, participant, {
+				messageId: MESSAGE_ID,
+				channel,
+				text: 'hi'
+			});
+			expect(chatChangeStore.react).toHaveBeenCalledWith(
+				meeting,
+				participant,
+				expect.objectContaining({ channel })
+			);
+			expect(chatChangeStore.edit).toHaveBeenCalledWith(
+				meeting,
+				participant,
+				expect.objectContaining({ channel: 'speakers' })
+			);
+			expect(chatChangeStore.delete).toHaveBeenCalledWith(
+				meeting,
+				participant,
+				expect.objectContaining({ channel })
+			);
+		});
+
 		it('ignores a frame of a type it does not know even when it carries a change id', async () => {
 			const { connection, sent } = await connectionOf();
 

@@ -1,6 +1,6 @@
 import { Overlay, OverlayRef } from '@angular/cdk/overlay';
 import { ComponentPortal } from '@angular/cdk/portal';
-import { computed, inject, Injector, Service, signal } from '@angular/core';
+import { computed, inject, Injector, Service, signal, untracked } from '@angular/core';
 import { NotificationsComponent } from '../components/notifications/notifications.component';
 import { NotificationOptions, NotificationText, ShownNotification } from '../models/notification.model';
 
@@ -68,9 +68,14 @@ export class NotificationService {
 		this.scheduleDismissal(id, options.durationMs);
 	}
 
-	/** A line of text in the corner, for anything a screen has nowhere of its own to say. */
-	showMessage(message: NotificationText): number {
-		return this.showNotification({ kind: 'message', icon: 'info', message, durationMs: MESSAGE_DURATION_MS });
+	/** A line of text in the corner, for anything a screen has nowhere of its own to say, with a second line when given. */
+	showMessage(message: NotificationText, detail?: NotificationText): number {
+		return this.showNotification({
+			kind: 'message',
+			icon: 'info',
+			...(detail ? { title: message, message: detail } : { message }),
+			durationMs: MESSAGE_DURATION_MS
+		});
 	}
 
 	/** Held by a corner outlet a screen places in its own layout, for as long as it is on screen. */
@@ -82,6 +87,9 @@ export class NotificationService {
 	/** Takes a notification away. Dismissing one that is already gone does nothing. */
 	dismissNotification(id: number): void {
 		this.cancelDismissal(id);
+		untracked(this._notifications)
+			.find((notification) => notification.id === id)
+			?.reply?.typing?.('');
 		this._notifications.update((notifications) => notifications.filter((notification) => notification.id !== id));
 	}
 

@@ -8,19 +8,33 @@ import { RoomMemberService } from '../../../src/services/room-member.service.js'
 // getLiveKitPermissions is protected; this exposes it. The constructor body is empty (it only stores
 // the injected dependencies), so the grant builder can be exercised with no real dependencies.
 class TestableRoomMemberService extends RoomMemberService {
-	buildGrant(roomId: string, permissions: MeetRoomMemberPermissions, chatEnabled = true): LiveKitPermissions {
-		return this.getLiveKitPermissions(roomId, permissions, chatEnabled).livekitPermissions;
+	buildGrant(
+		roomId: string,
+		permissions: MeetRoomMemberPermissions,
+		chatEnabled = true,
+		badge = MeetRoomMemberUIBadge.OTHER
+	): LiveKitPermissions {
+		return this.getLiveKitPermissions(roomId, { permissions, badge }, chatEnabled).livekitPermissions;
 	}
 
-	buildAttributes(permissions: MeetRoomMemberPermissions, chatEnabled = true): Record<string, string> {
-		return this.getLiveKitPermissions('room-abc', permissions, chatEnabled).attributes;
+	buildAttributes(
+		permissions: MeetRoomMemberPermissions,
+		chatEnabled = true,
+		badge = MeetRoomMemberUIBadge.OTHER
+	): Record<string, string> {
+		return this.getLiveKitPermissions('room-abc', { permissions, badge }, chatEnabled).attributes;
 	}
 
-	buildLive(participant: object, permissions: MeetRoomMemberPermissions, chatEnabled = true) {
+	buildLive(
+		participant: object,
+		permissions: MeetRoomMemberPermissions,
+		chatEnabled = true,
+		badge = MeetRoomMemberUIBadge.OTHER
+	) {
 		return this.buildLiveParticipantPermission(
 			'room-abc',
 			participant as ParticipantInfo,
-			permissions,
+			{ permissions, badge },
 			chatEnabled
 		);
 	}
@@ -174,6 +188,117 @@ describe('RoomMemberService data topics', () => {
 		const attributes = service.buildAttributes(permissionsWith(overrides), chatEnabled);
 
 		expect(topicsOf(attributes)).toEqual({ publish, subscribe });
+	});
+
+	describe('moderators chat', () => {
+		const { MODERATOR, OTHER, ADMIN, OWNER } = MeetRoomMemberUIBadge;
+		const MODERATORS = 'chat.moderators.*';
+		const chat = (overrides: Partial<MeetRoomMemberPermissions>) => permissionsWith({ ...overrides });
+
+		it.each([
+			[
+				'a moderator with chatRead and chatWrite reads and writes it',
+				MODERATOR,
+				{ chatRead: true, chatWrite: true },
+				true,
+				['chat.all.*', MODERATORS],
+				['meet.all.*', 'chat.all.*', MODERATORS]
+			],
+			[
+				'a moderator with chatRead alone only reads it',
+				MODERATOR,
+				{ chatRead: true },
+				true,
+				[],
+				['meet.all.*', 'chat.all.*', MODERATORS]
+			],
+			['a moderator without chatRead has neither chat', MODERATOR, { chatWrite: true }, true, [], ['meet.all.*']],
+			[
+				'a speaker with both permissions has only the chat with everyone',
+				OTHER,
+				{ chatRead: true, chatWrite: true },
+				true,
+				['chat.all.*'],
+				['meet.all.*', 'chat.all.*']
+			],
+			[
+				'an owner and an administrator have it as moderators do',
+				OWNER,
+				{ chatRead: true, chatWrite: true },
+				true,
+				['chat.all.*', MODERATORS],
+				['meet.all.*', 'chat.all.*', MODERATORS]
+			],
+			[
+				'a moderator of a room with the chat off has neither chat',
+				MODERATOR,
+				{ chatRead: true, chatWrite: true },
+				false,
+				[],
+				['meet.all.*']
+			]
+		])('%s', (_, badge, overrides, chatEnabled, publish, subscribe) => {
+			const attributes = service.buildAttributes(chat(overrides), chatEnabled, badge);
+
+			expect(topicsOf(attributes)).toEqual({ publish, subscribe });
+		});
+
+		it('puts the moderators chat right after the chat with everyone, before the transcription', async () => {
+			service.countCaptionsOf(['PA_1']);
+
+			const live = await service.buildLive(
+				{ sid: 'PA_1', identity: 'ana', permission: {} },
+				chat({ chatRead: true, chatWrite: true, waitingParticipantAdmin: true }),
+				true,
+				ADMIN
+			);
+
+			expect(topicsOf(live.attributes).subscribe).toEqual([
+				'meet.all.*',
+				'meet.waitingAdmins.*',
+				'chat.all.*',
+				MODERATORS,
+				'lk.transcription'
+			]);
+		});
+
+		it('follows the badge a live push carries: the moderators topics go with the role, in the same update as the permissions', async () => {
+			const participant = { sid: 'PA_1', identity: 'ana', permission: { canPublishData: false } };
+			const reader = chat({ chatRead: true, chatWrite: true });
+			service.countCaptionsOf([]);
+
+			const promoted = await service.buildLive(participant, reader, true, MODERATOR);
+			const demoted = await service.buildLive(participant, reader, true, OTHER);
+
+			expect(topicsOf(promoted.attributes).subscribe).toContain(MODERATORS);
+			expect(topicsOf(promoted.attributes).publish).toEqual(['chat.all.*', MODERATORS]);
+			expect(topicsOf(demoted.attributes).subscribe).not.toContain(MODERATORS);
+			expect(topicsOf(demoted.attributes).publish).toEqual(['chat.all.*']);
+		});
+
+		it('pushes the topics of the badge the participant has in LiveKit', async () => {
+			const updateParticipant = service.useRoom({
+				sid: 'PA_1',
+				identity: 'ana',
+				permission: {},
+				metadata: JSON.stringify({
+					iat: 1,
+					roomId: 'room-abc',
+					permissions: chat({ chatRead: true }),
+					badge: MODERATOR
+				})
+			});
+			service.countCaptionsOf([]);
+
+			await service.applyTopics();
+
+			expect(updateParticipant).toHaveBeenCalledWith('room-abc', 'ana', {
+				attributes: {
+					[DATA_PERMISSIONS_ATTRIBUTE]:
+						'{"publish":[],"subscribe":["meet.all.*","chat.all.*","chat.moderators.*"]}'
+				}
+			});
+		});
 	});
 
 	it('writes the attribute as the media server reads it, the same string for equal inputs', () => {

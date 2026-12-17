@@ -138,10 +138,25 @@
 			"MENTIONED_YOU": "{name} さんがあなたにメンションしました",
 			"MENTION_REPLY_PLACEHOLDER": "{name} さんに返信",
 			"MENTION_MARK": "メンションされました",
+			"TYPING_ONE": "{name} さんが入力中",
+			"TYPING_TWO": "{first} さんと {second} さんが入力中",
+			"TYPING_SEVERAL": "複数の人が入力中",
 			"NEW_MESSAGES_MENTIONED": "メンションされました · 新着 {count} 件",
 			"EMOJI": "絵文字を選ぶ",
 			"CHARACTERS_USED": "{max}文字中{used}文字を使用",
-			"EMOJI_UNAVAILABLE": "絵文字を読み込めませんでした"
+			"EMOJI_UNAVAILABLE": "絵文字を読み込めませんでした",
+			"EVERYONE": "全員",
+			"MODERATORS": "モデレーター",
+			"MODERATORS_ONLY": "モデレーター専用",
+			"PLACEHOLDER_EVERYONE": "全員に送信",
+			"PLACEHOLDER_MODERATORS": "モデレーターに送信",
+			"MODERATORS_SAVED": "このチャットを読めるのはモデレーターだけです。メッセージは保存されます",
+			"MODERATORS_NOT_SAVED": "このチャットを読めるのはモデレーターだけです。会議の終了時に削除されます",
+			"MODERATORS_ENCRYPTED_BODY": "この会議のモデレーターだけがこれらのメッセージを読めます。会議終了時に保存されません。",
+			"MODERATORS_EMPTY_HINT": "ここに書き込めるのはこの会議のモデレーターだけです",
+			"BACK_TO_CHATS": "チャット一覧に戻る",
+			"BACK_TO_CHATS_UNREAD": "チャット一覧に戻る、{count, plural, other {未読メッセージ # 件}}",
+			"UNREAD": "{count, plural, other {未読メッセージ # 件}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"
@@ -445,7 +460,10 @@
 		"MUTED_BY_MODERATOR": "モデレーターがあなたのデバイスの1つをオフにしました",
 		"PROMOTED_TO_MODERATOR": "モデレーターに昇格しました",
 		"MODERATOR_ROLE_REMOVED": "モデレーターの役割が解除されました",
-		"PERMISSIONS_UPDATED": "権限が更新されました"
+		"PERMISSIONS_UPDATED": "権限が更新されました",
+		"MODERATORS_CHAT_READ_WRITE": "モデレーターのチャットを読み書きできるようになりました",
+		"MODERATORS_CHAT_READ": "モデレーターのチャットを読めるようになりました",
+		"MODERATORS_CHAT_CLOSED": "モデレーターのチャットは利用できなくなりました"
 	},
 	"HAND": {
 		"RAISE": "挙手する",

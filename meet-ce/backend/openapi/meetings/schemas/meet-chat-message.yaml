@@ -33,8 +33,12 @@ properties:
         type: string
         enum:
             - all
+            - moderators
         example: all
-        description: Who the message was sent to. `all` is the whole meeting, the only channel today; more values may be added.
+        description: >
+            The chat the message was sent to: `all` is the chat everyone in the meeting shares, and `moderators` the
+            one only the moderators of the meeting read and write. More values may be added. Filter by this field
+            before showing messages to everyone.
     sendDate:
         type: integer
         format: int64

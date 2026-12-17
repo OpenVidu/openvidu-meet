@@ -2,7 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+	chatAccessOf,
 	chatMessageIdOf,
+	MeetChatChannel,
 	MeetChatDeleteChange,
 	MeetChatEditChange,
 	MeetChatHistory,
@@ -14,7 +16,8 @@ import {
 	MeetChatSaveConfirmation,
 	MeetParticipantType,
 	MeetReaction,
-	MeetRoomMemberPermissions
+	MeetRoomMemberPermissions,
+	MeetRoomMemberUIBadge
 } from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
@@ -154,13 +157,24 @@ describe('ChatService', () => {
 		for (let i = 0; i < 20; i++) await Promise.resolve();
 	};
 
-	const texts = () => service.chatMessages().map(({ message }) => message);
+	const state = () => service.stateOf('all')!;
+	const chatMessages = () => state().messages();
+	const texts = () => chatMessages().map(({ message }) => message);
 
 	let service: ChatService;
 	let notificationService: jasmine.SpyObj<NotificationService>;
 	let sendText: jasmine.Spy;
 	let getRequest: jasmine.Spy;
-	let remoteParticipants: { identity: string; canReadChat: boolean; name?: string; colorProfile?: string }[];
+	/** A remote participant as the media server's metadata describes them; `canReadChat` also gives `chatWrite`. */
+	type RemoteStub = {
+		identity: string;
+		canReadChat: boolean;
+		canWriteChat?: boolean;
+		badge?: MeetRoomMemberUIBadge;
+		name?: string;
+		colorProfile?: string;
+	};
+	let remoteParticipants: RemoteStub[];
 	let log: jasmine.SpyObj<ILogger>;
 	const differentKey = signal<DifferentKeyParticipant[]>([]);
 	let stored: MeetChatHistoryMessage[];
@@ -179,6 +193,10 @@ describe('ChatService', () => {
 	const meetingConnected = signal(true);
 	const roomMemberToken = signal<string | undefined>('token-1');
 	const permissions = signal<Partial<MeetRoomMemberPermissions>>({});
+	/** The badge of the member token the participant holds, which changes only when the token is renewed. */
+	const badge = signal<MeetRoomMemberUIBadge | undefined>(undefined);
+	/** The badge the media server's metadata gives the local participant, which changes before the token does. */
+	const metadataBadge = signal<MeetRoomMemberUIBadge | undefined>(undefined);
 	let saveSocket: FakeSaveSocket;
 	/** How far the server's clock is ahead of this browser's, as the token's `iat` told it at the join. */
 	let serverTimeSkewMs: number;
@@ -227,6 +245,8 @@ describe('ChatService', () => {
 		meetingConnected.set(true);
 		roomMemberToken.set('token-1');
 		permissions.set({});
+		badge.set(undefined);
+		metadataBadge.set(undefined);
 		saveSocket = new FakeSaveSocket();
 		serverTimeSkewMs = 0;
 		refreshToken = jasmine.createSpy('refreshToken').and.callFake(async () => {
@@ -266,8 +286,9 @@ describe('ChatService', () => {
 
 		// A history that pages like the server's: newest first, the next page named by a token.
 		getRequest = jasmine.createSpy('getRequest').and.callFake(async (path: string) => {
-			const offset = Number(new URLSearchParams(path.split('?')[1]).get('nextPageToken') ?? 0);
-			const newestFirst = [...stored].reverse();
+			const query = new URLSearchParams(path.split('?')[1]);
+			const offset = Number(query.get('nextPageToken') ?? 0);
+			const newestFirst = stored.filter(({ channel }) => channel === (query.get('channel') ?? 'all')).reverse();
 			const isTruncated = offset + 20 < newestFirst.length;
 
 			return {
@@ -291,7 +312,26 @@ describe('ChatService', () => {
 				{
 					provide: ParticipantService,
 					useValue: {
-						remoteParticipants: () => remoteParticipants,
+						remoteParticipants: () =>
+							remoteParticipants.map((remote) => ({
+								...remote,
+								getBadge: () => remote.badge,
+								chatAccessIn: (channel: MeetChatChannel) =>
+									chatAccessOf(channel, {
+										badge: remote.badge,
+										permissions: {
+											chatRead: remote.canReadChat,
+											chatWrite: remote.canWriteChat ?? remote.canReadChat
+										}
+									})
+							})),
+						localParticipant: () => ({
+							chatAccessIn: (channel: MeetChatChannel) =>
+								chatAccessOf(channel, {
+									badge: metadataBadge(),
+									permissions: { chatRead: true, chatWrite: true, ...permissions() }
+								})
+						}),
 						differentKeyParticipants: differentKey,
 						sendText,
 						getMyName: () => myName,
@@ -317,6 +357,7 @@ describe('ChatService', () => {
 					useValue: {
 						roomMemberToken,
 						permissions,
+						badge,
 						refreshToken,
 						updateTokenInMeeting,
 						serverTimeSkewMs: () => serverTimeSkewMs
@@ -345,6 +386,50 @@ describe('ChatService', () => {
 
 	afterEach(() => jasmine.clock().uninstall());
 
+	describe('the unread count', () => {
+		const arrive = (text: string) => service.addRemoteMessage(text, alice, { 'meet.messageId': newIdOf(alice) });
+
+		beforeEach(() => {
+			configure();
+			start(DOES_NOT_SAVE);
+		});
+
+		it('counts as unread the chat messages that arrive live while the chat is closed, and no other', () => {
+			expect(service.unreadMessages()).toBe(0);
+
+			arrive('one');
+			arrive('two');
+
+			expect(service.unreadMessages()).toBe(2);
+		});
+
+		it('never counts as unread a message of the participant, such as one sent from a mention notice with the chat closed', async () => {
+			await service.sendMessage('mine');
+			arrive('theirs');
+
+			expect(service.unreadMessages()).toBe(1);
+		});
+
+		it('takes a message off the unread count when it is deleted', () => {
+			arrive('one');
+			arrive('two');
+			service.addRemoteDelete({ messageId: chatMessages()[0].messageId!, sender: 'alice' }, alice);
+
+			expect(service.unreadMessages()).toBe(1);
+		});
+
+		it('counts nothing while the chat is open, and forgets what arrived before it was opened', () => {
+			arrive('one');
+			panelOpened.set(true);
+			TestBed.tick();
+
+			arrive('two');
+			TestBed.tick();
+
+			expect(service.unreadMessages()).toBe(0);
+		});
+	});
+
 	describe('in a meeting that does not save its chat', () => {
 		beforeEach(() => {
 			configure();
@@ -353,7 +438,7 @@ describe('ChatService', () => {
 
 		it('forgets the messages and the new-message notice of the meeting it clears', () => {
 			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
-			expect(service.chatMessages()).toEqual([
+			expect(chatMessages()).toEqual([
 				{
 					isLocal: false,
 					participantName: 'Alice',
@@ -367,7 +452,7 @@ describe('ChatService', () => {
 
 			service.clear();
 
-			expect(service.chatMessages()).toEqual([]);
+			expect(chatMessages()).toEqual([]);
 			expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
 		});
 
@@ -383,12 +468,12 @@ describe('ChatService', () => {
 				topic: 'chat.all.message',
 				destinationIdentities: ['reader'],
 				attributes: {
-					'meet.messageId': service.chatMessages()[0].messageId!,
+					'meet.messageId': chatMessages()[0].messageId!,
 					'meet.sendDate': jasmine.stringMatching(/^\d+$/)
 				}
 			});
 			expect(texts()).toEqual(['hello there']);
-			expect(service.chatMessages()[0].isLocal).toBeTrue();
+			expect(chatMessages()[0].isLocal).toBeTrue();
 		});
 
 		it('sends and shows a message without the spaces at its edges, as the mention list leaves one after the name', async () => {
@@ -408,13 +493,13 @@ describe('ChatService', () => {
 			now.and.returnValue(2_000);
 			await service.sendMessage('mine');
 
-			expect(service.chatMessages().map(({ sentAt }) => sentAt)).toEqual([1_000, 2_000]);
+			expect(chatMessages().map(({ sentAt }) => sentAt)).toEqual([1_000, 2_000]);
 		});
 
 		it('resolves with the message it appended to the chat', async () => {
 			const sent = await service.sendMessage('hello');
 
-			expect(sent).toBe(service.chatMessages()[0]);
+			expect(sent).toBe(chatMessages()[0]);
 			expect(sent?.message).toBe('hello');
 		});
 
@@ -426,7 +511,7 @@ describe('ChatService', () => {
 
 				expect(sent).toBeUndefined();
 				expect(sendText).not.toHaveBeenCalled();
-				expect(service.chatMessages()).toEqual([]);
+				expect(chatMessages()).toEqual([]);
 			});
 		});
 
@@ -454,7 +539,7 @@ describe('ChatService', () => {
 		it('marks the messages of an anonymous participant', () => {
 			service.addRemoteMessage('hi', dave, { 'meet.messageId': newIdOf(dave) });
 
-			expect(service.chatMessages()[0].type).toBe(MeetParticipantType.ANONYMOUS);
+			expect(chatMessages()[0].type).toBe(MeetParticipantType.ANONYMOUS);
 		});
 
 		it('forwards nothing to a participant who starts reading the chat', async () => {
@@ -477,7 +562,7 @@ describe('ChatService', () => {
 				['reader'],
 				['reader']
 			]);
-			const [first, second] = service.chatMessages().map(({ messageId }) => messageId);
+			const [first, second] = chatMessages().map(({ messageId }) => messageId);
 			expect(first).toMatch(/^me:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 			expect(second).not.toBe(first);
 			expect(storage.size).toBe(0);
@@ -489,11 +574,11 @@ describe('ChatService', () => {
 			let play: jasmine.Spy;
 
 			const dropped = (text: string, sender: ChatSender, attributes: Record<string, string>) => {
-				const mine = service.chatMessages().length;
+				const mine = chatMessages().length;
 
 				service.addRemoteMessage(text, sender, attributes);
 
-				expect(service.chatMessages().length).toBe(mine);
+				expect(chatMessages().length).toBe(mine);
 				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 				expect(play).not.toHaveBeenCalled();
@@ -572,7 +657,7 @@ describe('ChatService', () => {
 		});
 
 		describe('different-key notices', () => {
-			const notices = () => service.chatMessages().filter(({ notice }) => notice);
+			const notices = () => chatMessages().filter(({ notice }) => notice);
 
 			const joinWithOtherKey = (identity: string, presentAtJoin = false) => {
 				differentKey.update((joined) => [...joined, { identity, presentAtJoin }]);
@@ -589,7 +674,7 @@ describe('ChatService', () => {
 				now.and.returnValue(3_000);
 				service.addRemoteMessage('hi', alice, { 'meet.messageId': newIdOf(alice) });
 
-				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
+				expect(chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
 					'hello',
 					'different-key',
 					'hi'
@@ -611,7 +696,7 @@ describe('ChatService', () => {
 				service.addRemoteMessage('between', alice, { 'meet.messageId': newIdOf(alice) });
 				joinWithOtherKey('mallory');
 
-				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
+				expect(chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
 					'different-key',
 					'between',
 					'different-key'
@@ -655,7 +740,7 @@ describe('ChatService', () => {
 				'meet.messageId': namedIdOf('f1')
 			});
 
-			expect(service.chatMessages()).toEqual([]);
+			expect(chatMessages()).toEqual([]);
 
 			chatPanelButton.set(true);
 			TestBed.tick();
@@ -814,21 +899,21 @@ describe('ChatService', () => {
 				getRequest.and.returnValue(new Promise((resolve) => (answer = resolve)));
 
 				start(SAVES);
-				expect(service.loadingHistory()).toBeTrue();
+				expect(state().loading()).toBeTrue();
 
 				answer({ items: [], pagination: { isTruncated: false, maxItems: 20 } });
 				await settle();
-				expect(service.loadingHistory()).toBeFalse();
+				expect(state().loading()).toBeFalse();
 			});
 
 			it('stops saying a page is loading when it fails', async () => {
 				getRequest.and.rejectWith(new HttpErrorResponse({ status: 500 }));
 
 				start(SAVES);
-				expect(service.loadingHistory()).toBeTrue();
+				expect(state().loading()).toBeTrue();
 
 				await settle();
-				expect(service.loadingHistory()).toBeFalse();
+				expect(state().loading()).toBeFalse();
 			});
 
 			it('stops saying a page of earlier messages is loading when it cannot be loaded', async () => {
@@ -838,11 +923,11 @@ describe('ChatService', () => {
 				await settle();
 				getRequest.and.rejectWith(new HttpErrorResponse({ status: 500 }));
 
-				const loading = service.loadEarlier();
-				expect(service.loadingHistory()).toBeTrue();
+				const loading = service.loadEarlier(state());
+				expect(state().loading()).toBeTrue();
 
 				await loading;
-				expect(service.loadingHistory()).toBeFalse();
+				expect(state().loading()).toBeFalse();
 				expect(texts().length).toBe(20);
 			});
 
@@ -852,11 +937,11 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				const loading = service.loadEarlier();
-				expect(service.loadingHistory()).toBeTrue();
+				const loading = service.loadEarlier(state());
+				expect(state().loading()).toBeTrue();
 
 				await loading;
-				expect(service.loadingHistory()).toBeFalse();
+				expect(state().loading()).toBeFalse();
 			});
 
 			it('loads earlier messages above the ones shown, 20 at a time, until the history ends', async () => {
@@ -864,16 +949,16 @@ describe('ChatService', () => {
 
 				start(SAVES);
 				await settle();
-				expect(service.hasEarlierMessages()).toBeTrue();
+				expect(state().hasEarlierMessages()).toBeTrue();
 
-				await service.loadEarlier();
+				await service.loadEarlier(state());
 				expect(texts()[0]).toBe('message-11');
 				expect(texts().length).toBe(40);
-				expect(service.hasEarlierMessages()).toBeTrue();
+				expect(state().hasEarlierMessages()).toBeTrue();
 
-				await service.loadEarlier();
+				await service.loadEarlier(state());
 				expect(texts()).toEqual(Array.from({ length: 50 }, (_, i) => `message-${i + 1}`));
-				expect(service.hasEarlierMessages()).toBeFalse();
+				expect(state().hasEarlierMessages()).toBeFalse();
 				expect(getRequest.calls.mostRecent().args[0]).toContain('nextPageToken=40');
 			});
 
@@ -882,7 +967,7 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				expect(service.chatMessages()[0].sentAt).toBe(1_700_000_000_000);
+				expect(chatMessages()[0].sentAt).toBe(1_700_000_000_000);
 			});
 
 			it('shows the loaded messages before a live one that arrived while loading, and once when both carry the same id', async () => {
@@ -990,8 +1075,8 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				expect(service.chatMessages()[0].type).toBe(MeetParticipantType.ANONYMOUS);
-				expect(service.chatMessages()[0].participantName).toBe('Dave');
+				expect(chatMessages()[0].type).toBe(MeetParticipantType.ANONYMOUS);
+				expect(chatMessages()[0].participantName).toBe('Dave');
 			});
 
 			it('shows as the own the messages sent under the own identity', async () => {
@@ -999,7 +1084,7 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				expect(service.chatMessages()[0].isLocal).toBeTrue();
+				expect(chatMessages()[0].isLocal).toBeTrue();
 			});
 
 			it('recognizes the own messages of an anonymous participant after a reload, only by id and identity together', async () => {
@@ -1024,7 +1109,7 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				expect(service.chatMessages().map(({ isLocal }) => isLocal)).toEqual([true, false]);
+				expect(chatMessages().map(({ isLocal }) => isLocal)).toEqual([true, false]);
 			});
 		});
 
@@ -1036,7 +1121,7 @@ describe('ChatService', () => {
 			start(SAVES);
 			await settle();
 
-			expect(service.chatMessages()[0].isLocal).toBeFalse();
+			expect(chatMessages()[0].isLocal).toBeFalse();
 		});
 
 		describe('after the connection was lost', () => {
@@ -1513,7 +1598,7 @@ describe('ChatService', () => {
 				jasmine.clock().tick(60_000);
 				await settle();
 
-				expect(service.chatMessages()).toEqual([]);
+				expect(chatMessages()).toEqual([]);
 				expect(saveSocket.sent).toEqual([]);
 			});
 
@@ -1766,7 +1851,7 @@ describe('ChatService', () => {
 
 			expect(getRequest).not.toHaveBeenCalled();
 			expect(texts()).toEqual([]);
-			expect(service.hasEarlierMessages()).toBeFalse();
+			expect(state().hasEarlierMessages()).toBeFalse();
 		});
 
 		it('loads no history when chatRead is revoked and granted again', async () => {
@@ -1837,7 +1922,7 @@ describe('ChatService', () => {
 			start(SAVES_ALL_MEETINGS);
 			await settle();
 
-			expect(service.chatMessages().map(({ message, meeting }) => [message, meeting])).toEqual([
+			expect(chatMessages().map(({ message, meeting }) => [message, meeting])).toEqual([
 				['old', { id: 'RM_0', startDate: EARLIER_START }],
 				['new', undefined]
 			]);
@@ -1853,15 +1938,15 @@ describe('ChatService', () => {
 			await settle();
 
 			expect(texts().length).toBe(20);
-			expect(service.hasEarlierMessages()).toBeTrue();
+			expect(state().hasEarlierMessages()).toBeTrue();
 
-			await service.loadEarlier();
+			await service.loadEarlier(state());
 
 			expect(texts()).toEqual([
 				...Array.from({ length: 15 }, (_, i) => `old-${i + 1}`),
 				...Array.from({ length: 10 }, (_, i) => `new-${i + 1}`)
 			]);
-			expect(service.hasEarlierMessages()).toBeFalse();
+			expect(state().hasEarlierMessages()).toBeFalse();
 		});
 
 		it('shows as the own the messages a member sent in an earlier meeting', async () => {
@@ -1870,7 +1955,7 @@ describe('ChatService', () => {
 			start(SAVES_ALL_MEETINGS);
 			await settle();
 
-			expect(service.chatMessages()[0].isLocal).toBeTrue();
+			expect(chatMessages()[0].isLocal).toBeTrue();
 		});
 
 		it("shows the messages an anonymous participant sent in an earlier meeting as another participant's", async () => {
@@ -1879,7 +1964,7 @@ describe('ChatService', () => {
 			start(SAVES_ALL_MEETINGS);
 			await settle();
 
-			expect(service.chatMessages()[0]).toEqual(
+			expect(chatMessages()[0]).toEqual(
 				jasmine.objectContaining({ isLocal: false, type: MeetParticipantType.ANONYMOUS })
 			);
 		});
@@ -1901,7 +1986,7 @@ describe('ChatService', () => {
 			start(SAVES);
 			await settle();
 
-			expect(service.chatMessages().map(({ message, formerMember }) => [message, formerMember])).toEqual([
+			expect(chatMessages().map(({ message, formerMember }) => [message, formerMember])).toEqual([
 				['see you', true],
 				['welcome', undefined]
 			]);
@@ -1918,7 +2003,7 @@ describe('ChatService', () => {
 		it('shows a live one as a message without sender, counted as new', () => {
 			service.addSystemMessage(systemMessage('The session ends in 5 minutes', 's1'));
 
-			expect(service.chatMessages()).toEqual([
+			expect(chatMessages()).toEqual([
 				{
 					isLocal: false,
 					participantName: '',
@@ -1958,13 +2043,13 @@ describe('ChatService', () => {
 			await settle();
 
 			expect(
-				service.chatMessages().map(({ message, system, participantName }) => [message, system, participantName])
+				chatMessages().map(({ message, system, participantName }) => [message, system, participantName])
 			).toEqual([
 				['before', undefined, 'Alice'],
 				['Recording will start shortly', true, ''],
 				['after', undefined, 'Alice']
 			]);
-			expect(service.chatMessages()[1].isLocal).toBeFalse();
+			expect(chatMessages()[1].isLocal).toBeFalse();
 			expect(arrivedLive).toBe(0);
 			expect(notificationService.showNotification).not.toHaveBeenCalled();
 		});
@@ -2014,7 +2099,7 @@ describe('ChatService', () => {
 			TestBed.tick();
 
 			service.addSystemMessage(systemMessage('early', 's1'));
-			expect(service.chatMessages()).toEqual([]);
+			expect(chatMessages()).toEqual([]);
 
 			chatPanelButton.set(true);
 			TestBed.tick();
@@ -2145,14 +2230,14 @@ describe('ChatService', () => {
 				'meet.messageId': messageId,
 				...(mentions !== undefined && { 'meet.mentions': JSON.stringify(mentions) })
 			});
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const notices = () => notificationService.showNotification.calls.allArgs().map(([options]) => options);
 		const mentionNotice = () => notices().find(({ kind }) => kind === 'chat-mention')!;
 		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.edit');
 		const sentEdits = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.edit')
-				.map(({ data }) => data as Required<MeetChatEditChange>);
+				.map(({ data }) => data as Omit<Required<MeetChatEditChange>, 'channel'>);
 
 		describe('in a meeting that does not save its chat', () => {
 			beforeEach(() => {
@@ -2174,7 +2259,7 @@ describe('ChatService', () => {
 							'meet.mentions': JSON.stringify([luis, meeting])
 						}
 					});
-					expect(service.chatMessages()[0].mentions).toEqual([luis, meeting]);
+					expect(chatMessages()[0].mentions).toEqual([luis, meeting]);
 				});
 
 				it('keeps no mention of a message when the list holds over 50 entries', async () => {
@@ -2188,7 +2273,7 @@ describe('ChatService', () => {
 						'meet.messageId': jasmine.any(String),
 						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
 					});
-					expect(service.chatMessages()[0].mentions).toBeUndefined();
+					expect(chatMessages()[0].mentions).toBeUndefined();
 				});
 
 				it('keeps no mention of a message when the list is over 8 KB as JSON', async () => {
@@ -2206,7 +2291,7 @@ describe('ChatService', () => {
 						'meet.messageId': jasmine.any(String),
 						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
 					});
-					expect(service.chatMessages()[0].mentions).toBeUndefined();
+					expect(chatMessages()[0].mentions).toBeUndefined();
 				});
 
 				it('sends no attribute for a message without mentions', async () => {
@@ -2216,7 +2301,7 @@ describe('ChatService', () => {
 						'meet.messageId': jasmine.any(String),
 						'meet.sendDate': jasmine.stringMatching(/^\d+$/)
 					});
-					expect(service.chatMessages()[0].mentions).toBeUndefined();
+					expect(chatMessages()[0].mentions).toBeUndefined();
 				});
 
 				it('keeps the mentions a received message carries', () => {
@@ -2306,7 +2391,7 @@ describe('ChatService', () => {
 				it('is never the sender of the message', async () => {
 					await service.sendMessage('@meeting hello', undefined, [meeting, me]);
 
-					expect(service.mentionsMe(service.chatMessages()[0])).toBeFalse();
+					expect(service.mentionsMe(chatMessages()[0])).toBeFalse();
 				});
 
 				it('is nobody once the message is deleted', () => {
@@ -2494,7 +2579,7 @@ describe('ChatService', () => {
 						});
 						expect(service.hasUnreadMention()).toBeFalse();
 						expect(notificationService.dismissNotification).toHaveBeenCalledWith(mentioned);
-						expect(service.chatMessages().at(-1)!.isLocal).toBeTrue();
+						expect(chatMessages().at(-1)!.isLocal).toBeTrue();
 						expect(arrivedLive).toBe(unread + 1);
 					});
 
@@ -2670,7 +2755,7 @@ describe('ChatService', () => {
 					sendText.calls.reset();
 				});
 
-				const own = () => service.chatMessages()[0];
+				const own = () => chatMessages()[0];
 
 				it('sends the whole list after the edit on the edit stream', async () => {
 					await service.edit(own(), '@Luis Gil hello again', [luis, meeting]);
@@ -2790,7 +2875,7 @@ describe('ChatService', () => {
 				start(SAVES);
 				saveSocket.serverAccepts();
 				await service.sendMessage('@Luis Gil hello', undefined, [luis]);
-				const own = service.chatMessages()[0];
+				const own = chatMessages()[0];
 				saveSocket.serverConfirms(own.messageId!);
 
 				await service.edit(own, '@Luis Gil hello again');
@@ -2863,7 +2948,7 @@ describe('ChatService', () => {
 			reaction,
 			remove
 		});
-		const shown = (messageId = M1) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const shown = (messageId = M1) => chatMessages().find((message) => message.messageId === messageId)!;
 		const reactionsOfReady = (messageId = M1) => service.reactionsOf(shown(messageId));
 		const namesOf = (reaction: MeetReaction, messageId = M1) =>
 			reactionsOfReady(messageId)
@@ -2904,7 +2989,7 @@ describe('ChatService', () => {
 					topic: 'chat.all.reaction',
 					destinationIdentities: ['reader']
 				});
-				expect(changed).toEqual([{ messageId: M1, reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ messageId: M1, channel: 'all', reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps the own reaction nameless when the participant has no name', async () => {
@@ -2942,7 +3027,7 @@ describe('ChatService', () => {
 				await service.react(shown(), MeetReaction.THUMBS_UP, true);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: M1, reactions: [] });
+				expect(changed.at(-1)).toEqual({ messageId: M1, channel: 'all', reactions: [] });
 				expect(JSON.parse(reactionStreams().at(-1)![0])).toEqual(change(MeetReaction.THUMBS_UP, true));
 			});
 
@@ -3001,7 +3086,7 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.CLAPPING_HANDS), bob);
 
 				expect(namesOf(MeetReaction.CLAPPING_HANDS)).toEqual(['Bob']);
-				expect(changed).toEqual([{ messageId: M1, reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ messageId: M1, channel: 'all', reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps a participant without a name nameless', () => {
@@ -3031,7 +3116,7 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, true), bob);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: M1, reactions: [] });
+				expect(changed.at(-1)).toEqual({ messageId: M1, channel: 'all', reactions: [] });
 			});
 
 			it('drops a change for a message the chat does not show, for a system message and for a value that is not a reaction', () => {
@@ -3107,7 +3192,7 @@ describe('ChatService', () => {
 					subscribe();
 
 					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
-					expect(service.chatMessages()).toEqual([]);
+					expect(chatMessages()).toEqual([]);
 
 					await settle();
 
@@ -3189,7 +3274,7 @@ describe('ChatService', () => {
 
 					start(SAVES);
 					await settle();
-					await service.loadEarlier();
+					await service.loadEarlier(state());
 
 					expect(namesOf(MeetReaction.RED_HEART)).toEqual(['Bob']);
 				});
@@ -3225,7 +3310,12 @@ describe('ChatService', () => {
 					service.addRemoteReaction(change(MeetReaction.RED_HEART, false, 'h1'), bob);
 
 					expect(changed).toEqual([
-						{ messageId: 'h1', meetingId: 'RM_0', reactions: service.reactionsOf(shown('h1')) }
+						{
+							messageId: 'h1',
+							channel: 'all',
+							meetingId: 'RM_0',
+							reactions: service.reactionsOf(shown('h1'))
+						}
 					]);
 				});
 
@@ -3564,14 +3654,14 @@ describe('ChatService', () => {
 
 	describe('edits', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
-		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const own = () => chatMessages().find(({ isLocal }) => isLocal)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const edit = (text: string, messageId = M1): MeetChatEditChange => ({ messageId, text, mentions: [] });
 		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.edit');
 		const sentEdits = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.edit')
-				.map(({ data }) => data as Required<MeetChatEditChange>);
+				.map(({ data }) => data as Omit<Required<MeetChatEditChange>, 'channel'>);
 		let edited: ChatMessageEdited[];
 
 		const subscribe = () => {
@@ -3609,14 +3699,14 @@ describe('ChatService', () => {
 			});
 
 			it('keeps the place and the identity of the message, and raises no notice, sound or unread count', async () => {
-				const before = service.chatMessages();
+				const before = chatMessages();
 				const unread = arrivedLive;
 				notificationService.showNotification.calls.reset();
 
 				await service.edit(own(), 'see you at 6');
 
-				expect(service.chatMessages().length).toBe(before.length);
-				expect(service.chatMessages().every((message, index) => message === before[index])).toBeTrue();
+				expect(chatMessages().length).toBe(before.length);
+				expect(chatMessages().every((message, index) => message === before[index])).toBeTrue();
 				expect(arrivedLive).toBe(unread);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 			});
@@ -3828,7 +3918,7 @@ describe('ChatService', () => {
 					subscribe();
 
 					service.addRemoteEdit(edit('ready!'), alice);
-					expect(service.chatMessages()).toEqual([]);
+					expect(chatMessages()).toEqual([]);
 
 					await settle();
 
@@ -3894,7 +3984,7 @@ describe('ChatService', () => {
 
 					start(SAVES);
 					await settle();
-					await service.loadEarlier();
+					await service.loadEarlier(state());
 
 					expect(service.textOf(shown(M1))).toBe('first, corrected');
 					expect(service.editedAtOf(shown(M1))).toBe(4_000);
@@ -4152,15 +4242,15 @@ describe('ChatService', () => {
 	describe('deletions', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 		const moderator: ChatSender = { ...bob, identity: 'mod', name: 'Mod', canAdminChat: true };
-		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const own = () => chatMessages().find(({ isLocal }) => isLocal)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const deletion = (messageId = M1, sender = 'alice'): MeetChatDeleteChange => ({ messageId, sender });
 		const deleteStreams = () =>
 			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.delete');
 		const sentDeletions = () =>
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.delete')
-				.map(({ data }) => data as Required<MeetChatDeleteChange>);
+				.map(({ data }) => data as Omit<Required<MeetChatDeleteChange>, 'channel'>);
 		let deleted: ChatMessageDeleted[];
 
 		const subscribe = () => {
@@ -4211,14 +4301,14 @@ describe('ChatService', () => {
 			});
 
 			it('keeps the place and the sender of the message, and raises no notice, sound or unread count', async () => {
-				const before = service.chatMessages();
+				const before = chatMessages();
 				const unread = arrivedLive;
 				notificationService.showNotification.calls.reset();
 
 				await service.delete(own());
 
-				expect(service.chatMessages().every((message, index) => message === before[index])).toBeTrue();
-				expect(service.chatMessages().length).toBe(before.length);
+				expect(chatMessages().every((message, index) => message === before[index])).toBeTrue();
+				expect(chatMessages().length).toBe(before.length);
 				expect(own().identity).toBe('me');
 				expect(arrivedLive).toBe(unread);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
@@ -4481,7 +4571,7 @@ describe('ChatService', () => {
 					subscribe();
 
 					service.addRemoteDelete(deletion(), alice);
-					expect(service.chatMessages()).toEqual([]);
+					expect(chatMessages()).toEqual([]);
 
 					await settle();
 
@@ -4531,7 +4621,7 @@ describe('ChatService', () => {
 
 					start(SAVES);
 					await settle();
-					await service.loadEarlier();
+					await service.loadEarlier(state());
 
 					expect(service.textOf(shown(M1))).toBe('');
 					expect(service.deletionOf(shown(M1))).toEqual({ deletedAt: 4_000, deletedBy });
@@ -4803,7 +4893,7 @@ describe('ChatService', () => {
 			'meet.replyToMessageId': M1,
 			'meet.replyToParticipantIdentity': 'alice'
 		};
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const quote = (messageId: string) => service.replyQuoteOf(shown(messageId));
 		const REPLY = chatMessageIdOf(dave.identity, '00000000-0000-4000-a000-000000000002');
 
@@ -4827,7 +4917,7 @@ describe('ChatService', () => {
 						...replyAttributes
 					}
 				});
-				expect(service.chatMessages().at(-1)!.replyTo).toEqual(original);
+				expect(chatMessages().at(-1)!.replyTo).toEqual(original);
 			});
 
 			it('keeps the original a received message names', () => {
@@ -4995,7 +5085,7 @@ describe('ChatService', () => {
 
 				start(SAVES);
 				await settle();
-				await service.loadEarlier();
+				await service.loadEarlier(state());
 
 				expect(shown(REPLY).replyTo).toEqual(original);
 				expect(shown(M3).replyTo).toBeUndefined();
@@ -5027,7 +5117,7 @@ describe('ChatService', () => {
 					start(SAVES);
 					await settle();
 
-					expect(service.hasEarlierMessages()).toBeTrue();
+					expect(state().hasEarlierMessages()).toBeTrue();
 					expect(quote('reply')).toEqual({ state: 'earlier', name: 'Alice' });
 				});
 
@@ -5072,7 +5162,7 @@ describe('ChatService', () => {
 					start(SAVES);
 					await settle();
 
-					await service.loadEarlier();
+					await service.loadEarlier(state());
 
 					expect(quote('reply')).toEqual({ state: 'shown', original: shown(M2) });
 				});
@@ -5090,9 +5180,9 @@ describe('ChatService', () => {
 					await settle();
 					expect(quote('reply')?.state).toBe('earlier');
 
-					await service.loadEarlier();
+					await service.loadEarlier(state());
 
-					expect(service.hasEarlierMessages()).toBeFalse();
+					expect(state().hasEarlierMessages()).toBeFalse();
 					expect(quote('reply')).toEqual({ state: 'unavailable' });
 				});
 
@@ -5113,7 +5203,7 @@ describe('ChatService', () => {
 	describe('what the service keeps per message and per change', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 		const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const reaction = (
 			messageId: string,
 			kind = MeetReaction.THUMBS_UP,
@@ -5305,7 +5395,7 @@ describe('ChatService', () => {
 				await settle();
 				saveSocket.serverAccepts();
 				await service.sendMessage('mine');
-				const { messageId } = service.chatMessages()[0];
+				const { messageId } = chatMessages()[0];
 				saveSocket.serverConfirms(messageId!);
 				store(saved('mine', mine, messageId));
 				await service.react(shown(messageId!), MeetReaction.THUMBS_UP, false);
@@ -5489,8 +5579,8 @@ describe('ChatService', () => {
 
 		const streamAttributes = () => sendText.calls.argsFor(0)[1].attributes;
 		const sentToTheServer = () => saveSocket.sent.map(({ data }) => data);
-		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
-		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const own = () => chatMessages().find(({ isLocal }) => isLocal)!;
+		const shown = (messageId: string) => chatMessages().find((message) => message.messageId === messageId)!;
 		const dated = (sendDate: number | string): Record<string, string> => ({
 			'meet.messageId': M1,
 			'meet.sendDate': String(sendDate)
@@ -5551,7 +5641,7 @@ describe('ChatService', () => {
 			it('is the one of the signal for a system message, not the time it arrived', () => {
 				service.addSystemMessage({ ...systemMessage('maintenance'), sendDate: NOW - 7_000 });
 
-				expect(service.chatMessages()[0].sentAt).toBe(NOW - 7_000);
+				expect(chatMessages()[0].sentAt).toBe(NOW - 7_000);
 			});
 
 			it('of an edit is the one its editor stamped, or the stream header when there is none', () => {
@@ -5712,6 +5802,1294 @@ describe('ChatService', () => {
 
 				expect(JSON.parse(bodies[1]).editDate).toBe(NOW + MINUTE);
 				expect(JSON.parse(bodies[2]).deleteDate).toBe(NOW + 2 * MINUTE);
+			});
+		});
+	});
+	describe('the moderators chat', () => {
+		const ana: ChatSender = { identity: 'ana', name: 'Ana', type: MeetParticipantType.USER };
+		const moderators = () => service.stateOf('moderators')!;
+		const moderatorTexts = () =>
+			moderators()
+				.messages()
+				.map(({ message }) => message);
+		const notices = () => notificationService.showNotification.calls.allArgs().map(([options]) => options);
+		const arrives = (
+			text: string,
+			sender = ana,
+			channel: MeetChatChannel = 'moderators',
+			messageId = newIdOf(sender)
+		) => service.addRemoteMessage(text, sender, { 'meet.messageId': messageId }, Date.now(), channel);
+		const topicsSent = () => sendText.calls.allArgs().map(([, options]) => options.topic);
+
+		const becomeModerator = () => {
+			badge.set(MeetRoomMemberUIBadge.MODERATOR);
+			permissions.set({ chatRead: true, chatWrite: true });
+			metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+		};
+
+		/** The participants of the meeting: another moderator, and a speaker who also holds chatRead and chatWrite. */
+		beforeEach(() => {
+			configure();
+			becomeModerator();
+			remoteParticipants = [
+				{ identity: 'reader', canReadChat: true, badge: MeetRoomMemberUIBadge.MODERATOR },
+				{ identity: 'speaker', canReadChat: true }
+			];
+		});
+
+		describe('for a moderator', () => {
+			beforeEach(() => start(DOES_NOT_SAVE));
+
+			it('keeps the messages of each chat apart, naming the chat of those of the moderators', () => {
+				arrives('shall we admit them?');
+				service.addRemoteMessage('hello all', alice, { 'meet.messageId': newIdOf(alice) });
+
+				expect(moderatorTexts()).toEqual(['shall we admit them?']);
+				expect(moderators().messages()[0].channel).toBe('moderators');
+				expect(texts()).toEqual(['hello all']);
+				expect(chatMessages()[0].channel).toBeUndefined();
+			});
+
+			it('sends a message only to the moderators who read it, on the topic of its chat', async () => {
+				const sent = await service.sendMessage('admit them?', undefined, undefined, 'moderators');
+
+				expect(sendText).toHaveBeenCalledOnceWith('admit them?', {
+					topic: 'chat.moderators.message',
+					destinationIdentities: ['reader'],
+					attributes: jasmine.any(Object)
+				});
+				expect(sent!.channel).toBe('moderators');
+				expect(moderatorTexts()).toEqual(['admit them?']);
+				expect(texts()).toEqual([]);
+			});
+
+			it('sends to everyone who reads the chat with everyone, speakers included', async () => {
+				await service.sendMessage('hello all');
+
+				expect(sendText).toHaveBeenCalledOnceWith('hello all', {
+					topic: 'chat.all.message',
+					destinationIdentities: ['reader', 'speaker'],
+					attributes: jasmine.any(Object)
+				});
+			});
+
+			it('sends the reactions, edits and deletions of a message of the moderators chat on its topics, to its readers', async () => {
+				const sent = (await service.sendMessage('at ten', undefined, undefined, 'moderators'))!;
+				const target = moderators().messages()[0];
+				sendText.calls.reset();
+
+				await service.toggleReaction(target, MeetReaction.THUMBS_UP);
+				await service.edit(target, 'at eleven');
+				await service.delete(target);
+
+				expect(topicsSent()).toEqual([
+					'chat.moderators.reaction',
+					'chat.moderators.edit',
+					'chat.moderators.delete'
+				]);
+				expect(sendText.calls.allArgs().map(([, options]) => options.destinationIdentities)).toEqual([
+					['reader'],
+					['reader'],
+					['reader']
+				]);
+				expect(sent.channel).toBe('moderators');
+			});
+
+			it('shows the reaction, edit and deletion of another moderator in the moderators chat only', () => {
+				const id = newIdOf(ana);
+				arrives('at ten', ana, 'moderators', id);
+				service.addRemoteReaction(
+					{ messageId: id, sender: 'ana', reaction: MeetReaction.THUMBS_UP, remove: false },
+					{ identity: 'reader', name: 'Reader' },
+					false,
+					'moderators'
+				);
+				service.addRemoteEdit({ messageId: id, text: 'at eleven' }, ana, false, STAMPED, 'moderators');
+
+				const shown = moderators().messages()[0];
+
+				expect(service.textOf(shown)).toBe('at eleven');
+				expect(service.reactionsOf(shown).map(({ reaction }) => reaction)).toEqual([MeetReaction.THUMBS_UP]);
+
+				service.addRemoteDelete({ messageId: id, sender: 'ana' }, ana, false, STAMPED, 'moderators');
+
+				expect(service.isDeleted(shown)).toBeTrue();
+			});
+
+			it('discards the reaction, edit or deletion of a message the moderators chat does not show, in the other chat', () => {
+				const id = newIdOf(ana);
+				arrives('at ten', ana, 'moderators', id);
+
+				service.addRemoteEdit({ messageId: id, text: 'changed' }, ana, false, STAMPED, 'all');
+				service.addRemoteDelete({ messageId: id, sender: 'ana' }, ana, false, STAMPED, 'all');
+
+				expect(service.textOf(moderators().messages()[0])).toBe('at ten');
+				expect(service.isDeleted(moderators().messages()[0])).toBeFalse();
+			});
+
+			it('may write in the moderators chat only while the token says so', () => {
+				expect(service.canSendTo('moderators')).toBeTrue();
+
+				permissions.set({ chatRead: true, chatWrite: false });
+				TestBed.tick();
+
+				expect(service.canSendTo('moderators')).toBeFalse();
+				expect(service.canSendTo('all')).toBeTrue();
+			});
+
+			it('counts the unread messages of both chats at the chat button, and each in its own', () => {
+				arrives('one');
+				arrives('two');
+				service.addRemoteMessage('three', alice, { 'meet.messageId': newIdOf(alice) });
+
+				expect(service.unreadMessages()).toBe(3);
+				expect(service.stateOf('all')!.unreadCount()).toBe(1);
+				expect(moderators().unreadCount()).toBe(2);
+			});
+
+			it('marks the chat button when a message of either chat mentions the participant', () => {
+				service.addRemoteMessage(
+					'@Me look',
+					ana,
+					{
+						'meet.messageId': newIdOf(ana),
+						'meet.mentions': JSON.stringify([
+							{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }
+						])
+					},
+					Date.now(),
+					'moderators'
+				);
+
+				expect(service.hasUnreadMention()).toBeTrue();
+				expect(moderators().hasUnreadMention()).toBeTrue();
+				expect(service.stateOf('all')!.hasUnreadMention()).toBeFalse();
+			});
+
+			it('never counts as unread a message of the participant in the moderators chat', async () => {
+				await service.sendMessage('mine', undefined, undefined, 'moderators');
+
+				expect(service.unreadMessages()).toBe(0);
+			});
+
+			it('sends nothing, and shows nothing, to a chat the token does not give them', async () => {
+				badge.set(undefined);
+				TestBed.tick();
+
+				const sent = await service.sendMessage('admit them?', undefined, undefined, 'moderators');
+
+				expect(sent).toBeUndefined();
+				expect(sendText).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('for a speaker', () => {
+			beforeEach(() => {
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				permissions.set({ chatRead: true, chatWrite: true });
+				start(DOES_NOT_SAVE);
+			});
+
+			it('has no moderators chat, and reads only the chat with everyone', () => {
+				expect(service.stateOf('moderators')).toBeUndefined();
+				expect(service.readableChannels()).toEqual(['all']);
+				expect(service.canSendTo('moderators')).toBeFalse();
+			});
+
+			it('goes straight to the chat with everyone, with the panel open', () => {
+				service.showChat();
+
+				expect(panelOpened()).toBeTrue();
+				expect(service.activeChannel()).toBe('all');
+			});
+
+			it('shows, counts and announces nothing of a message of the moderators chat that reaches it', () => {
+				arrives('shall we admit them?');
+
+				expect(service.unreadMessages()).toBe(0);
+				expect(arrivedLive).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('has no moderators chat for a member short of a moderator permission, reported as a speaker', () => {
+				permissions.set({ chatRead: true, chatWrite: false });
+				badge.set(MeetRoomMemberUIBadge.OTHER);
+				TestBed.tick();
+
+				expect(service.readableChannels()).toEqual(['all']);
+			});
+
+			it('has no chat at all without chatRead', () => {
+				chatPanelButton.set(false);
+				TestBed.tick();
+
+				expect(service.readableChannels()).toEqual([]);
+				expect(service.stateOf('moderators')).toBeUndefined();
+			});
+		});
+
+		describe('the chat on screen', () => {
+			beforeEach(() => start(DOES_NOT_SAVE));
+
+			it('is the list of chats while the participant has not opened one', () => {
+				expect(service.activeChannel()).toBeUndefined();
+
+				service.showChat();
+
+				expect(panelOpened()).toBeTrue();
+				expect(service.activeChannel()).toBeUndefined();
+			});
+
+			it('is the chat the participant opens from the list', () => {
+				service.showChat('moderators');
+
+				expect(panelOpened()).toBeTrue();
+				expect(service.activeChannel()).toBe('moderators');
+			});
+
+			it('is the list again with the panel opened again after closing it inside a chat', () => {
+				service.showChat('moderators');
+				togglePanel();
+				TestBed.tick();
+
+				service.showChat();
+
+				expect(panelOpened()).toBeTrue();
+				expect(service.activeChannel()).toBeUndefined();
+			});
+
+			it('goes back to the list from a chat', () => {
+				service.showChat('moderators');
+
+				service.showChat();
+
+				expect(service.activeChannel()).toBeUndefined();
+			});
+
+			it('clears only the count and the mark of the chat that is opened', () => {
+				arrives('one');
+				service.addRemoteMessage('two', alice, { 'meet.messageId': newIdOf(alice) });
+
+				service.showChat('moderators');
+				TestBed.tick();
+
+				expect(moderators().unreadCount()).toBe(0);
+				expect(service.stateOf('all')!.unreadCount()).toBe(1);
+				expect(service.unreadMessages()).toBe(1);
+			});
+
+			it('keeps the counts while the list is open', () => {
+				arrives('one');
+				service.showChat();
+				TestBed.tick();
+
+				expect(moderators().unreadCount()).toBe(1);
+			});
+
+			it('stays on the chat the participant reads when they start reading the other with the panel open', () => {
+				badge.set(undefined);
+				permissions.set({ chatRead: true, chatWrite: true });
+				TestBed.tick();
+				service.showChat();
+				expect(service.activeChannel()).toBe('all');
+
+				becomeModerator();
+				TestBed.tick();
+
+				expect(service.readableChannels()).toEqual(['all', 'moderators']);
+				expect(service.activeChannel()).toBe('all');
+			});
+		});
+
+		describe('the notices', () => {
+			const mentionOfMe = (messageId = newIdOf(ana)) => ({
+				'meet.messageId': messageId,
+				'meet.mentions': JSON.stringify([
+					{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }
+				])
+			});
+			const mentions = (channel: MeetChatChannel = 'moderators') =>
+				service.addRemoteMessage('@Me look', ana, mentionOfMe(), Date.now(), channel);
+
+			beforeEach(() => start(DOES_NOT_SAVE));
+
+			it('carries the label "Moderators only" on the new-message notice of the moderators chat, and opens that chat', () => {
+				arrives('shall we admit them?');
+
+				expect(notices()[0]).toEqual(
+					jasmine.objectContaining({ label: { key: 'PANEL.CHAT.MODERATORS_ONLY' } })
+				);
+
+				notices()[0].action!.run();
+
+				expect(panelOpened()).toBeTrue();
+				expect(service.activeChannel()).toBe('moderators');
+			});
+
+			it('carries no label on the notice of the chat with everyone, which opens it', () => {
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
+
+				expect(notices()[0].label).toBeUndefined();
+
+				notices()[0].action!.run();
+
+				expect(service.activeChannel()).toBe('all');
+			});
+
+			it('carries the label on the notice of a system message for the moderators, which opens their chat', () => {
+				service.addSystemMessage({ ...systemMessage('The session ends in 5 minutes'), channel: 'moderators' });
+
+				expect(notices()[0]).toEqual(
+					jasmine.objectContaining({
+						title: { key: 'PANEL.CHAT.SYSTEM_MESSAGE_TITLE' },
+						label: { key: 'PANEL.CHAT.MODERATORS_ONLY' }
+					})
+				);
+				expect(moderatorTexts()).toEqual(['The session ends in 5 minutes']);
+
+				notices()[0].action!.run();
+
+				expect(service.activeChannel()).toBe('moderators');
+			});
+
+			it('carries the label on the mention notice of the moderators chat, and opens that chat', () => {
+				mentions();
+
+				expect(notices()[0]).toEqual(
+					jasmine.objectContaining({ kind: 'chat-mention', label: { key: 'PANEL.CHAT.MODERATORS_ONLY' } })
+				);
+
+				notices()[0].action!.run();
+
+				expect(service.activeChannel()).toBe('moderators');
+			});
+
+			it('sends a reply from a mention notice to the chat of its message, and no speaker receives it', async () => {
+				mentions();
+
+				notices()[0].reply!.send('on my way');
+				await settle();
+
+				expect(sendText).toHaveBeenCalledOnceWith('on my way', {
+					topic: 'chat.moderators.message',
+					destinationIdentities: ['reader'],
+					attributes: jasmine.objectContaining({ 'meet.replyToParticipantIdentity': 'ana' })
+				});
+				expect(moderatorTexts().at(-1)).toBe('on my way');
+			});
+
+			it('opens the list closing the mention notice and keeping the mark and the count of the row', () => {
+				mentions();
+				const shown = onScreen()[0].id;
+
+				service.showChat();
+				TestBed.tick();
+
+				expect(notificationService.dismissNotification).toHaveBeenCalledWith(shown);
+				expect(moderators().hasUnreadMention()).toBeTrue();
+				expect(moderators().unreadCount()).toBe(1);
+			});
+
+			it('keeps the mention notice of the moderators chat when the chat with everyone is opened from the list, and closes it when its own chat is', () => {
+				service.showChat();
+				TestBed.tick();
+				mentions();
+				const shown = onScreen();
+
+				service.showChat('all');
+				TestBed.tick();
+
+				expect(onScreen()).toEqual(shown);
+
+				service.showChat('moderators');
+				TestBed.tick();
+
+				expect(onScreen()).toEqual([]);
+			});
+
+			it('closes the mention notice of the moderators chat when the list is opened from the chat with everyone', () => {
+				service.showChat('all');
+				TestBed.tick();
+				mentions();
+
+				service.showChat();
+				TestBed.tick();
+
+				expect(onScreen()).toEqual([]);
+			});
+
+			it('only adds to the count of the other chat, with no notice or sound, while a chat is open', () => {
+				const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
+				service.showChat('all');
+				TestBed.tick();
+
+				arrives('two minutes left');
+
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(play).not.toHaveBeenCalled();
+				expect(moderators().unreadCount()).toBe(1);
+			});
+
+			it('only adds to the count, with no notice or sound, while the list is open', () => {
+				const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
+				service.showChat();
+				TestBed.tick();
+
+				arrives('two minutes left');
+
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(play).not.toHaveBeenCalled();
+				expect(service.unreadMessages()).toBe(1);
+			});
+
+			it('raises the mention notice of a mention in the other chat, which changes the panel to its chat', () => {
+				service.showChat('all');
+				TestBed.tick();
+
+				mentions();
+
+				expect(notices()[0]).toEqual(
+					jasmine.objectContaining({ kind: 'chat-mention', label: { key: 'PANEL.CHAT.MODERATORS_ONLY' } })
+				);
+
+				notices()[0].action!.run();
+				TestBed.tick();
+
+				expect(service.activeChannel()).toBe('moderators');
+			});
+
+			it('raises the mention notice of a mention while the list is open', () => {
+				service.showChat();
+				TestBed.tick();
+
+				mentions();
+
+				expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention']);
+			});
+
+			it('shows at most one notice for both chats, the newest taking the place of the earlier one', () => {
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
+				mentions();
+
+				expect(onScreen().map(({ kind }) => kind)).toEqual(['chat-mention']);
+			});
+
+			it('takes the field to reply from the mention notice of the moderators chat when chatWrite is taken away', () => {
+				mentions();
+
+				const { id } = onScreen()[0];
+
+				permissions.set({ chatRead: true, chatWrite: false });
+				TestBed.tick();
+
+				expect(notificationService.updateNotification).toHaveBeenCalledOnceWith(
+					id,
+					jasmine.objectContaining({ kind: 'chat-mention', label: { key: 'PANEL.CHAT.MODERATORS_ONLY' } })
+				);
+				expect(notificationService.updateNotification.calls.mostRecent().args[1].reply).toBeUndefined();
+			});
+		});
+
+		describe('losing the role', () => {
+			beforeEach(() => start(DOES_NOT_SAVE));
+
+			const demote = () => {
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				TestBed.tick();
+			};
+
+			it('forgets the moderators chat whole: its messages, its unread count and its marks', () => {
+				arrives('one');
+				arrives('two');
+				service.addRemoteMessage('three', alice, { 'meet.messageId': newIdOf(alice) });
+
+				demote();
+
+				expect(service.stateOf('moderators')).toBeUndefined();
+				expect(service.unreadMessages()).toBe(1);
+				expect(service.hasUnreadMention()).toBeFalse();
+			});
+
+			it('shows the chat with everyone, with no list, when the panel was open on the moderators chat', () => {
+				service.showChat('moderators');
+
+				demote();
+
+				expect(service.readableChannels()).toEqual(['all']);
+				expect(service.activeChannel()).toBe('all');
+			});
+
+			it('shows the chat with everyone when the panel was open on the list', () => {
+				service.showChat();
+
+				demote();
+
+				expect(service.activeChannel()).toBe('all');
+			});
+
+			it('takes away a notice of the moderators chat on screen, and does not touch one of the other chat', () => {
+				arrives('shall we admit them?');
+				const shown = onScreen()[0].id;
+
+				demote();
+
+				expect(notificationService.dismissNotification).toHaveBeenCalledWith(shown);
+			});
+
+			it('takes away the mention notice of the moderators chat on screen', () => {
+				service.addRemoteMessage(
+					'@Me look',
+					ana,
+					{
+						'meet.messageId': newIdOf(ana),
+						'meet.mentions': JSON.stringify([
+							{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }
+						])
+					},
+					Date.now(),
+					'moderators'
+				);
+				const shown = onScreen()[0].id;
+
+				demote();
+
+				expect(notificationService.dismissNotification).toHaveBeenCalledWith(shown);
+				expect(onScreen()).toEqual([]);
+			});
+
+			it('keeps no unsent text of the chat, which the state held', () => {
+				moderators().draft = 'half a thought';
+
+				demote();
+				becomeModerator();
+				TestBed.tick();
+
+				expect(moderators().draft).toBe('');
+			});
+
+			it('shows no more of the chat when it is gained again than what arrives after', () => {
+				arrives('before');
+
+				demote();
+				becomeModerator();
+				TestBed.tick();
+				arrives('after');
+
+				expect(moderatorTexts()).toEqual(['after']);
+			});
+		});
+
+		describe('gaining the role', () => {
+			beforeEach(() => {
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				permissions.set({ chatRead: true, chatWrite: true });
+			});
+
+			it('creates the chat without rejoining, with no unread count', () => {
+				start(DOES_NOT_SAVE);
+				expect(service.stateOf('moderators')).toBeUndefined();
+
+				becomeModerator();
+				TestBed.tick();
+
+				expect(service.readableChannels()).toEqual(['all', 'moderators']);
+				expect(moderators().unreadCount()).toBe(0);
+			});
+
+			it('loads what the history holds of the moderators chat once the token says they are a moderator', async () => {
+				store(saved('hello', ana, 'h1', { channel: 'moderators' }), saved('for everyone', alice, 'h2'));
+				start(SAVES);
+				await settle();
+				expect(getRequest).toHaveBeenCalledTimes(1);
+
+				becomeModerator();
+				TestBed.tick();
+				await settle();
+
+				expect(getRequest).toHaveBeenCalledTimes(2);
+				expect(getRequest.calls.mostRecent().args[0]).toContain('channel=moderators');
+				expect(moderatorTexts()).toEqual(['hello']);
+				expect(moderators().unreadCount()).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('asks for no history of the moderators chat before the token says they are a moderator, when the media server already does', async () => {
+				start(SAVES);
+				await settle();
+				getRequest.calls.reset();
+
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				TestBed.tick();
+				await settle();
+
+				expect(getRequest).not.toHaveBeenCalled();
+			});
+
+			it('holds what arrives between the promotion and the new token, and shows it quiet once the chat appears', async () => {
+				start(SAVES);
+				await settle();
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+
+				arrives('first');
+				expect(service.stateOf('moderators')).toBeUndefined();
+
+				badge.set(MeetRoomMemberUIBadge.MODERATOR);
+				TestBed.tick();
+				await settle();
+
+				expect(moderatorTexts()).toEqual(['first']);
+				expect(moderators().unreadCount()).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('holds nothing for a chat that the media server does not give them either', async () => {
+				start(DOES_NOT_SAVE);
+
+				arrives('not for me');
+				becomeModerator();
+				TestBed.tick();
+
+				expect(moderatorTexts()).toEqual([]);
+			});
+
+			it('finds in a room that does not save its chat only what is sent from then on', () => {
+				start(DOES_NOT_SAVE);
+				arrives('hello');
+
+				becomeModerator();
+				TestBed.tick();
+				arrives('welcome');
+
+				expect(moderatorTexts()).toEqual(['welcome']);
+			});
+
+			it('does not load the history of the moderators chat again when the token is renewed', async () => {
+				store(saved('hello', ana, 'h1', { channel: 'moderators' }));
+				start(SAVES);
+				becomeModerator();
+				TestBed.tick();
+				await settle();
+				getRequest.calls.reset();
+
+				permissions.set({ chatRead: true, chatWrite: true });
+				TestBed.tick();
+				await settle();
+
+				expect(getRequest).not.toHaveBeenCalled();
+				expect(moderatorTexts()).toEqual(['hello']);
+			});
+
+			it('shows nothing of what was held for a promotion that was undone before the token followed', async () => {
+				start(DOES_NOT_SAVE);
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				arrives('held');
+
+				metadataBadge.set(undefined);
+				service.forgetHeldOfUnlistedChats();
+				becomeModerator();
+				TestBed.tick();
+
+				expect(moderatorTexts()).toEqual([]);
+			});
+
+			it('applies what arrives for a held message, in the order it did, when the chat appears', () => {
+				start(DOES_NOT_SAVE);
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				const edited = newIdOf(ana);
+				const deleted = newIdOf(ana);
+				arrives('at ten', ana, 'moderators', edited);
+				arrives('by mistake', ana, 'moderators', deleted);
+				service.addRemoteEdit({ messageId: edited, text: 'at eleven' }, ana, false, STAMPED, 'moderators');
+				service.addRemoteReaction(
+					{ messageId: edited, sender: 'ana', reaction: MeetReaction.THUMBS_UP, remove: false },
+					ana,
+					false,
+					'moderators'
+				);
+				service.addRemoteDelete({ messageId: deleted, sender: 'ana' }, ana, false, STAMPED, 'moderators');
+
+				becomeModerator();
+				TestBed.tick();
+				const [first, second] = moderators().messages();
+
+				expect(service.textOf(first)).toBe('at eleven');
+				expect(service.reactionsOf(first).map(({ reaction }) => reaction)).toEqual([MeetReaction.THUMBS_UP]);
+				expect(service.isDeleted(second)).toBeTrue();
+			});
+
+			it('applies what arrived for a held message once the history is in place, in a room that saves its chat', async () => {
+				const id = newIdOf(ana);
+				store(saved('at ten', ana, id, { channel: 'moderators' }));
+				start(SAVES);
+				await settle();
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				arrives('at ten', ana, 'moderators', id);
+				service.addRemoteEdit({ messageId: id, text: 'at eleven' }, ana, false, STAMPED, 'moderators');
+
+				becomeModerator();
+				TestBed.tick();
+				await settle();
+
+				expect(moderatorTexts()).toEqual(['at ten']);
+				expect(service.textOf(moderators().messages()[0])).toBe('at eleven');
+			});
+
+			it('corrects a held message with what the history serves for it', async () => {
+				const id = newIdOf(ana);
+				store(saved('at eleven', ana, id, { channel: 'moderators', editDate: STAMPED }));
+				start(SAVES);
+				await settle();
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				arrives('at ten', ana, 'moderators', id);
+
+				becomeModerator();
+				TestBed.tick();
+				await settle();
+
+				expect(moderatorTexts()).toEqual(['at ten']);
+				expect(service.textOf(moderators().messages()[0])).toBe('at eleven');
+			});
+
+			it('keeps the own changes of the participant that the history does not serve yet over what it serves', async () => {
+				store(saved('hello', alice, M0));
+				start(SAVES);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': M0 });
+				await service.toggleReaction(chatMessages()[0], MeetReaction.THUMBS_UP);
+
+				await settle();
+
+				expect(service.reactionsOf(chatMessages()[0]).map(({ reaction }) => reaction)).toEqual([
+					MeetReaction.THUMBS_UP
+				]);
+			});
+
+			it('sends a message to the moderators chat right after the promotion', async () => {
+				start(SAVES);
+				becomeModerator();
+				TestBed.tick();
+				await settle();
+
+				await service.sendMessage('thanks', undefined, undefined, 'moderators');
+
+				expect(topicsSent()).toEqual(['chat.moderators.message']);
+			});
+		});
+
+		describe('in a meeting that saves its chat', () => {
+			beforeEach(() => {
+				store(saved('old', ana, 'h1', { channel: 'moderators' }), saved('for all', alice, 'h2'));
+				start(SAVES);
+			});
+
+			it('loads the history of each chat apart, the moderators one asking for its channel', async () => {
+				await settle();
+
+				expect(texts()).toEqual(['for all']);
+				expect(moderatorTexts()).toEqual(['old']);
+				expect(getRequest.calls.allArgs().map(([path]) => path)).toEqual([
+					'internal-api/v1/meetings/room1/chat/messages?maxItems=20',
+					'internal-api/v1/meetings/room1/chat/messages?maxItems=20&channel=moderators'
+				]);
+			});
+
+			it('names the chat of a message in the frames it sends to the saving connection', async () => {
+				await service.sendMessage('for the moderators', undefined, undefined, 'moderators');
+				TestBed.tick();
+				saveSocket.serverAccepts();
+				await settle();
+
+				const frames = saveSocket.sent.filter(({ type }) => type === 'chat.save').map(({ data }) => data);
+
+				expect(frames).toEqual([
+					jasmine.objectContaining({ text: 'for the moderators', channel: 'moderators' })
+				]);
+			});
+
+			it('names the chat of a reaction, an edit and a deletion in the frames it sends', async () => {
+				await service.sendMessage('at ten', undefined, undefined, 'moderators');
+				TestBed.tick();
+				saveSocket.serverAccepts();
+				await settle();
+				const target = moderators()
+					.messages()
+					.find(({ isLocal }) => isLocal)!;
+				saveSocket.serverConfirms(target.messageId!);
+				const changes = () =>
+					saveSocket.sent.filter(({ type }) => type !== 'chat.save').map(({ data }) => data);
+
+				await service.toggleReaction(target, MeetReaction.THUMBS_UP);
+				saveSocket.serverConfirmsChange((changes()[0] as { changeId: string }).changeId);
+				await service.edit(target, 'at eleven');
+				saveSocket.serverConfirmsChange((changes()[1] as { changeId: string }).changeId);
+				await service.delete(target);
+
+				expect(changes().length).toBe(3);
+				expect(
+					changes().every((change) => (change as { channel?: string }).channel === 'moderators')
+				).toBeTrue();
+			});
+
+			it('reloads the history of both chats after the connection was lost', async () => {
+				await settle();
+				getRequest.calls.reset();
+
+				service.connectionLost();
+				arrives('while away');
+				await service.connectionRestored();
+
+				expect(
+					getRequest.calls
+						.allArgs()
+						.map(([path]) => path.includes('channel=moderators'))
+						.sort()
+				).toEqual([false, true]);
+			});
+		});
+
+		describe('in an encrypted meeting', () => {
+			beforeEach(() => start(ENCRYPTED));
+
+			it('adds the different-key notice of a speaker to the chat with everyone only', () => {
+				differentKey.set([{ identity: 'speaker', presentAtJoin: false }]);
+				TestBed.tick();
+
+				expect(chatMessages().filter(({ notice }) => notice).length).toBe(1);
+				expect(
+					moderators()
+						.messages()
+						.filter(({ notice }) => notice).length
+				).toBe(0);
+			});
+
+			it('adds the different-key notice of a moderator to both chats', () => {
+				differentKey.set([{ identity: 'reader', presentAtJoin: false }]);
+				TestBed.tick();
+
+				expect(chatMessages().filter(({ notice }) => notice).length).toBe(1);
+				expect(
+					moderators()
+						.messages()
+						.filter(({ notice }) => notice).length
+				).toBe(1);
+			});
+
+			it('shows two notices in the chat with everyone and one in the moderators chat for a speaker and then a moderator', () => {
+				differentKey.set([{ identity: 'speaker', presentAtJoin: false }]);
+				TestBed.tick();
+				differentKey.update((joined) => [...joined, { identity: 'reader', presentAtJoin: false }]);
+				TestBed.tick();
+
+				expect(chatMessages().filter(({ notice }) => notice).length).toBe(2);
+				expect(
+					moderators()
+						.messages()
+						.filter(({ notice }) => notice).length
+				).toBe(1);
+			});
+
+			it('sends a message of the moderators chat only to the moderators', async () => {
+				await service.sendMessage('shall we?', undefined, undefined, 'moderators');
+
+				expect(sendText.calls.mostRecent().args[1].destinationIdentities).toEqual(['reader']);
+			});
+		});
+
+		describe('messages still being saved', () => {
+			beforeEach(() => start(SAVES));
+
+			it('are forgotten for the moderators chat when the role is lost, and kept for the chat with everyone', async () => {
+				await service.sendMessage('for everyone');
+				await service.sendMessage('for the moderators', undefined, undefined, 'moderators');
+				sendText.calls.reset();
+
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				TestBed.tick();
+				await service.forwardUnconfirmedTo('reader');
+
+				expect(sendText.calls.allArgs().map(([body]) => body)).toEqual(['for everyone']);
+			});
+
+			it('send the next one to the server at once when the one on the server is forgotten', async () => {
+				await service.sendMessage('for the moderators', undefined, undefined, 'moderators');
+				await service.sendMessage('for everyone');
+				TestBed.tick();
+				saveSocket.serverAccepts();
+				await settle();
+				const savedTexts = () =>
+					saveSocket.sent
+						.filter(({ type }) => type === 'chat.save')
+						.map(({ data }) => (data as { text: string }).text);
+
+				expect(savedTexts()).toEqual(['for the moderators']);
+
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				TestBed.tick();
+
+				expect(savedTexts()).toEqual(['for the moderators', 'for everyone']);
+			});
+
+			it('reach a participant who starts reading the moderators chat only for that chat, and the speakers only those of the chat with everyone', async () => {
+				await service.sendMessage('for everyone');
+				await service.sendMessage('for the moderators', undefined, undefined, 'moderators');
+				sendText.calls.reset();
+
+				await service.forwardUnconfirmedTo('speaker');
+				const toSpeaker = sendText.calls.allArgs().map(([body, options]) => [body, options.topic]);
+				sendText.calls.reset();
+				await service.forwardUnconfirmedTo('reader');
+				const toModerator = sendText.calls.allArgs().map(([body, options]) => [body, options.topic]);
+
+				expect(toSpeaker).toEqual([['for everyone', 'chat.all.message']]);
+				expect(toModerator).toEqual([
+					['for everyone', 'chat.all.message'],
+					['for the moderators', 'chat.moderators.message']
+				]);
+			});
+		});
+	});
+
+	describe('who is typing', () => {
+		const ana: ChatSender = { identity: 'ana', name: 'Ana', type: MeetParticipantType.USER };
+		const marcos: ChatSender = { identity: 'marcos', name: 'Marcos', type: MeetParticipantType.USER };
+		const TYPING = '{"typing":true}';
+		const STOPPED = '{"typing":false}';
+		const typingSent = (topic = 'chat.all.typing') =>
+			sendText.calls
+				.allArgs()
+				.filter(([, options]) => options.topic === topic)
+				.map(([body, options]) => [body, options.destinationIdentities]);
+		const tick = (ms: number) => jasmine.clock().tick(ms);
+		const names = (channel: MeetChatChannel = 'all') => service.typingNames(channel);
+		const types = (sender: ChatSender, typing = true, channel: MeetChatChannel = 'all') =>
+			service.addRemoteTyping({ typing }, sender, channel);
+
+		beforeEach(() => {
+			configure();
+			jasmine.clock().install();
+			remoteParticipants = [
+				{ identity: 'ana', name: 'Ana', canReadChat: true },
+				{ identity: 'marcos', name: 'Marcos', canReadChat: true },
+				{ identity: 'lucia', name: 'Lucia', canReadChat: true },
+				{ identity: 'non-reader', name: 'David', canReadChat: false }
+			];
+			start(DOES_NOT_SAVE);
+		});
+
+		describe('when the participant types', () => {
+			it('tells only the readers of the chat with the first text, and not again for the next keys', () => {
+				service.typed('all', 'h');
+				service.typed('all', 'he');
+
+				expect(typingSent()).toEqual([[TYPING, ['ana', 'marcos', 'lucia']]]);
+			});
+
+			it('says it again every 2.5 seconds while the text is left untouched, and says it stopped after 5', () => {
+				service.typed('all', 'hello');
+				tick(2_499);
+
+				expect(typingSent().length).toBe(1);
+
+				tick(1);
+
+				expect(typingSent().length).toBe(2);
+
+				tick(2_500);
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, TYPING, STOPPED]);
+
+				tick(30_000);
+
+				expect(typingSent().length).toBe(3);
+			});
+
+			it('goes on while the participant types with pauses of 4 seconds, and starts over after a longer one', () => {
+				for (const text of ['h', 'he', 'hel', 'hell']) {
+					service.typed('all', text);
+					tick(4_000);
+				}
+
+				expect(typingSent().map(([body]) => body)).not.toContain(STOPPED);
+
+				tick(1_000);
+
+				expect(typingSent().at(-1)![0]).toBe(STOPPED);
+
+				service.typed('all', 'hello');
+
+				expect(typingSent().at(-1)![0]).toBe(TYPING);
+			});
+
+			it('tells that they stopped as soon as the input is emptied, or holds only spaces', () => {
+				service.typed('all', 'hello');
+				service.typed('all', '');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
+
+				service.typed('all', 'hi');
+				service.typed('all', '   ');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED, TYPING, STOPPED]);
+				tick(30_000);
+				expect(typingSent().length).toBe(4);
+			});
+
+			it('tells nothing when an input that was never typed in is emptied or the participant has not started', () => {
+				service.typed('all', '');
+				service.typed('all', '  ');
+				service.stopTyping('all');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('tells that they stopped when the chat is closed or an edit starts, with text left in the input', () => {
+				service.typed('all', 'hello');
+				service.stopTyping('all');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
+
+				tick(30_000);
+
+				expect(typingSent().length).toBe(2);
+			});
+
+			it('tells nothing about the message sent, which says it all, and no renewal follows it', async () => {
+				service.typed('all', 'hello');
+				sendText.calls.reset();
+
+				await service.sendMessage('hello');
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('tells that they stopped when the input is cleared after sending if they started typing again meanwhile', async () => {
+				service.typed('all', 'hello');
+				await service.sendMessage('hello');
+				service.typed('all', 'a');
+				sendText.calls.reset();
+
+				service.typed('all', '');
+
+				expect(typingSent()).toEqual([[STOPPED, ['ana', 'marcos', 'lucia']]]);
+			});
+
+			it('tells nothing, nor goes on, while the participant cannot write', () => {
+				chatInput.set(false);
+				TestBed.tick();
+
+				service.typed('all', 'hello');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('stops saying it when writing is taken away', () => {
+				service.typed('all', 'hello');
+				chatInput.set(false);
+				TestBed.tick();
+				sendText.calls.reset();
+
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('stops saying it when the meeting ends', () => {
+				service.typed('all', 'hello');
+				service.clear();
+				sendText.calls.reset();
+
+				tick(30_000);
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('keeps going, forgetting the failure, when a notice cannot be sent', async () => {
+				sendText.and.rejectWith(new Error('closed'));
+
+				service.typed('all', 'hello');
+				await settle();
+
+				expect(log.w).toHaveBeenCalled();
+
+				tick(2_500);
+
+				expect(typingSent().length).toBe(2);
+			});
+
+			it('tells nobody when the chat has no other reader', () => {
+				remoteParticipants = [];
+				TestBed.tick();
+
+				service.typed('all', 'hello');
+
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('says it again to a participant who joined meanwhile', () => {
+				remoteParticipants = [{ identity: 'ana', name: 'Ana', canReadChat: true }];
+				service.typed('all', 'hello');
+				remoteParticipants = [...remoteParticipants, { identity: 'marcos', name: 'Marcos', canReadChat: true }];
+
+				tick(2_500);
+
+				expect(typingSent()).toEqual([
+					[TYPING, ['ana']],
+					[TYPING, ['ana', 'marcos']]
+				]);
+			});
+		});
+
+		describe('when another participant types', () => {
+			it('names them, once and in the order they started, and never the participant', () => {
+				types(ana);
+				types(marcos);
+				types(ana);
+
+				expect(names()).toEqual(['Ana', 'Marcos']);
+
+				types({ identity: 'lucia' });
+
+				expect(names()).toEqual(['Ana', 'Marcos', 'Lucia']);
+			});
+
+			it('goes away when they say they stopped', () => {
+				types(ana);
+				types(marcos);
+				types(ana, false);
+
+				expect(names()).toEqual(['Marcos']);
+			});
+
+			it('goes away 6 seconds after their last notice, which each one renews', () => {
+				types(ana);
+				tick(4_000);
+				types(ana);
+				tick(5_999);
+
+				expect(names()).toEqual(['Ana']);
+
+				tick(1);
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with their message in that chat, and not with one in another', () => {
+				types(ana);
+				service.addRemoteMessage('hi', marcos, { 'meet.messageId': newIdOf(marcos) });
+
+				expect(names()).toEqual(['Ana']);
+
+				service.addRemoteMessage('hi', ana, { 'meet.messageId': newIdOf(ana) });
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with the participant who leaves the meeting', () => {
+				types(ana);
+				types(marcos);
+				remoteParticipants = remoteParticipants.filter(({ identity }) => identity !== 'ana');
+
+				expect(names()).toEqual(['Marcos']);
+			});
+
+			it('goes away when the connection is lost', () => {
+				types(ana);
+				service.connectionLost();
+
+				expect(names()).toEqual([]);
+
+				tick(30_000);
+
+				expect(names()).toEqual([]);
+			});
+
+			it('goes away with the meeting', () => {
+				types(ana);
+				service.clear();
+
+				expect(service.stateOf('all')!.typing()).toEqual([]);
+			});
+
+			it('counts nothing as unread and raises no notice', () => {
+				types(ana);
+
+				expect(service.unreadMessages()).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+			});
+
+			it('ignores a notice that is not well formed, or comes for a chat the participant does not read', () => {
+				service.addRemoteTyping({ typing: 'yes' }, ana);
+				service.addRemoteTyping(undefined, ana);
+				types(ana, true, 'moderators');
+				chatPanelButton.set(false);
+				TestBed.tick();
+				types(marcos);
+
+				expect(names()).toEqual([]);
+				expect(service.stateOf('moderators')).toBeUndefined();
+			});
+		});
+
+		describe('in the moderators chat', () => {
+			beforeEach(() => {
+				badge.set(MeetRoomMemberUIBadge.MODERATOR);
+				permissions.set({ chatRead: true, chatWrite: true });
+				metadataBadge.set(MeetRoomMemberUIBadge.MODERATOR);
+				remoteParticipants = [
+					{ identity: 'ana', name: 'Ana', canReadChat: true, badge: MeetRoomMemberUIBadge.MODERATOR },
+					{ identity: 'marcos', name: 'Marcos', canReadChat: true }
+				];
+				TestBed.tick();
+			});
+
+			it('tells only the moderators, on the topic of that chat', () => {
+				service.typed('moderators', 'hello');
+
+				expect(typingSent('chat.moderators.typing')).toEqual([[TYPING, ['ana']]]);
+				expect(typingSent()).toEqual([]);
+			});
+
+			it('keeps who types in each chat apart', () => {
+				types(ana, true, 'moderators');
+				types(marcos);
+
+				expect(names('moderators')).toEqual(['Ana']);
+				expect(names('all')).toEqual(['Marcos']);
+			});
+
+			it('tells nothing when the participant is not a moderator', () => {
+				badge.set(undefined);
+				metadataBadge.set(undefined);
+				TestBed.tick();
+
+				service.typed('moderators', 'hello');
+
+				expect(typingSent('chat.moderators.typing')).toEqual([]);
+			});
+		});
+
+		describe('from the reply field of a mention notice', () => {
+			it('tells the readers of the chat of the mention while the participant types and when the notice closes', () => {
+				service.addRemoteMessage('@Me look', ana, {
+					'meet.messageId': newIdOf(ana),
+					'meet.mentions': JSON.stringify([
+						{ type: 'participant', participantIdentity: 'me', participantName: 'Me' }
+					])
+				});
+				const { reply } = notificationService.showNotification.calls.mostRecent().args[0];
+
+				reply!.typing!('on it');
+
+				expect(typingSent()).toEqual([[TYPING, ['ana', 'marcos', 'lucia']]]);
+
+				reply!.typing!('');
+
+				expect(typingSent().map(([body]) => body)).toEqual([TYPING, STOPPED]);
 			});
 		});
 	});

@@ -3,6 +3,7 @@ import type { MeetChatMessage } from '@openvidu-meet/typings';
 import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { MeetRoomMemberHelper } from '../../../src/helpers/room-member.helper.js';
+import { ChatAccessService } from '../../../src/services/chat-access.service.js';
 import { ChatChangeStoreService } from '../../../src/services/chat-change-store.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 
@@ -10,7 +11,7 @@ const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest
 const meeting = { roomId: 'room-1', meetingId: 'RM_meeting-1', meetingStartDate: 5000 };
 const bob = { participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.USER };
 const change = { messageId: 'id-1', sender: 'alice', reaction: MeetReaction.THUMBS_UP, remove: false };
-const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-1' };
+const key = { roomId: 'room-1', sender: 'alice', messageId: 'id-1', channel: 'all' };
 const message = {
 	roomId: 'room-1',
 	meetingId: 'RM_earlier',
@@ -26,12 +27,12 @@ const deletion = { messageId: 'id-1', sender: 'alice' };
 const deleted = { ...message, text: '', deleteDate: 9800, deletedBy: alice } as MeetChatMessage;
 
 /** A participant as LiveKit lists them, with the permissions their metadata carries. */
-const livekitParticipant = (permissions: object) => ({
+const livekitParticipant = (permissions: object, badge = 'moderator') => ({
 	identity: 'bob',
 	metadata: JSON.stringify({
 		iat: 1,
 		roomId: 'room-1',
-		badge: 'moderator',
+		badge,
 		permissions: { ...MeetRoomMemberHelper.allPermissions(), ...permissions }
 	})
 });
@@ -69,7 +70,7 @@ describe('ChatChangeStoreService', () => {
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
 			webhookDispatcher as never,
-			livekitService as never
+			new ChatAccessService(logger as unknown as LoggerService, livekitService as never)
 		);
 	});
 
@@ -324,9 +325,7 @@ describe('ChatChangeStoreService', () => {
 		it.each([
 			['without chatAdmin', livekitParticipant({ chatAdmin: false })],
 			['with chatAdmin but without chatWrite', livekitParticipant({ chatAdmin: true, chatWrite: false })],
-			['with chatAdmin but without chatRead', livekitParticipant({ chatAdmin: true, chatRead: false })],
-			["whose metadata is not Meet's", { identity: 'bob', metadata: '' }],
-			['who is no longer in the meeting', undefined]
+			['with chatAdmin but without chatRead', livekitParticipant({ chatAdmin: true, chatRead: false })]
 		])("confirms another participant's deletion of a participant %s without storing it", async (_, listed) => {
 			livekitService.findParticipant.mockResolvedValue(listed);
 
@@ -342,6 +341,17 @@ describe('ChatChangeStoreService', () => {
 			await service.delete(meeting, bob, { ...deletion, messageId: 'id-2' });
 
 			expect(chatMessageRepository.markDeleted).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			["whose metadata is not Meet's", { identity: 'bob', metadata: '' }],
+			['who is no longer in the meeting', undefined]
+		])("leaves another participant's deletion of a participant %s unconfirmed", async (_, listed) => {
+			livekitService.findParticipant.mockResolvedValue(listed);
+
+			await expect(service.delete(meeting, bob, deletion)).resolves.toBe('failed');
+
+			expect(chatMessageRepository.markDeleted).not.toHaveBeenCalled();
 		});
 
 		it('leaves the deletion unconfirmed, and logs it, when LiveKit does not answer', async () => {
@@ -391,6 +401,100 @@ describe('ChatChangeStoreService', () => {
 
 			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("'alice'"), expect.any(Error));
 			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('moderators chat', () => {
+		const moderators = { channel: 'moderators' };
+		const moderatorsKey = { ...key, channel: 'moderators' };
+		const speaker = livekitParticipant({}, 'other');
+		const changes = {
+			react: () => service.react(meeting, bob, { ...change, ...moderators }),
+			edit: () => service.edit(meeting, bob, { ...edit, ...moderators }),
+			delete: () => service.delete(meeting, bob, { ...deletion, ...moderators })
+		};
+		const stores = {
+			react: () => chatMessageRepository.updateReaction,
+			edit: () => chatMessageRepository.updateContent,
+			delete: () => chatMessageRepository.markDeleted
+		};
+		const webhooks = () => Object.values(webhookDispatcher);
+
+		it.each(['react', 'edit', 'delete'] as const)(
+			'names the moderators chat in the %s of a message, so that the other chat cannot match it',
+			async (kind) => {
+				await expect(changes[kind]()).resolves.toBe('confirmed');
+
+				expect(stores[kind]().mock.calls[0][0]).toMatchObject(
+					kind === 'edit' ? { ...moderatorsKey, sender: 'bob' } : moderatorsKey
+				);
+			}
+		);
+
+		it.each(['react', 'edit', 'delete'] as const)(
+			'confirms the %s of a participant LiveKit lists as a speaker without storing it',
+			async (kind) => {
+				livekitService.findParticipant.mockResolvedValue(speaker);
+
+				await expect(changes[kind]()).resolves.toBe('confirmed');
+
+				expect(stores[kind]()).not.toHaveBeenCalled();
+				webhooks().forEach((webhook) => expect(webhook).not.toHaveBeenCalled());
+			}
+		);
+
+		it.each(['react', 'edit', 'delete'] as const)(
+			'leaves the %s unconfirmed when LiveKit cannot be read, or does not list the participant',
+			async (kind) => {
+				livekitService.findParticipant.mockRejectedValueOnce(new Error('LiveKit down'));
+				await expect(changes[kind]()).resolves.toBe('failed');
+
+				livekitService.findParticipant.mockResolvedValueOnce(undefined);
+				await expect(changes[kind]()).resolves.toBe('failed');
+
+				expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("'bob'"), expect.any(Error));
+				expect(stores[kind]()).not.toHaveBeenCalled();
+			}
+		);
+
+		it.each([
+			['a moderator without chatAdmin', livekitParticipant({ chatAdmin: false })],
+			['a speaker with chatAdmin', livekitParticipant({ chatAdmin: true }, 'other')],
+			['a moderator with chatAdmin', livekitParticipant({ chatAdmin: true })]
+		])("reads LiveKit once for the deletion of another participant's message by %s", async (_, listed) => {
+			livekitService.findParticipant.mockResolvedValue(listed);
+
+			await changes.delete();
+
+			expect(livekitService.findParticipant).toHaveBeenCalledTimes(1);
+		});
+
+		it('answers missing for a message the change names in the wrong chat', async () => {
+			chatMessageRepository.updateReaction.mockResolvedValue(undefined);
+			chatMessageRepository.messageExists.mockResolvedValue(false);
+
+			await expect(changes.react()).resolves.toBe('missing');
+
+			expect(chatMessageRepository.messageExists).toHaveBeenCalledWith(moderatorsKey);
+		});
+
+		it.each(['speakers', 5, null, ''])(
+			'confirms a change that names the chat %p without storing it',
+			async (channel) => {
+				await expect(service.react(meeting, bob, { ...change, channel })).resolves.toBe('confirmed');
+				await expect(service.edit(meeting, bob, { ...edit, channel })).resolves.toBe('confirmed');
+				await expect(service.delete(meeting, bob, { ...deletion, channel })).resolves.toBe('confirmed');
+
+				Object.values(chatMessageRepository).forEach((call) => expect(call).not.toHaveBeenCalled());
+				expect(livekitService.findParticipant).not.toHaveBeenCalled();
+			}
+		);
+
+		it('asks LiveKit nothing for a reaction or an edit in the chat with everyone', async () => {
+			await service.react(meeting, bob, change);
+			await service.edit(meeting, bob, edit);
+
+			expect(livekitService.findParticipant).not.toHaveBeenCalled();
 		});
 	});
 });

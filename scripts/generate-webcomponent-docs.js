@@ -11,6 +11,8 @@ class WebComponentDocGenerator {
         this.typingsPath = path.join(__dirname, '../meet-ce/typings/src/embedded');
         // Where payload type names (interfaces, enums) are resolved from.
         this.typingsRoot = path.join(__dirname, '../meet-ce/typings/src');
+        // The custom element: its methods say which commands take their payload as one object.
+        this.elementPath = path.join(__dirname, '../meet-ce/frontend/webcomponent/src/app/custom-element/wrapper.ts');
         this.typeIndex = null;
         // Identifiers left out of the tables (private or deprecated), reported at the end.
         this.excluded = [];
@@ -56,6 +58,10 @@ class WebComponentDocGenerator {
                 const [, name, body] = match;
                 const members = [...body.matchAll(/{([^{}]*)}/g)].map(([, fields]) => this.objectType(fieldsOf(fields)));
                 this.typeIndex.set(name, `(${members.join(' | ')})`);
+            }
+
+            for (const [, name, values] of content.matchAll(/export type (\w+)\s*=\s*('[^']*'(?:\s*\|\s*'[^']*')*)\s*;/g)) {
+                this.typeIndex.set(name, values);
             }
 
             for (const match of content.matchAll(/export enum (\w+)\s*{([^}]*)}/g)) {
@@ -406,6 +412,10 @@ class WebComponentDocGenerator {
         const enums = this.parseEnumFile(path.join(this.typingsPath, 'commands.ts'));
         const payloads = this.extractPayloads(path.join(this.typingsPath, 'commands.ts'));
         const aliasMap = this.parseAliasMap(path.join(this.typingsPath, 'commands.ts'));
+        const element = fs.readFileSync(this.elementPath, 'utf8');
+        const objectCommands = new Set(
+            [...element.matchAll(/EmbeddedCommandPayloadFor<EmbeddedCommandName\.(\w+)>/g)].map(([, name]) => name)
+        );
 
         const commandEnum = enums.find(e => e.name === 'EmbeddedCommandName');
         if (!commandEnum) return '';
@@ -422,7 +432,7 @@ class WebComponentDocGenerator {
             const canonicalName = item.isDeprecated ? aliasMap[item.name] : undefined;
             const payload = payloads[canonicalName || item.name];
 
-            const signature = this.generateSignature(item.value, payload);
+            const signature = this.generateSignature(item.value, payload, objectCommands.has(item.name));
 
             const permission = this.getPermission(item);
 
@@ -465,14 +475,17 @@ class WebComponentDocGenerator {
      * different names for one command. Each parameter carries its type, and a long signature
      * puts one parameter per line (an object type one member per line), so the code block never
      * grows wider than its longest parameter. A payload declared as a named options type is the
-     * command's one optional argument, `options`. Returned as a code block for the table cell.
+     * command's one optional argument, `options`, and one the element's method takes whole its one
+     * required argument. Returned as a code block for the table cell.
      */
-    generateSignature(methodName, payload) {
+    generateSignature(methodName, payload, takesObject) {
         const fields = !payload || payload.type === 'void'
             ? []
-            : payload.type.includes('{')
-                ? this.parseFields(payload.type).map(([key, value]) => [key, this.resolveTypeNames(value, key)])
-                : [['options?', this.resolveTypeNames(payload.type, methodName)]];
+            : takesObject
+                ? [['options', this.resolveTypeNames(payload.type, methodName)]]
+                : payload.type.includes('{')
+                    ? this.parseFields(payload.type).map(([key, value]) => [key, this.resolveTypeNames(value, key)])
+                    : [['options?', this.resolveTypeNames(payload.type, methodName)]];
         const oneLine = `${methodName}(${fields.map(([key, type]) => `${key}: ${type}`).join(', ')})`;
         let lines = [oneLine];
 

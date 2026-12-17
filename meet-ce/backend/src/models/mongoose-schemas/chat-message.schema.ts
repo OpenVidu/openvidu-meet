@@ -1,5 +1,5 @@
 import type { MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
-import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
+import { MEET_CHAT_CHANNELS, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import type { DocumentOnlyField } from '../database.model.js';
@@ -103,7 +103,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 		},
 		channel: {
 			type: String,
-			enum: ['all'],
+			enum: MEET_CHAT_CHANNELS,
 			required: true
 		},
 		sendDate: {
@@ -186,10 +186,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 
 // A message is stored once per sender and message id, however many times its sender sends it
 MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true });
-// The history of a meeting, paged by when the messages were stored
-MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, storedDate: 1, _id: 1 });
-// The history of a room across its meetings
-MeetChatMessageSchema.index({ roomId: 1, storedDate: 1, _id: 1 });
+// The history of a chat of a meeting, paged by when the messages were stored
+MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 });
+// The history of a chat of a room across its meetings
+MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: 1, _id: 1 });
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

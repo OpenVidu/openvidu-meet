@@ -1,6 +1,7 @@
 import { Injectable, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+	chatAccessOf,
 	EmbeddedEventName,
 	handLoweredByOf,
 	handRaiseDateOf,
@@ -49,6 +50,7 @@ import type {
 	Room
 } from '../openvidu-components';
 import type { ChatMessage } from '../openvidu-components/models/chat.model';
+import { channelOf } from '../openvidu-components/services/chat/chat-wire';
 import {
 	egressProgress,
 	isEgressInProgress,
@@ -241,6 +243,7 @@ export class MeetingEventHandlerService {
 		// existed (LiveKit even seeds the room metadata silently), so the meeting's start and deadline and
 		// the local participant's role are read here as well as listened for.
 		this.handleRoomMetadataChanged(room.metadata);
+		this.moderatorsChatAnnounced = this.moderatorsChatAccess().read;
 		this.syncLocalRole(room.localParticipant);
 		room.on(RoomEvent.RoomMetadataChanged, (metadata: string) => this.handleRoomMetadataChanged(metadata));
 	}
@@ -279,6 +282,8 @@ export class MeetingEventHandlerService {
 	private meetingJoinedNotified = false;
 	// Whether the local participant's metadata said they were promoted to moderator, in the current entry.
 	private localPromotedModerator = false;
+	// Whether the participant was last told, or found when they joined, that the moderators chat is open to them.
+	private moderatorsChatAnnounced = false;
 	// The notice of the role now in effect: a newer role change replaces it rather than stacking on it.
 	private roleNoticeId?: number;
 
@@ -751,6 +756,7 @@ export class MeetingEventHandlerService {
 	/** Tells the host the reactions of a chat message changed (embedded modes only). */
 	private async emitChatMessageReactionsChanged({
 		messageId,
+		channel,
 		meetingId,
 		reactions
 	}: ChatReactionsChanged): Promise<void> {
@@ -764,7 +770,7 @@ export class MeetingEventHandlerService {
 				roomId: this.meetingContext.roomId() ?? '',
 				meetingId: meetingId ?? (await room.getSid()),
 				messageId,
-				channel: 'all',
+				channel,
 				reactions: copyOfReactions(reactions)
 			}
 		});
@@ -830,7 +836,7 @@ export class MeetingEventHandlerService {
 			messageId: message.messageId,
 			roomId: this.meetingContext.roomId() ?? '',
 			meetingId: message.meeting?.id ?? (await room.getSid()),
-			channel: 'all',
+			channel: channelOf(message),
 			sendDate: message.sentAt,
 			meetingStartDate,
 			text,
@@ -879,7 +885,7 @@ export class MeetingEventHandlerService {
 			return;
 		}
 
-		this.showParticipantRoleUpdatedNotification(promoted);
+		this.showParticipantRoleUpdatedNotification(promoted, this.moderatorsChatLine());
 
 		if (this.runtimeConfigService.isEmbeddedMode()) {
 			this.eventBus.emit({
@@ -1009,7 +1015,10 @@ export class MeetingEventHandlerService {
 		);
 
 		if (regenerated) {
-			this.notificationService.showMessage(this.translateService.translate('MODERATION.PERMISSIONS_UPDATED'));
+			this.notificationService.showMessage(
+				this.translateService.translate('MODERATION.PERMISSIONS_UPDATED'),
+				this.moderatorsChatLine()
+			);
 		}
 	}
 
@@ -1044,7 +1053,38 @@ export class MeetingEventHandlerService {
 		}
 	}
 
-	private showParticipantRoleUpdatedNotification(isPromotedModerator: boolean): void {
+	/** What the token the participant holds lets them do in the moderators chat of a room that has chat. */
+	private moderatorsChatAccess(): { read: boolean; write: boolean } {
+		return this.roomFeatureService.features().showChat
+			? chatAccessOf('moderators', {
+					badge: this.roomMemberContextService.badge(),
+					permissions: this.roomMemberContextService.permissions()
+				})
+			: { read: false, write: false };
+	}
+
+	/**
+	 * What the token just applied did to the moderators chat since the participant was last told, for the second line of
+	 * its notice; nothing when it did none.
+	 */
+	private moderatorsChatLine(): string | undefined {
+		const { read, write } = this.moderatorsChatAccess();
+		const announced = this.moderatorsChatAnnounced;
+
+		this.moderatorsChatAnnounced = read;
+
+		if (read === announced) return undefined;
+
+		const key = !read
+			? 'MODERATION.MODERATORS_CHAT_CLOSED'
+			: write
+				? 'MODERATION.MODERATORS_CHAT_READ_WRITE'
+				: 'MODERATION.MODERATORS_CHAT_READ';
+
+		return this.translateService.translate(key);
+	}
+
+	private showParticipantRoleUpdatedNotification(isPromotedModerator: boolean, detail?: string): void {
 		const messageKey = isPromotedModerator
 			? 'MODERATION.PROMOTED_TO_MODERATOR'
 			: 'MODERATION.MODERATOR_ROLE_REMOVED';
@@ -1053,7 +1093,7 @@ export class MeetingEventHandlerService {
 			this.notificationService.dismissNotification(this.roleNoticeId);
 		}
 
-		this.roleNoticeId = this.notificationService.showMessage(this.translateService.translate(messageKey));
+		this.roleNoticeId = this.notificationService.showMessage(this.translateService.translate(messageKey), detail);
 
 		if (isPromotedModerator) {
 			this.soundService.playParticipantRoleUpgradedSound();

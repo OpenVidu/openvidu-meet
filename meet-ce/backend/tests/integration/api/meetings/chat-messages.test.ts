@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import {
 	isSenderlessChatMessageId,
 	MeetChatHistory,
+	MeetParticipantModerationAction,
 	MeetParticipantType,
 	MeetReaction,
 	MeetRoomDeletionPolicyWithMeeting,
@@ -45,8 +46,10 @@ import {
 	generateRoomMemberToken,
 	kickParticipant,
 	listChatMessages,
+	refreshRoomMemberTokenRequest,
 	sendChatSystemMessage,
 	startTestServer,
+	updateParticipant,
 	updateRoomAccessConfig,
 	updateRoomConfig,
 	updateRoomRoles
@@ -75,19 +78,30 @@ describe('Meetings API Tests', () => {
 		await MeetChatMessageModel.deleteMany({ roomId: /^TEST_ROOM|^chat-/ });
 	});
 
-	const message = (roomId: string, meetingId: string, text: string, participant = alice): ChatMessageToSave => ({
+	const message = (
+		roomId: string,
+		meetingId: string,
+		text: string,
+		participant = alice,
+		channel: ChatMessageToSave['channel'] = 'all'
+	): ChatMessageToSave => ({
 		roomId,
 		meetingId,
 		messageId: randomUUID(),
-		channel: 'all',
+		channel,
 		meetingStartDate: Date.now(),
 		text,
 		participant
 	});
 
-	const saveMessages = async (roomId: string, meetingId: string, texts: string[]) => {
+	const saveMessages = async (
+		roomId: string,
+		meetingId: string,
+		texts: string[],
+		channel: ChatMessageToSave['channel'] = 'all'
+	) => {
 		for (const text of texts) {
-			await chatMessageRepository.save(message(roomId, meetingId, text));
+			await chatMessageRepository.save(message(roomId, meetingId, text, alice, channel));
 		}
 	};
 
@@ -211,7 +225,7 @@ describe('Meetings API Tests', () => {
 
 				const react = (target: ChatMessageToSave, reaction: MeetReaction, identity: string, remove = false) =>
 					chatMessageRepository.updateReaction(
-						{ roomId, sender: 'alice', messageId: target.messageId },
+						{ roomId, sender: 'alice', messageId: target.messageId, channel: 'all' },
 						{ reaction, participantIdentity: identity, participantName: identity.toUpperCase() },
 						remove
 					);
@@ -498,6 +512,124 @@ describe('Meetings API Tests', () => {
 			});
 		});
 
+		describe('the moderators chat', () => {
+			const textsOf = (body: { items: { text: string }[] }) => body.items.map((item) => item.text);
+			const savingWith = (history: MeetChatHistory) =>
+				setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: true, history } });
+
+			it.each([MeetChatHistory.CURRENT_MEETING, MeetChatHistory.ALL_MEETINGS])(
+				'should serve each chat apart, to a moderator, with history %s',
+				async (history) => {
+					roomData = await savingWith(history);
+					const moderator = await joinMeeting(roomData, 'Moderator', roomData.moderatorSecret);
+					const { roomId } = roomData.room;
+					const sid = await meetingSid(roomId);
+					await saveMessages(roomId, 'RM_earlier_meeting', ['old to everyone'], 'all');
+					await saveMessages(roomId, 'RM_earlier_meeting', ['old to moderators'], 'moderators');
+					await saveMessages(roomId, sid, ['hello everyone'], 'all');
+					await saveMessages(roomId, sid, ['hello moderators'], 'moderators');
+					const earlier = history === MeetChatHistory.ALL_MEETINGS;
+
+					const everyone = await listChatMessages(roomId, moderator.token);
+					const everyoneAgain = await listChatMessages(roomId, moderator.token, { channel: 'all' });
+					const moderators = await listChatMessages(roomId, moderator.token, { channel: 'moderators' });
+
+					expect(textsOf(everyone.body)).toEqual(
+						earlier ? ['hello everyone', 'old to everyone'] : ['hello everyone']
+					);
+					expect(everyoneAgain.body).toEqual(everyone.body);
+					expect(textsOf(moderators.body)).toEqual(
+						earlier ? ['hello moderators', 'old to moderators'] : ['hello moderators']
+					);
+					expect(moderators.body.items.map((item: { channel: string }) => item.channel)).toEqual(
+						moderators.body.items.map(() => 'moderators')
+					);
+				}
+			);
+
+			it('should answer 403 to a speaker holding chatRead who asks for the moderators chat, and serve them the other', async () => {
+				const reader = await joinMeeting(roomData, 'Reader');
+				const sid = await meetingSid(roomData.room.roomId);
+				await saveMessages(roomData.room.roomId, sid, ['hello moderators'], 'moderators');
+				await saveMessages(roomData.room.roomId, sid, ['hello everyone'], 'all');
+
+				const refused = await listChatMessages(roomData.room.roomId, reader.token, { channel: 'moderators' });
+				const served = await listChatMessages(roomData.room.roomId, reader.token);
+
+				expectMeetError(refused, errorInsufficientPermissions());
+				expect(textsOf(served.body)).toEqual(['hello everyone']);
+			});
+
+			it('should answer 403 to a moderator without chatRead', async () => {
+				await updateRoomRoles(roomData.room.roomId, { moderator: { permissions: { chatRead: false } } });
+				const moderator = await joinMeeting(roomData, 'Moderator', roomData.moderatorSecret);
+
+				const response = await listChatMessages(roomData.room.roomId, moderator.token, {
+					channel: 'moderators'
+				});
+
+				expectMeetError(response, errorInsufficientPermissions());
+			});
+
+			it('should serve the moderators chat to a speaker promoted once their client renewed its token, and answer 401 to the token held before a demotion', async () => {
+				const { roomId } = roomData.room;
+				const moderator = await joinMeeting(roomData, 'Moderator', roomData.moderatorSecret);
+				const speaker = await joinMeeting(roomData, 'Speaker');
+				await saveMessages(roomId, await meetingSid(roomId), ['hello moderators'], 'moderators');
+				const asModerators = { channel: 'moderators' };
+
+				const promotion = await updateParticipant(
+					roomId,
+					speaker.identity,
+					MeetParticipantModerationAction.UPGRADE,
+					moderator.token
+				);
+				const renewed = await refreshRoomMemberTokenRequest(roomId, speaker.token);
+				const renewedToken = `Bearer ${renewed.body.token}`;
+				const served = await listChatMessages(roomId, renewedToken, asModerators);
+				const demotion = await updateParticipant(
+					roomId,
+					speaker.identity,
+					MeetParticipantModerationAction.DOWNGRADE,
+					moderator.token
+				);
+				const afterDemotion = await listChatMessages(roomId, renewedToken, asModerators);
+
+				expect([promotion.status, renewed.status, demotion.status]).toEqual([200, 200, 200]);
+				expect(textsOf(served.body)).toEqual(['hello moderators']);
+				expectMeetError(afterDemotion, errorInvalidToken());
+			});
+
+			it('should answer 422 for a chat that does not exist', async () => {
+				const reader = await joinMeeting(roomData, 'Reader');
+
+				const response = await listChatMessages(roomData.room.roomId, reader.token, { channel: 'speakers' });
+
+				expect(response.status).toBe(422);
+			});
+		});
+
+		describe('its indexes', () => {
+			const planOf = async (filter: object) => {
+				const plan = (await MeetChatMessageModel.find(filter)
+					.sort({ storedDate: -1, _id: -1 })
+					.limit(21)
+					.explain('queryPlanner')) as unknown as { queryPlanner: { winningPlan: object } };
+				return JSON.stringify(plan.queryPlanner.winningPlan);
+			};
+
+			it('should serve the history of a chat of a meeting and of a room from the indexes that include the chat, with no sort in memory', async () => {
+				await MeetChatMessageModel.syncIndexes();
+
+				const ofMeeting = await planOf({ roomId: 'room-1', meetingId: 'RM_1', channel: 'moderators' });
+				const ofRoom = await planOf({ roomId: 'room-1', channel: 'moderators' });
+
+				expect(ofMeeting).toContain('"indexName":"roomId_1_meetingId_1_channel_1_storedDate_1__id_1"');
+				expect(ofRoom).toContain('"indexName":"roomId_1_channel_1_storedDate_1__id_1"');
+				expect(ofMeeting + ofRoom).not.toContain('"stage":"SORT"');
+			});
+		});
+
 		describe('who may read it', () => {
 			it('should answer 403 to a participant without chatRead', async () => {
 				await updateRoomRoles(roomData.room.roomId, { speaker: { permissions: { chatRead: false } } });
@@ -654,6 +786,43 @@ describe('Meetings API Tests', () => {
 				expect(await storedMessages(roomData.room.roomId)).toBe(0);
 			});
 
+			it('should send a message for the moderators to the topic of their chat, store it in that chat and answer with it', async () => {
+				const sendData = jest.spyOn(livekitService, 'sendData');
+				await connect(roomData, 'Moderator', roomData.moderatorSecret);
+				await connect(roomData, 'Speaker');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, {
+					text: 'Two people are waiting',
+					channel: 'moderators'
+				});
+
+				expect(response.status).toBe(201);
+				expect(response.body).toMatchObject({ channel: 'moderators', participant: { type: 'system' } });
+				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
+				expect(sendData.mock.calls.map(([, , options]) => options?.topic)).toEqual(['chat.moderators.system']);
+				expect(await MeetChatMessageModel.find({ messageId: response.body.messageId }).lean()).toMatchObject([
+					{ channel: 'moderators' }
+				]);
+			});
+
+			it('should store the message for the moderators, with no moderator in the meeting, and serve it to a moderator who joins afterwards', async () => {
+				await connect(roomData, 'Speaker');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, {
+					text: 'Two people are waiting',
+					channel: 'moderators'
+				});
+				const moderator = await joinMeeting(roomData, 'Moderator', roomData.moderatorSecret);
+				const asModerators = await listChatMessages(roomData.room.roomId, moderator.token, {
+					channel: 'moderators'
+				});
+				const asEveryone = await listChatMessages(roomData.room.roomId, moderator.token);
+
+				expect(response.status).toBe(201);
+				expect(asModerators.body.items).toEqual([response.body]);
+				expect(asEveryone.body.items).toEqual([]);
+			});
+
 			it('should send each call as a new message', async () => {
 				await connect(roomData, 'Reader');
 
@@ -745,6 +914,19 @@ describe('Meetings API Tests', () => {
 				await connect(roomData, 'Reader');
 
 				const response = await sendChatSystemMessage(roomData.room.roomId, body);
+
+				expect(response.status).toBe(422);
+				expect(signal).not.toHaveBeenCalled();
+				expect(await storedMessages(roomData.room.roomId)).toBe(0);
+			});
+
+			it('should answer 422 for a chat that does not exist and deliver nothing', async () => {
+				await connect(roomData, 'Reader');
+
+				const response = await sendChatSystemMessage(roomData.room.roomId, {
+					text: 'hello',
+					channel: 'speakers'
+				});
 
 				expect(response.status).toBe(422);
 				expect(signal).not.toHaveBeenCalled();

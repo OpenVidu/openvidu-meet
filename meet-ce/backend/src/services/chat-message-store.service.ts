@@ -1,14 +1,16 @@
 import type {
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo,
 	MeetChatSaveRequest
 } from '@openvidu-meet/typings';
-import { isChatMessageIdOf, isSenderlessChatMessageId } from '@openvidu-meet/typings';
+import { isChatMessageIdOf, isSenderlessChatMessageId, MEET_CHAT_CHANNELS } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { ChatMessageToSave } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { ChatAccessService } from './chat-access.service.js';
 import { LoggerService } from './logger.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
@@ -70,6 +72,10 @@ export function validMentions(mentions: unknown): MeetChatMessageMention[] {
 export const validDate = (value: unknown): number | undefined =>
 	Number.isSafeInteger(value) ? (value as number) : undefined;
 
+/** The chat a client named, `all` when it named none; undefined for any other value, which is never stored. */
+export const validChannel = (value: unknown): MeetChatChannel | undefined =>
+	value === undefined ? 'all' : MEET_CHAT_CHANNELS.find((channel) => channel === value);
+
 interface QueuedMessage {
 	message: ChatMessageToSave;
 	confirm: (confirmed: boolean) => void;
@@ -87,7 +93,8 @@ export class ChatMessageStoreService {
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
-		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService
+		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService,
+		@inject(ChatAccessService) protected chatAccess: ChatAccessService
 	) {}
 
 	/**
@@ -97,7 +104,9 @@ export class ChatMessageStoreService {
 	 * again. One whose text is refused is confirmed without being stored, so it does not hold the sender's next
 	 * ones back. A malformed `replyTo` is dropped and the message stored without it; so are the malformed
 	 * entries of `mentions`, the whole list when it is over the limit, and a `sendDate` that is not an integer
-	 * (the server's time dates the message then).
+	 * (the server's time dates the message then). One for a chat that does not exist is confirmed without being stored,
+	 * and so is one for the moderators chat whose sender LiveKit lists without the right to write there; while LiveKit
+	 * cannot say, it stays unconfirmed.
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The sender, as the server authenticated them
@@ -106,7 +115,7 @@ export class ChatMessageStoreService {
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
 		participant: MeetChatMessage['participant'],
-		{ messageId, text, replyTo, mentions, sendDate }: MeetChatSaveRequest
+		{ messageId, channel: requestedChannel, text, replyTo, mentions, sendDate }: MeetChatSaveRequest
 	): Promise<boolean> {
 		if (!isChatMessageIdOf(messageId, participant.participantIdentity!)) {
 			this.logger.debug(
@@ -115,7 +124,13 @@ export class ChatMessageStoreService {
 			return false;
 		}
 
-		if (!text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) return true;
+		const channel = validChannel(requestedChannel);
+
+		if (!channel || !text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) return true;
+
+		const verdict = await this.chatAccess.canWrite(roomId, participant.participantIdentity!, channel);
+
+		if (verdict !== 'allowed') return verdict === 'refused';
 
 		const reply = validReplyTo(replyTo);
 		const mentioned = validMentions(mentions);
@@ -127,7 +142,7 @@ export class ChatMessageStoreService {
 					meetingId,
 					meetingStartDate,
 					messageId,
-					channel: 'all',
+					channel,
 					text,
 					participant,
 					sendDate: validDate(sendDate),

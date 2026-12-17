@@ -195,8 +195,8 @@ describe('Room Members API Tests', () => {
 				subscribe: ['meet.all.*', 'chat.all.*']
 			});
 			expect(await refreshedTopicsOf(roomData, roomData.moderatorSecret)).toEqual({
-				publish: ['chat.all.*'],
-				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*']
+				publish: ['chat.all.*', 'chat.moderators.*'],
+				subscribe: ['meet.all.*', 'meet.waitingAdmins.*', 'chat.all.*', 'chat.moderators.*']
 			});
 			expect(await refreshedTopicsOf(roomWithoutChat, roomWithoutChat.speakerSecret)).toEqual({
 				publish: [],

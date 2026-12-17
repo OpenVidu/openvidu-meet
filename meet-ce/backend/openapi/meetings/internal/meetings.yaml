@@ -49,6 +49,12 @@
             `config.chat.history` `current_meeting` they are the meeting's own; with `all_meetings` the pages go on
             into the room's earlier meetings, until its first saved message; with `none` the page is empty.
 
+            The `channel` parameter picks the chat: `all` (the default) or `moderators`. The history of
+            `moderators` is served only to a token whose participant is a moderator, and any other token holding
+            `chatRead` answers `403`; the history of `all` is served to every participant who reads the chat.
+            A token held before a demotion is revoked and answers `401`, so a participant promoted during the
+            meeting asks with the token their client renewed.
+
             A message whose sender no longer has access to the room carries `participant.formerMember`: an
             identified guest whose room member was removed, a deleted user account, or a user who is neither a
             member, the owner nor an administrator while the room's user access is off.
@@ -67,6 +73,7 @@
             - roomMemberTokenHeader: []
         parameters:
             - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - $ref: './parameters/chat-channel.yaml'
             - $ref: './parameters/chat-max-items.yaml'
             - $ref: '../../shared/parameters/next-page-token.yaml'
         responses:

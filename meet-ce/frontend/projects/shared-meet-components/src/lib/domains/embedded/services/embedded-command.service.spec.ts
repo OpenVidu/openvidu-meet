@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import {
 	EmbeddedCommandErrorCode,
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetRecordingInfo
@@ -33,7 +34,13 @@ import { RoomMemberContextService } from '../../room-members/services/room-membe
 import { LoggerService } from '../../../shared/services/logger.service';
 import { EmbeddedCommandService } from './embedded-command.service';
 
-type ShownMessageStub = { messageId?: string; identity?: string; system?: true; mentions?: MeetChatMessageMention[] };
+type ShownMessageStub = {
+	messageId?: string;
+	identity?: string;
+	channel?: MeetChatChannel;
+	system?: true;
+	mentions?: MeetChatMessageMention[];
+};
 type ChatMessageStub = { messageId: string; message: string; sentAt: number; identity: string };
 
 class LoggerServiceStub {
@@ -77,6 +84,7 @@ describe('EmbeddedCommandService', () => {
 	let recordingService: jasmine.SpyObj<RecordingService>;
 	let handService: jasmine.SpyObj<MeetingHandService>;
 	let reactionsService: jasmine.SpyObj<MeetingReactionsService>;
+	let shownMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
 	let chatService: {
 		sendMessage: jasmine.Spy;
 		react: jasmine.Spy;
@@ -89,10 +97,17 @@ describe('EmbeddedCommandService', () => {
 		isDeleted: (message: { messageId?: string }) => boolean;
 		canSend: ReturnType<typeof signal<boolean>>;
 		meetingStartDate: ReturnType<typeof signal<number | undefined>>;
-		chatMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
+		stateOf: (channel: MeetChatChannel) => { messages: typeof shownMessages };
+		canSendTo: (channel: MeetChatChannel) => boolean;
+		readableChannels: () => MeetChatChannel[];
 		mentionsOf: (message: { mentions?: MeetChatMessageMention[] }) => MeetChatMessageMention[] | undefined;
 	};
-	let remoteParticipants: ReturnType<typeof signal<{ identity: string; name?: string; canReadChat: boolean }[]>>;
+	let remoteParticipants: ReturnType<
+		typeof signal<{ identity: string; name?: string; canReadChat: boolean; moderator?: boolean }[]>
+	>;
+	/** Whether the local participant is a moderator, who reads and writes the moderators chat. */
+	let isModerator: boolean;
+	let moderatorsMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
 	let setRecordingStarting: jasmine.Spy;
 	let liveKitService: { isSessionActive: ReturnType<typeof signal<boolean>>; disconnect: jasmine.Spy };
@@ -167,6 +182,11 @@ describe('EmbeddedCommandService', () => {
 			remoteParticipants: new Map(),
 			getSid: async () => 'meeting-1'
 		});
+		shownMessages = signal([
+			{ messageId: 'm1', identity: 'alice' },
+			{ messageId: 'm2', identity: 'bob' },
+			{ messageId: 's1', system: true }
+		]);
 		chatService = {
 			sendMessage: jasmine.createSpy('sendMessage').and.callFake(async () => sentMessage),
 			react: jasmine.createSpy('react').and.resolveTo(),
@@ -179,14 +199,17 @@ describe('EmbeddedCommandService', () => {
 			isDeleted: ({ messageId }) => deletedIds.has(messageId!),
 			canSend: signal(true),
 			meetingStartDate: signal<number | undefined>(1000),
-			chatMessages: signal([
-				{ messageId: 'm1', identity: 'alice' },
-				{ messageId: 'm2', identity: 'bob' },
-				{ messageId: 's1', system: true }
-			]),
+			stateOf: (channel) => ({ messages: channel === 'all' ? shownMessages : moderatorsMessages }),
+			canSendTo: (channel) => chatService.canSend() && (channel === 'all' || isModerator),
+			readableChannels: () => (isModerator ? ['all', 'moderators'] : ['all']),
 			mentionsOf: ({ mentions }) => mentions
 		};
 		remoteParticipants = signal([]);
+		isModerator = false;
+		moderatorsMessages = signal<ShownMessageStub[]>([
+			{ messageId: 'mod1', identity: 'bob', channel: 'moderators' },
+			{ messageId: 'mod2', identity: 'alice', channel: 'moderators' }
+		]);
 		handService.lower.and.resolveTo();
 		handService.lowerAll.and.resolveTo();
 		handService.isOwn.and.callFake(
@@ -240,7 +263,19 @@ describe('EmbeddedCommandService', () => {
 				{ provide: MeetingHandService, useValue: handService },
 				{ provide: MeetingReactionsService, useValue: reactionsService },
 				{ provide: ChatService, useValue: chatService },
-				{ provide: ParticipantService, useValue: { remoteParticipants } },
+				{
+					provide: ParticipantService,
+					useValue: {
+						remoteParticipants: () =>
+							remoteParticipants().map((participant) => ({
+								...participant,
+								chatAccessIn: (channel: MeetChatChannel) => ({
+									read:
+										participant.canReadChat && (channel === 'all' || participant.moderator === true)
+								})
+							}))
+					}
+				},
 				{
 					provide: RecordingStateService,
 					useValue: { recordingStatus, setRecordingStarting } as unknown as RecordingStateService
@@ -604,13 +639,13 @@ describe('EmbeddedCommandService', () => {
 				await service.chatSendMessage({ text: '  hello  ' });
 
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, []);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, [], 'all');
 			});
 
 			it('sends a text of exactly 500 characters', async () => {
 				await service.chatSendMessage({ text: 'a'.repeat(500) });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined, []);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('a'.repeat(500), undefined, [], 'all');
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -706,6 +741,137 @@ describe('EmbeddedCommandService', () => {
 			});
 		});
 
+		describe('chatSendMessage to the moderators chat', () => {
+			const ana = { identity: 'ana', name: 'Ana López', moderator: true };
+			const lucia = { identity: 'lucia', name: 'Lucía Gil' };
+
+			beforeEach(() => {
+				isModerator = true;
+				remoteParticipants.set([
+					{ ...ana, canReadChat: true },
+					{ ...lucia, canReadChat: true }
+				]);
+			});
+
+			it('sends the message to the chat the channel names', async () => {
+				await service.chatSendMessage({ text: 'hello', channel: 'moderators' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, [], 'moderators');
+			});
+
+			it('sends to the chat with everyone when it names no channel', async () => {
+				await service.chatSendMessage({ text: 'hello' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hello', undefined, [], 'all');
+			});
+
+			it('resolves with the sent message and the chat it went to', async () => {
+				chatService.sendMessage.and.resolveTo({ ...sentMessage, channel: 'moderators' });
+
+				const result = await service.chatSendMessage({ text: 'hello', channel: 'moderators' });
+
+				expect(result.success && result.data).toEqual(jasmine.objectContaining({ channel: 'moderators' }));
+			});
+
+			it('rejects a channel that is neither chat', async () => {
+				const result = await service.chatSendMessage({ text: 'hello', channel: 'private' } as never);
+
+				expect(result).toEqual(failedWith(INVALID_PARAMETERS));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+
+			it('rejects it as permission denied from a participant who is not a moderator', async () => {
+				isModerator = false;
+
+				const result = await service.chatSendMessage({ text: 'hello', channel: 'moderators' });
+
+				expect(result).toEqual(failedWith(PERMISSION_DENIED));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+			});
+
+			it('mentions only the moderators with an @identity, and leaves any other as text', async () => {
+				await service.chatSendMessage({ text: '@ana and @lucia', channel: 'moderators' });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'@Ana López and @lucia',
+					undefined,
+					[{ type: 'participant', participantIdentity: 'ana', participantName: 'Ana López' }],
+					'moderators'
+				);
+			});
+
+			it('mentions the same participants in the chat with everyone, speakers included', async () => {
+				await service.chatSendMessage({ text: '@ana and @lucia' });
+
+				expect(chatService.sendMessage.calls.mostRecent().args[2]).toEqual([
+					{ type: 'participant', participantIdentity: 'ana', participantName: 'Ana López' },
+					{ type: 'participant', participantIdentity: 'lucia', participantName: 'Lucía Gil' }
+				]);
+			});
+
+			it('replies to a message of the moderators chat, in it', async () => {
+				await service.chatSendMessage({ text: 'yes', channel: 'moderators', replyTo: { messageId: 'mod1' } });
+
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'yes',
+					{ messageId: 'mod1', participantIdentity: 'bob' },
+					[],
+					'moderators'
+				);
+			});
+
+			it('rejects a reply to a message of the other chat, whichever way', async () => {
+				const toEveryone = await service.chatSendMessage({
+					text: 'yes',
+					channel: 'moderators',
+					replyTo: { messageId: 'm1' }
+				});
+				const toModerators = await service.chatSendMessage({ text: 'yes', replyTo: { messageId: 'mod1' } });
+
+				expect(toEveryone).toEqual(failedWith(INVALID_PARAMETERS));
+				expect(toModerators).toEqual(failedWith(INVALID_PARAMETERS));
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+			});
+
+			it('finds no message of the moderators chat for a participant who does not read it', async () => {
+				isModerator = false;
+
+				const result = await service.chatSendMessage({ text: 'yes', replyTo: { messageId: 'mod1' } });
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
+			});
+
+			it('reacts to a message of the moderators chat', async () => {
+				await service.chatReactToMessage({ messageId: 'mod1', reaction: MeetReaction.THUMBS_UP });
+
+				expect(chatService.react).toHaveBeenCalledOnceWith(
+					moderatorsMessages()[0],
+					MeetReaction.THUMBS_UP,
+					false
+				);
+			});
+
+			it('edits and deletes a message of the moderators chat the participant may', async () => {
+				await service.chatEditMessage({ messageId: 'mod2', text: 'see you at 6' });
+				await service.chatDeleteMessage({ messageId: 'mod2' });
+
+				expect(chatService.edit).toHaveBeenCalledOnceWith(moderatorsMessages()[1], 'see you at 6', []);
+				expect(chatService.delete).toHaveBeenCalledOnceWith(moderatorsMessages()[1]);
+			});
+
+			it('finds no message of the moderators chat to react to for a participant who does not read it', async () => {
+				isModerator = false;
+
+				const result = await service.chatReactToMessage({
+					messageId: 'mod1',
+					reaction: MeetReaction.THUMBS_UP
+				});
+
+				expect(result).toEqual(failedWith(NOT_FOUND));
+			});
+		});
+
 		describe('chatSendMessage with mentions', () => {
 			const ana = { identity: 'ana', name: 'Ana López' };
 			const anaMention = { type: 'participant', participantIdentity: 'ana', participantName: 'Ana López' };
@@ -717,25 +883,34 @@ describe('EmbeddedCommandService', () => {
 			it('writes the identity of a reader as their name and mentions them', async () => {
 				await service.chatSendMessage({ text: '@ana, can you see it?' });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@Ana López, can you see it?', undefined, [
-					anaMention
-				]);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'@Ana López, can you see it?',
+					undefined,
+					[anaMention],
+					'all'
+				);
 			});
 
 			it('mentions the whole meeting with @meeting, as written', async () => {
 				await service.chatSendMessage({ text: '@meeting we start in 5 minutes' });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@meeting we start in 5 minutes', undefined, [
-					{ type: 'meeting' }
-				]);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'@meeting we start in 5 minutes',
+					undefined,
+					[{ type: 'meeting' }],
+					'all'
+				);
 			});
 
 			it('mentions a participant named twice once', async () => {
 				await service.chatSendMessage({ text: '@ana and again @ana' });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@Ana López and again @Ana López', undefined, [
-					anaMention
-				]);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
+					'@Ana López and again @Ana López',
+					undefined,
+					[anaMention],
+					'all'
+				);
 			});
 
 			['@dave look', '@alice look', 'hi @ there, @Ana'].forEach((text) => {
@@ -743,7 +918,7 @@ describe('EmbeddedCommandService', () => {
 					const result = await service.chatSendMessage({ text });
 
 					expect(result.success).toBeTrue();
-					expect(chatService.sendMessage).toHaveBeenCalledOnceWith(text, undefined, []);
+					expect(chatService.sendMessage).toHaveBeenCalledOnceWith(text, undefined, [], 'all');
 				});
 			});
 
@@ -755,7 +930,7 @@ describe('EmbeddedCommandService', () => {
 
 				await service.chatSendMessage({ text: '@pedro look' });
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@pedro look', undefined, []);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('@pedro look', undefined, [], 'all');
 			});
 
 			it('sends the mentions together with replyTo', async () => {
@@ -764,7 +939,8 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
 					'@Ana López yes',
 					{ messageId: 'm1', participantIdentity: 'alice' },
-					[anaMention]
+					[anaMention],
+					'all'
 				);
 			});
 
@@ -773,7 +949,7 @@ describe('EmbeddedCommandService', () => {
 					typeof service.chatSendMessage
 				>[0]);
 
-				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hi', undefined, []);
+				expect(chatService.sendMessage).toHaveBeenCalledOnceWith('hi', undefined, [], 'all');
 			});
 
 			it('accepts a text that mentions 50 participants', async () => {
@@ -826,7 +1002,8 @@ describe('EmbeddedCommandService', () => {
 						messageId: 'm1',
 						participantIdentity: 'alice'
 					},
-					[]
+					[],
+					'all'
 				);
 			});
 
@@ -839,7 +1016,8 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.sendMessage).toHaveBeenCalledOnceWith(
 					'yes',
 					{ messageId: 'm1', participantIdentity: 'alice' },
-					[]
+					[],
+					'all'
 				);
 			});
 
@@ -906,21 +1084,13 @@ describe('EmbeddedCommandService', () => {
 
 				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.react).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[0],
-					MeetReaction.THUMBS_UP,
-					false
-				);
+				expect(chatService.react).toHaveBeenCalledOnceWith(shownMessages()[0], MeetReaction.THUMBS_UP, false);
 			});
 
 			it('removes the reaction with remove true', async () => {
 				await reactTo('m2', MeetReaction.RED_HEART, true);
 
-				expect(chatService.react).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[1],
-					MeetReaction.RED_HEART,
-					true
-				);
+				expect(chatService.react).toHaveBeenCalledOnceWith(shownMessages()[1], MeetReaction.RED_HEART, true);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -939,11 +1109,7 @@ describe('EmbeddedCommandService', () => {
 					reaction: MeetReaction.THUMBS_UP
 				} as Parameters<typeof service.chatReactToMessage>[0]);
 
-				expect(chatService.react).toHaveBeenCalledOnceWith(
-					chatService.chatMessages()[0],
-					MeetReaction.THUMBS_UP,
-					false
-				);
+				expect(chatService.react).toHaveBeenCalledOnceWith(shownMessages()[0], MeetReaction.THUMBS_UP, false);
 			});
 
 			it('rejects it with no active session', async () => {
@@ -979,7 +1145,7 @@ describe('EmbeddedCommandService', () => {
 			});
 
 			it('rejects a call without a message id even when a shown message has none', async () => {
-				chatService.chatMessages.set([{ identity: 'alice' }]);
+				shownMessages.set([{ identity: 'alice' }]);
 
 				const result = await service.chatReactToMessage({ reaction: MeetReaction.THUMBS_UP } as never);
 
@@ -1052,7 +1218,7 @@ describe('EmbeddedCommandService', () => {
 
 				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[0]);
+				expect(chatService.delete).toHaveBeenCalledOnceWith(shownMessages()[0]);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -1069,7 +1235,7 @@ describe('EmbeddedCommandService', () => {
 					typeof service.chatDeleteMessage
 				>[0]);
 
-				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[0]);
+				expect(chatService.delete).toHaveBeenCalledOnceWith(shownMessages()[0]);
 			});
 
 			it('rejects it with no active session', async () => {
@@ -1097,7 +1263,7 @@ describe('EmbeddedCommandService', () => {
 			it("deletes another participant's message when the participant can", async () => {
 				await remove('m2');
 
-				expect(chatService.delete).toHaveBeenCalledOnceWith(chatService.chatMessages()[1]);
+				expect(chatService.delete).toHaveBeenCalledOnceWith(shownMessages()[1]);
 			});
 
 			it('rejects a message the chat does not show and a system message, with a warning', async () => {
@@ -1165,19 +1331,19 @@ describe('EmbeddedCommandService', () => {
 
 				expect(result).toEqual(succeeded);
 				expect(hasPermission).toHaveBeenCalledWith('chatWrite');
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6', []);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(shownMessages()[0], 'see you at 6', []);
 			});
 
 			it('trims the text and collapses its spaces, as the input does', async () => {
 				await editTo('m1', '  see  you   at 6  ');
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'see you at 6', []);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(shownMessages()[0], 'see you at 6', []);
 			});
 
 			it('accepts a text of exactly 500 characters', async () => {
 				await editTo('m1', 'a'.repeat(500));
 
-				expect(chatService.edit).toHaveBeenCalledOnceWith(chatService.chatMessages()[0], 'a'.repeat(500), []);
+				expect(chatService.edit).toHaveBeenCalledOnceWith(shownMessages()[0], 'a'.repeat(500), []);
 			});
 
 			it('rejects it without chatWrite', async () => {
@@ -1277,7 +1443,7 @@ describe('EmbeddedCommandService', () => {
 
 				beforeEach(() => {
 					setReaders([{ identity: 'sara', name: 'Sara Díaz' }]);
-					chatService.chatMessages.update((shown) =>
+					shownMessages.update((shown) =>
 						shown.map((message) =>
 							message.messageId === 'm1' ? { ...message, mentions: [luis] } : message
 						)
@@ -1287,18 +1453,16 @@ describe('EmbeddedCommandService', () => {
 				it('replaces the mentions with the identities the new text names', async () => {
 					await editTo('m1', '@sara can you check?');
 
-					expect(chatService.edit).toHaveBeenCalledOnceWith(
-						chatService.chatMessages()[0],
-						'@Sara Díaz can you check?',
-						[sara]
-					);
+					expect(chatService.edit).toHaveBeenCalledOnceWith(shownMessages()[0], '@Sara Díaz can you check?', [
+						sara
+					]);
 				});
 
 				it('keeps the earlier mentions whose name the text still holds, and adds the new ones', async () => {
 					await editTo('m1', '@Luis Pérez and @sara, check it today?');
 
 					expect(chatService.edit).toHaveBeenCalledOnceWith(
-						chatService.chatMessages()[0],
+						shownMessages()[0],
 						'@Luis Pérez and @Sara Díaz, check it today?',
 						[luis, sara]
 					);

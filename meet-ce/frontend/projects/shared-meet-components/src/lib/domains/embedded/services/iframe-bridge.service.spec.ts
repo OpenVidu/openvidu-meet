@@ -661,6 +661,15 @@ describe('IframeBridgeService', () => {
 			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message);
 		});
 
+		it('forwards CHAT_SEND_MESSAGE with the chat it names', () => {
+			startBridge();
+			const message = { text: 'admit them', channel: 'moderators' };
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: message });
+
+			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message as never);
+		});
+
 		it('leaves CHAT_SEND_MESSAGE without a text, or wrapped in a message, to the command service, posting no reply', async () => {
 			startBridge();
 

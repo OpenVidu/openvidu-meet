@@ -138,10 +138,25 @@
 			"MENTIONED_YOU": "{name} vous a mentionné",
 			"MENTION_REPLY_PLACEHOLDER": "Répondre à {name}",
 			"MENTION_MARK": "Vous avez été mentionné",
+			"TYPING_ONE": "{name} est en train d'écrire",
+			"TYPING_TWO": "{first} et {second} sont en train d'écrire",
+			"TYPING_SEVERAL": "Plusieurs personnes sont en train d'écrire",
 			"NEW_MESSAGES_MENTIONED": "Vous avez été mentionné · {count, plural, one {# nouveau} other {# nouveaux}}",
 			"EMOJI": "Choisir un emoji",
 			"CHARACTERS_USED": "{used} caractères utilisés sur {max}",
-			"EMOJI_UNAVAILABLE": "Impossible de charger les emoji"
+			"EMOJI_UNAVAILABLE": "Impossible de charger les emoji",
+			"EVERYONE": "Tout le monde",
+			"MODERATORS": "Modérateurs",
+			"MODERATORS_ONLY": "Réservé aux modérateurs",
+			"PLACEHOLDER_EVERYONE": "Écrire à tout le monde",
+			"PLACEHOLDER_MODERATORS": "Écrire aux modérateurs",
+			"MODERATORS_SAVED": "Seuls les modérateurs lisent ce chat. Les messages seront enregistrés",
+			"MODERATORS_NOT_SAVED": "Seuls les modérateurs lisent ce chat. Il est supprimé à la fin de la réunion",
+			"MODERATORS_ENCRYPTED_BODY": "Seuls les modérateurs de cette réunion peuvent lire ces messages. Ils ne sont pas enregistrés à la fin de la réunion.",
+			"MODERATORS_EMPTY_HINT": "Ici, seuls les modérateurs de cette réunion écrivent",
+			"BACK_TO_CHATS": "Retour aux chats",
+			"BACK_TO_CHATS_UNREAD": "Retour aux chats, {count, plural, one {# message non lu} other {# messages non lus}}",
+			"UNREAD": "{count, plural, one {# message non lu} other {# messages non lus}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activités"
@@ -445,7 +460,10 @@
 		"MUTED_BY_MODERATOR": "Un modérateur a désactivé l'un de vos appareils",
 		"PROMOTED_TO_MODERATOR": "Vous avez été promu modérateur",
 		"MODERATOR_ROLE_REMOVED": "Votre rôle de modérateur a été retiré",
-		"PERMISSIONS_UPDATED": "Vos autorisations ont été mises à jour"
+		"PERMISSIONS_UPDATED": "Vos autorisations ont été mises à jour",
+		"MODERATORS_CHAT_READ_WRITE": "Vous pouvez désormais lire et écrire dans le chat des modérateurs",
+		"MODERATORS_CHAT_READ": "Vous pouvez désormais lire le chat des modérateurs",
+		"MODERATORS_CHAT_CLOSED": "Le chat des modérateurs est fermé pour vous"
 	},
 	"HAND": {
 		"RAISE": "Lever la main",

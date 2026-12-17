@@ -4,7 +4,8 @@ import {
 	MeetWaitingTicketResponse,
 	MeetRoomMember,
 	MeetRoomMemberPermissions,
-	MeetRoomMemberTokenOptions
+	MeetRoomMemberTokenOptions,
+	MeetRoomMemberUIBadge
 } from '@openvidu-meet/typings';
 import { NavigationErrorReason } from '../../../shared/models/navigation.model';
 import { NavigationService } from '../../../shared/services/navigation.service';
@@ -42,6 +43,7 @@ export class RoomMemberContextService {
 	private readonly _participantExternalId = signal<string | undefined>(undefined);
 	private readonly _participantMetadata = signal<string | undefined>(undefined);
 	private readonly _permissions = signal<MeetRoomMemberPermissions | undefined>(undefined);
+	private readonly _badge = signal<MeetRoomMemberUIBadge | undefined>(undefined);
 	private readonly _member = signal<MeetRoomMember | undefined>(undefined);
 	private readonly _serverTimeSkewMs = signal<number>(0);
 
@@ -59,6 +61,8 @@ export class RoomMemberContextService {
 	readonly participantMetadata = this._participantMetadata.asReadonly();
 	/** Readonly signal for the room member permissions */
 	readonly permissions = this._permissions.asReadonly();
+	/** Readonly signal for the badge of the token, which tells the role the participant holds */
+	readonly badge = this._badge.asReadonly();
 	/** Readonly signal for the room member info (when memberId is set) */
 	readonly member = this._member.asReadonly();
 	/**
@@ -293,6 +297,7 @@ export class RoomMemberContextService {
 			this._roomId.set(tokenMetadata.roomId);
 			this._serverTimeSkewMs.set(Number.isFinite(tokenMetadata.iat) ? tokenMetadata.iat - Date.now() : 0);
 			this._permissions.set(tokenMetadata.permissions);
+			this._badge.set(tokenMetadata.badge);
 
 			// If token contains memberId, fetch and store member info
 			if (tokenMetadata.memberId) {
@@ -354,6 +359,7 @@ export class RoomMemberContextService {
 		this._participantExternalId.set(undefined);
 		this._participantMetadata.set(undefined);
 		this._permissions.set(undefined);
+		this._badge.set(undefined);
 		this._member.set(undefined);
 		this._serverTimeSkewMs.set(0);
 	}

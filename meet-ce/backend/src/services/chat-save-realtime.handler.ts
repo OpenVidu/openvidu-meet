@@ -125,6 +125,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		const {
 			changeId,
 			messageId,
+			channel,
 			text,
 			sender,
 			reaction,
@@ -141,6 +142,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 				if (
 					await this.chatMessageStore.store(meeting, participant, {
 						messageId,
+						channel: channel as MeetChatSaveRequest['channel'],
 						text,
 						replyTo: replyTo as MeetChatSaveRequest['replyTo'],
 						mentions: mentions as MeetChatSaveRequest['mentions'],
@@ -157,11 +159,14 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 		let change: () => Promise<ChatChangeOutcome>;
 
 		if (type === REACT_MESSAGE) {
-			change = () => this.chatChangeStore.react(meeting, participant, { messageId, sender, reaction, remove });
+			change = () =>
+				this.chatChangeStore.react(meeting, participant, { messageId, channel, sender, reaction, remove });
 		} else if (type === EDIT_MESSAGE) {
-			change = () => this.chatChangeStore.edit(meeting, participant, { messageId, text, mentions, editDate });
+			change = () =>
+				this.chatChangeStore.edit(meeting, participant, { messageId, channel, text, mentions, editDate });
 		} else if (type === DELETE_MESSAGE) {
-			change = () => this.chatChangeStore.delete(meeting, participant, { messageId, sender, deleteDate });
+			change = () =>
+				this.chatChangeStore.delete(meeting, participant, { messageId, channel, sender, deleteDate });
 		} else {
 			return;
 		}

@@ -1,5 +1,6 @@
 import { container } from '../../src/config/dependency-injector.config.js';
 import { ChatMessageRepository } from '../../src/repositories/chat-message.repository.js';
+import { ChatAccessService } from '../../src/services/chat-access.service.js';
 import { ChatMessageStoreService } from '../../src/services/chat-message-store.service.js';
 import { ChatChangeStoreService } from '../../src/services/chat-change-store.service.js';
 import { ChatSaveLimiter } from '../../src/services/chat-save-limiter.js';
@@ -62,6 +63,7 @@ export class ChatSaveReplica extends WebSocketReplica {
 		const logger = container.get(LoggerService);
 		const repository = container.get(ChatMessageRepository);
 		const webhookDispatcher = container.get(WebhookDispatcherService);
+		const chatAccess = container.get(ChatAccessService);
 		this.handler = new ChatSaveRealtimeHandler(
 			this,
 			tokenService,
@@ -69,9 +71,10 @@ export class ChatSaveReplica extends WebSocketReplica {
 			new ChatMessageStoreService(
 				logger,
 				save ? ({ save } as ChatMessageRepository) : repository,
-				webhookDispatcher
+				webhookDispatcher,
+				chatAccess
 			),
-			new ChatChangeStoreService(logger, repository, webhookDispatcher, container.get(LiveKitService)),
+			new ChatChangeStoreService(logger, repository, webhookDispatcher, chatAccess),
 			logger,
 			limiter
 		);

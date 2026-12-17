@@ -52,6 +52,8 @@ export class MeetCommandsService {
 	readonly mediaActive = signal<TriState>('');
 	/** Text `chatSendMessage()` sends. */
 	readonly chatText = signal('');
+	/** Chat `chatSendMessage()` sends to, typed freely so a value that is not a chat can be sent; blank names none. */
+	readonly chatChannel = signal('');
 	/** Message `chatSendMessage()` replies to, by its `messageId`; blank sends no reply. */
 	readonly chatReplyMessageId = signal('');
 	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
@@ -333,10 +335,12 @@ export class MeetCommandsService {
 
 	chatSendMessage(): void {
 		const replyTo = this.chatReplyMessageId();
-		const message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE> = {
+		const channel = this.chatChannel();
+		const message = {
 			text: this.chatText(),
+			...(channel && { channel }),
 			...(replyTo && { replyTo: { messageId: replyTo } })
-		};
+		} as EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>;
 
 		this.dispatch(
 			'chatSendMessage',

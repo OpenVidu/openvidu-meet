@@ -21,7 +21,6 @@ import { fromEvent } from 'rxjs';
 import { FallbackLogoDirective } from '../../directives/api/internals.directive';
 import { ToolbarMoreOptionsAdditionalMenuItemsDirective } from '../../directives/template/internals.directive';
 import { BroadcastRequestedEvent, isBroadcastRunning } from '../../models/broadcast.model';
-import { ChatMessage } from '../../models/chat.model';
 import { PanelActivitiesOptions, PanelType } from '../../models/panel.model';
 import { ParticipantLeftEvent, ParticipantLeftReason } from '../../models/participant.model';
 import {
@@ -139,8 +138,6 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	 * @ignore
 	 */
 	readonly room = signal<Room | null>(null);
-	/** The messages of other participants that arrived live while the chat was closed, deleted ones included. */
-	private readonly arrivedWhileClosed = signal<readonly ChatMessage[]>([]);
 	/**
 	 * @ignore
 	 */
@@ -148,9 +145,7 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	/**
 	 * @ignore
 	 */
-	readonly unreadMessages = computed(
-		() => this.arrivedWhileClosed().filter((message) => !this.chatService.isDeleted(message)).length
-	);
+	readonly unreadMessages = this.chatService.unreadMessages;
 	/**
 	 * @ignore
 	 * Local media state, read from its single owner. These used to be local signals synced against
@@ -337,11 +332,6 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	private readonly roomNameEffect = effect(() => {
 		this.evalAndSetRoomName(this.libService.roomNameSignal());
 	});
-	private readonly unreadResetEffect = effect(() => {
-		if (this.isChatOpened()) {
-			this.arrivedWhileClosed.set([]);
-		}
-	});
 	/**
 	 * Closes any open panel when the connection drops. `isConnectionLost` is a boolean signal, so this
 	 * runs on the transition into the reconnecting state — the same moment the old
@@ -355,12 +345,6 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 
 	constructor() {
 		this.isFirefoxBrowser.set(this.platformService.isFirefox());
-
-		this.chatService.newMessage$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((message) => {
-			if (!message.isLocal && !this.isChatOpened()) {
-				this.arrivedWhileClosed.update((arrived) => [...arrived, message]);
-			}
-		});
 
 		// F11 is the only key the toolbar reacts to. Bound as a native listener (not a
 		// (document:keydown) host binding) so typing — e.g. in the chat input — doesn't schedule a

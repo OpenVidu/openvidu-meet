@@ -1,0 +1,62 @@
+<ul class="chat-list" id="chat-list">
+	@for (row of rows(); track row.channel) {
+		<li>
+			<button
+				type="button"
+				class="chat-row"
+				[id]="'chat-row-' + row.channel"
+				[class.unread]="row.unread > 0"
+				(click)="open(row.channel)"
+			>
+				<span class="chat-icon" [attr.data-channel]="row.channel" aria-hidden="true">
+					<mat-icon>{{ row.channel === 'all' ? 'people' : 'shield' }}</mat-icon>
+				</span>
+				<span class="chat-summary">
+					<span class="chat-name">
+						<span class="chat-title">
+							{{ (row.channel === 'all' ? 'PANEL.CHAT.EVERYONE' : 'PANEL.CHAT.MODERATORS') | translate }}
+						</span>
+						@if (row.channel === 'moderators') {
+							<span class="moderators-label">{{ 'PANEL.CHAT.MODERATORS_ONLY' | translate }}</span>
+						}
+					</span>
+					<span class="chat-preview" [class.typing]="row.typing">
+						@if (row.typing) {
+							<span class="typing-text">{{ row.typing }}</span>
+							<ov-chat-typing-dots />
+						} @else {
+							{{ row.preview }}
+						}
+					</span>
+				</span>
+				<span class="chat-status">
+					@if (row.last) {
+						<span class="chat-time">{{ row.last.sentAt | date: 'HH:mm' }}</span>
+					}
+					@if (row.unread > 0 || row.mentioned) {
+						<span class="chat-marks">
+							@if (row.mentioned) {
+								<span
+									class="mention-mark"
+									role="img"
+									[attr.aria-label]="'PANEL.CHAT.MENTION_MARK' | translate"
+								>
+									<mat-icon aria-hidden="true">alternate_email</mat-icon>
+								</span>
+							}
+							@if (row.unread > 0) {
+								<span
+									class="unread-count"
+									role="img"
+									[attr.aria-label]="'PANEL.CHAT.UNREAD' | translate: { count: row.unread }"
+								>
+									{{ row.unread }}
+								</span>
+							}
+						</span>
+					}
+				</span>
+			</button>
+		</li>
+	}
+</ul>

@@ -1,14 +1,29 @@
-import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType } from '@openvidu-meet/typings';
+import { MEET_CHAT_SAVE_CREDENTIAL, MeetChatSaveMessageType, type MeetChatChannel } from '@openvidu-meet/typings';
 import { expect, type Browser, type Page } from '@playwright/test';
 import { getChatHistory, MEET_BASE_URL } from './meet-api.helper';
 
 const CHAT_NOTIFICATION = '.ov-notification[data-kind="chat-message"]';
 const MENTION_NOTIFICATION = '.ov-notification[data-kind="chat-mention"]';
 
+/** The row of a chat in the list of chats. */
+export const chatRowOf = (page: Page, channel: MeetChatChannel) => page.locator(`#chat-row-${channel}`);
+
 /**
- * Ensures the chat panel is open or closed, clicking the appropriate control only when the panel is
- * not already in the desired state. Keyed off the panel container rather than the message input, since
- * the input is absent when the participant lacks `canWriteChat` (read-only mode).
+ * Goes into the chat with everyone when the panel shows the list of chats, as it does for a participant
+ * who reads both chats, and does nothing for one who reads only that chat.
+ */
+export const enterEveryoneChat = async (page: Page): Promise<void> => {
+	const row = chatRowOf(page, 'all');
+
+	if (await row.isVisible()) {
+		await row.click();
+	}
+};
+
+/**
+ * Ensures the chat panel is open on the chat with everyone, or closed, clicking the appropriate control only
+ * when the panel is not already in the desired state. Keyed off the panel container rather than the message
+ * input, since the input is absent when the participant lacks `canWriteChat` (read-only mode).
  */
 export const toggleChatPanel = async (page: Page, action: 'open' | 'close' = 'open'): Promise<void> => {
 	const chatContainer = page.locator('#chat-container');
@@ -19,6 +34,7 @@ export const toggleChatPanel = async (page: Page, action: 'open' | 'close' = 'op
 		}
 
 		await expect(chatContainer).toBeVisible({ timeout: 10_000 });
+		await enterEveryoneChat(page);
 		return;
 	}
 
@@ -323,7 +339,8 @@ export const trackRoomMemberToken = (page: Page): (() => Promise<string>) => {
 export const waitForChatStored = async (
 	roomId: string,
 	roomMemberToken: () => Promise<string>,
-	texts: string[]
+	texts: string[],
+	channel?: MeetChatChannel
 ): Promise<void> => {
 	const token = await roomMemberToken();
 
@@ -331,7 +348,7 @@ export const waitForChatStored = async (
 		.poll(
 			async () => {
 				try {
-					return (await getChatHistory(roomId, token)).map(({ text }) => text).reverse();
+					return (await getChatHistory(roomId, token, channel)).map(({ text }) => text).reverse();
 				} catch {
 					return [];
 				}
@@ -547,6 +564,7 @@ const chooseFromMenuOf = async (page: Page, text: string, action: string): Promi
 /** Edits the own message with this text to `newText`, from its menu and the input. */
 export const editMessageTo = async (page: Page, text: string, newText: string): Promise<void> => {
 	await chooseFromMenuOf(page, text, 'edit-action');
+	await expect(chatInput(page)).toHaveValue(text);
 	await chatInput(page).fill(newText);
 	await chatInput(page).press('Enter');
 };
@@ -667,13 +685,13 @@ type ModifiedClientOptions = {
 	e2eeKey?: string;
 	/** Asks the media server to set these attributes on the participant before it sends. */
 	attributes?: Record<string, string>;
-	/** The attributes of the text stream, as a client that forges the id of a message sends them. */
+	/** Attributes of the text stream. */
 	streamAttributes?: Record<string, string>;
 };
 
 /**
  * Connects to the meeting as the participant of `connection` with a client of its own and publishes `text` on
- * `topic` with `attributes`, as a modified client does. It replaces the participant's own page in the meeting.
+ * `topic`, as a modified client does. It replaces the participant's own page in the meeting.
  */
 export const sendFromModifiedClient = async (
 	browser: Browser,
@@ -704,7 +722,7 @@ export const sendFromModifiedClient = async (
 				}
 
 				await room.connect(url, token);
-				const { destinationIdentities, attributes } = options;
+				const { destinationIdentities, attributes, streamAttributes } = options;
 
 				if (attributes) await room.localParticipant.setAttributes(attributes).catch(() => undefined);
 
@@ -714,7 +732,7 @@ export const sendFromModifiedClient = async (
 						.catch(() => undefined);
 				} else {
 					await room.localParticipant
-						.sendText(text, { topic, destinationIdentities, attributes: options.streamAttributes })
+						.sendText(text, { topic, destinationIdentities, attributes: streamAttributes })
 						.catch(() => undefined);
 				}
 
@@ -834,18 +852,60 @@ export const pickEmoji = async (page: Page, emoji: string, query?: string): Prom
 	await emojiOf(page, emoji).first().click();
 };
 
-/** Opens the chat from the toolbar, or from the menu of a screen too narrow to hold the toolbar button. */
-export const openChatFromAnyScreen = async (page: Page): Promise<void> => {
+/** Opens the chat panel from the toolbar, or from the menu of a screen too narrow to hold the toolbar button. */
+export const openChatListFromAnyScreen = async (page: Page): Promise<void> => {
+	const container = page.locator('#chat-container');
+
 	if (await page.locator('#chat-panel-btn').isVisible()) {
-		await toggleChatPanel(page);
-		return;
+		if (!(await container.isVisible())) await page.locator('#chat-panel-btn').click();
+	} else {
+		await page.locator('.fab-menu-trigger').click();
+		await page.locator('.panel-menu-item', { hasText: 'chat' }).click();
 	}
 
-	await page.locator('.fab-menu-trigger').click();
-	await page.locator('.panel-menu-item', { hasText: 'chat' }).click();
-	await expect(page.locator('#chat-container')).toBeVisible();
+	await expect(container).toBeVisible();
+};
+
+/** Opens the chat from the toolbar, or from the menu of a screen too narrow to hold the toolbar button. */
+export const openChatFromAnyScreen = async (page: Page): Promise<void> => {
+	await openChatListFromAnyScreen(page);
+	await enterEveryoneChat(page);
+};
+
+/** The back arrow of the chat panel, which goes from a chat to the list of chats. */
+export const chatBackButton = (page: Page) => page.locator('#chat-container .panel-back-button');
+
+/** Opens the moderators chat of a participant who reads both chats, from the list, whatever the panel shows. */
+export const openModeratorsChat = async (page: Page): Promise<void> => {
+	await openChatListFromAnyScreen(page);
+	await openChatOf(page, 'moderators');
+};
+
+/** Goes from the chat on screen to the other one of a participant who reads both, through the list. */
+export const openChatOf = async (page: Page, channel: MeetChatChannel): Promise<void> => {
+	if (!(await page.locator('#chat-list').isVisible())) await chatBackButton(page).click();
+
+	await chatRowOf(page, channel).click();
+	await expect(page.locator(`#chat-container .chat-icon[data-channel="${channel}"]`)).toBeVisible();
 };
 
 /** Whether the screen is one whose main pointer is coarse and cannot hover, as a phone's. */
 export const hasTouchScreen = (page: Page): Promise<boolean> =>
 	page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches);
+
+/** The line above the input of the open chat that says who is typing in it, empty when nobody is. */
+export const typingNotice = (page: Page) => page.locator('#chat-typing-notice');
+
+/** What the row of a chat in the list reads: the last message, or who is typing in the chat while someone is. */
+export const chatRowPreview = (page: Page, channel: MeetChatChannel) =>
+	chatRowOf(page, channel).locator('.chat-preview');
+
+/** Asserts the open chat says who is typing, as the person reads it. */
+export const expectTyping = async (page: Page, text: string, timeout?: number): Promise<void> => {
+	await expect(typingNotice(page)).toHaveText(text, { timeout });
+};
+
+/** Asserts the open chat says nobody is typing. */
+export const expectNoTyping = async (page: Page, timeout?: number): Promise<void> => {
+	await expect(typingNotice(page)).toHaveText('', { timeout });
+};

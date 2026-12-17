@@ -1,4 +1,4 @@
-import type { MeetChatHistoryMessage, MeetChatMessage } from '@openvidu-meet/typings';
+import type { MeetChatChannel, MeetChatHistoryMessage, MeetChatMessage } from '@openvidu-meet/typings';
 import { MeetChatHistory, MeetParticipantType, MeetUserRole } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
@@ -26,13 +26,14 @@ export class ChatHistoryService {
 	) {}
 
 	/**
-	 * Returns a page of the saved messages the meeting in progress of a room shows, newest first: none with
+	 * Returns a page of the saved messages of a chat the meeting in progress of a room shows, newest first: none with
 	 * `chat.history` `none`, the meeting's with `current_meeting` and the room's with `all_meetings`. The page is
-	 * empty when the meeting does not save its chat. A message whose sender no longer has access to the room
-	 * carries `participant.formerMember`.
+	 * empty when the meeting does not save its chat. Whether the reader may read the chat is up to the caller. A
+	 * message whose sender no longer has access to the room carries `participant.formerMember`.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param participantIdentity - The identity of the participant who reads the history
+	 * @param channel - The chat whose history is read
 	 * @param page - The page size and the token of the page to continue from
 	 * @throws A 403 error when the participant is not in the meeting (no meeting in progress included), a 503
 	 * error when LiveKit refuses the connection and a 400 error when the page token is not one this API issued
@@ -40,6 +41,7 @@ export class ChatHistoryService {
 	async listMessages(
 		roomId: string,
 		participantIdentity: string,
+		channel: MeetChatChannel,
 		page: { maxItems: number; nextPageToken?: string }
 	): Promise<PaginatedResult<MeetChatHistoryMessage>> {
 		if (!(await this.meetingService.isInMeeting(roomId, participantIdentity))) {
@@ -60,8 +62,8 @@ export class ChatHistoryService {
 
 		const messages =
 			history === MeetChatHistory.ALL_MEETINGS
-				? await this.chatMessageRepository.findByRoom(roomId, page)
-				: await this.chatMessageRepository.findByMeeting(roomId, meetingRoom.sid, page);
+				? await this.chatMessageRepository.findByRoom(roomId, channel, page)
+				: await this.chatMessageRepository.findByMeeting(roomId, meetingRoom.sid, channel, page);
 
 		return { ...messages, items: await this.markFormerMembers(roomId, messages.items) };
 	}

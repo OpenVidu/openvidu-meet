@@ -138,10 +138,25 @@
 			"MENTIONED_YOU": "{name} hat dich erwähnt",
 			"MENTION_REPLY_PLACEHOLDER": "Antwort an {name}",
 			"MENTION_MARK": "Du wurdest erwähnt",
+			"TYPING_ONE": "{name} schreibt",
+			"TYPING_TWO": "{first} und {second} schreiben",
+			"TYPING_SEVERAL": "Mehrere Personen schreiben",
 			"NEW_MESSAGES_MENTIONED": "Du wurdest erwähnt · {count} neu",
 			"EMOJI": "Emoji auswählen",
 			"CHARACTERS_USED": "{used} von {max} Zeichen verwendet",
-			"EMOJI_UNAVAILABLE": "Emojis konnten nicht geladen werden"
+			"EMOJI_UNAVAILABLE": "Emojis konnten nicht geladen werden",
+			"EVERYONE": "Alle",
+			"MODERATORS": "Moderatoren",
+			"MODERATORS_ONLY": "Nur Moderatoren",
+			"PLACEHOLDER_EVERYONE": "An alle schreiben",
+			"PLACEHOLDER_MODERATORS": "An die Moderatoren schreiben",
+			"MODERATORS_SAVED": "Nur Moderatoren lesen diesen Chat. Nachrichten werden gespeichert",
+			"MODERATORS_NOT_SAVED": "Nur Moderatoren lesen diesen Chat. Er wird am Ende des Meetings gelöscht",
+			"MODERATORS_ENCRYPTED_BODY": "Nur die Moderatoren dieses Meetings können diese Nachrichten lesen. Sie werden am Ende nicht gespeichert.",
+			"MODERATORS_EMPTY_HINT": "Hier schreiben nur die Moderatoren dieses Meetings",
+			"BACK_TO_CHATS": "Zurück zu den Chats",
+			"BACK_TO_CHATS_UNREAD": "Zurück zu den Chats, {count, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}}",
+			"UNREAD": "{count, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}}"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Aktivitäten"
@@ -445,7 +460,10 @@
 		"MUTED_BY_MODERATOR": "Ein Moderator hat eines Ihrer Geräte ausgeschaltet",
 		"PROMOTED_TO_MODERATOR": "Sie wurden zum Moderator hochgestuft",
 		"MODERATOR_ROLE_REMOVED": "Ihre Moderatorrolle wurde entfernt",
-		"PERMISSIONS_UPDATED": "Ihre Berechtigungen wurden aktualisiert"
+		"PERMISSIONS_UPDATED": "Ihre Berechtigungen wurden aktualisiert",
+		"MODERATORS_CHAT_READ_WRITE": "Sie können jetzt im Moderatoren-Chat lesen und schreiben",
+		"MODERATORS_CHAT_READ": "Sie können jetzt den Moderatoren-Chat lesen",
+		"MODERATORS_CHAT_CLOSED": "Der Moderatoren-Chat ist für Sie geschlossen"
 	},
 	"HAND": {
 		"RAISE": "Hand heben",

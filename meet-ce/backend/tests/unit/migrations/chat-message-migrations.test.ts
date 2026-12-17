@@ -41,6 +41,24 @@ describe('chat message migrations', () => {
 		expect(transform({ ...messageV2 })).toEqual({ ...messageV2, storedDate: 9000 });
 	});
 
+	it('moves a message stored before the moderators chat to the current version, which only adds a value of `channel`, unchanged', () => {
+		const transform = chatMessageMigrations.get(generateSchemaMigrationName(meetChatMessageCollectionName, 3, 4))!;
+		const messageV3 = {
+			schemaVersion: 3,
+			roomId: 'room-1',
+			meetingId: 'RM_1',
+			messageId: 'id-1',
+			channel: 'all',
+			sendDate: 9000,
+			storedDate: 9000,
+			meetingStartDate: 5000,
+			text: 'hello',
+			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
+		} as MeetChatMessageDocument;
+
+		expect(transform({ ...messageV3 })).toEqual(messageV3);
+	});
+
 	it('has a step for every version up to the current one', () => {
 		const steps = Array.from({ length: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION - 1 }, (_, index) =>
 			generateSchemaMigrationName(meetChatMessageCollectionName, index + 1, index + 2)

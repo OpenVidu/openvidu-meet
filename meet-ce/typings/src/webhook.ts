@@ -1,5 +1,5 @@
 import { MeetBroadcastInfo } from './database/broadcast.entity.js';
-import { MeetChatMessage, MeetChatMessageReaction } from './database/chat-message.entity.js';
+import { MeetChatChannel, MeetChatMessage, MeetChatMessageReaction } from './database/chat-message.entity.js';
 import { MeetRecordingInfo } from './database/recording.entity.js';
 import { MeetRoom } from './database/room.entity.js';
 import { MeetEventOrigin } from './event-origin.js';
@@ -251,8 +251,8 @@ export interface MeetChatMessageReactionsChangedPayload {
 	meetingId: string;
 	/** Identifier of the message, as {@link MeetChatMessage.messageId} */
 	messageId: string;
-	/** Who the message was sent to, as {@link MeetChatMessage.channel} */
-	channel: 'all';
+	/** The chat the message was sent to, as {@link MeetChatMessage.channel} */
+	channel: MeetChatChannel;
 	/** Every reaction of the message after the change, empty when the last one was removed. See {@link MeetChatMessageReaction} */
 	reactions: MeetChatMessageReaction[];
 }

@@ -1,4 +1,5 @@
 import {
+	MeetChatChannel,
 	MeetChatMessage,
 	MeetDeprecatedPermissionKey,
 	MeetPermissionKey,
@@ -196,9 +197,13 @@ export const updateRoomConfig = async (roomId: string, config: MeetRoomConfigOpt
  * Reads the chat history of the room's current meeting the way the chat panel does, with the room member
  * token of a participant in it, newest message first.
  */
-export const getChatHistory = async (roomId: string, roomMemberToken: string): Promise<MeetChatMessage[]> => {
+export const getChatHistory = async (
+	roomId: string,
+	roomMemberToken: string,
+	channel: MeetChatChannel = 'all'
+): Promise<MeetChatMessage[]> => {
 	const response = await fetch(
-		withInternalApiPath(`/meetings/${encodeURIComponent(roomId)}/chat/messages?maxItems=100`),
+		withInternalApiPath(`/meetings/${encodeURIComponent(roomId)}/chat/messages?maxItems=100&channel=${channel}`),
 		{
 			method: 'GET',
 			headers: { 'x-room-member-token': `Bearer ${roomMemberToken}` }
@@ -214,11 +219,15 @@ export const getChatHistory = async (roomId: string, roomMemberToken: string): P
 /**
  * Sends a system message to the room's meeting the way an integrator does, with the API key.
  */
-export const sendChatSystemMessage = async (roomId: string, text: string): Promise<MeetChatMessage> => {
+export const sendChatSystemMessage = async (
+	roomId: string,
+	text: string,
+	channel?: MeetChatChannel
+): Promise<MeetChatMessage> => {
 	const response = await fetch(withApiPath(`/meetings/${encodeURIComponent(roomId)}/chat/messages`), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', 'x-api-key': API_KEY },
-		body: JSON.stringify({ text })
+		body: JSON.stringify({ text, channel })
 	});
 
 	const responseText = await response.text();

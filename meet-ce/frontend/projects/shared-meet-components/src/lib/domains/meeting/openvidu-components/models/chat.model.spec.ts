@@ -270,26 +270,37 @@ describe('writeMentions', () => {
 });
 
 describe('mentionableReaders', () => {
-	const participant = (identity: string, name: string | undefined, canReadChat: boolean) => ({
+	const participant = (identity: string, name: string | undefined, reads: boolean) => ({
 		identity,
 		name,
-		canReadChat
+		chatAccessIn: () => ({ read: reads })
 	});
 
-	it('keeps the participants with a name who hold chatRead', () => {
+	it('keeps the participants with a name who read the chat', () => {
 		const ana = participant('ana', 'Ana', true);
 
 		expect(
-			mentionableReaders([ana, participant('pedro', 'Pedro', false), participant('nameless', undefined, true)])
+			mentionableReaders(
+				[ana, participant('pedro', 'Pedro', false), participant('nameless', undefined, true)],
+				'all'
+			)
 		).toEqual([ana]);
+	});
+
+	it('asks who reads the chat it is given', () => {
+		const reads = jasmine.createSpy('chatAccessIn').and.returnValue({ read: true });
+
+		mentionableReaders([{ identity: 'ana', name: 'Ana', chatAccessIn: reads }], 'moderators');
+
+		expect(reads).toHaveBeenCalledOnceWith('moderators');
 	});
 
 	it('leaves out a name or an identity over 256 characters, which no mention can carry', () => {
 		expect(
-			mentionableReaders([
-				participant('long-name', 'n'.repeat(257), true),
-				participant('i'.repeat(257), 'Long identity', true)
-			])
+			mentionableReaders(
+				[participant('long-name', 'n'.repeat(257), true), participant('i'.repeat(257), 'Long identity', true)],
+				'all'
+			)
 		).toEqual([]);
 	});
 });
