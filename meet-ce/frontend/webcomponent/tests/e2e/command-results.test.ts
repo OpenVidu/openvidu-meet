@@ -30,7 +30,6 @@ import {
 	resultOf,
 	sendChatFromPanel
 } from '../helpers/testapp.helper';
-import { meetLocator } from '../helpers/webcomponent.helper';
 
 const { PERMISSION_DENIED, NOT_AVAILABLE, INVALID_PARAMETERS, NOT_FOUND, FAILED } = EmbeddedCommandErrorCode;
 
@@ -270,22 +269,11 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			await reader.context.close();
 		});
 
-		test('should resolve not_found for a reply that names another sender than the message has, and invalid_parameters for a system message', async ({
+		test('should resolve invalid_parameters for a reply or a reaction to a system message', async ({
 			page,
 			browser
 		}) => {
 			const reader = await hostWithReader(page, browser);
-			const readerMessage = 'ready?';
-			await sendChatFromPanel(reader.page, 'webcomponent', readerMessage);
-			const messageId = await chatMessageId(page, readerMessage);
-			const hostIdentity = await joinedParticipantIdentity(page);
-
-			const wrongSender = await resultOf(page, 'chatSendMessage', () =>
-				chatSendMessageCommand(page, 'yes', messageId, hostIdentity)
-			);
-
-			expect(wrongSender).toEqual(failure(NOT_FOUND));
-			await expect(chatMessageReceivedLocator(page, 'yes')).toHaveCount(0);
 
 			const system = await sendChatSystemMessage(roomId, 'maintenance soon');
 			await expect(chatMessageReceivedLocator(page, 'maintenance soon')).toHaveCount(1, { timeout: 15_000 });
@@ -309,19 +297,12 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			const reader = await hostWithReader(page, browser);
 			await sendChatFromPanel(reader.page, 'webcomponent', 'ready?');
 			const readerMessageId = await chatMessageId(page, 'ready?');
-			const readerIdentity = reader.identity;
-			const hostIdentity = await joinedParticipantIdentity(page);
 
 			expect(
 				await resultOf(page, 'chatReactToMessage', () =>
-					chatReactToMessageCommand(page, readerMessageId, 'thumbs_up', false, readerIdentity)
+					chatReactToMessageCommand(page, readerMessageId, 'thumbs_up')
 				)
 			).toEqual({ success: true });
-			expect(
-				await resultOf(page, 'chatReactToMessage', () =>
-					chatReactToMessageCommand(page, readerMessageId, 'thumbs_up', false, hostIdentity)
-				)
-			).toEqual(failure(NOT_FOUND));
 			expect(
 				await resultOf(page, 'chatReactToMessage', () => chatReactToMessageCommand(page, readerMessageId, '👍'))
 			).toEqual(failure(INVALID_PARAMETERS));
@@ -379,16 +360,13 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			await reader.context.close();
 		});
 
-		test('should resolve chatSendMessage for a reply naming the sender of the message, quoting it', async ({
-			page,
-			browser
-		}) => {
+		test('should resolve chatSendMessage for a reply to a message, quoting it', async ({ page, browser }) => {
 			const reader = await hostWithReader(page, browser);
 			await sendChatFromPanel(reader.page, 'webcomponent', 'ready?');
 			const messageId = await chatMessageId(page, 'ready?');
 
 			const result = await resultOf(page, 'chatSendMessage', () =>
-				chatSendMessageCommand(page, 'yes, at ten', messageId, reader.identity)
+				chatSendMessageCommand(page, 'yes, at ten', messageId)
 			);
 
 			expect(result.success).toBe(true);
@@ -435,45 +413,6 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 				await resultOf(page, 'chatDeleteMessage', () => chatDeleteMessageCommand(page, ownMessageId))
 			).toEqual({ success: true });
 			await expect(chatMessageDeletedLocator(page, ownMessageId)).toHaveCount(1);
-
-			await reader.context.close();
-		});
-
-		test('should tell two senders messages with the same id apart by the sender named', async ({
-			page,
-			browser
-		}) => {
-			const reader = await hostWithReader(page, browser);
-			const sameId = '00000000-0000-4000-8000-000000000001';
-
-			const sendWithTheId = async (sender: Page, text: string) => {
-				await sender.evaluate((id) => {
-					crypto.randomUUID = (() => id) as typeof crypto.randomUUID;
-				}, sameId);
-				await chatSendMessageCommand(sender, text);
-				await expect(chatMessageReceivedLocator(sender, text)).toHaveCount(1, { timeout: 15_000 });
-				await sender.evaluate(() => {
-					delete (crypto as { randomUUID?: unknown }).randomUUID;
-				});
-			};
-
-			await sendWithTheId(reader.page, 'from the reader');
-			await sendWithTheId(page, 'from the host');
-			await expect(chatMessageReceivedLocator(page, 'from the reader')).toHaveCount(1, { timeout: 15_000 });
-
-			expect(await resultOf(page, 'chatDeleteMessage', () => chatDeleteMessageCommand(page, sameId))).toEqual(
-				failure(NOT_FOUND)
-			);
-			expect(
-				await resultOf(page, 'chatDeleteMessage', () => chatDeleteMessageCommand(page, sameId, reader.identity))
-			).toEqual({ success: true });
-
-			await expect(chatMessageDeletedLocator(page, sameId)).toHaveCount(1, { timeout: 15_000 });
-			expect(await eventPayloadField(chatMessageDeletedLocator(page, sameId), 'participantIdentity')).toBe(
-				reader.identity
-			);
-			await meetLocator(page, 'webcomponent', '#chat-panel-btn').click();
-			await expect(chatPanelRow(page, 'webcomponent', 'from the host')).toBeVisible();
 
 			await reader.context.close();
 		});

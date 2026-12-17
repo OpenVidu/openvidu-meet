@@ -330,7 +330,7 @@ export interface EmbeddedEventPayloads {
 	[EmbeddedEventName.CHAT_MESSAGE_RECEIVED]: MeetChatMessage;
 	/**
 	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED} event: the message's room,
-	 * meeting and id, and all its reactions after the change (see
+	 * meeting, id and channel, and all its reactions after the change (see
 	 * {@link MeetChatMessageReactionsChangedPayload}).
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessageReactionsChangedPayload;

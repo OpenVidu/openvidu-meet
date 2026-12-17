@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+	chatMessageIdOf,
 	MeetChatDeleteChange,
 	MeetChatEditChange,
 	MeetChatHistory,
@@ -43,6 +44,27 @@ import {
 	MAX_FORWARDED_CHAT_MESSAGES
 } from './chat.service';
 
+/** The id the browser of `identity` gives a message: their identity, a colon and a UUID, here numbered. */
+const idFor = (identity: string, n: number): string =>
+	chatMessageIdOf(identity, `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`);
+const [M0, M1, M2, M3] = [0, 1, 2, 3].map((n) => idFor('alice', n));
+
+const namedIds = new Map<string, string>();
+
+/** The id of a live message of `alice` that a test names, a UUID the same each time. */
+const namedIdOf = (name: string): string => {
+	if (!namedIds.has(name)) {
+		namedIds.set(
+			name,
+			chatMessageIdOf('alice', `00000000-0000-4000-9000-${String(namedIds.size).padStart(12, '0')}`)
+		);
+	}
+
+	return namedIds.get(name)!;
+};
+
+/** The id the browser of `sender` gives a message, a new one each time. */
+const newIdOf = ({ identity }: ChatSender): string => chatMessageIdOf(identity, crypto.randomUUID());
 const MEETING_START = new Date(2026, 10, 30, 16, 30).getTime();
 /** A time within the meeting that a test stamps its own sends, edits and deletions with. */
 const STAMPED = MEETING_START + 60_000;
@@ -330,14 +352,14 @@ describe('ChatService', () => {
 		});
 
 		it('forgets the messages and the new-message notice of the meeting it clears', () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 			expect(service.chatMessages()).toEqual([
 				{
 					isLocal: false,
 					participantName: 'Alice',
 					message: 'hello',
 					sentAt: jasmine.any(Number),
-					messageId: undefined,
+					messageId: jasmine.stringMatching(/^alice:/),
 					identity: 'alice',
 					type: MeetParticipantType.USER
 				}
@@ -382,7 +404,7 @@ describe('ChatService', () => {
 			const now = spyOn(Date, 'now');
 
 			now.and.returnValue(1_000);
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 			now.and.returnValue(2_000);
 			await service.sendMessage('mine');
 
@@ -418,10 +440,11 @@ describe('ChatService', () => {
 		});
 
 		it('announces the first message after a clear as new', () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 			service.clear();
 
-			service.addRemoteMessage('hi again', { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER });
+			const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
+			service.addRemoteMessage('hi again', bob, { 'meet.messageId': newIdOf(bob) });
 
 			expect(texts()).toEqual(['hi again']);
 			expect(notificationService.showNotification).toHaveBeenCalledTimes(2);
@@ -429,7 +452,7 @@ describe('ChatService', () => {
 		});
 
 		it('marks the messages of an anonymous participant', () => {
-			service.addRemoteMessage('hi', dave);
+			service.addRemoteMessage('hi', dave, { 'meet.messageId': newIdOf(dave) });
 
 			expect(service.chatMessages()[0].type).toBe(MeetParticipantType.ANONYMOUS);
 		});
@@ -455,9 +478,97 @@ describe('ChatService', () => {
 				['reader']
 			]);
 			const [first, second] = service.chatMessages().map(({ messageId }) => messageId);
-			expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+			expect(first).toMatch(/^me:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 			expect(second).not.toBe(first);
 			expect(storage.size).toBe(0);
+		});
+
+		describe('ids of the messages other participants send', () => {
+			const mallory: ChatSender = { identity: 'mallory', name: 'Mallory', type: MeetParticipantType.USER };
+			const UUID = '00000000-0000-4000-8000-0000000000aa';
+			let play: jasmine.Spy;
+
+			const dropped = (text: string, sender: ChatSender, attributes: Record<string, string>) => {
+				const mine = service.chatMessages().length;
+
+				service.addRemoteMessage(text, sender, attributes);
+
+				expect(service.chatMessages().length).toBe(mine);
+				expect(arrivedLive).toBe(0);
+				expect(notificationService.showNotification).not.toHaveBeenCalled();
+				expect(play).not.toHaveBeenCalled();
+			};
+
+			beforeEach(() => {
+				play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
+			});
+
+			it('shows a message whose id carries the identity of its sender', () => {
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': chatMessageIdOf('alice', UUID) });
+
+				expect(texts()).toEqual(['hello']);
+				expect(arrivedLive).toBe(1);
+			});
+
+			it('drops a message whose id carries the identity of another participant, leaving the original', () => {
+				const id = chatMessageIdOf('alice', UUID);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': id });
+				arrivedLive = 0;
+				notificationService.showNotification.calls.reset();
+				play.calls.reset();
+
+				dropped('fake', mallory, { 'meet.messageId': id });
+
+				expect(texts()).toEqual(['hello']);
+			});
+
+			it("drops a message whose id carries an identity that is the start of its sender's", () => {
+				dropped(
+					'fake',
+					{ ...mallory, identity: 'mall' },
+					{ 'meet.messageId': chatMessageIdOf('mallory', UUID) }
+				);
+			});
+
+			it('drops a message from a participant with a bare UUID as its id, or without an id', () => {
+				dropped('fake', mallory, { 'meet.messageId': UUID });
+				dropped('fake', mallory, {});
+			});
+
+			it("drops a forwarded message whose id carries another identity, and shows one that carries the sender's", () => {
+				dropped('fake', mallory, {
+					'meet.messageId': chatMessageIdOf('alice', UUID),
+					'meet.forwarded': 'true'
+				});
+
+				service.addRemoteMessage('pending', alice, {
+					'meet.messageId': chatMessageIdOf('alice', UUID),
+					'meet.forwarded': 'true'
+				});
+
+				expect(texts()).toEqual(['pending']);
+			});
+
+			it("drops a message that arrives before the chat appears, and shows one that carries its sender's identity once it does", () => {
+				chatPanelButton.set(false);
+				TestBed.tick();
+
+				service.addRemoteMessage('fake', mallory, { 'meet.messageId': chatMessageIdOf('alice', UUID) });
+				service.addRemoteMessage('real', alice, { 'meet.messageId': chatMessageIdOf('alice', UUID) });
+				chatPanelButton.set(true);
+				TestBed.tick();
+
+				expect(texts()).toEqual(['real']);
+			});
+
+			it('shows a message of the history whatever its id carries', () => {
+				TestBed.resetTestingModule();
+				configure();
+				store(saved('old', alice, UUID), saved('older', alice, chatMessageIdOf('mallory', UUID)));
+				start(SAVES);
+
+				return settle().then(() => expect(texts()).toEqual(['old', 'older']));
+			});
 		});
 
 		describe('different-key notices', () => {
@@ -472,11 +583,11 @@ describe('ChatService', () => {
 				const now = spyOn(Date, 'now');
 
 				now.and.returnValue(1_000);
-				service.addRemoteMessage('hello', alice);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 				now.and.returnValue(2_000);
 				joinWithOtherKey('eve');
 				now.and.returnValue(3_000);
-				service.addRemoteMessage('hi', alice);
+				service.addRemoteMessage('hi', alice, { 'meet.messageId': newIdOf(alice) });
 
 				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
 					'hello',
@@ -497,7 +608,7 @@ describe('ChatService', () => {
 
 			it('adds a notice for each participant who joins with another key, at each join', () => {
 				joinWithOtherKey('eve');
-				service.addRemoteMessage('between', alice);
+				service.addRemoteMessage('between', alice, { 'meet.messageId': newIdOf(alice) });
 				joinWithOtherKey('mallory');
 
 				expect(service.chatMessages().map(({ message, notice }) => notice ?? message)).toEqual([
@@ -538,8 +649,11 @@ describe('ChatService', () => {
 			chatPanelButton.set(false);
 			TestBed.tick();
 
-			service.addRemoteMessage('early', alice);
-			service.addRemoteMessage('forwarded early', alice, { 'meet.forwarded': 'true', 'meet.messageId': 'f1' });
+			service.addRemoteMessage('early', alice, { 'meet.messageId': newIdOf(alice) });
+			service.addRemoteMessage('forwarded early', alice, {
+				'meet.forwarded': 'true',
+				'meet.messageId': namedIdOf('f1')
+			});
 
 			expect(service.chatMessages()).toEqual([]);
 
@@ -552,13 +666,13 @@ describe('ChatService', () => {
 		});
 
 		it('counts a message that arrives live as new', () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 
 			expect(arrivedLive).toBe(1);
 		});
 
 		it('loads nothing when chatRead is revoked and granted again', async () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 			chatPanelButton.set(false);
 			TestBed.tick();
 
@@ -639,13 +753,16 @@ describe('ChatService', () => {
 			});
 
 			it('shows a forwarded message quietly, and once when the history loads it too', async () => {
-				service.addRemoteMessage('pending', alice, { 'meet.messageId': 'p1', 'meet.forwarded': 'true' });
+				service.addRemoteMessage('pending', alice, {
+					'meet.messageId': namedIdOf('p1'),
+					'meet.forwarded': 'true'
+				});
 
 				expect(texts()).toEqual(['pending']);
 				expect(arrivedLive).toBe(0);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 
-				store(saved('pending', alice, 'p1'));
+				store(saved('pending', alice, namedIdOf('p1')));
 				chatPanelButton.set(false);
 				TestBed.tick();
 				chatPanelButton.set(true);
@@ -659,8 +776,11 @@ describe('ChatService', () => {
 				chatPanelButton.set(false);
 				TestBed.tick();
 
-				service.addRemoteMessage('forwarded', alice, { 'meet.messageId': 'p1', 'meet.forwarded': 'true' });
-				service.addRemoteMessage('live', alice, { 'meet.messageId': 'p2' });
+				service.addRemoteMessage('forwarded', alice, {
+					'meet.messageId': namedIdOf('p1'),
+					'meet.forwarded': 'true'
+				});
+				service.addRemoteMessage('live', alice, { 'meet.messageId': namedIdOf('p2') });
 				expect(texts()).toEqual([]);
 
 				chatPanelButton.set(true);
@@ -766,10 +886,10 @@ describe('ChatService', () => {
 			});
 
 			it('shows the loaded messages before a live one that arrived while loading, and once when both carry the same id', async () => {
-				store(saved('old', alice), saved('both', alice, 'b1'));
+				store(saved('old', alice), saved('both', alice, namedIdOf('b1')));
 				start(SAVES);
-				service.addRemoteMessage('both', alice, { 'meet.messageId': 'b1' });
-				service.addRemoteMessage('newest', alice, { 'meet.messageId': 'n1' });
+				service.addRemoteMessage('both', alice, { 'meet.messageId': namedIdOf('b1') });
+				service.addRemoteMessage('newest', alice, { 'meet.messageId': namedIdOf('n1') });
 				await settle();
 
 				expect(texts()).toEqual(['old', 'both', 'newest']);
@@ -780,7 +900,7 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 
-				service.addRemoteMessage('hello', alice);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 
 				expect(texts()).toEqual(['hello']);
 				expect(getRequest.calls.mostRecent().args[1]).toEqual({ 'x-ov-skip-auth-recovery': 'true' });
@@ -843,10 +963,10 @@ describe('ChatService', () => {
 
 				it('puts the messages sent meanwhile before the ones received once the grant is back', async () => {
 					await revokeReading();
-					store(saved('meanwhile', alice), saved('newer', alice));
+					store(saved('meanwhile', alice), saved('newer', alice, namedIdOf('newer')));
 					chatPanelButton.set(true);
 					TestBed.tick();
-					service.addRemoteMessage('newer', alice, { 'meet.messageId': 'newer' });
+					service.addRemoteMessage('newer', alice, { 'meet.messageId': namedIdOf('newer') });
 					await settle();
 
 					expect(texts()).toEqual(['before-1', 'before-2', 'meanwhile', 'newer']);
@@ -932,8 +1052,8 @@ describe('ChatService', () => {
 				service.connectionLost();
 				const missed = Array.from({ length: 25 }, (_, i) => `missed-${i + 1}`);
 				store(...missed.map((text) => saved(text, alice)));
-				store(saved('after', alice));
-				service.addRemoteMessage('after', alice, { 'meet.messageId': 'after' });
+				store(saved('after', alice, namedIdOf('after')));
+				service.addRemoteMessage('after', alice, { 'meet.messageId': namedIdOf('after') });
 
 				await service.connectionRestored();
 
@@ -974,12 +1094,12 @@ describe('ChatService', () => {
 				await startShowing('before');
 				service.connectionLost();
 
-				service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': M1 });
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 				expect(arrivedLive).toBe(0);
 
 				await service.connectionRestored();
-				service.addRemoteMessage('later', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('later', alice, { 'meet.messageId': M2 });
 
 				expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
 				expect(arrivedLive).toBe(1);
@@ -991,7 +1111,7 @@ describe('ChatService', () => {
 				getRequest.and.rejectWith(new Error('offline'));
 
 				await service.connectionRestored();
-				service.addRemoteMessage('later', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('later', alice, { 'meet.messageId': M2 });
 
 				expect(texts()).toEqual(['before', 'later']);
 				expect(notificationService.showNotification).toHaveBeenCalledTimes(1);
@@ -1022,7 +1142,7 @@ describe('ChatService', () => {
 
 			it('stays closed for a participant who only reads, whatever arrives', () => {
 				start(SAVES);
-				service.addRemoteMessage('hello', alice);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 				TestBed.tick();
 
 				expect(saveSocket.connect).not.toHaveBeenCalled();
@@ -1692,7 +1812,7 @@ describe('ChatService', () => {
 			start(SAVES_NO_HISTORY);
 			service.connectionLost();
 
-			service.addRemoteMessage('missed you', alice, { 'meet.messageId': 'm1' });
+			service.addRemoteMessage('missed you', alice, { 'meet.messageId': M1 });
 			await service.connectionRestored();
 
 			expect(getRequest).not.toHaveBeenCalled();
@@ -1865,7 +1985,7 @@ describe('ChatService', () => {
 		});
 
 		it('announces a participant message in the default corner, without title or preview', () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 
 			expect(announcement().title).toBeUndefined();
 			expect(announcement().preview).toBeUndefined();
@@ -1873,7 +1993,7 @@ describe('ChatService', () => {
 		});
 
 		it('replaces the notification on screen like a newer message does', () => {
-			service.addRemoteMessage('hello', alice);
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': newIdOf(alice) });
 			service.addSystemMessage(systemMessage('Notice', 's1'));
 
 			expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
@@ -1929,7 +2049,7 @@ describe('ChatService', () => {
 		const receivedTexts = () => received.map(({ message }) => message);
 
 		it('are the ones from another participant, the own ones when sent and the system ones', async () => {
-			service.addRemoteMessage('from alice', alice, { 'meet.messageId': 'a1' });
+			service.addRemoteMessage('from alice', alice, { 'meet.messageId': namedIdOf('a1') });
 			await service.sendMessage('mine');
 			service.addSystemMessage(systemMessage('notice', 's1'));
 
@@ -1950,7 +2070,10 @@ describe('ChatService', () => {
 		});
 
 		it('never include a forwarded one', () => {
-			service.addRemoteMessage('forwarded', alice, { 'meet.messageId': 'f1', 'meet.forwarded': 'true' });
+			service.addRemoteMessage('forwarded', alice, {
+				'meet.messageId': namedIdOf('f1'),
+				'meet.forwarded': 'true'
+			});
 
 			expect(received).toEqual([]);
 		});
@@ -1958,7 +2081,7 @@ describe('ChatService', () => {
 		it('never include one held until the chat appears', () => {
 			chatPanelButton.set(false);
 			TestBed.tick();
-			service.addRemoteMessage('early', alice, { 'meet.messageId': 'e1' });
+			service.addRemoteMessage('early', alice, { 'meet.messageId': namedIdOf('e1') });
 			service.addSystemMessage(systemMessage('early notice', 's1'));
 
 			chatPanelButton.set(true);
@@ -1970,8 +2093,8 @@ describe('ChatService', () => {
 
 		it('never include the ones received or recovered after a connection loss', async () => {
 			service.connectionLost();
-			service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': 'm1' });
-			store(saved('missed', alice, 'm2'));
+			service.addRemoteMessage('meanwhile', alice, { 'meet.messageId': M1 });
+			store(saved('missed', alice, M2));
 
 			await service.connectionRestored();
 
@@ -1980,8 +2103,8 @@ describe('ChatService', () => {
 		});
 
 		it('include a message shown once only', () => {
-			service.addRemoteMessage('hello', alice, { 'meet.messageId': 'a1' });
-			service.addRemoteMessage('hello', alice, { 'meet.messageId': 'a1' });
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': namedIdOf('a1') });
+			service.addRemoteMessage('hello', alice, { 'meet.messageId': namedIdOf('a1') });
 
 			expect(receivedTexts()).toEqual(['hello']);
 		});
@@ -1989,11 +2112,11 @@ describe('ChatService', () => {
 		it('play the message sound while the chat is closed and not while it is open', () => {
 			const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
 
-			service.addRemoteMessage('closed', alice, { 'meet.messageId': 'a1' });
+			service.addRemoteMessage('closed', alice, { 'meet.messageId': namedIdOf('a1') });
 			expect(play).toHaveBeenCalledTimes(1);
 
 			panelOpened.set(true);
-			service.addRemoteMessage('open', alice, { 'meet.messageId': 'a2' });
+			service.addRemoteMessage('open', alice, { 'meet.messageId': namedIdOf('a2') });
 			expect(play).toHaveBeenCalledTimes(1);
 		});
 
@@ -2005,7 +2128,7 @@ describe('ChatService', () => {
 
 			await service.sendMessage('hello');
 
-			expect(received[0].messageId).toMatch(/^[0-9a-f]{8}-/);
+			expect(received[0].messageId).toMatch(/^me:[0-9a-f]{8}-/);
 		});
 	});
 	describe('mentions', () => {
@@ -2017,7 +2140,7 @@ describe('ChatService', () => {
 			participantName: 'Luis Gil'
 		};
 		const meeting: MeetChatMessageMention = { type: 'meeting' };
-		const arrives = (mentions: unknown, messageId = 'm1', sender = alice) =>
+		const arrives = (mentions: unknown, messageId = M1, sender = alice) =>
 			service.addRemoteMessage('@Me look', sender, {
 				'meet.messageId': messageId,
 				...(mentions !== undefined && { 'meet.mentions': JSON.stringify(mentions) })
@@ -2099,7 +2222,7 @@ describe('ChatService', () => {
 				it('keeps the mentions a received message carries', () => {
 					arrives([luis, meeting]);
 
-					expect(shown('m1').mentions).toEqual([luis, meeting]);
+					expect(shown(M1).mentions).toEqual([luis, meeting]);
 				});
 
 				it('keeps the well-formed entries of a list within the limit, once each', () => {
@@ -2112,13 +2235,13 @@ describe('ChatService', () => {
 						'luis'
 					]);
 
-					expect(shown('m1').mentions).toEqual([luis]);
+					expect(shown(M1).mentions).toEqual([luis]);
 				});
 
 				it('drops the whole list when it holds over 50 entries', () => {
 					arrives(Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
 
-					expect(shown('m1').mentions).toBeUndefined();
+					expect(shown(M1).mentions).toBeUndefined();
 				});
 
 				it('drops the whole list when it is over 8 KB as JSON', () => {
@@ -2130,25 +2253,25 @@ describe('ChatService', () => {
 						}))
 					);
 
-					expect(shown('m1').mentions).toBeUndefined();
+					expect(shown(M1).mentions).toBeUndefined();
 				});
 
 				it('keeps 50 entries', () => {
 					arrives(Array.from({ length: 50 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` })));
 
-					expect(shown('m1').mentions!.length).toBe(50);
+					expect(shown(M1).mentions!.length).toBe(50);
 				});
 
 				[undefined, 'not json', {}, [], [{ type: 'participant' }]].forEach((mentions) => {
 					it(`shows a message whose mentions attribute is ${JSON.stringify(mentions)} as one that mentions nobody`, () => {
 						service.addRemoteMessage('hello', alice, {
-							'meet.messageId': 'm1',
+							'meet.messageId': M1,
 							...(mentions !== undefined && {
 								'meet.mentions': typeof mentions === 'string' ? mentions : JSON.stringify(mentions)
 							})
 						});
 
-						expect(shown('m1').mentions).toBeUndefined();
+						expect(shown(M1).mentions).toBeUndefined();
 					});
 				});
 			});
@@ -2157,27 +2280,27 @@ describe('ChatService', () => {
 				it('is the local participant when the list names their identity', () => {
 					arrives([me]);
 
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 
 				it('is the local participant when the list holds the meeting', () => {
 					arrives([meeting]);
 
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 
 				it('is not the local participant when the list names another, or no list', () => {
-					arrives([luis], 'm1');
-					arrives(undefined, 'm2');
+					arrives([luis], M1);
+					arrives(undefined, M2);
 
-					expect(service.mentionsMe(shown('m1'))).toBeFalse();
-					expect(service.mentionsMe(shown('m2'))).toBeFalse();
+					expect(service.mentionsMe(shown(M1))).toBeFalse();
+					expect(service.mentionsMe(shown(M2))).toBeFalse();
 				});
 
 				it('never depends on the text: a text that names the participant mentions nobody', () => {
-					service.addRemoteMessage('@Me hello', alice, { 'meet.messageId': 'm1' });
+					service.addRemoteMessage('@Me hello', alice, { 'meet.messageId': M1 });
 
-					expect(service.mentionsMe(shown('m1'))).toBeFalse();
+					expect(service.mentionsMe(shown(M1))).toBeFalse();
 				});
 
 				it('is never the sender of the message', async () => {
@@ -2188,10 +2311,10 @@ describe('ChatService', () => {
 
 				it('is nobody once the message is deleted', () => {
 					arrives([me]);
-					service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+					service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
 
-					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
-					expect(service.mentionsMe(shown('m1'))).toBeFalse();
+					expect(service.mentionsOf(shown(M1))).toBeUndefined();
+					expect(service.mentionsMe(shown(M1))).toBeFalse();
 				});
 			});
 
@@ -2223,9 +2346,9 @@ describe('ChatService', () => {
 				});
 
 				it('takes the place of the notice of an earlier message', () => {
-					arrives(undefined, 'm1');
+					arrives(undefined, M1);
 
-					arrives([me], 'm2', bob);
+					arrives([me], idFor('bob', 2), bob);
 
 					expect(onScreen().map(({ kind }) => kind)).toEqual(['chat-mention']);
 				});
@@ -2328,14 +2451,14 @@ describe('ChatService', () => {
 
 				it('raises no notice for a forwarded message, but highlights it', () => {
 					service.addRemoteMessage('@Me forwarded', alice, {
-						'meet.messageId': 'f1',
+						'meet.messageId': namedIdOf('f1'),
 						'meet.forwarded': 'true',
 						'meet.mentions': JSON.stringify([me])
 					});
 
 					expect(notices()).toEqual([]);
 					expect(service.hasUnreadMention()).toBeFalse();
-					expect(service.mentionsMe(shown('f1'))).toBeTrue();
+					expect(service.mentionsMe(shown(namedIdOf('f1')))).toBeTrue();
 				});
 
 				it('raises no notice for a message held until the chat appears', () => {
@@ -2347,7 +2470,7 @@ describe('ChatService', () => {
 					TestBed.tick();
 
 					expect(notices()).toEqual([]);
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 
 				describe('replying from the notice', () => {
@@ -2365,7 +2488,7 @@ describe('ChatService', () => {
 							attributes: {
 								'meet.messageId': jasmine.any(String),
 								'meet.sendDate': jasmine.stringMatching(/^\d+$/),
-								'meet.replyToMessageId': 'm1',
+								'meet.replyToMessageId': M1,
 								'meet.replyToParticipantIdentity': 'alice'
 							}
 						});
@@ -2399,7 +2522,7 @@ describe('ChatService', () => {
 						const unread = arrivedLive;
 						const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
 
-						arrives([luis], 'm2', bob);
+						arrives([luis], idFor('bob', 2), bob);
 
 						expect(notices().length).toBe(1);
 						expect(notificationService.dismissNotification).not.toHaveBeenCalled();
@@ -2419,7 +2542,7 @@ describe('ChatService', () => {
 					it('is replaced by the notice of a newer mention', () => {
 						const first = notificationService.showNotification.calls.mostRecent().returnValue;
 
-						arrives([meeting], 'm2', bob);
+						arrives([meeting], idFor('bob', 2), bob);
 
 						expect(notificationService.dismissNotification).toHaveBeenCalledWith(first);
 						expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention', 'chat-mention']);
@@ -2427,16 +2550,16 @@ describe('ChatService', () => {
 					});
 
 					it('closes with the deletion of its message, which also takes the message from the unread mentions', () => {
-						service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+						service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
 
 						expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID + 1);
 						expect(service.hasUnreadMention()).toBeFalse();
 					});
 
 					it('stays when another message is deleted, and so does the mark', () => {
-						arrives(undefined, 'm2', bob);
+						arrives(undefined, idFor('bob', 2), bob);
 
-						service.addRemoteDelete({ messageId: 'm2', sender: 'bob' }, bob);
+						service.addRemoteDelete({ messageId: idFor('bob', 2), sender: 'bob' }, bob);
 
 						expect(notificationService.dismissNotification).not.toHaveBeenCalled();
 						expect(service.hasUnreadMention()).toBeTrue();
@@ -2445,20 +2568,20 @@ describe('ChatService', () => {
 					it('lets the next plain message raise its notice once it was closed', () => {
 						onScreen.set([]);
 
-						arrives(undefined, 'm2', bob);
+						arrives(undefined, idFor('bob', 2), bob);
 
 						expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention', 'chat-message']);
 					});
 				});
 
 				it('keeps the mark while a mention is left unread, however many are deleted', () => {
-					arrives([me], 'm1');
-					arrives([me], 'm2', bob);
+					arrives([me], M1);
+					arrives([me], idFor('bob', 2), bob);
 
-					service.addRemoteDelete({ messageId: 'm2', sender: 'bob' }, bob);
+					service.addRemoteDelete({ messageId: idFor('bob', 2), sender: 'bob' }, bob);
 					expect(service.hasUnreadMention()).toBeTrue();
 
-					service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+					service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
 					expect(service.hasUnreadMention()).toBeFalse();
 				});
 			});
@@ -2471,7 +2594,7 @@ describe('ChatService', () => {
 
 					expect(notices()).toEqual([]);
 					expect(service.hasUnreadMention()).toBeFalse();
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 			});
 
@@ -2488,33 +2611,33 @@ describe('ChatService', () => {
 				});
 
 				it('replaces the mentions of the message with those of the edit', () => {
-					edit('m1', '@Me look', [me]);
+					edit(M1, '@Me look', [me]);
 
-					expect(service.mentionsOf(shown('m1'))).toEqual([me]);
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsOf(shown(M1))).toEqual([me]);
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 
 				it('removes them with an edit that carries none', () => {
-					edit('m1', '@Me look again');
+					edit(M1, '@Me look again');
 
-					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
+					expect(service.mentionsOf(shown(M1))).toBeUndefined();
 				});
 
 				it('applies an edit that only changes the mentions, which marks the message edited', () => {
-					edit('m1', '@Me look', [me]);
+					edit(M1, '@Me look', [me]);
 
-					expect(service.editedAtOf(shown('m1'))).toBeDefined();
+					expect(service.editedAtOf(shown(M1))).toBeDefined();
 					expect(edited.length).toBe(1);
 					expect(edited[0].mentions).toEqual([me]);
 				});
 
 				it('changes nothing for the same text and mentions, whatever the order of their fields and their duplicates', () => {
-					edit('m1', '@Me look', [
+					edit(M1, '@Me look', [
 						{ participantName: 'Luis Gil', participantIdentity: 'luis', type: 'participant' },
 						luis
 					]);
 
-					expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+					expect(service.editedAtOf(shown(M1))).toBeUndefined();
 					expect(edited).toEqual([]);
 				});
 
@@ -2522,7 +2645,7 @@ describe('ChatService', () => {
 					const unread = arrivedLive;
 					const play = spyOn(HTMLMediaElement.prototype, 'play').and.resolveTo();
 
-					edit('m1', '@Me look', [me]);
+					edit(M1, '@Me look', [me]);
 
 					expect(notificationService.showNotification).not.toHaveBeenCalled();
 					expect(play).not.toHaveBeenCalled();
@@ -2532,12 +2655,12 @@ describe('ChatService', () => {
 
 				it('drops an edit whose mentions are over 50, as a list that mentions nobody', () => {
 					edit(
-						'm1',
+						M1,
 						'@Me look',
 						Array.from({ length: 51 }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }))
 					);
 
-					expect(service.mentionsOf(shown('m1'))).toBeUndefined();
+					expect(service.mentionsOf(shown(M1))).toBeUndefined();
 				});
 			});
 
@@ -2680,21 +2803,21 @@ describe('ChatService', () => {
 			describe('the history', () => {
 				it('gives each message the mentions it was stored with, those of its last edit, and none to a deleted one', async () => {
 					store(
-						saved('@Me look', alice, 'm1', { mentions: [me] }),
-						saved('@Meeting look', alice, 'm2', { mentions: [meeting], editDate: 5 }),
-						saved('plain', alice, 'm3')
+						saved('@Me look', alice, M1, { mentions: [me] }),
+						saved('@Meeting look', alice, M2, { mentions: [meeting], editDate: 5 }),
+						saved('plain', alice, M3)
 					);
 					start(SAVES);
 					await settle();
 
-					expect(service.mentionsOf(shown('m1'))).toEqual([me]);
-					expect(service.mentionsOf(shown('m2'))).toEqual([meeting]);
-					expect(service.mentionsOf(shown('m3'))).toBeUndefined();
-					expect(service.mentionsMe(shown('m1'))).toBeTrue();
+					expect(service.mentionsOf(shown(M1))).toEqual([me]);
+					expect(service.mentionsOf(shown(M2))).toEqual([meeting]);
+					expect(service.mentionsOf(shown(M3))).toBeUndefined();
+					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
 
 				it('highlights without raising a notice or the mark', async () => {
-					store(saved('@Me look', alice, 'm1', { mentions: [me] }));
+					store(saved('@Me look', alice, M1, { mentions: [me] }));
 					start(SAVES);
 					await settle();
 
@@ -2704,28 +2827,28 @@ describe('ChatService', () => {
 				});
 
 				it('raises no notice for a mention received while the connection was lost, but highlights it', async () => {
-					store(saved('first', alice, 'm1'));
+					store(saved('first', alice, M1));
 					start(SAVES);
 					await settle();
 
 					service.connectionLost();
-					arrives([me], 'm2');
+					arrives([me], M2);
 
 					expect(notices()).toEqual([]);
 					expect(service.hasUnreadMention()).toBeFalse();
-					expect(service.mentionsMe(shown('m2'))).toBeTrue();
+					expect(service.mentionsMe(shown(M2))).toBeTrue();
 				});
 
 				it('gives the messages loaded after a connection loss their mentions, with no notice', async () => {
-					store(saved('first', alice, 'm1'));
+					store(saved('first', alice, M1));
 					start(SAVES);
 					await settle();
 
 					service.connectionLost();
-					store(saved('@Me look', alice, 'm2', { mentions: [me] }));
+					store(saved('@Me look', alice, M2, { mentions: [me] }));
 					await service.connectionRestored();
 
-					expect(service.mentionsMe(shown('m2'))).toBeTrue();
+					expect(service.mentionsMe(shown(M2))).toBeTrue();
 					expect(notices()).toEqual([]);
 				});
 			});
@@ -2734,15 +2857,15 @@ describe('ChatService', () => {
 
 	describe('reactions', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
-		const change = (reaction: MeetReaction, remove = false, messageId = 'm1'): MeetChatReactionChange => ({
+		const change = (reaction: MeetReaction, remove = false, messageId = M1): MeetChatReactionChange => ({
 			messageId,
 			sender: 'alice',
 			reaction,
 			remove
 		});
-		const shown = (messageId = 'm1') => service.chatMessages().find((message) => message.messageId === messageId)!;
-		const reactionsOfReady = (messageId = 'm1') => service.reactionsOf(shown(messageId));
-		const namesOf = (reaction: MeetReaction, messageId = 'm1') =>
+		const shown = (messageId = M1) => service.chatMessages().find((message) => message.messageId === messageId)!;
+		const reactionsOfReady = (messageId = M1) => service.reactionsOf(shown(messageId));
+		const namesOf = (reaction: MeetReaction, messageId = M1) =>
 			reactionsOfReady(messageId)
 				.find((entry) => entry.reaction === reaction)
 				?.participants.map(({ participantName }) => participantName);
@@ -2765,7 +2888,7 @@ describe('ChatService', () => {
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 				start(DOES_NOT_SAVE);
 				subscribe();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 			});
 
 			it('applies the own reaction at once, tells the readers on the reaction topic and emits the change', async () => {
@@ -2781,7 +2904,7 @@ describe('ChatService', () => {
 					topic: 'chat.all.reaction',
 					destinationIdentities: ['reader']
 				});
-				expect(changed).toEqual([{ messageId: 'm1', reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ messageId: M1, reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps the own reaction nameless when the participant has no name', async () => {
@@ -2819,7 +2942,7 @@ describe('ChatService', () => {
 				await service.react(shown(), MeetReaction.THUMBS_UP, true);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: 'm1', reactions: [] });
+				expect(changed.at(-1)).toEqual({ messageId: M1, reactions: [] });
 				expect(JSON.parse(reactionStreams().at(-1)![0])).toEqual(change(MeetReaction.THUMBS_UP, true));
 			});
 
@@ -2878,7 +3001,7 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.CLAPPING_HANDS), bob);
 
 				expect(namesOf(MeetReaction.CLAPPING_HANDS)).toEqual(['Bob']);
-				expect(changed).toEqual([{ messageId: 'm1', reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ messageId: M1, reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps a participant without a name nameless', () => {
@@ -2908,23 +3031,23 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, true), bob);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: 'm1', reactions: [] });
+				expect(changed.at(-1)).toEqual({ messageId: M1, reactions: [] });
 			});
 
 			it('drops a change for a message the chat does not show, for a system message and for a value that is not a reaction', () => {
 				service.addSystemMessage(systemMessage('notice', 's1'));
 
-				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'unknown'), bob);
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, namedIdOf('unknown')), bob);
 				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP, false, 's1'), sender: 'system' }, bob);
 				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP), reaction: '👍' }, bob);
 				service.addRemoteReaction({ ...change(MeetReaction.THUMBS_UP), remove: 'no' }, bob);
 				service.addRemoteReaction(null, bob);
 				service.addRemoteReaction('thumbs_up', bob);
-				service.addRemoteMessage('unknown', alice, { 'meet.messageId': 'unknown' });
+				service.addRemoteMessage('unknown', alice, { 'meet.messageId': namedIdOf('unknown') });
 
 				expect(reactionsOfReady()).toEqual([]);
 				expect(service.reactionsOf(shown('s1'))).toEqual([]);
-				expect(service.reactionsOf(shown('unknown'))).toEqual([]);
+				expect(service.reactionsOf(shown(namedIdOf('unknown')))).toEqual([]);
 				expect(changed).toEqual([]);
 			});
 
@@ -2957,10 +3080,10 @@ describe('ChatService', () => {
 			});
 
 			it('drops a change for a message that arrives afterwards', () => {
-				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'm2'), bob);
-				service.addRemoteMessage('later', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, M2), bob);
+				service.addRemoteMessage('later', alice, { 'meet.messageId': M2 });
 
-				expect(reactionsOfReady('m2')).toEqual([]);
+				expect(reactionsOfReady(M2)).toEqual([]);
 			});
 		});
 
@@ -2972,14 +3095,14 @@ describe('ChatService', () => {
 				start(SAVES);
 				await settle();
 				subscribe();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 			});
 
 			describe('holding the history back', () => {
 				it('keeps a change received before the first page until it is in place, and then applies it without emitting it', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 					start(SAVES);
 					subscribe();
 
@@ -2995,30 +3118,30 @@ describe('ChatService', () => {
 				it('drops a change received before the first page for a message that is not in it', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 					start(SAVES);
 
-					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'm0'), bob);
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, M0), bob);
 					await settle();
-					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': 'm0' });
+					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': M0 });
 
-					expect(reactionsOfReady('m0')).toEqual([]);
+					expect(reactionsOfReady(M0)).toEqual([]);
 				});
 
 				it('applies a change at once to a message shown once the history is in place, and drops one for a message it does not show', () => {
 					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
-					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, 'unknown'), bob);
-					service.addRemoteMessage('unknown', alice, { 'meet.messageId': 'unknown' });
+					service.addRemoteReaction(change(MeetReaction.THUMBS_UP, false, namedIdOf('unknown')), bob);
+					service.addRemoteMessage('unknown', alice, { 'meet.messageId': namedIdOf('unknown') });
 
 					expect(namesOf(MeetReaction.THUMBS_UP)).toEqual(['Bob']);
-					expect(reactionsOfReady('unknown')).toEqual([]);
+					expect(reactionsOfReady(namedIdOf('unknown'))).toEqual([]);
 					expect(changed.length).toBe(1);
 				});
 
 				it('keeps a change received while the chat is not shown until the history reloads, then applies it quietly', async () => {
 					chatPanelButton.set(false);
 					TestBed.tick();
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 					notificationService.showNotification.calls.reset();
 
 					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
@@ -3034,7 +3157,7 @@ describe('ChatService', () => {
 				});
 
 				it('keeps a change received during a connection gap until the reload, then applies it quietly', async () => {
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 					service.connectionLost();
 
 					service.addRemoteReaction(change(MeetReaction.THUMBS_UP), bob);
@@ -3052,7 +3175,7 @@ describe('ChatService', () => {
 					TestBed.resetTestingModule();
 					configure();
 					store(
-						saved('first', alice, 'm1', {
+						saved('first', alice, M1, {
 							reactions: [
 								{
 									reaction: MeetReaction.RED_HEART,
@@ -3062,7 +3185,7 @@ describe('ChatService', () => {
 						})
 					);
 
-					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 					start(SAVES);
 					await settle();
@@ -3075,7 +3198,7 @@ describe('ChatService', () => {
 					TestBed.resetTestingModule();
 					configure();
 					store(
-						saved('first', alice, 'm1', {
+						saved('first', alice, M1, {
 							reactions: [
 								{
 									reaction: MeetReaction.RED_HEART,
@@ -3116,21 +3239,21 @@ describe('ChatService', () => {
 							participants: [{ participantIdentity: 'bob', participantName: 'Bob' }]
 						}));
 					store(
-						saved('first', alice, 'm1', { reactions: reactionsOfBob(MeetReaction.THUMBS_UP) }),
-						saved('second', alice, 'm2', { reactions: reactionsOfBob(MeetReaction.THUMBS_DOWN) })
+						saved('first', alice, M1, { reactions: reactionsOfBob(MeetReaction.THUMBS_UP) }),
+						saved('second', alice, M2, { reactions: reactionsOfBob(MeetReaction.THUMBS_DOWN) })
 					);
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
 					service.connectionLost();
-					stored[0] = saved('first', alice, 'm1');
-					stored[1] = saved('second', alice, 'm2', { reactions: reactionsOfBob(MeetReaction.RED_HEART) });
-					await service.react(shown('m2'), MeetReaction.CLAPPING_HANDS, false);
+					stored[0] = saved('first', alice, M1);
+					stored[1] = saved('second', alice, M2, { reactions: reactionsOfBob(MeetReaction.RED_HEART) });
+					await service.react(shown(M2), MeetReaction.CLAPPING_HANDS, false);
 
 					await service.connectionRestored();
 
-					expect(reactionsOfReady('m1')).toEqual([]);
-					expect(reactionsOfReady('m2').map(({ reaction }) => reaction)).toEqual([
+					expect(reactionsOfReady(M1)).toEqual([]);
+					expect(reactionsOfReady(M2).map(({ reaction }) => reaction)).toEqual([
 						MeetReaction.RED_HEART,
 						MeetReaction.CLAPPING_HANDS
 					]);
@@ -3339,18 +3462,18 @@ describe('ChatService', () => {
 					});
 
 					it('goes on to the changes of another message when one that is still not stored comes first', async () => {
-						service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
-						await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+						service.addRemoteMessage('second', alice, { 'meet.messageId': M2 });
+						await service.react(shown(M2), MeetReaction.RED_HEART, false);
 						saveSocket.serverHasNotStored(changeId(0));
 						saveSocket.serverHasNotStored(changeId(1));
 
 						jasmine.clock().tick(5_000);
-						expect(sentChanges().at(-1)!.messageId).toBe('m1');
+						expect(sentChanges().at(-1)!.messageId).toBe(M1);
 						saveSocket.serverHasNotStored(changeId(2));
 
 						jasmine.clock().tick(5_000);
 
-						expect(sentChanges().at(-1)!.messageId).toBe('m2');
+						expect(sentChanges().at(-1)!.messageId).toBe(M2);
 					});
 
 					it('forgets the parked changes when the participant leaves', async () => {
@@ -3386,10 +3509,10 @@ describe('ChatService', () => {
 						reactionStreams().filter(([, options]) => options.destinationIdentities[0] === identity);
 
 					it('forwards the unconfirmed messages and then the unconfirmed and parked changes, marked as forwarded', async () => {
-						service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+						service.addRemoteMessage('second', alice, { 'meet.messageId': M2 });
 						openConnection();
 						await service.sendMessage('pending');
-						await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+						await service.react(shown(M2), MeetReaction.RED_HEART, false);
 						sendText.calls.reset();
 
 						await service.forwardUnconfirmedTo('carol');
@@ -3408,7 +3531,7 @@ describe('ChatService', () => {
 								}
 							],
 							[
-								JSON.stringify({ ...change(MeetReaction.RED_HEART, false, 'm2') }),
+								JSON.stringify({ ...change(MeetReaction.RED_HEART, false, M2) }),
 								{
 									topic: 'chat.all.reaction',
 									destinationIdentities: ['carol'],
@@ -3443,7 +3566,7 @@ describe('ChatService', () => {
 		const bob: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
-		const edit = (text: string, messageId = 'm1'): MeetChatEditChange => ({ messageId, text, mentions: [] });
+		const edit = (text: string, messageId = M1): MeetChatEditChange => ({ messageId, text, mentions: [] });
 		const editStreams = () => sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.edit');
 		const sentEdits = () =>
 			saveSocket.sent
@@ -3462,7 +3585,7 @@ describe('ChatService', () => {
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 				start(DOES_NOT_SAVE);
 				subscribe();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 				await service.sendMessage('see you  at 5');
 				sendText.calls.reset();
 			});
@@ -3557,7 +3680,7 @@ describe('ChatService', () => {
 				service.addSystemMessage(systemMessage('notice', 's1'));
 
 				expect(service.canEdit(own())).toBeTrue();
-				expect(service.canEdit(shown('m1'))).toBeFalse();
+				expect(service.canEdit(shown(M1))).toBeFalse();
 				expect(service.canEdit(shown('s1'))).toBeFalse();
 				expect(service.canEdit({ ...own(), identity: 'me-before' })).toBeFalse();
 
@@ -3570,7 +3693,7 @@ describe('ChatService', () => {
 			it("refuses to edit another participant's message, a system message and a message when the participant cannot write", async () => {
 				service.addSystemMessage(systemMessage('notice', 's1'));
 
-				await service.edit(shown('m1'), 'changed');
+				await service.edit(shown(M1), 'changed');
 				await service.edit(shown('s1'), 'changed');
 				chatInput.set(false);
 				TestBed.tick();
@@ -3578,7 +3701,7 @@ describe('ChatService', () => {
 
 				expect(editStreams()).toEqual([]);
 				expect(edited).toEqual([]);
-				expect(service.textOf(shown('m1'))).toBe('ready?');
+				expect(service.textOf(shown(M1))).toBe('ready?');
 				expect(service.textOf(own())).toBe('see you at 5');
 			});
 
@@ -3589,21 +3712,21 @@ describe('ChatService', () => {
 
 				service.addRemoteEdit(edit('ready!'), alice);
 
-				expect(service.textOf(shown('m1'))).toBe('ready!');
-				expect(service.editedAtOf(shown('m1'))).toBe(7_000);
+				expect(service.textOf(shown(M1))).toBe('ready!');
+				expect(service.editedAtOf(shown(M1))).toBe(7_000);
 				expect(edited.map(({ text, editedAt }) => ({ text, editedAt }))).toEqual([
 					{ text: 'ready!', editedAt: 7_000 }
 				]);
-				expect(edited[0].message).toBe(shown('m1'));
+				expect(edited[0].message).toBe(shown(M1));
 				expect(arrivedLive).toBe(unread);
 				expect(notificationService.showNotification).not.toHaveBeenCalled();
 				expect(now).toHaveBeenCalled();
 			});
 
 			it('keeps the type of the sender in the message the event carries', () => {
-				service.addRemoteMessage('hi', dave, { 'meet.messageId': 'm9' });
+				service.addRemoteMessage('hi', dave, { 'meet.messageId': idFor(dave.identity, 9) });
 
-				service.addRemoteEdit(edit('hello', 'm9'), dave);
+				service.addRemoteEdit(edit('hello', idFor(dave.identity, 9)), dave);
 
 				expect(edited[0].message.type).toBe(MeetParticipantType.ANONYMOUS);
 				expect(own().type).toBe(MeetParticipantType.USER);
@@ -3611,13 +3734,13 @@ describe('ChatService', () => {
 
 			it('keeps the reactions of the message and its place when another participant edits it', () => {
 				service.addRemoteReaction(
-					{ messageId: 'm1', sender: 'alice', reaction: MeetReaction.RED_HEART, remove: false },
+					{ messageId: M1, sender: 'alice', reaction: MeetReaction.RED_HEART, remove: false },
 					bob
 				);
 
 				service.addRemoteEdit(edit('ready!'), alice);
 
-				expect(service.reactionsOf(shown('m1')).map(({ reaction }) => reaction)).toEqual([
+				expect(service.reactionsOf(shown(M1)).map(({ reaction }) => reaction)).toEqual([
 					MeetReaction.RED_HEART
 				]);
 				expect(texts()).toEqual(['ready?', 'see you at 5']);
@@ -3626,7 +3749,7 @@ describe('ChatService', () => {
 			it('changes nothing and emits nothing when the edit of another participant has the text the message shows', () => {
 				service.addRemoteEdit(edit('ready?'), alice);
 
-				expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+				expect(service.editedAtOf(shown(M1))).toBeUndefined();
 				expect(edited).toEqual([]);
 			});
 
@@ -3639,13 +3762,13 @@ describe('ChatService', () => {
 				service.addRemoteEdit(edit(''), alice);
 				service.addRemoteEdit(edit('   '), alice);
 				service.addRemoteEdit(edit('a'.repeat(501)), alice);
-				service.addRemoteEdit({ messageId: 'm1', text: 5 }, alice);
+				service.addRemoteEdit({ messageId: M1, text: 5 }, alice);
 				service.addRemoteEdit({ messageId: 7, text: 'hijacked' }, alice);
 				service.addRemoteEdit({ text: 'hijacked' }, alice);
 				service.addRemoteEdit(null, alice);
 				service.addRemoteEdit('hijacked', alice);
 
-				expect(service.textOf(shown('m1'))).toBe('ready?');
+				expect(service.textOf(shown(M1))).toBe('ready?');
 				expect(service.textOf(shown('s1'))).toBe('notice');
 				expect(edited).toEqual([]);
 			});
@@ -3653,7 +3776,7 @@ describe('ChatService', () => {
 			it('applies a forwarded edit without emitting it', () => {
 				service.addRemoteEdit(edit('ready!'), alice, true);
 
-				expect(service.textOf(shown('m1'))).toBe('ready!');
+				expect(service.textOf(shown(M1))).toBe('ready!');
 				expect(edited).toEqual([]);
 			});
 
@@ -3665,16 +3788,16 @@ describe('ChatService', () => {
 				chatPanelButton.set(true);
 				TestBed.tick();
 
-				expect(service.textOf(shown('m1'))).toBe('ready?');
+				expect(service.textOf(shown(M1))).toBe('ready?');
 			});
 
 			it('forgets the edits of the meeting it clears', async () => {
 				await service.edit(own(), 'see you at 6');
 
 				service.clear();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 
-				expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+				expect(service.editedAtOf(shown(M1))).toBeUndefined();
 			});
 		});
 
@@ -3697,7 +3820,7 @@ describe('ChatService', () => {
 				beforeEach(() => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 				});
 
 				it('keeps an edit received before the first page until it is in place, and then applies it without emitting it', async () => {
@@ -3709,20 +3832,20 @@ describe('ChatService', () => {
 
 					await settle();
 
-					expect(service.textOf(shown('m1'))).toBe('ready!');
-					expect(service.editedAtOf(shown('m1'))).toEqual(jasmine.any(Number));
+					expect(service.textOf(shown(M1))).toBe('ready!');
+					expect(service.editedAtOf(shown(M1))).toEqual(jasmine.any(Number));
 					expect(edited).toEqual([]);
 				});
 
 				it('drops an edit received before the first page for a message that is not in it', async () => {
 					start(SAVES);
 
-					service.addRemoteEdit(edit('changed', 'm0'), alice);
+					service.addRemoteEdit(edit('changed', M0), alice);
 					await settle();
-					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': 'm0' });
+					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': M0 });
 
-					expect(service.textOf(shown('m0'))).toBe('m0 now');
-					expect(service.editedAtOf(shown('m0'))).toBeUndefined();
+					expect(service.textOf(shown(M0))).toBe('m0 now');
+					expect(service.editedAtOf(shown(M0))).toBeUndefined();
 				});
 
 				it('keeps an edit received while the chat is not shown until the history reloads, then applies it quietly', async () => {
@@ -3734,13 +3857,13 @@ describe('ChatService', () => {
 					subscribe();
 
 					service.addRemoteEdit(edit('ready!'), alice);
-					expect(service.textOf(shown('m1'))).toBe('ready?');
+					expect(service.textOf(shown(M1))).toBe('ready?');
 
 					chatPanelButton.set(true);
 					TestBed.tick();
 					await settle();
 
-					expect(service.textOf(shown('m1'))).toBe('ready!');
+					expect(service.textOf(shown(M1))).toBe('ready!');
 					expect(edited).toEqual([]);
 					expect(notificationService.showNotification).not.toHaveBeenCalled();
 				});
@@ -3752,11 +3875,11 @@ describe('ChatService', () => {
 					service.connectionLost();
 
 					service.addRemoteEdit(edit('ready!'), alice);
-					expect(service.textOf(shown('m1'))).toBe('ready?');
+					expect(service.textOf(shown(M1))).toBe('ready?');
 
 					await service.connectionRestored();
 
-					expect(service.textOf(shown('m1'))).toBe('ready!');
+					expect(service.textOf(shown(M1))).toBe('ready!');
 					expect(edited).toEqual([]);
 				});
 			});
@@ -3765,23 +3888,23 @@ describe('ChatService', () => {
 				it('serves the edited text and its time for the messages of the first page, and of the earlier ones', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('first', alice, 'm1', { text: 'first, corrected', editDate: 4_000 }));
+					store(saved('first', alice, M1, { text: 'first, corrected', editDate: 4_000 }));
 
-					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 					start(SAVES);
 					await settle();
 					await service.loadEarlier();
 
-					expect(service.textOf(shown('m1'))).toBe('first, corrected');
-					expect(service.editedAtOf(shown('m1'))).toBe(4_000);
-					expect(service.editedAtOf(shown('m2'))).toBeUndefined();
+					expect(service.textOf(shown(M1))).toBe('first, corrected');
+					expect(service.editedAtOf(shown(M1))).toBe(4_000);
+					expect(service.editedAtOf(shown(M2))).toBeUndefined();
 				});
 
 				it('emits nothing for the edits it loads', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('first', alice, 'm1', { text: 'first, corrected', editDate: 4_000 }));
+					store(saved('first', alice, M1, { text: 'first, corrected', editDate: 4_000 }));
 					start(SAVES);
 					subscribe();
 					await settle();
@@ -3807,25 +3930,25 @@ describe('ChatService', () => {
 					configure();
 					const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
 					store(
-						saved('first', alice, 'm1'),
-						saved('second', alice, 'm2', { text: 'second, edited', editDate: 1_000 }),
-						saved('mine', mine, 'm3')
+						saved('first', alice, M1),
+						saved('second', alice, M2, { text: 'second, edited', editDate: 1_000 }),
+						saved('mine', mine, M3)
 					);
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
 					service.connectionLost();
-					stored[0] = saved('first', alice, 'm1', { text: 'first, edited', editDate: 2_000 });
-					stored[1] = saved('second', alice, 'm2', { text: 'second, edited again', editDate: 3_000 });
-					await service.edit(shown('m3'), 'mine, edited');
+					stored[0] = saved('first', alice, M1, { text: 'first, edited', editDate: 2_000 });
+					stored[1] = saved('second', alice, M2, { text: 'second, edited again', editDate: 3_000 });
+					await service.edit(shown(M3), 'mine, edited');
 
 					await service.connectionRestored();
 
-					expect(service.textOf(shown('m1'))).toBe('first, edited');
-					expect(service.editedAtOf(shown('m1'))).toBe(2_000);
-					expect(service.textOf(shown('m2'))).toBe('second, edited again');
-					expect(service.editedAtOf(shown('m2'))).toBe(3_000);
-					expect(service.textOf(shown('m3'))).toBe('mine, edited');
+					expect(service.textOf(shown(M1))).toBe('first, edited');
+					expect(service.editedAtOf(shown(M1))).toBe(2_000);
+					expect(service.textOf(shown(M2))).toBe('second, edited again');
+					expect(service.editedAtOf(shown(M2))).toBe(3_000);
+					expect(service.textOf(shown(M3))).toBe('mine, edited');
 				});
 			});
 
@@ -4031,7 +4154,7 @@ describe('ChatService', () => {
 		const moderator: ChatSender = { ...bob, identity: 'mod', name: 'Mod', canAdminChat: true };
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
-		const deletion = (messageId = 'm1', sender = 'alice'): MeetChatDeleteChange => ({ messageId, sender });
+		const deletion = (messageId = M1, sender = 'alice'): MeetChatDeleteChange => ({ messageId, sender });
 		const deleteStreams = () =>
 			sendText.calls.allArgs().filter(([, options]) => options.topic === 'chat.all.delete');
 		const sentDeletions = () =>
@@ -4051,7 +4174,7 @@ describe('ChatService', () => {
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 				start(DOES_NOT_SAVE);
 				subscribe();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 				await service.sendMessage('see you at 5');
 				sendText.calls.reset();
 			});
@@ -4138,31 +4261,31 @@ describe('ChatService', () => {
 			it("offers to delete another participant's message only with chatAdmin, never a system message", () => {
 				service.addSystemMessage(systemMessage('notice', 's1'));
 
-				expect(service.canDelete(shown('m1'))).toBeFalse();
+				expect(service.canDelete(shown(M1))).toBeFalse();
 
 				permissions.set({ chatAdmin: true });
 				TestBed.tick();
 
-				expect(service.canDelete(shown('m1'))).toBeTrue();
+				expect(service.canDelete(shown(M1))).toBeTrue();
 				expect(service.canDelete(shown('s1'))).toBeFalse();
 
 				chatInput.set(false);
 				TestBed.tick();
 
-				expect(service.canDelete(shown('m1'))).toBeFalse();
+				expect(service.canDelete(shown(M1))).toBeFalse();
 			});
 
 			it("refuses to delete another participant's message without chatAdmin and a system message with it", async () => {
 				service.addSystemMessage(systemMessage('notice', 's1'));
 
-				await service.delete(shown('m1'));
+				await service.delete(shown(M1));
 				permissions.set({ chatAdmin: true });
 				TestBed.tick();
 				await service.delete(shown('s1'));
 
 				expect(deleteStreams()).toEqual([]);
 				expect(deleted).toEqual([]);
-				expect(service.textOf(shown('m1'))).toBe('ready?');
+				expect(service.textOf(shown(M1))).toBe('ready?');
 				expect(service.textOf(shown('s1'))).toBe('notice');
 			});
 
@@ -4170,12 +4293,12 @@ describe('ChatService', () => {
 				permissions.set({ chatAdmin: true });
 				TestBed.tick();
 
-				await service.delete(shown('m1'));
+				await service.delete(shown(M1));
 
-				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
-				expect(service.deletionOf(shown('m1'))?.deletedBy.participantIdentity).toBe('me');
+				expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+				expect(service.deletionOf(shown(M1))?.deletedBy.participantIdentity).toBe('me');
 				expect(JSON.parse(deleteStreams()[0][0])).toEqual({
-					...deletion('m1', 'alice'),
+					...deletion(M1, 'alice'),
 					deleteDate: jasmine.any(Number)
 				});
 			});
@@ -4187,11 +4310,11 @@ describe('ChatService', () => {
 
 				service.addRemoteDelete(deletion(), alice);
 
-				expect(service.isDeleted(shown('m1'))).toBeTrue();
-				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+				expect(service.isDeleted(shown(M1))).toBeTrue();
+				expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED');
 				expect(deleted).toEqual([
 					{
-						message: shown('m1'),
+						message: shown(M1),
 						deletion: {
 							deletedAt: 7_000,
 							deletedBy: {
@@ -4209,10 +4332,10 @@ describe('ChatService', () => {
 
 			it('applies the deletion of a moderator, whose type is the one of their stream, anonymous when unknown', () => {
 				service.addRemoteDelete(deletion(), moderator);
-				service.addRemoteMessage('hi', alice, { 'meet.messageId': 'm2' });
-				service.addRemoteDelete(deletion('m2'), { identity: 'mod2', canAdminChat: true });
+				service.addRemoteMessage('hi', alice, { 'meet.messageId': M2 });
+				service.addRemoteDelete(deletion(M2), { identity: 'mod2', canAdminChat: true });
 
-				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+				expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
 				expect(deleted[0].deletion.deletedBy).toEqual({
 					participantIdentity: 'mod',
 					participantName: 'Mod',
@@ -4230,13 +4353,13 @@ describe('ChatService', () => {
 				service.addRemoteDelete(deletion(), bob);
 				service.addRemoteDelete({ messageId: 's1', sender: 'undefined' }, { ...moderator });
 				service.addRemoteDelete(deletion('unknown'), moderator);
-				service.addRemoteDelete({ messageId: 'm1' }, alice);
+				service.addRemoteDelete({ messageId: M1 }, alice);
 				service.addRemoteDelete({ sender: 'alice' }, alice);
 				service.addRemoteDelete({ messageId: 7, sender: 'alice' }, alice);
 				service.addRemoteDelete(null, alice);
-				service.addRemoteDelete('m1', alice);
+				service.addRemoteDelete(M1, alice);
 
-				expect(service.isDeleted(shown('m1'))).toBeFalse();
+				expect(service.isDeleted(shown(M1))).toBeFalse();
 				expect(service.isDeleted(shown('s1'))).toBeFalse();
 				expect(deleted).toEqual([]);
 			});
@@ -4246,13 +4369,13 @@ describe('ChatService', () => {
 				service.addRemoteDelete(deletion(), moderator);
 
 				expect(deleted.length).toBe(1);
-				expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+				expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED');
 			});
 
 			it('applies a forwarded deletion without emitting it', () => {
 				service.addRemoteDelete(deletion(), alice, true);
 
-				expect(service.isDeleted(shown('m1'))).toBeTrue();
+				expect(service.isDeleted(shown(M1))).toBeTrue();
 				expect(deleted).toEqual([]);
 			});
 
@@ -4264,23 +4387,23 @@ describe('ChatService', () => {
 				chatPanelButton.set(true);
 				TestBed.tick();
 
-				expect(service.isDeleted(shown('m1'))).toBeFalse();
+				expect(service.isDeleted(shown(M1))).toBeFalse();
 			});
 
 			it('closes the notice of the message it announces when that message is deleted, and no other', () => {
-				service.addRemoteMessage('unread', alice, { 'meet.messageId': 'm2' });
-				service.addRemoteMessage('latest', bob, { 'meet.messageId': 'm3' });
+				service.addRemoteMessage('unread', alice, { 'meet.messageId': M2 });
+				service.addRemoteMessage('latest', bob, { 'meet.messageId': idFor('bob', 3) });
 
 				notificationService.dismissNotification.calls.reset();
-				service.addRemoteDelete(deletion('m2'), alice);
+				service.addRemoteDelete(deletion(M2), alice);
 				expect(notificationService.dismissNotification).not.toHaveBeenCalled();
 
-				service.addRemoteDelete(deletion('m3', 'bob'), bob);
+				service.addRemoteDelete(deletion(idFor('bob', 3), 'bob'), bob);
 				expect(notificationService.dismissNotification).toHaveBeenCalledOnceWith(NOTICE_ID);
 			});
 
 			it('leaves a notice that announces another message when a message is deleted', () => {
-				service.addRemoteMessage('unread', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('unread', alice, { 'meet.messageId': M2 });
 				notificationService.dismissNotification.calls.reset();
 
 				service.addRemoteDelete(deletion(), alice);
@@ -4295,19 +4418,19 @@ describe('ChatService', () => {
 				service.reactionsChanged$.subscribe((change) => reactions.push(change));
 				service.messageEdited$.subscribe((edit) => edits.push(edit));
 
-				service.addRemoteEdit({ messageId: 'm1', text: 'ready!' }, alice);
+				service.addRemoteEdit({ messageId: M1, text: 'ready!' }, alice);
 				service.addRemoteReaction(
-					{ messageId: 'm1', sender: 'alice', reaction: MeetReaction.THUMBS_UP, remove: false },
+					{ messageId: M1, sender: 'alice', reaction: MeetReaction.THUMBS_UP, remove: false },
 					bob
 				);
-				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
 
-				expect(service.textOf(shown('m1'))).toBe('');
-				expect(service.reactionsOf(shown('m1'))).toEqual([]);
-				expect(service.editedAtOf(shown('m1'))).toBeUndefined();
+				expect(service.textOf(shown(M1))).toBe('');
+				expect(service.reactionsOf(shown(M1))).toEqual([]);
+				expect(service.editedAtOf(shown(M1))).toBeUndefined();
 				expect(reactions).toEqual([]);
 				expect(edits).toEqual([]);
-				expect(service.canReactTo(shown('m1'))).toBeFalse();
+				expect(service.canReactTo(shown(M1))).toBeFalse();
 			});
 
 			it('refuses to edit an own message that was deleted', async () => {
@@ -4325,9 +4448,9 @@ describe('ChatService', () => {
 				await service.delete(own());
 
 				service.clear();
-				service.addRemoteMessage('ready?', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('ready?', alice, { 'meet.messageId': M1 });
 
-				expect(service.isDeleted(shown('m1'))).toBeFalse();
+				expect(service.isDeleted(shown(M1))).toBeFalse();
 			});
 		});
 
@@ -4350,7 +4473,7 @@ describe('ChatService', () => {
 				beforeEach(() => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('ready?', alice, 'm1'));
+					store(saved('ready?', alice, M1));
 				});
 
 				it('keeps a deletion received before the first page until it is in place, and then applies it without emitting it', async () => {
@@ -4362,18 +4485,18 @@ describe('ChatService', () => {
 
 					await settle();
 
-					expect(service.isDeleted(shown('m1'))).toBeTrue();
+					expect(service.isDeleted(shown(M1))).toBeTrue();
 					expect(deleted).toEqual([]);
 				});
 
 				it('drops a deletion received before the first page for a message that is not in it', async () => {
 					start(SAVES);
 
-					service.addRemoteDelete(deletion('m0'), alice);
+					service.addRemoteDelete(deletion(M0), alice);
 					await settle();
-					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': 'm0' });
+					service.addRemoteMessage('m0 now', alice, { 'meet.messageId': M0 });
 
-					expect(service.isDeleted(shown('m0'))).toBeFalse();
+					expect(service.isDeleted(shown(M0))).toBeFalse();
 				});
 
 				it('keeps a deletion received during a connection gap until the reload, then applies it quietly', async () => {
@@ -4383,11 +4506,11 @@ describe('ChatService', () => {
 					service.connectionLost();
 
 					service.addRemoteDelete(deletion(), alice);
-					expect(service.isDeleted(shown('m1'))).toBeFalse();
+					expect(service.isDeleted(shown(M1))).toBeFalse();
 
 					await service.connectionRestored();
 
-					expect(service.isDeleted(shown('m1'))).toBeTrue();
+					expect(service.isDeleted(shown(M1))).toBeTrue();
 					expect(deleted).toEqual([]);
 				});
 			});
@@ -4402,25 +4525,25 @@ describe('ChatService', () => {
 				it('serves a deleted message without text, with who deleted it and when, for the first page and the earlier ones', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('', alice, 'm1', { deleteDate: 4_000, deletedBy }));
+					store(saved('', alice, M1, { deleteDate: 4_000, deletedBy }));
 
-					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 2; i <= 25; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 					start(SAVES);
 					await settle();
 					await service.loadEarlier();
 
-					expect(service.textOf(shown('m1'))).toBe('');
-					expect(service.deletionOf(shown('m1'))).toEqual({ deletedAt: 4_000, deletedBy });
-					expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
-					expect(service.isDeleted(shown('m2'))).toBeFalse();
+					expect(service.textOf(shown(M1))).toBe('');
+					expect(service.deletionOf(shown(M1))).toEqual({ deletedAt: 4_000, deletedBy });
+					expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED_BY_MODERATOR');
+					expect(service.isDeleted(shown(M2))).toBeFalse();
 				});
 
 				it("tells the author's deletion from a moderator's by who deleted it", async () => {
 					TestBed.resetTestingModule();
 					configure();
 					store(
-						saved('', alice, 'm1', {
+						saved('', alice, M1, {
 							deleteDate: 4_000,
 							deletedBy: { participantIdentity: 'alice', type: MeetParticipantType.USER }
 						})
@@ -4428,13 +4551,13 @@ describe('ChatService', () => {
 					start(SAVES);
 					await settle();
 
-					expect(service.deletionTextKeyOf(shown('m1'))).toBe('PANEL.CHAT.DELETED');
+					expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED');
 				});
 
 				it('emits nothing and counts nothing for the deletions it loads', async () => {
 					TestBed.resetTestingModule();
 					configure();
-					store(saved('', alice, 'm1', { deleteDate: 4_000, deletedBy }));
+					store(saved('', alice, M1, { deleteDate: 4_000, deletedBy }));
 					start(SAVES);
 					subscribe();
 					await settle();
@@ -4460,46 +4583,46 @@ describe('ChatService', () => {
 					TestBed.resetTestingModule();
 					configure();
 					const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
-					store(saved('first', alice, 'm1'), saved('second', alice, 'm2'), saved('mine', mine, 'm3'));
+					store(saved('first', alice, M1), saved('second', alice, M2), saved('mine', mine, M3));
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
 					service.connectionLost();
-					stored[0] = saved('first', alice, 'm1');
-					stored[1] = saved('', alice, 'm2', { deleteDate: 3_000, deletedBy });
-					await service.delete(shown('m3'));
+					stored[0] = saved('first', alice, M1);
+					stored[1] = saved('', alice, M2, { deleteDate: 3_000, deletedBy });
+					await service.delete(shown(M3));
 
 					await service.connectionRestored();
 
-					expect(service.isDeleted(shown('m1'))).toBeFalse();
-					expect(service.deletionOf(shown('m2'))).toEqual({ deletedAt: 3_000, deletedBy });
-					expect(service.isDeleted(shown('m3'))).toBeTrue();
-					expect(service.textOf(shown('m3'))).toBe('');
+					expect(service.isDeleted(shown(M1))).toBeFalse();
+					expect(service.deletionOf(shown(M2))).toEqual({ deletedAt: 3_000, deletedBy });
+					expect(service.isDeleted(shown(M3))).toBeTrue();
+					expect(service.textOf(shown(M3))).toBe('');
 				});
 
 				it('drops the own unconfirmed reaction and edit of a message the server serves deleted, which are not sent again', async () => {
 					TestBed.resetTestingModule();
 					configure();
 					const mine: ChatSender = { identity: 'me', name: 'Me', type: MeetParticipantType.USER };
-					store(saved('first', alice, 'm1'), saved('mine', mine, 'm2'));
+					store(saved('first', alice, M1), saved('mine', mine, M2));
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
-					await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
-					await service.edit(shown('m2'), 'mine, edited');
+					await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
+					await service.edit(shown(M2), 'mine, edited');
 					service.connectionLost();
-					stored[0] = saved('', alice, 'm1', { deleteDate: 3_000, deletedBy });
-					stored[1] = saved('', mine, 'm2', { deleteDate: 3_000, deletedBy });
+					stored[0] = saved('', alice, M1, { deleteDate: 3_000, deletedBy });
+					stored[1] = saved('', mine, M2, { deleteDate: 3_000, deletedBy });
 
 					await service.connectionRestored();
 					saveSocket.sent.length = 0;
 					saveSocket.serverAccepts();
 					jasmine.clock().tick(60_000);
 
-					expect(service.isDeleted(shown('m1'))).toBeTrue();
-					expect(service.reactionsOf(shown('m1'))).toEqual([]);
-					expect(service.textOf(shown('m2'))).toBe('');
-					expect(service.editedAtOf(shown('m2'))).toBeUndefined();
+					expect(service.isDeleted(shown(M1))).toBeTrue();
+					expect(service.reactionsOf(shown(M1))).toEqual([]);
+					expect(service.textOf(shown(M2))).toBe('');
+					expect(service.editedAtOf(shown(M2))).toBeUndefined();
 					expect(saveSocket.sent.filter(({ type }) => type !== 'chat.delete')).toEqual([]);
 				});
 			});
@@ -4515,13 +4638,13 @@ describe('ChatService', () => {
 					TestBed.resetTestingModule();
 					configure();
 					permissions.set({ chatAdmin: true });
-					store(saved('spam', alice, 'm1'));
+					store(saved('spam', alice, M1));
 					start(SAVES);
 					await settle();
 					TestBed.tick();
 					expect(saveSocket.connect).not.toHaveBeenCalled();
 
-					await service.delete(shown('m1'));
+					await service.delete(shown(M1));
 					TestBed.tick();
 
 					expect(saveSocket.connect).toHaveBeenCalledOnceWith(
@@ -4609,18 +4732,18 @@ describe('ChatService', () => {
 					TestBed.resetTestingModule();
 					configure();
 					permissions.set({ chatAdmin: true });
-					store(saved('spam', alice, 'm1'));
+					store(saved('spam', alice, M1));
 					start(SAVES);
 					await settle();
 					openConnection();
 
-					await service.delete(shown('m1'));
+					await service.delete(shown(M1));
 					TestBed.tick();
 
 					expect(sentDeletions()).toEqual([
 						{
 							changeId: jasmine.any(String),
-							messageId: 'm1',
+							messageId: M1,
 							sender: 'alice',
 							deleteDate: jasmine.any(Number)
 						}
@@ -4675,20 +4798,21 @@ describe('ChatService', () => {
 	});
 
 	describe('replies', () => {
-		const original = { messageId: 'm1', participantIdentity: 'alice' };
+		const original = { messageId: M1, participantIdentity: 'alice' };
 		const replyAttributes = {
-			'meet.replyToMessageId': 'm1',
+			'meet.replyToMessageId': M1,
 			'meet.replyToParticipantIdentity': 'alice'
 		};
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
 		const quote = (messageId: string) => service.replyQuoteOf(shown(messageId));
+		const REPLY = chatMessageIdOf(dave.identity, '00000000-0000-4000-a000-000000000002');
 
 		describe('in a meeting that does not save its chat', () => {
 			beforeEach(() => {
 				configure();
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 				start(DOES_NOT_SAVE);
-				service.addRemoteMessage('see you at 5', alice, { 'meet.messageId': 'm1' });
+				service.addRemoteMessage('see you at 5', alice, { 'meet.messageId': M1 });
 			});
 
 			it('sends the original as stream attributes and shows the own reply with it', async () => {
@@ -4707,18 +4831,19 @@ describe('ChatService', () => {
 			});
 
 			it('keeps the original a received message names', () => {
-				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': REPLY, ...replyAttributes });
 
-				expect(shown('m2').replyTo).toEqual(original);
+				expect(shown(REPLY).replyTo).toEqual(original);
 			});
 
 			[
-				['without its sender', { 'meet.replyToMessageId': 'm1' }],
+				['without its sender', { 'meet.replyToMessageId': M1 }],
 				['without its message id', { 'meet.replyToParticipantIdentity': 'alice' }],
 				['with an empty message id', { ...replyAttributes, 'meet.replyToMessageId': '' }],
+				['with a message id that is not an id', { ...replyAttributes, 'meet.replyToMessageId': 'm1' }],
 				[
-					'with a message id over 256 characters',
-					{ ...replyAttributes, 'meet.replyToMessageId': 'x'.repeat(257) }
+					'with a message id that carries another sender',
+					{ ...replyAttributes, 'meet.replyToMessageId': idFor('bob', 1) }
 				],
 				[
 					'with a sender over 256 characters',
@@ -4726,56 +4851,84 @@ describe('ChatService', () => {
 				]
 			].forEach(([name, attributes]) => {
 				it(`shows a message whose original is named ${name} as a plain one`, () => {
-					service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...(attributes as object) });
+					service.addRemoteMessage('yes', dave, { 'meet.messageId': REPLY, ...(attributes as object) });
 
-					expect(shown('m2').replyTo).toBeUndefined();
-					expect(quote('m2')).toBeUndefined();
+					expect(shown(REPLY).replyTo).toBeUndefined();
+					expect(quote(REPLY)).toBeUndefined();
 				});
 			});
 
+			it('keeps the original named by a bare UUID, as a message stored by a development build has', () => {
+				const bare = '00000000-0000-4000-8000-0000000000bb';
+
+				service.addRemoteMessage('yes', dave, {
+					'meet.messageId': REPLY,
+					'meet.replyToMessageId': bare,
+					'meet.replyToParticipantIdentity': 'alice'
+				});
+
+				expect(shown(REPLY).replyTo).toEqual({ messageId: bare, participantIdentity: 'alice' });
+			});
+
+			it('keeps the quote of a reply to a message of a sender whose identity makes its id longer than 256 characters', () => {
+				const longIdentity = 'x'.repeat(250);
+				const longId = idFor(longIdentity, 1);
+				const longSender = { ...alice, identity: longIdentity };
+				service.addRemoteMessage('original', longSender, { 'meet.messageId': longId });
+
+				service.addRemoteMessage('yes', dave, {
+					'meet.messageId': REPLY,
+					'meet.replyToMessageId': longId,
+					'meet.replyToParticipantIdentity': longIdentity
+				});
+
+				expect(longId.length).toBeGreaterThan(256);
+				expect(quote(REPLY)).toEqual({ state: 'shown', original: shown(longId) });
+			});
+
 			it('quotes the original with its current text, edits included', () => {
-				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
-				service.addRemoteEdit({ messageId: 'm1', text: 'see you at 6' }, alice);
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': REPLY, ...replyAttributes });
+				service.addRemoteEdit({ messageId: M1, text: 'see you at 6' }, alice);
 
-				const result = quote('m2');
+				const result = quote(REPLY);
 
-				expect(result).toEqual({ state: 'shown', original: shown('m1') });
-				expect(service.textOf(shown('m1'))).toBe('see you at 6');
+				expect(result).toEqual({ state: 'shown', original: shown(M1) });
+				expect(service.textOf(shown(M1))).toBe('see you at 6');
 			});
 
 			it('quotes a deleted original as deleted', () => {
-				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
-				service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': REPLY, ...replyAttributes });
+				service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
 
-				expect(quote('m2')).toEqual({ state: 'deleted', original: shown('m1') });
+				expect(quote(REPLY)).toEqual({ state: 'deleted', original: shown(M1) });
 			});
 
 			it('quotes an original the chat never showed as not available', () => {
 				service.addRemoteMessage('yes', dave, {
-					'meet.messageId': 'm2',
-					'meet.replyToMessageId': 'before-joining',
+					'meet.messageId': REPLY,
+					'meet.replyToMessageId': namedIdOf('before-joining'),
 					'meet.replyToParticipantIdentity': 'alice'
 				});
 
-				expect(quote('m2')).toEqual({ state: 'unavailable' });
+				expect(quote(REPLY)).toEqual({ state: 'unavailable' });
 			});
 
 			it('drops the quote of a reply that is deleted', () => {
-				service.addRemoteMessage('yes', dave, { 'meet.messageId': 'm2', ...replyAttributes });
-				service.addRemoteDelete({ messageId: 'm2', sender: 'dave-1' }, dave);
+				service.addRemoteMessage('yes', dave, { 'meet.messageId': REPLY, ...replyAttributes });
+				service.addRemoteDelete({ messageId: REPLY, sender: 'dave-1' }, dave);
 
-				expect(quote('m2')).toBeUndefined();
+				expect(quote(REPLY)).toBeUndefined();
 			});
 
 			it('lets the participant reply to a message of a participant that is not deleted, while they can write', () => {
-				expect(service.canReplyTo(shown('m1'))).toBeTrue();
+				expect(service.canReplyTo(shown(M1))).toBeTrue();
 
 				chatInput.set(false);
-				expect(service.canReplyTo(shown('m1'))).toBeFalse();
+				expect(service.canReplyTo(shown(M1))).toBeFalse();
 
 				chatInput.set(true);
-				service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
-				expect(service.canReplyTo(shown('m1'))).toBeFalse();
+				service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
+				expect(service.canReplyTo(shown(M1))).toBeFalse();
 			});
 
 			it('does not let the participant reply to a system message', () => {
@@ -4836,37 +4989,37 @@ describe('ChatService', () => {
 			});
 
 			it('gives a message of the history the original it replies to, for the first page and the earlier ones', async () => {
-				store(saved('yes', dave, 'm2', { replyTo: original }));
+				store(saved('yes', dave, REPLY, { replyTo: original }));
 
-				for (let i = 3; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+				for (let i = 3; i <= 25; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 				start(SAVES);
 				await settle();
 				await service.loadEarlier();
 
-				expect(shown('m2').replyTo).toEqual(original);
-				expect(shown('m3').replyTo).toBeUndefined();
+				expect(shown(REPLY).replyTo).toEqual(original);
+				expect(shown(M3).replyTo).toBeUndefined();
 			});
 
 			it('gives a message loaded after the connection was lost the original it replies to', async () => {
-				store(saved('see you at 5', alice, 'm1'));
+				store(saved('see you at 5', alice, M1));
 				start(SAVES);
 				await settle();
 
 				service.connectionLost();
-				store(saved('yes', dave, 'm2', { replyTo: original }));
+				store(saved('yes', dave, REPLY, { replyTo: original }));
 				await service.connectionRestored();
 
-				expect(shown('m2').replyTo).toEqual(original);
+				expect(shown(REPLY).replyTo).toEqual(original);
 			});
 
 			describe('quoting an original the chat does not show', () => {
 				const fillHistory = () => {
-					store(saved('message-1', alice, 'm1'), saved('message-2', alice, 'm2'));
+					store(saved('message-1', alice, M1), saved('message-2', alice, M2));
 
-					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
-					store(saved('yes', dave, 'reply', { replyTo: { messageId: 'm2', participantIdentity: 'alice' } }));
+					store(saved('yes', dave, 'reply', { replyTo: { messageId: M2, participantIdentity: 'alice' } }));
 				};
 
 				it('names its sender when the chat knows them, and its place as earlier, while history remains to be loaded', async () => {
@@ -4879,11 +5032,9 @@ describe('ChatService', () => {
 				});
 
 				it('names no sender the chat does not know', async () => {
-					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 3; i <= 30; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
-					store(
-						saved('yes', dave, 'reply', { replyTo: { messageId: 'm2', participantIdentity: 'stranger' } })
-					);
+					store(saved('yes', dave, 'reply', { replyTo: { messageId: M2, participantIdentity: 'stranger' } }));
 
 					start(SAVES);
 					await settle();
@@ -4894,10 +5045,10 @@ describe('ChatService', () => {
 				it('names the participant as they are called now, the one who left as their message shows them, and the own sender as the participant', async () => {
 					const bobSender: ChatSender = { identity: 'bob', name: 'Bob', type: MeetParticipantType.USER };
 
-					for (let i = 1; i <= 30; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 1; i <= 30; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 					store(
-						saved('hi', bobSender, 'b1'),
+						saved('hi', bobSender, namedIdOf('b1')),
 						saved('to me', dave, 'to-me', { replyTo: { messageId: 'x1', participantIdentity: 'me' } }),
 						saved('to bob', dave, 'to-bob', { replyTo: { messageId: 'x2', participantIdentity: 'bob' } })
 					);
@@ -4923,11 +5074,11 @@ describe('ChatService', () => {
 
 					await service.loadEarlier();
 
-					expect(quote('reply')).toEqual({ state: 'shown', original: shown('m2') });
+					expect(quote('reply')).toEqual({ state: 'shown', original: shown(M2) });
 				});
 
 				it('quotes it as not available once the history is loaded to its first message without finding it', async () => {
-					for (let i = 1; i <= 25; i++) store(saved(`message-${i}`, alice, `m${i}`));
+					for (let i = 1; i <= 25; i++) store(saved(`message-${i}`, alice, idFor('alice', i)));
 
 					store(
 						saved('yes', dave, 'reply', {
@@ -4948,12 +5099,12 @@ describe('ChatService', () => {
 				it('quotes it as not available when the room shows no history', async () => {
 					start(SAVES_NO_HISTORY);
 					service.addRemoteMessage('yes', dave, {
-						'meet.messageId': 'reply',
-						'meet.replyToMessageId': 'before-joining',
+						'meet.messageId': idFor(dave.identity, 4),
+						'meet.replyToMessageId': namedIdOf('before-joining'),
 						'meet.replyToParticipantIdentity': 'alice'
 					});
 
-					expect(quote('reply')).toEqual({ state: 'unavailable' });
+					expect(quote(idFor(dave.identity, 4))).toEqual({ state: 'unavailable' });
 				});
 			});
 		});
@@ -4984,43 +5135,43 @@ describe('ChatService', () => {
 				configure();
 				remoteParticipants = [{ identity: 'reader', canReadChat: true }];
 				start(DOES_NOT_SAVE);
-				service.addRemoteMessage('first', alice, { 'meet.messageId': 'm1' });
-				service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('first', alice, { 'meet.messageId': M1 });
+				service.addRemoteMessage('second', alice, { 'meet.messageId': M2 });
 			});
 
 			it('keeps the reactions and the edit of the other messages when one is deleted', () => {
-				for (const messageId of ['m1', 'm2']) {
+				for (const messageId of [M1, M2]) {
 					service.addRemoteReaction(reaction(messageId), bob);
-					service.addRemoteEdit({ messageId, text: `${messageId} edited` }, alice);
+					service.addRemoteEdit({ messageId, text: 'edited' }, alice);
 				}
 
-				service.addRemoteDelete({ messageId: 'm1', sender: 'alice' }, alice);
+				service.addRemoteDelete({ messageId: M1, sender: 'alice' }, alice);
 
-				expect(service.reactionsOf(shown('m1'))).toEqual([]);
-				expect(service.isDeleted(shown('m2'))).toBeFalse();
-				expect(reactors('m2')).toEqual(['bob']);
-				expect(service.textOf(shown('m2'))).toBe('m2 edited');
-				expect(service.editedAtOf(shown('m2'))).toEqual(jasmine.any(Number));
+				expect(service.reactionsOf(shown(M1))).toEqual([]);
+				expect(service.isDeleted(shown(M2))).toBeFalse();
+				expect(reactors(M2)).toEqual(['bob']);
+				expect(service.textOf(shown(M2))).toBe('edited');
+				expect(service.editedAtOf(shown(M2))).toEqual(jasmine.any(Number));
 			});
 
 			it('forgets the reactions, edits, deletions and unread mentions of the meeting it clears', () => {
-				service.addRemoteReaction(reaction('m1'), bob);
-				service.addRemoteEdit({ messageId: 'm1', text: 'first edited' }, alice);
-				service.addRemoteDelete({ messageId: 'm2', sender: 'alice' }, alice);
+				service.addRemoteReaction(reaction(M1), bob);
+				service.addRemoteEdit({ messageId: M1, text: 'first edited' }, alice);
+				service.addRemoteDelete({ messageId: M2, sender: 'alice' }, alice);
 				service.addRemoteMessage('@all', alice, {
-					'meet.messageId': 'm3',
+					'meet.messageId': M3,
 					'meet.mentions': JSON.stringify([{ type: 'meeting' }])
 				});
 				expect(service.hasUnreadMention()).toBeTrue();
 
 				service.clear();
-				service.addRemoteMessage('first', alice, { 'meet.messageId': 'm1' });
-				service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+				service.addRemoteMessage('first', alice, { 'meet.messageId': M1 });
+				service.addRemoteMessage('second', alice, { 'meet.messageId': M2 });
 
-				expect(service.reactionsOf(shown('m1'))).toEqual([]);
-				expect(service.textOf(shown('m1'))).toBe('first');
-				expect(service.editedAtOf(shown('m1'))).toBeUndefined();
-				expect(service.isDeleted(shown('m2'))).toBeFalse();
+				expect(service.reactionsOf(shown(M1))).toEqual([]);
+				expect(service.textOf(shown(M1))).toBe('first');
+				expect(service.editedAtOf(shown(M1))).toBeUndefined();
+				expect(service.isDeleted(shown(M2))).toBeFalse();
 				expect(service.hasUnreadMention()).toBeFalse();
 			});
 
@@ -5044,47 +5195,41 @@ describe('ChatService', () => {
 				]
 			].forEach(([name, receive]) => {
 				it(`drops ${name} from a participant`, () => {
-					service.addRemoteMessage('hi', alice, { 'meet.messageId': '1' });
-					service.addRemoteReaction(reaction('1'), bob);
+					service.addRemoteMessage('hi', alice, { 'meet.messageId': namedIdOf('1') });
+					service.addRemoteReaction(reaction(namedIdOf('1')), bob);
 
 					(receive as () => void)();
 
-					expect(service.reactionsOf(shown('1'))).toEqual([
+					expect(service.reactionsOf(shown(namedIdOf('1')))).toEqual([
 						{
 							reaction: MeetReaction.THUMBS_UP,
 							participants: [{ participantIdentity: 'bob', participantName: 'Bob' }]
 						}
 					]);
-					expect(service.textOf(shown('1'))).toBe('hi');
-					expect(service.isDeleted(shown('1'))).toBeFalse();
+					expect(service.textOf(shown(namedIdOf('1')))).toBe('hi');
+					expect(service.isDeleted(shown(namedIdOf('1')))).toBeFalse();
 				});
 			});
 
 			it('has the participant reacted only when they are among those who used that reaction', async () => {
-				service.addRemoteReaction(reaction('m1'), bob);
-				await service.react(shown('m1'), MeetReaction.RED_HEART, false);
+				service.addRemoteReaction(reaction(M1), bob);
+				await service.react(shown(M1), MeetReaction.RED_HEART, false);
 
-				expect(service.hasReacted(shown('m1'), MeetReaction.THUMBS_UP)).toBeFalse();
-				expect(service.hasReacted(shown('m1'), MeetReaction.RED_HEART)).toBeTrue();
+				expect(service.hasReacted(shown(M1), MeetReaction.THUMBS_UP)).toBeFalse();
+				expect(service.hasReacted(shown(M1), MeetReaction.RED_HEART)).toBeTrue();
 
-				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
 
-				expect(reactors('m1')).toEqual(['bob', 'me']);
-				expect(service.hasReacted(shown('m1'), MeetReaction.THUMBS_UP)).toBeTrue();
-			});
-
-			it('does not let the participant react to a message that has no id', () => {
-				service.addRemoteMessage('no id', alice);
-
-				expect(service.canReactTo(service.chatMessages().find(({ messageId }) => !messageId)!)).toBeFalse();
+				expect(reactors(M1)).toEqual(['bob', 'me']);
+				expect(service.hasReacted(shown(M1), MeetReaction.THUMBS_UP)).toBeTrue();
 			});
 
 			it('tells nobody about a reaction when no other participant reads the chat', async () => {
 				remoteParticipants = [];
 
-				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
 
-				expect(reactors('m1')).toEqual(['me']);
+				expect(reactors(M1)).toEqual(['me']);
 				expect(sendText).not.toHaveBeenCalled();
 			});
 		});
@@ -5115,12 +5260,12 @@ describe('ChatService', () => {
 				start(SAVES);
 
 				service.clear();
-				service.addRemoteMessage('first', alice, { 'meet.messageId': 'm1' });
-				service.addRemoteReaction(reaction('m1'), bob);
+				service.addRemoteMessage('first', alice, { 'meet.messageId': M1 });
+				service.addRemoteReaction(reaction(M1), bob);
 				answerPage();
 				await settle();
 
-				expect(service.reactionsOf(shown('m1'))).toEqual([]);
+				expect(service.reactionsOf(shown(M1))).toEqual([]);
 			});
 
 			it('keeps the changes of a new meeting waiting when the missed messages of the meeting that ended arrive', async () => {
@@ -5131,24 +5276,24 @@ describe('ChatService', () => {
 				const restoring = service.connectionRestored();
 
 				service.clear();
-				service.addRemoteMessage('first', alice, { 'meet.messageId': 'm1' });
-				service.addRemoteReaction(reaction('m1'), bob);
+				service.addRemoteMessage('first', alice, { 'meet.messageId': M1 });
+				service.addRemoteReaction(reaction(M1), bob);
 				answerPage();
 				await restoring;
 
-				expect(service.reactionsOf(shown('m1'))).toEqual([]);
+				expect(service.reactionsOf(shown(M1))).toEqual([]);
 			});
 
 			deliveries.forEach(([what, type, change]) => {
 				it(`warns when ${what} cannot be delivered to the participants, and still sends it to the server`, async () => {
-					store(saved('mine', mine, 'm1'));
+					store(saved('mine', mine, M1));
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
 					const error = new Error('offline');
 					sendText.and.rejectWith(error);
 
-					await change(shown('m1'));
+					await change(shown(M1));
 
 					expect(log.w).toHaveBeenCalledWith(`Could not deliver ${what} to the participants:`, error);
 					expect(saveSocket.sent.map((frame) => frame.type)).toEqual([type]);
@@ -5189,35 +5334,35 @@ describe('ChatService', () => {
 			});
 
 			it('puts the own changes back on top of the reloaded history without emitting them again', async () => {
-				store(saved('theirs', alice, 'm1'), saved('mine', mine, 'm2'), saved('mine too', mine, 'm3'));
+				store(saved('theirs', alice, M1), saved('mine', mine, M2), saved('mine too', mine, M3));
 				start(SAVES);
 				await settle();
 				const events = { reacted: 0, edited: 0, deleted: 0 };
 				service.reactionsChanged$.subscribe(() => events.reacted++);
 				service.messageEdited$.subscribe(() => events.edited++);
 				service.messageDeleted$.subscribe(() => events.deleted++);
-				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
-				await service.edit(shown('m2'), 'mine, edited');
-				await service.delete(shown('m3'));
+				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
+				await service.edit(shown(M2), 'mine, edited');
+				await service.delete(shown(M3));
 				expect(events).toEqual({ reacted: 1, edited: 1, deleted: 1 });
 
 				service.connectionLost();
 				await service.connectionRestored();
 
 				expect(events).toEqual({ reacted: 1, edited: 1, deleted: 1 });
-				expect(service.hasReacted(shown('m1'), MeetReaction.THUMBS_UP)).toBeTrue();
-				expect(service.textOf(shown('m2'))).toBe('mine, edited');
-				expect(service.isDeleted(shown('m3'))).toBeTrue();
+				expect(service.hasReacted(shown(M1), MeetReaction.THUMBS_UP)).toBeTrue();
+				expect(service.textOf(shown(M2))).toBe('mine, edited');
+				expect(service.isDeleted(shown(M3))).toBeTrue();
 			});
 
 			it('keeps sending an own change the reloaded history already holds', async () => {
-				store(saved('theirs', alice, 'm1'));
+				store(saved('theirs', alice, M1));
 				start(SAVES);
 				await settle();
 				saveSocket.serverAccepts();
-				await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
+				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
 				service.connectionLost();
-				stored[0] = saved('theirs', alice, 'm1', {
+				stored[0] = saved('theirs', alice, M1, {
 					reactions: [
 						{
 							reaction: MeetReaction.THUMBS_UP,
@@ -5239,8 +5384,8 @@ describe('ChatService', () => {
 						.map(({ data }) => (data as MeetChatReactionChange).changeId);
 
 				const parkBoth = async () => {
-					await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
-					await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+					await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
+					await service.react(shown(M2), MeetReaction.RED_HEART, false);
 					saveSocket.serverHasNotStored('c1');
 					saveSocket.serverHasNotStored('c2');
 				};
@@ -5254,13 +5399,13 @@ describe('ChatService', () => {
 					start(SAVES);
 					await settle();
 					saveSocket.serverAccepts();
-					service.addRemoteMessage('first', alice, { 'meet.messageId': 'm1' });
-					service.addRemoteMessage('second', alice, { 'meet.messageId': 'm2' });
+					service.addRemoteMessage('first', alice, { 'meet.messageId': M1 });
+					service.addRemoteMessage('second', alice, { 'meet.messageId': M2 });
 				});
 
 				it('parks only the change the server answers missing, and leaves the one before it on the server alone', async () => {
-					await service.react(shown('m1'), MeetReaction.THUMBS_UP, false);
-					await service.react(shown('m2'), MeetReaction.RED_HEART, false);
+					await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
+					await service.react(shown(M2), MeetReaction.RED_HEART, false);
 
 					saveSocket.serverHasNotStored('c2');
 					expect(changeIdsSent()).toEqual(['c1']);
@@ -5284,7 +5429,7 @@ describe('ChatService', () => {
 					saveSocket.serverConfirmsChange('c1');
 					expect(saveSocket.sent.at(-1)).toEqual({
 						type: 'chat.save',
-						data: { messageId: 'm-1', text: 'mine', sendDate: jasmine.any(Number) }
+						data: { messageId: 'me:m-1', text: 'mine', sendDate: jasmine.any(Number) }
 					});
 				});
 
@@ -5296,7 +5441,7 @@ describe('ChatService', () => {
 
 					await service.forwardUnconfirmedTo('carol');
 
-					expect(sendText.calls.allArgs().map(([body]) => JSON.parse(body).messageId)).toEqual(['m2', 'm1']);
+					expect(sendText.calls.allArgs().map(([body]) => JSON.parse(body).messageId)).toEqual([M2, M1]);
 				});
 
 				it('keeps a message unconfirmed when the server confirms an identifier it does not know', async () => {
@@ -5310,7 +5455,7 @@ describe('ChatService', () => {
 
 				it('forwards the 20 newest unconfirmed changes to a participant who starts reading', async () => {
 					for (let i = 0; i <= MAX_FORWARDED_CHAT_MESSAGES; i++) {
-						await service.react(shown('m1'), MeetReaction.THUMBS_UP, i % 2 === 1);
+						await service.react(shown(M1), MeetReaction.THUMBS_UP, i % 2 === 1);
 					}
 
 					sendText.calls.reset();
@@ -5347,7 +5492,7 @@ describe('ChatService', () => {
 		const own = () => service.chatMessages().find(({ isLocal }) => isLocal)!;
 		const shown = (messageId: string) => service.chatMessages().find((message) => message.messageId === messageId)!;
 		const dated = (sendDate: number | string): Record<string, string> => ({
-			'meet.messageId': 'm1',
+			'meet.messageId': M1,
 			'meet.sendDate': String(sendDate)
 		});
 
@@ -5364,43 +5509,43 @@ describe('ChatService', () => {
 			it('is the one its sender stamped, not the time it arrived', () => {
 				service.addRemoteMessage('hello', alice, dated(NOW - MINUTE), NOW);
 
-				expect(shown('m1').sentAt).toBe(NOW - MINUTE);
+				expect(shown(M1).sentAt).toBe(NOW - MINUTE);
 			});
 
 			it('is the one of the stream header when the sender sent none', () => {
-				service.addRemoteMessage('hello', alice, { 'meet.messageId': 'm1' }, NOW - 2 * MINUTE);
+				service.addRemoteMessage('hello', alice, { 'meet.messageId': M1 }, NOW - 2 * MINUTE);
 
-				expect(shown('m1').sentAt).toBe(NOW - 2 * MINUTE);
+				expect(shown(M1).sentAt).toBe(NOW - 2 * MINUTE);
 			});
 
 			it('is the one of the stream header when the sender sent something else', () => {
 				service.addRemoteMessage('hello', alice, dated('yesterday'), NOW - 2 * MINUTE);
 
-				expect(shown('m1').sentAt).toBe(NOW - 2 * MINUTE);
+				expect(shown(M1).sentAt).toBe(NOW - 2 * MINUTE);
 			});
 
 			it('is left unchanged up to 5 seconds above the browser estimate of the server time, and moved to it beyond', () => {
-				service.addRemoteMessage('within', alice, { ...dated(NOW + 5_000), 'meet.messageId': 'm1' });
-				service.addRemoteMessage('beyond', alice, { ...dated(NOW + 5_001), 'meet.messageId': 'm2' });
+				service.addRemoteMessage('within', alice, { ...dated(NOW + 5_000), 'meet.messageId': M1 });
+				service.addRemoteMessage('beyond', alice, { ...dated(NOW + 5_001), 'meet.messageId': M2 });
 
-				expect(shown('m1').sentAt).toBe(NOW + 5_000);
-				expect(shown('m2').sentAt).toBe(NOW);
+				expect(shown(M1).sentAt).toBe(NOW + 5_000);
+				expect(shown(M2).sentAt).toBe(NOW);
 			});
 
 			it('is bounded by the estimate of the server time, which the clock of the browser does not set', () => {
 				serverTimeSkewMs = -5 * MINUTE;
 
-				service.addRemoteMessage('ahead', alice, { ...dated(NOW), 'meet.messageId': 'm1' });
-				service.addRemoteMessage('right', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm2' });
+				service.addRemoteMessage('ahead', alice, { ...dated(NOW), 'meet.messageId': M1 });
+				service.addRemoteMessage('right', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': M2 });
 
-				expect(shown('m1').sentAt).toBe(NOW - 5 * MINUTE);
-				expect(shown('m2').sentAt).toBe(NOW - 5 * MINUTE);
+				expect(shown(M1).sentAt).toBe(NOW - 5 * MINUTE);
+				expect(shown(M2).sentAt).toBe(NOW - 5 * MINUTE);
 			});
 
 			it('is not earlier than the start of the meeting', () => {
 				service.addRemoteMessage('hello', alice, dated(MEETING_START - 60 * MINUTE));
 
-				expect(shown('m1').sentAt).toBe(MEETING_START);
+				expect(shown(M1).sentAt).toBe(MEETING_START);
 			});
 
 			it('is the one of the signal for a system message, not the time it arrived', () => {
@@ -5413,42 +5558,42 @@ describe('ChatService', () => {
 				service.addRemoteMessage('see you at 5', alice, dated(NOW - 5 * MINUTE));
 
 				service.addRemoteEdit(
-					{ messageId: 'm1', text: 'see you at 6', editDate: NOW - MINUTE },
+					{ messageId: M1, text: 'see you at 6', editDate: NOW - MINUTE },
 					alice,
 					false,
 					NOW
 				);
-				expect(service.editedAtOf(shown('m1'))).toBe(NOW - MINUTE);
+				expect(service.editedAtOf(shown(M1))).toBe(NOW - MINUTE);
 
-				service.addRemoteEdit({ messageId: 'm1', text: 'see you at 7' }, alice, false, NOW - 30_000);
-				expect(service.editedAtOf(shown('m1'))).toBe(NOW - 30_000);
+				service.addRemoteEdit({ messageId: M1, text: 'see you at 7' }, alice, false, NOW - 30_000);
+				expect(service.editedAtOf(shown(M1))).toBe(NOW - 30_000);
 			});
 
 			it('of an edit or a deletion is not earlier than its message, and not later than the server time', () => {
-				service.addRemoteMessage('one', alice, { ...dated(NOW - MINUTE), 'meet.messageId': 'm1' });
-				service.addRemoteMessage('two', alice, { ...dated(NOW - MINUTE), 'meet.messageId': 'm2' });
+				service.addRemoteMessage('one', alice, { ...dated(NOW - MINUTE), 'meet.messageId': M1 });
+				service.addRemoteMessage('two', alice, { ...dated(NOW - MINUTE), 'meet.messageId': M2 });
 
-				service.addRemoteEdit({ messageId: 'm1', text: 'edited', editDate: NOW - 2 * MINUTE }, alice);
-				service.addRemoteDelete({ messageId: 'm2', sender: 'alice', deleteDate: NOW + MINUTE }, alice);
+				service.addRemoteEdit({ messageId: M1, text: 'edited', editDate: NOW - 2 * MINUTE }, alice);
+				service.addRemoteDelete({ messageId: M2, sender: 'alice', deleteDate: NOW + MINUTE }, alice);
 
-				expect(service.editedAtOf(shown('m1'))).toBe(NOW - MINUTE);
-				expect(service.deletionOf(shown('m2'))?.deletedAt).toBe(NOW);
+				expect(service.editedAtOf(shown(M1))).toBe(NOW - MINUTE);
+				expect(service.deletionOf(shown(M2))?.deletedAt).toBe(NOW);
 			});
 
 			it('of a deletion is the one its deleter stamped, or the stream header when there is none', () => {
-				service.addRemoteMessage('one', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm1' });
-				service.addRemoteMessage('two', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': 'm2' });
+				service.addRemoteMessage('one', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': M1 });
+				service.addRemoteMessage('two', alice, { ...dated(NOW - 5 * MINUTE), 'meet.messageId': M2 });
 
 				service.addRemoteDelete(
-					{ messageId: 'm1', sender: 'alice', deleteDate: NOW - MINUTE },
+					{ messageId: M1, sender: 'alice', deleteDate: NOW - MINUTE },
 					alice,
 					false,
 					NOW
 				);
-				service.addRemoteDelete({ messageId: 'm2', sender: 'alice' }, alice, false, NOW - 30_000);
+				service.addRemoteDelete({ messageId: M2, sender: 'alice' }, alice, false, NOW - 30_000);
 
-				expect(service.deletionOf(shown('m1'))?.deletedAt).toBe(NOW - MINUTE);
-				expect(service.deletionOf(shown('m2'))?.deletedAt).toBe(NOW - 30_000);
+				expect(service.deletionOf(shown(M1))?.deletedAt).toBe(NOW - MINUTE);
+				expect(service.deletionOf(shown(M2))?.deletedAt).toBe(NOW - 30_000);
 			});
 		});
 

@@ -1,4 +1,10 @@
-import { MeetChatHistory, MeetRoomMemberRole, MeetRoomThemeMode } from '@openvidu-meet/typings';
+import {
+	chatMessageIdOf,
+	MeetChatHistory,
+	MeetChatStreamAttribute,
+	MeetRoomMemberRole,
+	MeetRoomThemeMode
+} from '@openvidu-meet/typings';
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
 import { createReadyUser } from './helpers/auth.helper';
 import {
@@ -2099,6 +2105,46 @@ test.describe('Chat E2E Tests', () => {
 				expect(await alice.page.locator('.messages-container').evaluate((list) => list.scrollTop)).toBe(0);
 				await expect(newChatMessagesButton(alice.page)).toHaveCount(0);
 			});
+		});
+
+		test.describe('Message ids', () => {
+			const identityOf = async ({ liveKit }: Joined): Promise<string> => {
+				const { token } = await liveKit();
+
+				return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub;
+			};
+
+			for (const encrypted of [false, true]) {
+				test(`should show nobody the message of a modified client whose id is another participant's, in ${encrypted ? 'an encrypted' : 'a plain'} room`, async ({
+					browser
+				}) => {
+					const e2eeKey = encrypted ? 'message-id-key' : undefined;
+					const { room, accessUrl: url } = await createRoomAndGetAnonymousAccessUrl({
+						config: encrypted ? { e2ee: { enabled: true } } : { chat: { enabled: true, persist: false } }
+					});
+					createdRoomIds.push(room.roomId);
+					const alice = await join(browser, url, 'alice', { e2eeKey });
+					const bob = await join(browser, url, 'bob', { e2eeKey, before: recordDataChannelMessages });
+					const mallory = await join(browser, url, 'mallory', { e2eeKey });
+					await Promise.all([waitForRemoteStream(alice.page, 2), waitForRemoteStream(bob.page, 2)]);
+					await sendChatMessage(alice.page, 'hello');
+					await expectChatMessageTexts(bob.page, ['hello']);
+
+					await sendFromModifiedClient(browser, await mallory.liveKit(), 'chat.all.message', 'fake', {
+						streamAttributes: {
+							[MeetChatStreamAttribute.MESSAGE_ID]: chatMessageIdOf(
+								await identityOf(alice),
+								crypto.randomUUID()
+							)
+						}
+					});
+
+					await expect.poll(() => receivedDataChannelText(bob.page)).toContain('fake');
+					await sendChatMessage(alice.page, 'after');
+					await expectChatMessageTexts(bob.page, ['hello', 'after']);
+					await expectChatMessageTexts(alice.page, ['hello', 'after']);
+				});
+			}
 		});
 
 		test.describe('Editing a message', () => {

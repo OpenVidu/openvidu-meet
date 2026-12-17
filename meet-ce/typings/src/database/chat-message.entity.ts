@@ -27,8 +27,8 @@ export interface MeetChatMessageParticipant {
  */
 export interface MeetChatMessage {
 	/**
-	 * Identifier of the message (a UUID): the sender's client gives it, the server gives it to a system
-	 * message. Unique per sender within a room; it ties the webhook and the embedded event of a message.
+	 * Identifier of the message, unique within its room: the `participantIdentity` of its sender, a colon and a
+	 * UUID, or a UUID alone for a system message. It ties the webhook and the embedded event of a message.
 	 */
 	messageId: string;
 	/**
@@ -141,7 +141,8 @@ export interface MeetChatMessageReplyTo {
 	 */
 	messageId: string;
 	/**
-	 * Identity of the participant who sent the original message: a `messageId` is unique per sender only.
+	 * Identity of the participant who sent the original message, which says who is answered when the original is not
+	 * at hand.
 	 */
 	participantIdentity: string;
 }

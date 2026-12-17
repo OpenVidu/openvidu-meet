@@ -3,6 +3,7 @@ required:
     - roomId
     - meetingId
     - messageId
+    - channel
     - reactions
 properties:
     roomId:
@@ -15,10 +16,16 @@ properties:
         description: Identifier of the meeting the message was sent in, which may be an earlier meeting of the room.
     messageId:
         type: string
-        example: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        example: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
         description: >
-            Identifier of the message (see [`MeetChatMessage`](#/schemas/MeetChatMessage)). Unique per sender within
-            a room; it ties the webhook to the `chatMessageReactionsChanged` embedded event.
+            Identifier of the message (see [`MeetChatMessage`](#/schemas/MeetChatMessage)), unique within its room; it
+            ties the webhook to the `chatMessageReactionsChanged` embedded event.
+    channel:
+        type: string
+        enum:
+            - all
+        example: all
+        description: Who the message was sent to, as in [`MeetChatMessage`](#/schemas/MeetChatMessage). `all` is the whole meeting, the only channel today; more values may be added.
     reactions:
         type: array
         description: Every reaction of the message after the change, in the order each was first added. Empty when the last one was removed.

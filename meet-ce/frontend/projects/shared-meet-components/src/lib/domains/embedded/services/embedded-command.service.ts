@@ -290,7 +290,7 @@ export class EmbeddedCommandService {
 			let replyTo: MeetChatMessageReplyTo | undefined;
 
 			if (replyToId !== undefined) {
-				const original = this.shownMessage(replyToId, message.replyTo?.participantIdentity);
+				const original = this.shownMessage(replyToId);
 
 				if (!original) {
 					this.reject(
@@ -342,7 +342,7 @@ export class EmbeddedCommandService {
 
 			this.assertChatUsable('chatReactToMessage');
 
-			const shown = this.shownMessage(messageId, options.participantIdentity);
+			const shown = this.shownMessage(messageId);
 
 			if (!shown) {
 				this.reject(
@@ -379,8 +379,7 @@ export class EmbeddedCommandService {
 
 			this.assertChatUsable('chatEditMessage');
 
-			const shown = this.shownMessages(messageId);
-			const target = shown.find((message) => this.chatService.canEdit(message)) ?? shown[0];
+			const target = this.shownMessage(messageId);
 
 			if (!target) {
 				this.reject(
@@ -410,7 +409,7 @@ export class EmbeddedCommandService {
 
 			this.assertChatUsable('chatDeleteMessage');
 
-			const shown = this.shownMessage(messageId, options?.participantIdentity);
+			const shown = this.shownMessage(messageId);
 
 			if (!shown) {
 				this.reject(
@@ -498,22 +497,9 @@ export class EmbeddedCommandService {
 		this.reject(PERMISSION_DENIED, `${command}() called but the participant lacks the 'chatRead' permission`);
 	}
 
-	/** The messages the chat shows with that id and, when given, that sender. */
-	private shownMessages(messageId: string, participantIdentity?: string) {
-		return this.chatService
-			.chatMessages()
-			.filter(
-				(message) =>
-					message.messageId === messageId &&
-					(participantIdentity === undefined || message.identity === participantIdentity)
-			);
-	}
-
-	/** The one message the chat shows with that id and, when given, that sender, if there is exactly one. */
-	private shownMessage(messageId: string, participantIdentity?: string) {
-		const shown = this.shownMessages(messageId, participantIdentity);
-
-		return shown.length === 1 ? shown[0] : undefined;
+	/** The message the chat shows with that id. */
+	private shownMessage(messageId: string) {
+		return this.chatService.chatMessages().find((message) => message.messageId === messageId);
 	}
 
 	private async startRecording(roomId: string): Promise<void> {

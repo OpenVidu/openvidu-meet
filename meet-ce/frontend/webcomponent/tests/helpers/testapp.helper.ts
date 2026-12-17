@@ -475,33 +475,25 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 };
 
 /**
- * Fills the text, where `@participantIdentity` mentions a participant, and, when given, the message to reply to with
- * its sender, and clicks the testapp's `chatSendMessage()` button.
+ * Fills the text, where `@participantIdentity` mentions a participant, and, when given, the message to reply to, and
+ * clicks the testapp's `chatSendMessage()` button.
  */
-export const chatSendMessageCommand = async (
-	page: Page,
-	text: string,
-	replyToMessageId = '',
-	replyToSenderIdentity = ''
-): Promise<void> => {
+export const chatSendMessageCommand = async (page: Page, text: string, replyToMessageId = ''): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
 	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
-	await page.getByTestId('input-chat-reply-sender-identity').fill(replyToSenderIdentity);
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
-/** Fills the message id with, when given, its sender, and the reaction and clicks the testapp's `chatReactToMessage()` button. */
+/** Fills the message id and the reaction and clicks the testapp's `chatReactToMessage()` button. */
 export const chatReactToMessageCommand = async (
 	page: Page,
 	messageId: string,
 	reaction: string,
-	remove = false,
-	senderIdentity = ''
+	remove = false
 ): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-react-message-id').fill(messageId);
-	await page.getByTestId('input-chat-react-sender-identity').fill(senderIdentity);
 	await page.getByTestId('input-chat-react-reaction').fill(reaction);
 	await page.getByTestId('input-chat-react-remove').setChecked(remove);
 	await page.getByTestId('btn-chat-react-to-message').click();
@@ -515,11 +507,10 @@ export const chatEditMessageCommand = async (page: Page, messageId: string, text
 	await page.getByTestId('btn-chat-edit-message').click();
 };
 
-/** Fills the message id and, when given, its sender, and clicks the testapp's `chatDeleteMessage()` button. */
-export const chatDeleteMessageCommand = async (page: Page, messageId: string, senderIdentity = ''): Promise<void> => {
+/** Fills the message id and clicks the testapp's `chatDeleteMessage()` button. */
+export const chatDeleteMessageCommand = async (page: Page, messageId: string): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-delete-message-id').fill(messageId);
-	await page.getByTestId('input-chat-delete-sender-identity').fill(senderIdentity);
 	await page.getByTestId('btn-chat-delete-message').click();
 };
 

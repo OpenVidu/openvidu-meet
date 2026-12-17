@@ -343,7 +343,7 @@ chatMessageReceived:
                         creationDate: 1620000060000
                         event: chatMessageReceived
                         data:
-                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
                             roomId: 'room-123'
                             meetingId: 'RM_a1B2c3D4e5F6'
                             channel: all
@@ -355,7 +355,7 @@ chatMessageReceived:
                                 participantName: 'Alice Smith'
                                 type: user
                             replyTo:
-                                messageId: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                                messageId: 'bob_jones:c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
                                 participantIdentity: 'bob_jones'
                             mentions:
                                 - type: participant
@@ -402,7 +402,8 @@ chatMessageReactionsChanged:
                         data:
                             roomId: 'room-123'
                             meetingId: 'RM_a1B2c3D4e5F6'
-                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            channel: all
                             reactions:
                                 - reaction: thumbs_up
                                   participants:
@@ -449,7 +450,7 @@ chatMessageUpdated:
                         creationDate: 1620000300000
                         event: chatMessageUpdated
                         data:
-                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
                             roomId: 'room-123'
                             meetingId: 'RM_a1B2c3D4e5F6'
                             channel: all
@@ -462,7 +463,7 @@ chatMessageUpdated:
                                 participantName: 'Alice Smith'
                                 type: user
                             replyTo:
-                                messageId: 'c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
+                                messageId: 'bob_jones:c2a5b4f3-7d2e-4a8b-8e4c-1b6d8f3a9e52'
                                 participantIdentity: 'bob_jones'
                             mentions:
                                 - type: participant
@@ -511,7 +512,7 @@ chatMessageDeleted:
                         creationDate: 1620000600000
                         event: chatMessageDeleted
                         data:
-                            messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
                             roomId: 'room-123'
                             meetingId: 'RM_a1B2c3D4e5F6'
                             channel: all

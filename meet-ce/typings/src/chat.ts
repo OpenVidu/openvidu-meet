@@ -1,4 +1,8 @@
-import type { MeetChatMessageMention, MeetChatMessageReplyTo } from './database/chat-message.entity.js';
+import type {
+	MeetChatMessage,
+	MeetChatMessageMention,
+	MeetChatMessageReplyTo
+} from './database/chat-message.entity.js';
 import { MeetReaction } from './reaction.js';
 
 /**
@@ -6,6 +10,29 @@ import { MeetReaction } from './reaction.js';
  * participant. Internal.
  */
 export const MEET_CHAT_SAVE_CREDENTIAL = 'roomMemberToken';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The {@link MeetChatMessage.messageId} of a message a participant sends: their identity, a colon and a UUID.
+ * @internal
+ */
+export const chatMessageIdOf = (participantIdentity: string, uuid: string): string => `${participantIdentity}:${uuid}`;
+
+/**
+ * Whether a `messageId` is a UUID alone, which names no sender: the one of a system message, or of a message stored
+ * before participants' ids carried their identity.
+ * @internal
+ */
+export const isSenderlessChatMessageId = (messageId: string): boolean => UUID_PATTERN.test(messageId);
+
+/**
+ * Whether a `messageId` is one {@link chatMessageIdOf} gives a message of that participant.
+ * @internal
+ */
+export const isChatMessageIdOf = (messageId: string, participantIdentity: string): boolean =>
+	messageId.startsWith(chatMessageIdOf(participantIdentity, '')) &&
+	isSenderlessChatMessageId(messageId.slice(participantIdentity.length + 1));
 
 /**
  * Types of the WebSocket messages of a saving connection. Internal, with no compatibility promise.
@@ -34,7 +61,7 @@ export enum MeetChatSaveMessageType {
  * Data of a {@link MeetChatSaveMessageType.SAVE} message. Internal.
  */
 export interface MeetChatSaveRequest {
-	/** Identifier the sender's client gave the message (a UUID), the one of {@link MeetChatStreamAttribute.MESSAGE_ID} */
+	/** Identifier the sender's client gave the message, the one of {@link MeetChatStreamAttribute.MESSAGE_ID} */
 	messageId: string;
 	/** Text of the message */
 	text: string;
@@ -62,7 +89,7 @@ export interface MeetChatReactionChange {
 	changeId?: string;
 	/** `messageId` of the message reacted to */
 	messageId: string;
-	/** Identity of the participant who sent the message reacted to: a `messageId` is unique per sender only */
+	/** Identity of the participant who sent the message reacted to */
 	sender: string;
 	/** The reaction */
 	reaction: MeetReaction;
@@ -97,7 +124,7 @@ export interface MeetChatDeleteChange {
 	changeId?: string;
 	/** `messageId` of the deleted message */
 	messageId: string;
-	/** Identity of the participant who sent the deleted message: a `messageId` is unique per sender only */
+	/** Identity of the participant who sent the deleted message */
 	sender: string;
 	/** Time the deleting browser stamped (milliseconds since epoch); without it the server stores its own time */
 	deleteDate?: number;
@@ -122,8 +149,8 @@ export interface MeetChatChangeMissing {
  */
 export enum MeetChatStreamAttribute {
 	/**
-	 * Identifier the sender's client gives the message (a UUID), kept across resends so the server
-	 * stores the message once.
+	 * Identifier the sender's client gives the message, as {@link MeetChatMessage.messageId}, kept across resends so
+	 * the server stores the message once. One that does not carry the sender's identity is discarded.
 	 */
 	MESSAGE_ID = 'meet.messageId',
 	/**

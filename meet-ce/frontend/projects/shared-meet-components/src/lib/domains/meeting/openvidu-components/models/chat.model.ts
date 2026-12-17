@@ -19,10 +19,10 @@ export const MAX_CHAT_MESSAGE_LENGTH = 500;
 export const MAX_CHAT_REACTION_LENGTH = 1_000;
 
 /**
- * Longest `messageId` or `participantIdentity` of a reply, in characters.
+ * Longest participant identity or participant name a reply or a mention names, in characters.
  * @internal
  */
-export const MAX_CHAT_REPLY_ID_LENGTH = 256;
+export const MAX_CHAT_PARTICIPANT_FIELD_LENGTH = 256;
 
 /**
  * Most mentions a message may carry.
@@ -220,16 +220,16 @@ export const textHoldsMention = (text: string, mention: MeetChatMessageMention):
 	mentionPattern([mentionTextOf(mention)]).test(text);
 
 /**
- * Whether the value is a non-empty string of at most {@link MAX_CHAT_REPLY_ID_LENGTH} characters, as an identifier or
- * a name of a reply or a mention is.
+ * Whether the value is a non-empty string of at most {@link MAX_CHAT_PARTICIPANT_FIELD_LENGTH} characters, as an identity or a
+ * name a reply or a mention names is.
  * @internal
  */
 export const isBoundedString = (value: unknown): value is string =>
-	typeof value === 'string' && value !== '' && value.length <= MAX_CHAT_REPLY_ID_LENGTH;
+	typeof value === 'string' && value !== '' && value.length <= MAX_CHAT_PARTICIPANT_FIELD_LENGTH;
 
 /**
  * Whether the value is a mention as a message may carry it: the whole meeting, or a participant with their identity and
- * a name of at most {@link MAX_CHAT_REPLY_ID_LENGTH} characters each.
+ * a name of at most {@link MAX_CHAT_PARTICIPANT_FIELD_LENGTH} characters each.
  * @internal
  */
 export const isChatMention = (value: unknown): value is MeetChatMessageMention => {

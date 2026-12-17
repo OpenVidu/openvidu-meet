@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
+	isSenderlessChatMessageId,
 	MeetChatHistory,
 	MeetParticipantType,
 	MeetReaction,
@@ -612,6 +613,7 @@ describe('Meetings API Tests', () => {
 					text: 'The session ends in 5 minutes',
 					participant: { type: 'system' }
 				});
+				expect(isSenderlessChatMessageId(response.body.messageId)).toBe(true);
 				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 			});
 

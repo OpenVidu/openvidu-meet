@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage, MeetRoomMember, MeetRoomMemberPermissions } from '@openvidu-meet/typings';
 import {
+	chatMessageIdOf,
 	MEET_PERMISSION_KEYS,
 	MeetChatHistory,
 	MeetChatSaveMessageType,
@@ -627,12 +628,14 @@ describe('Chat saver Tests', () => {
 						roomId,
 						meetingId,
 						messageId,
+						channel: 'all',
 						reactions: [{ reaction: 'red_heart', participants: [reactor] }]
 					},
 					{
 						roomId,
 						meetingId,
 						messageId,
+						channel: 'all',
 						reactions: [
 							{ reaction: 'red_heart', participants: [reactor] },
 							{ reaction: 'thumbs_up', participants: [alicesReaction] }
@@ -642,6 +645,7 @@ describe('Chat saver Tests', () => {
 						roomId,
 						meetingId,
 						messageId,
+						channel: 'all',
 						reactions: [{ reaction: 'thumbs_up', participants: [alicesReaction] }]
 					}
 				]);
@@ -1327,7 +1331,10 @@ describe('Chat saver Tests', () => {
 
 			it('stores the reply of a message that was never stored, and serves it for the quote to read it as not available', async () => {
 				const { room, roomId, bob } = await startConversation();
-				const replyTo = { messageId: randomUUID(), participantIdentity: 'alice-left' };
+				const replyTo = {
+					messageId: chatMessageIdOf('alice-left', randomUUID()),
+					participantIdentity: 'alice-left'
+				};
 				const replyId = await bob.client.sendUntilConfirmed('yes, at ten', { attributes: { replyTo } });
 
 				const carol = await joinMeeting(room, 'Carol');
@@ -1338,7 +1345,10 @@ describe('Chat saver Tests', () => {
 			});
 
 			it.each([
-				['an id of 257 characters', { messageId: 'm'.repeat(257), participantIdentity: 'alice' }],
+				[
+					'an id of another identity',
+					{ messageId: chatMessageIdOf('carol', randomUUID()), participantIdentity: 'alice' }
+				],
 				['no identity', { messageId: 'original-1' }],
 				['a reply that is not an object', 'original-1']
 			])(
@@ -1840,20 +1850,47 @@ describe('Chat saver Tests', () => {
 			expect(messages[0].sendDate).toBe(first.sendDate);
 		});
 
-		it('stores the same message id of two senders apart, each under its own sender', async () => {
+		it('stores no message with the id of another participant, and sends the webhook of the original only', async () => {
 			const roomId = await startMeeting();
-			await startSaving(roomId);
-			const ana = await joinAs(roomId, 'ana', 'Ana', { userId: 'ana-id' });
-			const bob = await joinAs(roomId, 'bob', 'Bob', { memberId: 'bob-id' });
-			const messageId = randomUUID();
+			let storageDown = true;
+			const attempts: string[] = [];
+			await startSaving(roomId, async (message) => {
+				attempts.push(message.text);
 
-			await sendAndWait(ana, 'from ana', { messageId });
-			await sendAndWait(bob, 'from bob', { messageId });
+				if (storageDown) throw new Error('MongoDB is down');
 
-			expect((await stored(roomId)).map(({ participant }) => participant)).toEqual([
-				{ participantIdentity: 'ana', participantName: 'Ana', type: MeetParticipantType.USER },
-				{ participantIdentity: 'bob', participantName: 'Bob', type: MeetParticipantType.IDENTIFIED_GUEST }
+				return chatMessageRepository.save(message);
+			});
+			const chatWebhook = jest.spyOn(container.get(WebhookDispatcherService), 'sendChatMessageReceivedWebhooks');
+			const alice = await joinAs(roomId, 'alice', 'Alice');
+			const mallory = await joinAs(roomId, 'mallory', 'Mallory');
+			const messageId = alice.newMessageId();
+
+			await pollUntil(
+				async () => {
+					await alice.send('hello', { messageId });
+					await mallory.send('fake', { messageId });
+					await new Promise((resolve) => setTimeout(resolve, RESEND_INTERVAL_MS));
+					return attempts.includes('hello');
+				},
+				{ errorMessage: 'The server did not try to store it' }
+			);
+
+			storageDown = false;
+			await mallory.send('fake', { messageId });
+			await sendAndWait(alice, 'hello', { messageId });
+			await sendAndWait(mallory, 'sentinel');
+
+			expect(attempts).not.toContain('fake');
+			expect(mallory.confirmed).not.toContain(messageId);
+			const messages = await stored(roomId);
+			expect(messages.map(({ text, participant }) => [text, participant.participantIdentity])).toEqual([
+				['hello', 'alice'],
+				['sentinel', 'mallory']
 			]);
+			expect(
+				chatWebhook.mock.calls.flatMap(([sent]) => sent).filter(({ roomId: id }) => id === roomId)
+			).toMatchObject([{ messageId, text: 'hello' }, { text: 'sentinel' }]);
 		});
 
 		it('stores a message under the participant whose token opened the saving connection, whoever the client claims to be', async () => {
@@ -1883,18 +1920,21 @@ describe('Chat saver Tests', () => {
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['hello']);
 		});
 
-		it('drops a message without a message id and one whose id is not a UUID, unconfirmed', async () => {
+		it('drops a message whose id is not its sender id, unconfirmed', async () => {
 			const roomId = await startMeeting();
 			await startSaving(roomId);
 			const sender = await joinAs(roomId, 'ana');
+			const uuidAlone = randomUUID();
 
 			await sendAndWait(sender, 'first');
 
-			await sender.send('not a uuid', { messageId: 'message-1' });
+			await sender.send('not an id', { messageId: 'message-1' });
+			await sender.send('no sender', { messageId: uuidAlone });
 			await sendAndWait(sender, 'last');
 
 			expect((await stored(roomId)).map(({ text }) => text)).toEqual(['first', 'last']);
 			expect(sender.confirmed).not.toContain('message-1');
+			expect(sender.confirmed).not.toContain(uuidAlone);
 		});
 
 		it('stores the message a failed write left unconfirmed once its sender sends it again', async () => {
@@ -1910,7 +1950,7 @@ describe('Chat saver Tests', () => {
 			});
 			const sender = await joinAs(roomId, 'ana');
 
-			const messageId = randomUUID();
+			const messageId = sender.newMessageId();
 			await pollUntil(
 				async () => {
 					await sender.send('still here', { messageId });
@@ -1963,7 +2003,7 @@ describe('Chat saver Tests', () => {
 				client: ChatClient,
 				limiter: TestChatSaveLimiter,
 				text: string,
-				messageId = randomUUID()
+				messageId = client.newMessageId()
 			) => {
 				const refusedBefore = limiter.refused;
 				await client.send(text, { messageId });
@@ -2027,8 +2067,8 @@ describe('Chat saver Tests', () => {
 
 			it('counts a message sent again, and stores the next one once its sender sends it again within the limit', async () => {
 				const { limiter, roomId, mallory } = await startFlooded();
-				const messageId = randomUUID();
-				const anotherId = randomUUID();
+				const messageId = mallory.newMessageId();
+				const anotherId = mallory.newMessageId();
 
 				for (let sent = 0; sent < 100; sent++) {
 					await mallory.send('same', { messageId });
@@ -2053,7 +2093,7 @@ describe('Chat saver Tests', () => {
 				const sent = texts('message', 30);
 
 				for (const text of sent) {
-					const messageId = randomUUID();
+					const messageId = mallory.newMessageId();
 
 					while (!(await sendUntilDecided(mallory, limiter, text, messageId))) {
 						limiter.time += 1000;
@@ -2260,7 +2300,7 @@ describe('Chat saver Tests', () => {
 					await startSaving(roomId);
 					const alice = await joinAs(roomId, 'alice', 'Alice');
 					const bob = await joinAs(roomId, 'bob', 'Bob');
-					const messageId = randomUUID();
+					const messageId = alice.newMessageId();
 
 					const changeId = bob.react('alice', messageId, THUMBS_UP);
 					await answeredMissing(bob, changeId);
@@ -2376,7 +2416,7 @@ describe('Chat saver Tests', () => {
 					await chatMessageRepository.save(message);
 				});
 				const alice = await joinAs(roomId, 'alice', 'Alice');
-				const messageId = randomUUID();
+				const messageId = alice.newMessageId();
 
 				await pollUntil(
 					async () => {
@@ -2492,7 +2532,7 @@ describe('Chat saver Tests', () => {
 					const alice = await joinAs(roomId, 'alice', 'Alice');
 					const bob = await joinAs(roomId, 'bob', 'Bob');
 					const client = deleter === 'alice' ? alice : bob;
-					const messageId = randomUUID();
+					const messageId = alice.newMessageId();
 
 					await pollUntil(
 						async () => {
@@ -2592,14 +2632,14 @@ describe('Chat saver Tests', () => {
 				await Promise.all(connections.map(({ ready }) => ready));
 
 				for (let sent = 1; sent <= INTERNAL_CONFIG.CHAT_SAVE_BURST; sent++) {
-					connections.forEach((connection) => connection.save(randomUUID(), `message ${sent}`));
+					connections.forEach((connection) => connection.save(mallory.newMessageId(), `message ${sent}`));
 					await pollUntil(async () => confirmations.every((confirmed) => confirmed === sent), {
 						errorMessage: `Message ${sent} was not stored on both replicas`
 					});
 				}
 
 				connections.forEach((connection) => {
-					for (let sent = 0; sent < 10; sent++) connection.save(randomUUID(), `over ${sent}`);
+					for (let sent = 0; sent < 10; sent++) connection.save(mallory.newMessageId(), `over ${sent}`);
 				});
 				await pollUntil(async () => limiters.every(({ asked }) => asked === 30), {
 					errorMessage: 'Each replica was not asked 30 messages'

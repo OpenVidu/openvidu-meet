@@ -667,11 +667,13 @@ type ModifiedClientOptions = {
 	e2eeKey?: string;
 	/** Asks the media server to set these attributes on the participant before it sends. */
 	attributes?: Record<string, string>;
+	/** The attributes of the text stream, as a client that forges the id of a message sends them. */
+	streamAttributes?: Record<string, string>;
 };
 
 /**
  * Connects to the meeting as the participant of `connection` with a client of its own and publishes `text` on
- * `topic`, as a modified client does. It replaces the participant's own page in the meeting.
+ * `topic` with `attributes`, as a modified client does. It replaces the participant's own page in the meeting.
  */
 export const sendFromModifiedClient = async (
 	browser: Browser,
@@ -711,7 +713,9 @@ export const sendFromModifiedClient = async (
 						.publishData(new TextEncoder().encode(text), { topic, reliable: true, destinationIdentities })
 						.catch(() => undefined);
 				} else {
-					await room.localParticipant.sendText(text, { topic, destinationIdentities }).catch(() => undefined);
+					await room.localParticipant
+						.sendText(text, { topic, destinationIdentities, attributes: options.streamAttributes })
+						.catch(() => undefined);
 				}
 
 				await new Promise((resolve) => setTimeout(resolve, 1_000));

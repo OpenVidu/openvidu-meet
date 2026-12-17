@@ -18,7 +18,7 @@ content:
                     $ref: '../../../../shared/schemas/meet-pagination.yaml'
         example:
             items:
-                - messageId: 'b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                - messageId: 'ben_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
                   roomId: 'room-123'
                   meetingId: 'RM_a1B2c3D4e5F6'
                   channel: all
@@ -40,7 +40,7 @@ content:
                       participantIdentity: 'ben_smith'
                       participantName: 'Ben Smith'
                       type: identified_guest
-                - messageId: 'e0c8d7a1-3b2f-4a6e-8c15-9d4f2b7a6e30'
+                - messageId: 'alice_smith:e0c8d7a1-3b2f-4a6e-8c15-9d4f2b7a6e30'
                   roomId: 'room-123'
                   meetingId: 'RM_a1B2c3D4e5F6'
                   channel: all
@@ -55,7 +55,7 @@ content:
                       participantIdentity: 'alice_smith'
                       participantName: 'Alice Smith'
                       type: user
-                - messageId: '5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
+                - messageId: 'diego_ruiz:5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
                   roomId: 'room-123'
                   meetingId: 'RM_z9Y8x7W6v5U4'
                   channel: all
