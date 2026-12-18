@@ -248,39 +248,47 @@
       "ACCESS": {
         "TITLE": "Kamertoegang",
         "DESCRIPTION": "Bepaal wie toegang heeft tot deze kamer en welke rechten zij hebben.",
-        "ACCESS_POLICY": "TOEGANGSBELEID",
-        "ACCESS_POLICY_SUBTITLE": "Leden hebben altijd toegang tot deze kamer. Met de onderstaande opties kunt u extra toegang verlenen aan niet-leden.",
+        "ACCESS_POLICY": "Wie kan deelnemen",
+        "ACCESS_POLICY_SUBTITLE": "Leden kunnen altijd deelnemen. Met deze opties laat u ook anderen binnen",
         "ANONYMOUS_MODERATOR": "Anonieme moderator",
         "ANONYMOUS_MODERATOR_DESC": "Anonieme gasten toestaan de kamer te openen met Moderator-rechten",
         "ANONYMOUS_SPEAKER": "Anonieme spreker",
         "ANONYMOUS_SPEAKER_DESC": "Anonieme gasten toestaan de kamer te openen met Spreker-rechten",
         "ALL_USERS": "Alle gebruikers",
         "ALL_USERS_DESC": "Elke gebruiker toestaan de kamer te openen. Niet-leden krijgen Spreker-rechten",
-        "LOCKED_ROOM": "VERGRENDELDE KAMER",
+        "LOCKED_ROOM": "Wachten ze op toelating?",
         "LOCKED_ROOM_SUBTITLE": "Kies of mensen moeten worden toegelaten voordat ze deelnemen.",
         "LOCKED_ROOM_ENABLED": "Vergrendelde kamer",
         "LOCKED_ROOM_ENABLED_DESC": "Mensen zonder het recht \"Deelnemen aan een vergrendelde kamer\" wachten tot iemand hen toelaat",
         "LOCKED_ROOM_MESSAGE": "Bericht voor wachtenden (optioneel)",
         "LOCKED_ROOM_MESSAGE_HINT": "Mensen zien dit terwijl ze wachten om te worden toegelaten",
         "LOCKED_ROOM_MESSAGE_MAXLENGTH": "Het bericht mag niet langer zijn dan 500 tekens",
-        "ROLE_PERMISSIONS": "ROLRECHTEN",
+        "ROLE_PERMISSIONS": "Wat elke rol kan doen",
         "MODERATOR": "Moderator",
         "MODERATOR_PANEL_DESC": "Configureer wat moderators in deze kamer kunnen doen",
         "SPEAKER": "Spreker",
         "SPEAKER_PANEL_DESC": "Configureer wat sprekers in deze kamer kunnen doen",
-        "MEMBERS": "LEDEN",
+        "MEMBERS": "Leden",
         "MEMBERS_SUBTITLE": "Voeg specifieke leden toe aan deze kamer en wijs hun aangepaste rechten toe.",
         "ADD_MEMBER": "Lid toevoegen",
         "MEMBERS_TO_ADD_PREFIX": "Toe te voegen leden (",
         "MEMBERS_TO_ADD_SUFFIX": ")",
         "EDIT_MEMBER": "Lid bewerken",
         "REMOVE_MEMBER": "Lid verwijderen",
-        "FEATURE_DISABLED_PERMISSION": "Schakel de betreffende functie in bij de stap Meeting om deze machtiging te configureren."
+        "FEATURE_DISABLED_PERMISSION": "Schakel de betreffende functie in bij de stap Meeting om deze machtiging te configureren.",
+        "ROLE_PERMISSIONS_DESC": "Standaardrechten van mensen die via een link deelnemen",
+        "LINK_MODERATOR": "Moderatorlink",
+        "LINK_SPEAKER": "Sprekerlink",
+        "ROLE_DEFAULT": "Standaard",
+        "ROLE_CHANGES": "{count, plural, one {# wijziging} other {# wijzigingen}}",
+        "CUSTOMIZE": "Aanpassen",
+        "CUSTOMIZE_DONE": "Klaar",
+        "MEMBERS_EMPTY": "Nog geen leden",
+        "MEMBERS_EMPTY_DESC": "Leden nemen deel met hun eigen link en rechten, ook als anonieme toegang uit staat"
       },
       "MEETING": {
         "TITLE": "Meeting",
         "DESCRIPTION": "Configureer de meetings in deze kamer en de functies die daarin beschikbaar zijn",
-        "CONFIGURATION": "Configuratie",
         "FEATURES": "Functies",
         "E2EE": "End-to-end-versleuteling",
         "E2EE_DESC": "Voeg een extra beveiligingslaag toe aan uw meetings. Niemand buiten de meeting, zelfs niet iemand met servertoegang, kan het gesprek zien of horen.",
@@ -331,7 +339,17 @@
         "MAX_PARTICIPANTS_INVALID": "Voer een geheel aantal deelnemers in",
         "MAX_PARTICIPANTS_TOO_LOW": "Voer minimaal 1 deelnemer in",
         "MAX_PARTICIPANTS_TOO_HIGH_PREFIX": "Voer maximaal ",
-        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " deelnemers in"
+        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " deelnemers in",
+        "LIMITS": "Limieten",
+        "LIMITS_DESC": "Laat een veld leeg voor geen limiet",
+        "JOIN": "Wanneer mensen deelnemen",
+        "JOIN_DESC": "Hoe elke deelnemer de meeting betreedt",
+        "FEATURES_DESC": "Wat mensen tijdens de meeting kunnen gebruiken",
+        "GROUP_COMMUNICATION": "Communicatie",
+        "GROUP_MEDIA": "Media",
+        "GROUP_SECURITY": "Beveiliging",
+        "UNIT_PEOPLE": "personen",
+        "UNIT_MINUTES": "min"
       },
       "RECORDING": {
         "TITLE": "Opname",
@@ -344,7 +362,8 @@
         "ALLOW_RECORDING_DESC": "Schakel opnamefuncties in voor deze kamer, zodat geautoriseerde deelnemers opnames kunnen starten en beheren.",
         "SHARING": "Delen",
         "ANONYMOUS_ACCESS_LABEL": "Anonieme opnametoegang",
-        "ANONYMOUS_ACCESS_DESC": "Sta iedereen met de link toe individuele opnames te openen zonder in te loggen"
+        "ANONYMOUS_ACCESS_DESC": "Sta iedereen met de link toe individuele opnames te openen zonder in te loggen",
+        "SHARING_DESC": "Wie de opnamen kan bekijken"
       },
       "RECORDING_LAYOUT": {
         "TITLE": "Indeling",
@@ -353,13 +372,13 @@
         "SPEAKER_TITLE": "Sprekerindeling",
         "SPEAKER_DESC": "Markeer de actieve spreker met de andere deelnemers eronder",
         "SINGLE_SPEAKER_TITLE": "Enkele spreker",
-        "SINGLE_SPEAKER_DESC": "Toon alleen de actieve spreker"
+        "SINGLE_SPEAKER_DESC": "Toon alleen de actieve spreker",
+        "DESCRIPTION": "Hoe deelnemers in de opname worden geordend"
       },
       "RECORDING_TRIGGER": {
         "TITLE": "Trigger",
         "MANUAL_TITLE": "Handmatig",
         "MANUAL_DESC": "Start de opname handmatig wanneer nodig",
-        "AUTOSTART_MODE_LABEL": "Wanneer moet de opname starten?",
         "AUTOSTART_MODE_FIRST_TITLE": "Eerste deelnemer neemt deel",
         "AUTOSTART_MODE_FIRST_DESC": "Start zodra de vergadering begint",
         "AUTOSTART_MODE_SECOND_TITLE": "Tweede deelnemer neemt deel",
@@ -367,7 +386,8 @@
         "AUTOSTART_MODE_MODERATOR_TITLE": "Een moderator neemt deel",
         "AUTOSTART_MODE_MODERATOR_DESC": "Start zodra een moderator deelneemt of wordt gepromoveerd",
         "AUTOSTART_UNREACHABLE_TITLE": "Opnametrigger onbereikbaar",
-        "AUTOSTART_UNREACHABLE_MESSAGE": "Deze trigger heeft minstens {required} deelnemers nodig om af te gaan, maar de deelnemerslimiet van de kamer is ingesteld op {limit}."
+        "AUTOSTART_UNREACHABLE_MESSAGE": "Deze trigger heeft minstens {required} deelnemers nodig om af te gaan, maar de deelnemerslimiet van de kamer is ingesteld op {limit}.",
+        "DESCRIPTION": "Wanneer de opname start"
       },
       "BROADCAST": {
         "TITLE": "Live-uitzending",
@@ -400,8 +420,10 @@
         "KEYS_HIDDEN": "Streamsleutels blijven verborgen zodra ze zijn opgeslagen.",
         "COST_NOTE": "Elke bestemming is een aparte stream vanaf uw server, ongeveer {mbps} Mbps upload per stuk bij 720p. Met deze {count} bestemmingen gebruikt een uitzending ongeveer {total} Mbps zolang de vergadering live is.",
         "PERMISSIONS_HINT": "Wie live mag gaan, bestemmingen kiest of andere toevoegt, wordt per rol ingesteld onder",
-        "PERMISSIONS_LINK": "Toegang tot de ruimte"
-      }
+        "PERMISSIONS_LINK": "Toegang tot de ruimte",
+        "LAYOUT_DESC": "Hoe deelnemers in de stream verschijnen"
+      },
+      "OFF_PREVIEW_TITLE": "Als u het toestaat, kiest u"
     },
     "ERRORS": {
       "LOADING_ROOMS": "Fout bij het laden van kamers",

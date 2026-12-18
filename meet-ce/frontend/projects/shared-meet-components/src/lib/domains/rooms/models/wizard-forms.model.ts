@@ -8,6 +8,7 @@ import {
 	MeetRoomDeletionPolicyWithRecordings,
 	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
+import { RoomsMaterialSymbol } from '../icons/rooms-material-symbols';
 import { WizardStep, WizardStepId } from './wizard.model';
 
 // Form value and group types for the room settings of the wizard header: its name and auto-deletion
@@ -110,24 +111,33 @@ export type RoomAccessFormGroup = FormGroup<{
 export type RecordingTrigger = 'manual' | MeetRecordingAutoStartMode;
 
 /** The triggers the recording step offers, with the translation keys of their title and description. */
-export const RECORDING_TRIGGER_OPTIONS: { value: RecordingTrigger; titleKey: string; descriptionKey: string }[] = [
+export const RECORDING_TRIGGER_OPTIONS: {
+	value: RecordingTrigger;
+	icon: RoomsMaterialSymbol;
+	titleKey: string;
+	descriptionKey: string;
+}[] = [
 	{
 		value: 'manual',
+		icon: 'touch_app',
 		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_TITLE',
 		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_DESC'
 	},
 	{
 		value: MeetRecordingAutoStartMode.WHEN_FIRST_PARTICIPANT_JOINS,
+		icon: 'person',
 		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_TITLE',
 		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_DESC'
 	},
 	{
 		value: MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS,
+		icon: 'group',
 		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_TITLE',
 		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_DESC'
 	},
 	{
 		value: MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS,
+		icon: 'shield_person',
 		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_TITLE',
 		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_DESC'
 	}

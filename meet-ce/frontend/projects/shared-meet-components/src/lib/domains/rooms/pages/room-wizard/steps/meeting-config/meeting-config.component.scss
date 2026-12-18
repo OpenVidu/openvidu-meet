@@ -2,51 +2,14 @@
 @use '../wizard-step';
 
 .meeting-config-step {
-	@include design-tokens.ov-page-content;
-	@include wizard-step.header;
-	@include wizard-step.section-dividers('.settings-section');
-
-	.step-content {
-		margin-bottom: var(--ov-meet-spacing-md);
-
-		.config-form {
-			display: flex;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-lg);
-		}
-	}
-
-	@include design-tokens.ov-settings-rows;
-
-	.sub-feature-row {
-		margin-left: var(--ov-meet-spacing-xl);
-	}
-
-	.history-row {
-		margin-left: calc(var(--ov-meet-spacing-xl) * 2);
-	}
+	@include wizard-step.step;
 
 	.history-options {
 		display: flex;
 		flex-direction: column;
 	}
 
-	.limit-field {
-		flex-shrink: 0;
-		width: 150px;
-	}
-
-	.limit-error {
-		margin: 0;
-		padding: 0 var(--ov-meet-spacing-md);
-		font-size: var(--ov-meet-font-size-sm);
-		color: var(--ov-meet-color-error);
-	}
-
-	.e2ee-info-section {
-		@include design-tokens.ov-warning-panel;
-	}
-
+	.e2ee-info-section,
 	.autostart-unreachable-section {
 		@include design-tokens.ov-warning-panel;
 	}

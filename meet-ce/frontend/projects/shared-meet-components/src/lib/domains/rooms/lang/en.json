@@ -248,39 +248,47 @@
       "ACCESS": {
         "TITLE": "Room Access",
         "DESCRIPTION": "Define who can access this room and what permissions they have.",
-        "ACCESS_POLICY": "ACCESS POLICY",
-        "ACCESS_POLICY_SUBTITLE": "Members can always access this room. The options below let you grant additional access to non-members.",
+        "ACCESS_POLICY": "Who can join",
+        "ACCESS_POLICY_SUBTITLE": "Members can always join. These options let other people in",
         "ANONYMOUS_MODERATOR": "Anonymous Moderator",
         "ANONYMOUS_MODERATOR_DESC": "Allow anonymous guests to access the room with Moderator permissions",
         "ANONYMOUS_SPEAKER": "Anonymous Speaker",
         "ANONYMOUS_SPEAKER_DESC": "Allow anonymous guests to access the room with Speaker permissions",
         "ALL_USERS": "All Users",
         "ALL_USERS_DESC": "Allow any user to access the room. Non-members will get Speaker permissions",
-        "LOCKED_ROOM": "LOCKED ROOM",
+        "LOCKED_ROOM": "Do they wait to be admitted?",
         "LOCKED_ROOM_SUBTITLE": "Choose whether people have to be admitted before they join.",
         "LOCKED_ROOM_ENABLED": "Locked room",
         "LOCKED_ROOM_ENABLED_DESC": "People without the \"Join a locked room\" permission wait until someone admits them",
         "LOCKED_ROOM_MESSAGE": "Message for people waiting (optional)",
         "LOCKED_ROOM_MESSAGE_HINT": "People see it while they wait to be admitted",
         "LOCKED_ROOM_MESSAGE_MAXLENGTH": "The message cannot exceed 500 characters",
-        "ROLE_PERMISSIONS": "ROLE PERMISSIONS",
+        "ROLE_PERMISSIONS": "What can each role do",
         "MODERATOR": "Moderator",
         "MODERATOR_PANEL_DESC": "Configure what moderators can do in this room",
         "SPEAKER": "Speaker",
         "SPEAKER_PANEL_DESC": "Configure what speakers can do in this room",
-        "MEMBERS": "MEMBERS",
+        "MEMBERS": "Members",
         "MEMBERS_SUBTITLE": "Add specific members to this room and assign them custom permissions.",
         "ADD_MEMBER": "Add Member",
         "MEMBERS_TO_ADD_PREFIX": "Members to add (",
         "MEMBERS_TO_ADD_SUFFIX": ")",
         "EDIT_MEMBER": "Edit member",
         "REMOVE_MEMBER": "Remove member",
-        "FEATURE_DISABLED_PERMISSION": "Enable the related feature in the Meeting step to configure this permission."
+        "FEATURE_DISABLED_PERMISSION": "Enable the related feature in the Meeting step to configure this permission.",
+        "ROLE_PERMISSIONS_DESC": "Default permissions of the people who join through a link",
+        "LINK_MODERATOR": "Moderator link",
+        "LINK_SPEAKER": "Speaker link",
+        "ROLE_DEFAULT": "Default",
+        "ROLE_CHANGES": "{count, plural, one {# change} other {# changes}}",
+        "CUSTOMIZE": "Customize",
+        "CUSTOMIZE_DONE": "Done",
+        "MEMBERS_EMPTY": "No members yet",
+        "MEMBERS_EMPTY_DESC": "Members join with their own link and permissions, even when anonymous access is off"
       },
       "MEETING": {
         "TITLE": "Meeting",
         "DESCRIPTION": "Configure the meetings held in this room and the features available in them",
-        "CONFIGURATION": "Configuration",
         "FEATURES": "Features",
         "E2EE": "End-to-End Encryption",
         "E2EE_DESC": "Add an extra layer of security to your meetings. No one outside the meeting, not even anyone with server access, can see or hear the conversation.",
@@ -331,7 +339,17 @@
         "MAX_PARTICIPANTS_INVALID": "Enter a whole number of participants",
         "MAX_PARTICIPANTS_TOO_LOW": "Enter at least 1 participant",
         "MAX_PARTICIPANTS_TOO_HIGH_PREFIX": "Enter at most ",
-        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " participants"
+        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " participants",
+        "LIMITS": "Limits",
+        "LIMITS_DESC": "Leave a field empty for no limit",
+        "JOIN": "When people join",
+        "JOIN_DESC": "How each participant enters the meeting",
+        "FEATURES_DESC": "What people can use during the meeting",
+        "GROUP_COMMUNICATION": "Communication",
+        "GROUP_MEDIA": "Media",
+        "GROUP_SECURITY": "Security",
+        "UNIT_PEOPLE": "people",
+        "UNIT_MINUTES": "min"
       },
       "RECORDING": {
         "TITLE": "Recording",
@@ -344,7 +362,8 @@
         "ALLOW_RECORDING_DESC": "Enable recording features for this room, allowing authorized participants to start and manage recordings.",
         "SHARING": "Sharing",
         "ANONYMOUS_ACCESS_LABEL": "Anonymous Recording Access",
-        "ANONYMOUS_ACCESS_DESC": "Allow anyone with the link to access individual recordings without logging in"
+        "ANONYMOUS_ACCESS_DESC": "Allow anyone with the link to access individual recordings without logging in",
+        "SHARING_DESC": "Who can watch the recordings"
       },
       "RECORDING_LAYOUT": {
         "TITLE": "Layout",
@@ -353,13 +372,13 @@
         "SPEAKER_TITLE": "Speaker Layout",
         "SPEAKER_DESC": "Highlight the active speaker with other participants below",
         "SINGLE_SPEAKER_TITLE": "Single Speaker",
-        "SINGLE_SPEAKER_DESC": "Show only the active speaker"
+        "SINGLE_SPEAKER_DESC": "Show only the active speaker",
+        "DESCRIPTION": "How participants are arranged in the recording"
       },
       "RECORDING_TRIGGER": {
         "TITLE": "Trigger",
         "MANUAL_TITLE": "Manually",
         "MANUAL_DESC": "Start recording manually when needed",
-        "AUTOSTART_MODE_LABEL": "When should it start recording?",
         "AUTOSTART_MODE_FIRST_TITLE": "First participant joins",
         "AUTOSTART_MODE_FIRST_DESC": "Starts as soon as the meeting begins",
         "AUTOSTART_MODE_SECOND_TITLE": "Second participant joins",
@@ -367,7 +386,8 @@
         "AUTOSTART_MODE_MODERATOR_TITLE": "A moderator joins",
         "AUTOSTART_MODE_MODERATOR_DESC": "Starts as soon as a moderator joins or is promoted",
         "AUTOSTART_UNREACHABLE_TITLE": "Recording trigger unreachable",
-        "AUTOSTART_UNREACHABLE_MESSAGE": "This trigger needs at least {required} participants to fire, but the room's participant limit is set to {limit}."
+        "AUTOSTART_UNREACHABLE_MESSAGE": "This trigger needs at least {required} participants to fire, but the room's participant limit is set to {limit}.",
+        "DESCRIPTION": "When the recording starts"
       },
       "BROADCAST": {
         "TITLE": "Live broadcast",
@@ -400,8 +420,10 @@
         "KEYS_HIDDEN": "Stream keys stay hidden once saved.",
         "COST_NOTE": "Every destination is a separate stream sent from your server, about {mbps} Mbps of upload each at 720p. With these {count} destinations, a broadcast uses about {total} Mbps while the meeting is live.",
         "PERMISSIONS_HINT": "Who can go live, choose destinations or add others is set per role in",
-        "PERMISSIONS_LINK": "Room Access"
-      }
+        "PERMISSIONS_LINK": "Room Access",
+        "LAYOUT_DESC": "How participants appear in the stream"
+      },
+      "OFF_PREVIEW_TITLE": "When you allow it, you choose"
     },
     "ERRORS": {
       "LOADING_ROOMS": "Error loading rooms",

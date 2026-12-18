@@ -236,3 +236,123 @@ describe('RoomAccessComponent (locked room)', () => {
 		expect(permissionSwitch('speaker', 'waitingParticipantAdmin')!.disabled).toBeFalse();
 	});
 });
+
+/** The Room Access step as four blocks: who joins, admission, what each role can do and the members. */
+describe('RoomAccessComponent (blocks)', () => {
+	let wizardService: RoomWizardStateService;
+	let fixture: ComponentFixture<RoomAccessComponent>;
+
+	const element = (): HTMLElement => fixture.nativeElement;
+
+	const settle = async (): Promise<void> => {
+		await fixture.whenStable();
+		fixture.detectChanges();
+		await fixture.whenStable();
+	};
+
+	const render = async (editMode = false): Promise<void> => {
+		wizardService.initializeWizard(editMode);
+		fixture = TestBed.createComponent(RoomAccessComponent);
+		await settle();
+	};
+
+	const click = async (selector: string): Promise<void> => {
+		element().querySelector<HTMLElement>(selector)!.click();
+		await settle();
+	};
+
+	const badge = (role: 'moderator' | 'speaker'): string =>
+		element().querySelector(`#${role}-role-card .role-badge`)!.textContent!.trim();
+
+	const editor = (role: 'moderator' | 'speaker'): HTMLElement =>
+		element().querySelector(`#${role}-permissions-panel`)!;
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{ provide: AuthService, useValue: { getUserId: async () => 'admin' } },
+				{
+					provide: TranslateService,
+					useValue: {
+						translationsLoaded: () => true,
+						translate: (key: string, params?: { count?: number }) =>
+							params ? `${key} ${params.count}` : key
+					}
+				}
+			]
+		});
+		wizardService = TestBed.inject(RoomWizardStateService);
+	});
+
+	it('shows the link each anonymous access produces only while it is on', async () => {
+		await render();
+
+		expect(element().textContent).toContain('ROOMS.WIZARD.ACCESS.LINK_MODERATOR');
+		expect(element().textContent).toContain('ROOMS.WIZARD.ACCESS.LINK_SPEAKER');
+
+		await click('#room-access-anonymous-speaker button[role="switch"]');
+
+		expect(element().textContent).toContain('ROOMS.WIZARD.ACCESS.LINK_MODERATOR');
+		expect(element().textContent).not.toContain('ROOMS.WIZARD.ACCESS.LINK_SPEAKER');
+	});
+
+	it('marks the role cards "Default" until a permission differs from the role defaults', async () => {
+		await render();
+
+		expect(badge('moderator')).toBe('ROOMS.WIZARD.ACCESS.ROLE_DEFAULT');
+		expect(badge('speaker')).toBe('ROOMS.WIZARD.ACCESS.ROLE_DEFAULT');
+
+		await click('#speaker-customize-btn');
+		await click('#speaker-permission-recordingControl button[role="switch"]');
+
+		expect(badge('speaker')).toBe('ROOMS.WIZARD.ACCESS.ROLE_CHANGES 1');
+		expect(badge('moderator')).toBe('ROOMS.WIZARD.ACCESS.ROLE_DEFAULT');
+	});
+
+	it('lists three key permissions per role, allowed or not', async () => {
+		await render();
+
+		const allowed = (role: string) =>
+			Array.from(element().querySelectorAll(`#${role}-role-card .role-highlights li`), (li) =>
+				li.classList.contains('allowed')
+			);
+
+		expect(allowed('moderator')).toEqual([true, true, true]);
+		expect(allowed('speaker')).toEqual([false, false, true]);
+	});
+
+	it('opens the permission editor of a role in place, one at a time, from its Customize button', async () => {
+		await render();
+
+		expect(editor('moderator').hidden).toBeTrue();
+		expect(editor('speaker').hidden).toBeTrue();
+
+		await click('#moderator-customize-btn');
+
+		expect(editor('moderator').hidden).toBeFalse();
+		expect(element().querySelector('#moderator-customize-btn')!.getAttribute('aria-expanded')).toBe('true');
+
+		await click('#speaker-customize-btn');
+
+		expect(editor('moderator').hidden).toBeTrue();
+		expect(editor('speaker').hidden).toBeFalse();
+
+		await click('#speaker-customize-btn');
+
+		expect(editor('speaker').hidden).toBeTrue();
+	});
+
+	it('invites to add the first member while there are none, and offers no members block when editing', async () => {
+		await render();
+
+		expect(element().querySelector('#members-empty')).not.toBeNull();
+		expect(element().querySelector('#add-member-btn')).not.toBeNull();
+
+		fixture.destroy();
+		await render(true);
+
+		expect(element().querySelector('#members-section')).toBeNull();
+	});
+});

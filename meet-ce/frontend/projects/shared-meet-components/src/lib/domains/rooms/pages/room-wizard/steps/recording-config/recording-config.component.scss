@@ -2,93 +2,29 @@
 @use '../wizard-step';
 
 .recording-config-step {
-	@include design-tokens.ov-page-content;
-	@include wizard-step.header;
-	@include wizard-step.section-dividers('.settings-section');
-
-	.step-content {
-		margin-bottom: var(--ov-meet-spacing-md);
-
-		.recording-form {
-			display: flex;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-lg);
-		}
-	}
+	@include wizard-step.step;
 
 	.autostart-unreachable-section {
 		@include design-tokens.ov-warning-panel;
 	}
 
-	@include design-tokens.ov-settings-rows;
-
-	.trigger-question {
-		margin: 0 var(--ov-meet-spacing-xs);
-		font-size: var(--ov-meet-font-size-sm);
-		color: var(--ov-meet-text-secondary);
-	}
-
 	.trigger-options {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 		gap: var(--ov-meet-spacing-sm);
 	}
 
-	// Option cards, as the layout picker's tiles
 	.trigger-tile {
-		position: relative;
-		display: flex;
-		align-items: flex-start;
-		gap: var(--ov-meet-spacing-sm);
-		padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
-		border: 1px solid var(--ov-meet-border-secondary);
-		border-radius: var(--ov-meet-radius-sm);
-		background: var(--ov-meet-surface-variant);
-		cursor: pointer;
-		transition:
-			background-color var(--ov-meet-transition-fast),
-			border-color var(--ov-meet-transition-fast);
+		@include design-tokens.ov-choice-card;
+		padding: var(--ov-meet-spacing-md);
 
-		&:hover {
-			background: var(--ov-meet-surface-hover);
+		.trigger-icon {
+			@include design-tokens.ov-icon(md);
+			color: var(--ov-meet-text-secondary);
 		}
 
-		&.selected {
-			border-color: var(--ov-meet-color-primary);
-			box-shadow: 0 0 0 1px var(--ov-meet-color-primary);
-			background: color-mix(in srgb, var(--ov-meet-color-primary) 8%, var(--ov-meet-surface-variant));
-		}
-
-		&:has(.trigger-radio:focus-visible) {
-			outline: 2px solid var(--ov-meet-color-primary);
-			outline-offset: 2px;
-		}
-
-		.trigger-radio {
-			position: absolute;
-			opacity: 0;
-			pointer-events: none;
-		}
-
-		.trigger-mark {
-			flex-shrink: 0;
-			box-sizing: border-box;
-			width: 20px;
-			height: 20px;
-			margin-top: 2px;
-			border-radius: var(--ov-meet-radius-circle);
-			border: 2px solid var(--ov-meet-text-secondary);
-			background: var(--ov-meet-surface-elevated);
-		}
-
-		&.selected .trigger-mark {
-			border: 6px solid var(--ov-meet-color-primary);
-		}
-
-		.trigger-text {
-			display: flex;
-			flex-direction: column;
-			gap: 2px;
+		&.selected .trigger-icon {
+			color: var(--ov-meet-color-primary);
 		}
 
 		.trigger-title {
@@ -101,12 +37,6 @@
 			font-size: var(--ov-meet-font-size-sm);
 			color: var(--ov-meet-text-secondary);
 			line-height: var(--ov-meet-line-height-normal);
-		}
-	}
-
-	@include design-tokens.ov-mobile-down {
-		.trigger-options {
-			grid-template-columns: 1fr;
 		}
 	}
 }

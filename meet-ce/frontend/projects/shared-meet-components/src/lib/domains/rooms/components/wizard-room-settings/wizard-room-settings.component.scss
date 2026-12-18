@@ -1,3 +1,5 @@
+@use '_design-tokens.scss';
+
 :host {
 	display: block;
 	min-width: 0;
@@ -127,51 +129,8 @@
 	}
 
 	.policy-option {
-		position: relative;
-		display: flex;
-		align-items: flex-start;
-		gap: var(--ov-meet-spacing-sm);
-		padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
-		border: 1px solid transparent;
-		border-radius: var(--ov-meet-radius-sm);
-		background: var(--ov-meet-surface-variant);
-		cursor: pointer;
-
-		&:hover {
-			background: var(--ov-meet-surface-hover);
-		}
-
-		&.selected {
-			border-color: var(--ov-meet-color-primary);
-			box-shadow: 0 0 0 1px var(--ov-meet-color-primary);
-			background: color-mix(in srgb, var(--ov-meet-color-primary) 8%, var(--ov-meet-surface-variant));
-		}
-
-		&:has(input:focus-visible) {
-			outline: 2px solid var(--ov-meet-color-primary);
-			outline-offset: 2px;
-		}
-
-		input {
-			position: absolute;
-			opacity: 0;
-			pointer-events: none;
-		}
-
-		.policy-mark {
-			flex-shrink: 0;
-			box-sizing: border-box;
-			width: 20px;
-			height: 20px;
-			margin-top: 1px;
-			border-radius: var(--ov-meet-radius-circle);
-			border: 2px solid var(--ov-meet-text-secondary);
-			background: var(--ov-meet-surface-elevated);
-		}
-
-		&.selected .policy-mark {
-			border: 6px solid var(--ov-meet-color-primary);
-		}
+		@include design-tokens.ov-choice-card;
+		padding-right: calc(var(--ov-meet-spacing-md) + 24px);
 
 		.policy-text {
 			display: flex;

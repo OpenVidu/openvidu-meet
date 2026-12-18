@@ -9,13 +9,13 @@
 
 	<!-- Form Section -->
 	<main class="step-content">
-		<form [formGroup]="broadcastForm" class="broadcast-form">
+		<form [formGroup]="broadcastForm" class="step-form">
 			<!-- E2EE Conflict Warning -->
 			@if (isE2EEEnabled) {
 				<ov-e2ee-exclusion-warning keys="ROOMS.WIZARD.BROADCAST" />
 			}
 
-			<div class="feature-row" id="broadcast-enabled">
+			<div class="feature-row master-card" id="broadcast-enabled" [class.on]="isBroadcastEnabled">
 				<div class="feature-info">
 					<mat-icon class="feature-icon">sensors</mat-icon>
 					<div class="feature-text">
@@ -40,15 +40,18 @@
 				<section class="settings-section fade-in" id="broadcast-destinations-section">
 					<div class="section-header">
 						<mat-icon class="section-icon">hub</mat-icon>
-						<span class="section-label">{{
-							'ROOMS.WIZARD.BROADCAST.DEFAULT_DESTINATIONS' | translate
-						}}</span>
+						<div class="section-text">
+							<h4 class="section-title">
+								{{ 'ROOMS.WIZARD.BROADCAST.DEFAULT_DESTINATIONS' | translate }}
+							</h4>
+							<p class="section-description">
+								{{ 'ROOMS.WIZARD.BROADCAST.DESTINATIONS_DESC' | translate }}
+							</p>
+						</div>
 						<span class="section-count" id="broadcast-destinations-count">{{ destinations().length }}</span>
 					</div>
 
 					<div class="destinations-panel">
-						<p class="destinations-hint">{{ 'ROOMS.WIZARD.BROADCAST.DESTINATIONS_DESC' | translate }}</p>
-
 						@for (destination of destinations(); track $index; let index = $index) {
 							@if (editing() === destination) {
 								<ng-container *ngTemplateOutlet="destinationEditor" />
@@ -135,7 +138,10 @@
 				<section class="settings-section fade-in" id="broadcast-layout-section">
 					<div class="section-header">
 						<mat-icon class="section-icon">dashboard</mat-icon>
-						<span class="section-label">{{ 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE' | translate }}</span>
+						<div class="section-text">
+							<h4 class="section-title">{{ 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE' | translate }}</h4>
+							<p class="section-description">{{ 'ROOMS.WIZARD.BROADCAST.LAYOUT_DESC' | translate }}</p>
+						</div>
 					</div>
 
 					<ov-layout-picker [control]="broadcastForm.controls.layout" />
@@ -154,6 +160,8 @@
 						{{ 'ROOMS.WIZARD.BROADCAST.PERMISSIONS_LINK' | translate }}
 					</button>
 				</p>
+			} @else {
+				<ov-wizard-off-preview id="broadcast-off-preview" [items]="offPreview" />
 			}
 		</form>
 	</main>

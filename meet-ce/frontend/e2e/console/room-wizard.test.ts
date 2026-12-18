@@ -123,9 +123,9 @@ test.describe('Room wizard E2E Tests', () => {
 	const permissionSwitch = (page: Page, role: (typeof ROLES)[number], key: string) =>
 		page.locator(`#${role}-permission-${key} button`);
 
-	/** Expands a role's accordion panel, so its permission switches go from attached to clickable. */
+	/** Opens the permission editor of a role, so its permission switches go from attached to clickable. */
 	const openRolePermissions = async (page: Page, role: (typeof ROLES)[number]): Promise<void> => {
-		await page.locator(`#${role}-permissions-panel mat-expansion-panel-header`).click();
+		await page.locator(`#${role}-customize-btn`).click();
 		await expect(permissionSwitch(page, role, 'meetingJoin')).toBeVisible();
 	};
 
@@ -174,7 +174,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chatAdmin defaults: on for the moderator role and off for the speaker role', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 
 		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
@@ -184,7 +184,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chatAdmin sits in the Chat group right after chatWrite, labelled as deleting others messages', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'moderator');
 
@@ -212,7 +212,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat turned off and on again: chatAdmin keeps the value each role had', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 		await gotoRoomAccess(page);
 		await gotoMeeting(page);
@@ -241,7 +241,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chatAdmin needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'moderator');
 
@@ -346,7 +346,7 @@ test.describe('Room wizard E2E Tests', () => {
 	};
 
 	test('chat saving: a new room saves its chat by default', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expectChatPersist(page, { enabled: true, on: true });
 	});
@@ -354,7 +354,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: turning chat off disables the toggle and keeps it on, turning chat on enables it again', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-chat', false);
 		await expectChatPersist(page, { enabled: false, on: true });
@@ -366,7 +366,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: encryption disables the toggle, turns it off and lists that messages are not saved', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 
@@ -377,7 +377,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat saving: turning encryption off again restores the toggle', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 		await setFeature(page, 'room-feature-e2ee', false);
@@ -388,17 +388,17 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: allowing recording turns encryption off and restores the toggle, disallowing it turns encryption back on', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-e2ee', true);
 
-		await gotoStep(page, 2);
+		await gotoStep(page, 'recording');
 		await setFeature(page, 'recording-enabled', true);
 		await gotoMeeting(page);
 
 		await expect(page.locator('#room-feature-e2ee button')).toHaveAttribute('aria-checked', 'false');
 		await expectChatPersist(page, { enabled: true, on: true });
 
-		await gotoStep(page, 2);
+		await gotoStep(page, 'recording');
 		await setFeature(page, 'recording-enabled', false);
 		await gotoMeeting(page);
 
@@ -446,7 +446,7 @@ test.describe('Room wizard E2E Tests', () => {
 	};
 
 	test('chat history: a new room answers messages from the current meeting', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expectChatHistory(page, { answer: MeetChatHistory.CURRENT_MEETING, enabled: true });
 		await expect(page.locator('#room-feature-chat-history')).toContainText('People who join the meeting see');
@@ -456,7 +456,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat history: turning saving off disables the question and keeps its answer', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await historyAnswer(page, MeetChatHistory.ALL_MEETINGS).check();
 
 		await expect(page.locator('#chat-persist-off-note')).toHaveCount(0);
@@ -495,7 +495,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('chat history: the answer chosen reaches the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-chat-history-create');
+		await setRoomName(page, 'wizard-chat-history-create');
 		await gotoMeeting(page);
 		await historyAnswer(page, MeetChatHistory.NONE).check();
 

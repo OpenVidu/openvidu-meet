@@ -136,4 +136,21 @@ describe('RecordingConfigComponent (trigger cards)', () => {
 
 		expect(selected()).toEqual([MeetRecordingAutoStartMode.WHEN_FIRST_PARTICIPANT_JOINS]);
 	});
+
+	it('lists what gets configured while recording is not allowed, and the choices once it is', async () => {
+		const preview = () => fixture.nativeElement.querySelector('#recording-off-preview');
+
+		fixture.componentInstance.recordingForm.controls.recordingEnabled.setValue(false);
+		await fixture.whenStable();
+
+		expect(preview()).not.toBeNull();
+		expect(preview().querySelectorAll('.off-preview-item').length).toBe(3);
+		expect(fixture.nativeElement.querySelector('#recording-trigger-section')).toBeNull();
+
+		fixture.componentInstance.recordingForm.controls.recordingEnabled.setValue(true);
+		await fixture.whenStable();
+
+		expect(preview()).toBeNull();
+		expect(fixture.nativeElement.querySelector('#recording-trigger-section')).not.toBeNull();
+	});
 });

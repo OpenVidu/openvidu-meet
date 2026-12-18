@@ -12,6 +12,10 @@ import { MeetBroadcastDestination } from '@openvidu-meet/typings';
 import { PlatformIconComponent } from '../../../../../../shared/components/platform-icon/platform-icon.component';
 import { E2eeExclusionWarningComponent } from '../../../../components/e2ee-exclusion-warning/e2ee-exclusion-warning.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
+import {
+	WizardOffPreviewComponent,
+	WizardOffPreviewItem
+} from '../../../../components/wizard-off-preview/wizard-off-preview.component';
 import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import { DestinationEditor } from '../../../../../../shared/utils/broadcast-destination-editor';
 import { detectBroadcastPlatform } from '../../../../../../shared/utils/broadcast-platform.utils';
@@ -36,12 +40,27 @@ const NEW_DESTINATION = 'new';
 		PlatformIconComponent,
 		E2eeExclusionWarningComponent,
 		LayoutPickerComponent,
+		WizardOffPreviewComponent,
 		TranslatePipe
 	],
 	templateUrl: './broadcast-config.component.html',
 	styleUrl: './broadcast-config.component.scss'
 })
 export class BroadcastConfigComponent {
+	/** What the step offers once live broadcast is allowed, listed while it is not. */
+	readonly offPreview: WizardOffPreviewItem[] = [
+		{
+			icon: 'hub',
+			titleKey: 'ROOMS.WIZARD.BROADCAST.DEFAULT_DESTINATIONS',
+			descriptionKey: 'ROOMS.WIZARD.BROADCAST.DESTINATIONS_DESC'
+		},
+		{
+			icon: 'dashboard',
+			titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.BROADCAST.LAYOUT_DESC'
+		}
+	];
+
 	private readonly wizardService = inject(RoomWizardStateService);
 	private readonly formBuilder = inject(FormBuilder);
 

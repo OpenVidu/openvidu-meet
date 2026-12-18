@@ -1,5 +1,4 @@
 <div class="recording-config-step fade-in">
-	<!-- Header Section -->
 	<header class="step-header">
 		<div class="step-title-group">
 			<h3 class="step-title">{{ 'ROOMS.WIZARD.RECORDING.TITLE' | translate }}</h3>
@@ -7,15 +6,13 @@
 		</div>
 	</header>
 
-	<!-- Form Section -->
 	<main class="step-content">
-		<form [formGroup]="recordingForm" class="recording-form">
-			<!-- E2EE Conflict Warning -->
+		<form [formGroup]="recordingForm" class="step-form">
 			@if (isE2EEEnabled) {
 				<ov-e2ee-exclusion-warning keys="ROOMS.WIZARD.RECORDING" />
 			}
 
-			<div class="feature-row" id="recording-enabled">
+			<div class="feature-row master-card" id="recording-enabled" [class.on]="isRecordingEnabled">
 				<div class="feature-info">
 					<mat-icon class="feature-icon">video_library</mat-icon>
 					<div class="feature-text">
@@ -40,12 +37,15 @@
 				<section class="settings-section fade-in" id="recording-trigger-section">
 					<div class="section-header">
 						<mat-icon class="section-icon">play_circle</mat-icon>
-						<span class="section-label">{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE' | translate }}</span>
+						<div class="section-text">
+							<h4 class="section-title" id="recording-trigger-label">
+								{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE' | translate }}
+							</h4>
+							<p class="section-description">
+								{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.DESCRIPTION' | translate }}
+							</p>
+						</div>
 					</div>
-
-					<p class="trigger-question" id="recording-trigger-label">
-						{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_LABEL' | translate }}
-					</p>
 
 					<div class="trigger-options" role="radiogroup" aria-labelledby="recording-trigger-label">
 						@for (option of triggerOptions; track option.value) {
@@ -54,17 +54,10 @@
 								[id]="'recording-trigger-' + option.value"
 								[class.selected]="option.value === recordingForm.controls.trigger.value"
 							>
-								<input
-									type="radio"
-									class="trigger-radio"
-									formControlName="trigger"
-									[value]="option.value"
-								/>
-								<span class="trigger-mark" aria-hidden="true"></span>
-								<span class="trigger-text">
-									<span class="trigger-title">{{ option.titleKey | translate }}</span>
-									<span class="trigger-description">{{ option.descriptionKey | translate }}</span>
-								</span>
+								<input type="radio" formControlName="trigger" [value]="option.value" />
+								<mat-icon class="trigger-icon">{{ option.icon }}</mat-icon>
+								<span class="trigger-title">{{ option.titleKey | translate }}</span>
+								<span class="trigger-description">{{ option.descriptionKey | translate }}</span>
 							</label>
 						}
 					</div>
@@ -88,7 +81,12 @@
 				<section class="settings-section fade-in" id="recording-layout-section">
 					<div class="section-header">
 						<mat-icon class="section-icon">dashboard</mat-icon>
-						<span class="section-label">{{ 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE' | translate }}</span>
+						<div class="section-text">
+							<h4 class="section-title">{{ 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE' | translate }}</h4>
+							<p class="section-description">
+								{{ 'ROOMS.WIZARD.RECORDING_LAYOUT.DESCRIPTION' | translate }}
+							</p>
+						</div>
 					</div>
 
 					<ov-layout-picker [control]="recordingForm.controls.layout" [options]="layoutOptions" />
@@ -98,28 +96,35 @@
 				<section class="settings-section fade-in" id="recording-sharing-section">
 					<div class="section-header">
 						<mat-icon class="section-icon">share</mat-icon>
-						<span class="section-label">{{ 'ROOMS.WIZARD.RECORDING.SHARING' | translate }}</span>
+						<div class="section-text">
+							<h4 class="section-title">{{ 'ROOMS.WIZARD.RECORDING.SHARING' | translate }}</h4>
+							<p class="section-description">{{ 'ROOMS.WIZARD.RECORDING.SHARING_DESC' | translate }}</p>
+						</div>
 					</div>
 
-					<div class="feature-row" id="recording-anonymous-access">
-						<div class="feature-info">
-							<mat-icon class="feature-icon">no_accounts</mat-icon>
-							<div class="feature-text">
-								<span class="feature-label">{{
-									'ROOMS.WIZARD.RECORDING.ANONYMOUS_ACCESS_LABEL' | translate
-								}}</span>
-								<span class="feature-description">{{
-									'ROOMS.WIZARD.RECORDING.ANONYMOUS_ACCESS_DESC' | translate
-								}}</span>
+					<div class="settings-group">
+						<div class="feature-row" id="recording-anonymous-access">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">no_accounts</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{
+										'ROOMS.WIZARD.RECORDING.ANONYMOUS_ACCESS_LABEL' | translate
+									}}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.RECORDING.ANONYMOUS_ACCESS_DESC' | translate
+									}}</span>
+								</div>
 							</div>
+							<mat-slide-toggle
+								formControlName="anonymousRecordingEnabled"
+								color="primary"
+								class="feature-toggle"
+							/>
 						</div>
-						<mat-slide-toggle
-							formControlName="anonymousRecordingEnabled"
-							color="primary"
-							class="feature-toggle"
-						/>
 					</div>
 				</section>
+			} @else {
+				<ov-wizard-off-preview id="recording-off-preview" [items]="offPreview" />
 			}
 		</form>
 	</main>

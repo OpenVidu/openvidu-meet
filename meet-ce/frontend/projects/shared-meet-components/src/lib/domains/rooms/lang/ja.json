@@ -248,22 +248,22 @@
       "ACCESS": {
         "TITLE": "ルームのアクセス",
         "DESCRIPTION": "このルームにアクセスできるユーザーと、そのユーザーが持つ権限を定義します。",
-        "ACCESS_POLICY": "アクセスポリシー",
-        "ACCESS_POLICY_SUBTITLE": "メンバーは常にこのルームにアクセスできます。以下のオプションで、メンバー以外に追加のアクセス権を付与できます。",
+        "ACCESS_POLICY": "参加できる人",
+        "ACCESS_POLICY_SUBTITLE": "メンバーは常に参加できます。以下の設定で他の人も参加できます",
         "ANONYMOUS_MODERATOR": "匿名モデレーター",
         "ANONYMOUS_MODERATOR_DESC": "匿名ゲストがモデレーター権限でルームにアクセスできるようにします",
         "ANONYMOUS_SPEAKER": "匿名スピーカー",
         "ANONYMOUS_SPEAKER_DESC": "匿名ゲストがスピーカー権限でルームにアクセスできるようにします",
         "ALL_USERS": "すべてのユーザー",
         "ALL_USERS_DESC": "すべてのユーザーがルームにアクセスできるようにします。メンバー以外はスピーカー権限が付与されます",
-        "LOCKED_ROOM": "ロックされたルーム",
+        "LOCKED_ROOM": "承認を待ちますか？",
         "LOCKED_ROOM_SUBTITLE": "参加する前に承認が必要かどうかを選択します。",
         "LOCKED_ROOM_ENABLED": "ロックされたルーム",
         "LOCKED_ROOM_ENABLED_DESC": "「ロックされたルームに参加」権限がない人は、誰かが承認するまで待機します",
         "LOCKED_ROOM_MESSAGE": "待機中の人へのメッセージ（任意）",
         "LOCKED_ROOM_MESSAGE_HINT": "承認を待っている間、参加者に表示されます",
         "LOCKED_ROOM_MESSAGE_MAXLENGTH": "メッセージは 500 文字を超えることはできません",
-        "ROLE_PERMISSIONS": "ロール権限",
+        "ROLE_PERMISSIONS": "各ロールができること",
         "MODERATOR": "モデレーター",
         "MODERATOR_PANEL_DESC": "このルームでモデレーターができることを設定します",
         "SPEAKER": "スピーカー",
@@ -275,12 +275,20 @@
         "MEMBERS_TO_ADD_SUFFIX": "）",
         "EDIT_MEMBER": "メンバーを編集",
         "REMOVE_MEMBER": "メンバーを削除",
-        "FEATURE_DISABLED_PERMISSION": "この権限を設定するには、「会議」ステップで対応する機能を有効にしてください。"
+        "FEATURE_DISABLED_PERMISSION": "この権限を設定するには、「会議」ステップで対応する機能を有効にしてください。",
+        "ROLE_PERMISSIONS_DESC": "リンクから参加する人の既定の権限",
+        "LINK_MODERATOR": "モデレーターのリンク",
+        "LINK_SPEAKER": "スピーカーのリンク",
+        "ROLE_DEFAULT": "既定",
+        "ROLE_CHANGES": "{count, plural, other {#件の変更}}",
+        "CUSTOMIZE": "カスタマイズ",
+        "CUSTOMIZE_DONE": "完了",
+        "MEMBERS_EMPTY": "メンバーはまだいません",
+        "MEMBERS_EMPTY_DESC": "匿名アクセスがオフでも、メンバーは自分のリンクと権限で参加します"
       },
       "MEETING": {
         "TITLE": "会議",
         "DESCRIPTION": "このルームで行われる会議と、会議で利用できる機能を設定します",
-        "CONFIGURATION": "設定",
         "FEATURES": "機能",
         "E2EE": "エンドツーエンド暗号化",
         "E2EE_DESC": "会議にさらなるセキュリティ層を追加します。会議の外部にいる人は、サーバーにアクセスできる人であっても、会話を見たり聞いたりすることはできません。",
@@ -331,7 +339,17 @@
         "MAX_PARTICIPANTS_INVALID": "整数（人数）を入力してください",
         "MAX_PARTICIPANTS_TOO_LOW": "最低1人を入力してください",
         "MAX_PARTICIPANTS_TOO_HIGH_PREFIX": "最大",
-        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": "人を入力してください"
+        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": "人を入力してください",
+        "LIMITS": "上限",
+        "LIMITS_DESC": "上限を設けない場合は空欄にします",
+        "JOIN": "参加時",
+        "JOIN_DESC": "各参加者がミーティングに入る方法",
+        "FEATURES_DESC": "ミーティング中に使える機能",
+        "GROUP_COMMUNICATION": "コミュニケーション",
+        "GROUP_MEDIA": "メディア",
+        "GROUP_SECURITY": "セキュリティ",
+        "UNIT_PEOPLE": "人",
+        "UNIT_MINUTES": "分"
       },
       "RECORDING": {
         "TITLE": "録画",
@@ -344,7 +362,8 @@
         "ALLOW_RECORDING_DESC": "このルームで録画機能を有効にし、権限を持つ参加者が録画を開始・管理できるようにします。",
         "SHARING": "共有",
         "ANONYMOUS_ACCESS_LABEL": "匿名での録画アクセス",
-        "ANONYMOUS_ACCESS_DESC": "リンクを持つ誰もがログインせずに個々の録画にアクセスできるようにします"
+        "ANONYMOUS_ACCESS_DESC": "リンクを持つ誰もがログインせずに個々の録画にアクセスできるようにします",
+        "SHARING_DESC": "録画を視聴できる人"
       },
       "RECORDING_LAYOUT": {
         "TITLE": "レイアウト",
@@ -353,13 +372,13 @@
         "SPEAKER_TITLE": "スピーカーレイアウト",
         "SPEAKER_DESC": "アクティブなスピーカーを強調表示し、他の参加者をその下に表示します",
         "SINGLE_SPEAKER_TITLE": "シングルスピーカー",
-        "SINGLE_SPEAKER_DESC": "アクティブなスピーカーのみを表示します"
+        "SINGLE_SPEAKER_DESC": "アクティブなスピーカーのみを表示します",
+        "DESCRIPTION": "録画での参加者の並べ方"
       },
       "RECORDING_TRIGGER": {
         "TITLE": "トリガー",
         "MANUAL_TITLE": "手動",
         "MANUAL_DESC": "必要に応じて手動で録画を開始します",
-        "AUTOSTART_MODE_LABEL": "録画はいつ開始しますか？",
         "AUTOSTART_MODE_FIRST_TITLE": "最初の参加者が参加したとき",
         "AUTOSTART_MODE_FIRST_DESC": "ミーティング開始と同時に録画を開始します",
         "AUTOSTART_MODE_SECOND_TITLE": "2人目の参加者が参加したとき",
@@ -367,7 +386,8 @@
         "AUTOSTART_MODE_MODERATOR_TITLE": "モデレーターが参加したとき",
         "AUTOSTART_MODE_MODERATOR_DESC": "モデレーターが参加、または昇格した時点で録画を開始します",
         "AUTOSTART_UNREACHABLE_TITLE": "録画トリガーに到達できません",
-        "AUTOSTART_UNREACHABLE_MESSAGE": "このトリガーには少なくとも {required} 人の参加者が必要ですが、ルームの参加者数の上限は {limit} に設定されています。"
+        "AUTOSTART_UNREACHABLE_MESSAGE": "このトリガーには少なくとも {required} 人の参加者が必要ですが、ルームの参加者数の上限は {limit} に設定されています。",
+        "DESCRIPTION": "録画が始まるタイミング"
       },
       "BROADCAST": {
         "TITLE": "ライブ配信",
@@ -400,8 +420,10 @@
         "KEYS_HIDDEN": "ストリームキーは保存後は表示されません。",
         "COST_NOTE": "各配信先はサーバーから送信される個別のストリームで、720p では 1 件あたり約 {mbps} Mbps のアップロードを使用します。これら {count} 件の配信先では、ミーティングのライブ中に約 {total} Mbps を使用します。",
         "PERMISSIONS_HINT": "誰がライブ配信を開始し、配信先を選び、追加できるかは、ロールごとに次で設定します：",
-        "PERMISSIONS_LINK": "ルームアクセス"
-      }
+        "PERMISSIONS_LINK": "ルームアクセス",
+        "LAYOUT_DESC": "配信での参加者の表示方法"
+      },
+      "OFF_PREVIEW_TITLE": "許可すると選べる項目"
     },
     "ERRORS": {
       "LOADING_ROOMS": "ルームの読み込み中にエラーが発生しました",

@@ -1,5 +1,4 @@
 <div class="room-access-step fade-in">
-	<!-- Header Section -->
 	<header class="step-header">
 		<div class="step-title-group">
 			<h3 class="step-title">{{ 'ROOMS.WIZARD.ACCESS.TITLE' | translate }}</h3>
@@ -8,211 +7,228 @@
 	</header>
 
 	<main class="step-content">
-		<form [formGroup]="roomAccessForm">
-			<!-- ── Access Settings Section ── -->
-			<section class="access-section">
-				<p class="section-label">{{ 'ROOMS.WIZARD.ACCESS.ACCESS_POLICY' | translate }}</p>
-				<p class="section-subtitle">{{ 'ROOMS.WIZARD.ACCESS.ACCESS_POLICY_SUBTITLE' | translate }}</p>
-
-				<!-- Anonymous Moderator Access -->
-				<div class="access-row">
-					<div class="access-info">
-						<mat-icon class="access-icon material-symbols-outlined">shield_person</mat-icon>
-						<div class="access-text">
-							<span class="access-label">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_MODERATOR' | translate }}</span>
-							<span class="access-description">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_MODERATOR_DESC' | translate }}</span>
-						</div>
+		<form [formGroup]="roomAccessForm" class="step-form">
+			<!-- ── Who can join ───────────────────────────── -->
+			<section class="settings-section" id="who-can-join-section">
+				<div class="section-header">
+					<mat-icon class="section-icon">login</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.ACCESS.ACCESS_POLICY' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.ACCESS.ACCESS_POLICY_SUBTITLE' | translate }}</p>
 					</div>
-					<mat-slide-toggle
-						formControlName="anonymousModeratorEnabled"
-						color="primary"
-						class="access-toggle"
-					/>
 				</div>
 
-				<!-- Anonymous Speaker Access -->
-				<div class="access-row">
-					<div class="access-info">
-						<mat-icon class="access-icon material-symbols-outlined">record_voice_over</mat-icon>
-						<div class="access-text">
-							<span class="access-label">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_SPEAKER' | translate }}</span>
-							<span class="access-description">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_SPEAKER_DESC' | translate }}</span>
+				<div class="settings-group">
+					<div class="feature-row" id="room-access-anonymous-moderator">
+						<div class="feature-info">
+							<mat-icon class="feature-icon material-symbols-outlined">shield_person</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_MODERATOR' | translate }}</span>
+								<span class="feature-description">{{
+									'ROOMS.WIZARD.ACCESS.ANONYMOUS_MODERATOR_DESC' | translate
+								}}</span>
+							</div>
 						</div>
-					</div>
-					<mat-slide-toggle formControlName="anonymousSpeakerEnabled" color="primary" class="access-toggle" />
-				</div>
-
-				<!-- Users Access -->
-				<div class="access-row">
-					<div class="access-info">
-						<mat-icon class="access-icon material-symbols-outlined">verified_user</mat-icon>
-						<div class="access-text">
-							<span class="access-label">{{ 'ROOMS.WIZARD.ACCESS.ALL_USERS' | translate }}</span>
-							<span class="access-description">{{ 'ROOMS.WIZARD.ACCESS.ALL_USERS_DESC' | translate }}</span>
-						</div>
-					</div>
-					<mat-slide-toggle formControlName="userEnabled" color="primary" class="access-toggle" />
-				</div>
-			</section>
-
-			<!-- ── Locked Room Section ── -->
-			<section class="access-section" id="locked-room-section">
-				<p class="section-label">{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM' | translate }}</p>
-				<p class="section-subtitle">{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_SUBTITLE' | translate }}</p>
-
-				<div class="access-row" id="room-access-locked-room">
-					<div class="access-info">
-						<mat-icon class="access-icon material-symbols-outlined">lock</mat-icon>
-						<div class="access-text">
-							<span class="access-label">{{
-								'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_ENABLED' | translate
-							}}</span>
-							<span class="access-description">{{
-								'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_ENABLED_DESC' | translate
-							}}</span>
-						</div>
-					</div>
-					<mat-slide-toggle formControlName="lockedEnabled" color="primary" class="access-toggle" />
-				</div>
-
-				@if (lockedEnabled) {
-					<mat-form-field appearance="outline" class="locked-message-field" subscriptSizing="dynamic">
-						<mat-label>{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE' | translate }}</mat-label>
-						<textarea matInput id="room-locked-message" rows="3" formControlName="lockedMessage"></textarea>
-						<mat-hint>{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE_HINT' | translate }}</mat-hint>
-						@if (roomAccessForm.controls.lockedMessage.hasError('maxlength')) {
-							<mat-error>{{
-								'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE_MAXLENGTH' | translate
-							}}</mat-error>
+						@if (roomAccessForm.controls.anonymousModeratorEnabled.value) {
+							<span class="link-badge">
+								<mat-icon>link</mat-icon>{{ 'ROOMS.WIZARD.ACCESS.LINK_MODERATOR' | translate }}
+							</span>
 						}
-					</mat-form-field>
-				}
+						<mat-slide-toggle formControlName="anonymousModeratorEnabled" color="primary" class="feature-toggle" />
+					</div>
+
+					<div class="feature-row" id="room-access-anonymous-speaker">
+						<div class="feature-info">
+							<mat-icon class="feature-icon material-symbols-outlined">record_voice_over</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.ACCESS.ANONYMOUS_SPEAKER' | translate }}</span>
+								<span class="feature-description">{{
+									'ROOMS.WIZARD.ACCESS.ANONYMOUS_SPEAKER_DESC' | translate
+								}}</span>
+							</div>
+						</div>
+						@if (roomAccessForm.controls.anonymousSpeakerEnabled.value) {
+							<span class="link-badge">
+								<mat-icon>link</mat-icon>{{ 'ROOMS.WIZARD.ACCESS.LINK_SPEAKER' | translate }}
+							</span>
+						}
+						<mat-slide-toggle formControlName="anonymousSpeakerEnabled" color="primary" class="feature-toggle" />
+					</div>
+
+					<div class="feature-row" id="room-access-users">
+						<div class="feature-info">
+							<mat-icon class="feature-icon material-symbols-outlined">verified_user</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.ACCESS.ALL_USERS' | translate }}</span>
+								<span class="feature-description">{{ 'ROOMS.WIZARD.ACCESS.ALL_USERS_DESC' | translate }}</span>
+							</div>
+						</div>
+						<mat-slide-toggle formControlName="userEnabled" color="primary" class="feature-toggle" />
+					</div>
+				</div>
 			</section>
 
-			<!-- ── Role Permissions Section ── -->
-			<section class="permissions-section">
-				<p class="section-label">{{ 'ROOMS.WIZARD.ACCESS.ROLE_PERMISSIONS' | translate }}</p>
+			<!-- ── Admission ──────────────────────────────── -->
+			<section class="settings-section" id="locked-room-section">
+				<div class="section-header">
+					<mat-icon class="section-icon">meeting_room</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_SUBTITLE' | translate }}</p>
+					</div>
+				</div>
 
-				<mat-accordion class="roles-accordion" multi>
-					<!-- Moderator Permissions -->
-					<mat-expansion-panel class="role-expansion-panel" id="moderator-permissions-panel">
-						<mat-expansion-panel-header>
-							<mat-panel-title class="role-panel-title">
-								<mat-icon class="role-panel-icon material-symbols-outlined">shield_person</mat-icon>
-								<span>{{ 'ROOMS.WIZARD.ACCESS.MODERATOR' | translate }}</span>
-							</mat-panel-title>
-							<mat-panel-description class="role-panel-description">{{ 'ROOMS.WIZARD.ACCESS.MODERATOR_PANEL_DESC' | translate }}</mat-panel-description>
-						</mat-expansion-panel-header>
-
-						<div class="role-permissions-content" [formGroup]="moderatorForm">
-							@for (group of permissionGroups; track group.label) {
-								<div class="permission-group">
-									<div class="permission-group-header">
-										<mat-icon class="permission-group-icon">{{ group.icon }}</mat-icon>
-										<span class="permission-group-label">{{ group.label | translate }}</span>
-									</div>
-									@for (permission of group.permissions; track permission.key) {
-										<div
-											class="permission-row"
-											[class.dependent]="!!permission.dependsOn"
-											[attr.id]="'moderator-permission-' + permission.key"
-											[matTooltip]="
-												disabledReasonKey(moderatorForm, permission)
-													? (disabledReasonKey(moderatorForm, permission) | translate)
-													: ''
-											"
-										>
-											<div class="permission-info">
-												<mat-icon class="permission-icon material-symbols-outlined">{{
-													permission.icon
-												}}</mat-icon>
-												<div class="permission-text">
-													<span class="permission-label">{{ permission.label | translate }}</span>
-													<span class="permission-description">{{ permission.description | translate }}</span>
-												</div>
-											</div>
-											<mat-slide-toggle
-												[formControlName]="permission.key"
-												color="primary"
-												class="permission-toggle"
-											/>
-										</div>
-									}
-								</div>
-							}
+				<div class="settings-group">
+					<div class="feature-row" id="room-access-locked-room">
+						<div class="feature-info">
+							<mat-icon class="feature-icon material-symbols-outlined">lock</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_ENABLED' | translate }}</span>
+								<span class="feature-description">{{
+									'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_ENABLED_DESC' | translate
+								}}</span>
+							</div>
 						</div>
-					</mat-expansion-panel>
+						<mat-slide-toggle formControlName="lockedEnabled" color="primary" class="feature-toggle" />
+					</div>
 
-					<!-- Speaker Permissions -->
-					<mat-expansion-panel class="role-expansion-panel" id="speaker-permissions-panel">
-						<mat-expansion-panel-header>
-							<mat-panel-title class="role-panel-title">
-								<mat-icon class="role-panel-icon material-symbols-outlined">record_voice_over</mat-icon>
-								<span>{{ 'ROOMS.WIZARD.ACCESS.SPEAKER' | translate }}</span>
-							</mat-panel-title>
-							<mat-panel-description class="role-panel-description">{{ 'ROOMS.WIZARD.ACCESS.SPEAKER_PANEL_DESC' | translate }}</mat-panel-description>
-						</mat-expansion-panel-header>
-
-						<div class="role-permissions-content" [formGroup]="speakerForm">
-							@for (group of permissionGroups; track group.label) {
-								<div class="permission-group">
-									<div class="permission-group-header">
-										<mat-icon class="permission-group-icon">{{ group.icon }}</mat-icon>
-										<span class="permission-group-label">{{ group.label | translate }}</span>
-									</div>
-									@for (permission of group.permissions; track permission.key) {
-										<div
-											class="permission-row"
-											[class.dependent]="!!permission.dependsOn"
-											[attr.id]="'speaker-permission-' + permission.key"
-											[matTooltip]="
-												disabledReasonKey(speakerForm, permission)
-													? (disabledReasonKey(speakerForm, permission) | translate)
-													: ''
-											"
-										>
-											<div class="permission-info">
-												<mat-icon class="permission-icon material-symbols-outlined">{{
-													permission.icon
-												}}</mat-icon>
-												<div class="permission-text">
-													<span class="permission-label">{{ permission.label | translate }}</span>
-													<span class="permission-description">{{ permission.description | translate }}</span>
-												</div>
-											</div>
-											<mat-slide-toggle
-												[formControlName]="permission.key"
-												color="primary"
-												class="permission-toggle"
-											/>
-										</div>
-									}
-								</div>
-							}
+					@if (lockedEnabled) {
+						<div class="group-note">
+							<mat-form-field appearance="outline" class="locked-message-field" subscriptSizing="dynamic">
+								<mat-label>{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE' | translate }}</mat-label>
+								<textarea matInput id="room-locked-message" rows="3" formControlName="lockedMessage"></textarea>
+								<mat-hint>{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE_HINT' | translate }}</mat-hint>
+								@if (roomAccessForm.controls.lockedMessage.hasError('maxlength')) {
+									<mat-error>{{ 'ROOMS.WIZARD.ACCESS.LOCKED_ROOM_MESSAGE_MAXLENGTH' | translate }}</mat-error>
+								}
+							</mat-form-field>
 						</div>
-					</mat-expansion-panel>
-				</mat-accordion>
+					}
+				</div>
+			</section>
+
+			<!-- ── Role permissions ───────────────────────── -->
+			<section class="settings-section" id="role-permissions-section">
+				<div class="section-header">
+					<mat-icon class="section-icon">policy</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.ACCESS.ROLE_PERMISSIONS' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.ACCESS.ROLE_PERMISSIONS_DESC' | translate }}</p>
+					</div>
+				</div>
+
+				<div class="role-cards">
+					@for (role of roles; track role.id) {
+						<article class="role-card" [id]="role.id + '-role-card'">
+							<header class="role-card-header">
+								<mat-icon class="role-icon material-symbols-outlined">{{ role.icon }}</mat-icon>
+								<h5 class="role-name">{{ role.nameKey | translate }}</h5>
+								@if (roleSummaries()[role.id].changes; as changes) {
+									<span class="role-badge changed">{{
+										'ROOMS.WIZARD.ACCESS.ROLE_CHANGES' | translate: { count: changes }
+									}}</span>
+								} @else {
+									<span class="role-badge">{{ 'ROOMS.WIZARD.ACCESS.ROLE_DEFAULT' | translate }}</span>
+								}
+							</header>
+							<ul class="role-highlights">
+								@for (highlight of roleSummaries()[role.id].highlights; track highlight.key) {
+									<li [class.allowed]="highlight.allowed">
+										<mat-icon>{{ highlight.allowed ? 'check' : 'remove' }}</mat-icon>
+										<span>{{ highlight.labelKey | translate }}</span>
+									</li>
+								}
+							</ul>
+							<button
+								type="button"
+								class="stroked-button"
+								mat-stroked-button
+								[id]="role.id + '-customize-btn'"
+								[attr.aria-expanded]="customizing() === role.id"
+								[attr.aria-controls]="role.id + '-permissions-panel'"
+								(click)="toggleCustomizing(role.id)"
+							>
+								<mat-icon>tune</mat-icon>
+								{{
+									(customizing() === role.id
+										? 'ROOMS.WIZARD.ACCESS.CUSTOMIZE_DONE'
+										: 'ROOMS.WIZARD.ACCESS.CUSTOMIZE'
+									) | translate
+								}}
+							</button>
+						</article>
+					}
+				</div>
+
+				@for (role of roles; track role.id) {
+					<div
+						class="role-editor"
+						[id]="role.id + '-permissions-panel'"
+						[hidden]="customizing() !== role.id"
+						[formGroup]="role.form"
+					>
+						<p class="role-editor-title">
+							<span>{{ role.nameKey | translate }}</span>
+							{{ role.descriptionKey | translate }}
+						</p>
+						@for (group of permissionGroups; track group.label) {
+							<div class="permission-group">
+								<div class="permission-group-header">
+									<mat-icon class="permission-group-icon">{{ group.icon }}</mat-icon>
+									<span class="permission-group-label">{{ group.label | translate }}</span>
+								</div>
+								@for (permission of group.permissions; track permission.key) {
+									<div
+										class="permission-row"
+										[class.dependent]="!!permission.dependsOn"
+										[attr.id]="role.id + '-permission-' + permission.key"
+										[matTooltip]="
+											disabledReasonKey(role.form, permission)
+												? (disabledReasonKey(role.form, permission) | translate)
+												: ''
+										"
+									>
+										<div class="permission-info">
+											<mat-icon class="permission-icon material-symbols-outlined">{{ permission.icon }}</mat-icon>
+											<div class="permission-text">
+												<span class="permission-label">{{ permission.label | translate }}</span>
+												<span class="permission-description">{{ permission.description | translate }}</span>
+											</div>
+										</div>
+										<mat-slide-toggle
+											[formControlName]="permission.key"
+											color="primary"
+											class="permission-toggle"
+										/>
+									</div>
+								}
+							</div>
+						}
+					</div>
+				}
 			</section>
 		</form>
 
-		<!-- ── Members Section ── -->
+		<!-- ── Members ──────────────────────────────────── -->
 		@if (!editMode()) {
-			<section class="members-section">
-				<div class="members-header">
-					<div class="members-header-text">
-						<p class="section-label">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS' | translate }}</p>
-						<p class="section-subtitle">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_SUBTITLE' | translate }}</p>
+			<section class="settings-section members-section" id="members-section">
+				<div class="section-header">
+					<mat-icon class="section-icon">person_add</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_SUBTITLE' | translate }}</p>
 					</div>
-					<button mat-button class="primary-button" type="button" (click)="openAddMemberDialog()">
-						<mat-icon>person_add</mat-icon>
-						{{ 'ROOMS.WIZARD.ACCESS.ADD_MEMBER' | translate }}
-					</button>
+					@if (pendingMembers().length > 0) {
+						<ng-container *ngTemplateOutlet="addMemberButton" />
+					}
 				</div>
 
-				<!-- Pending Members List -->
 				@if (pendingMembers().length > 0) {
-					<div class="pending-members-list">
-						<p class="pending-label">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_TO_ADD_PREFIX' | translate }}{{ pendingMembers().length }}{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_TO_ADD_SUFFIX' | translate }}</p>
+					<div class="settings-group pending-members-list">
+						<p class="group-label">
+							{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_TO_ADD_PREFIX' | translate }}{{ pendingMembers().length
+							}}{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_TO_ADD_SUFFIX' | translate }}
+						</p>
 						@for (member of pendingMembers(); track member.userId; let i = $index) {
 							<div class="pending-member-row">
 								<div class="member-info">
@@ -249,8 +265,26 @@
 							</div>
 						}
 					</div>
+				} @else {
+					<div class="members-empty" id="members-empty">
+						<mat-icon class="members-empty-icon">person_add</mat-icon>
+						<div class="members-empty-text">
+							<span class="members-empty-title">{{ 'ROOMS.WIZARD.ACCESS.MEMBERS_EMPTY' | translate }}</span>
+							<span class="members-empty-description">{{
+								'ROOMS.WIZARD.ACCESS.MEMBERS_EMPTY_DESC' | translate
+							}}</span>
+						</div>
+						<ng-container *ngTemplateOutlet="addMemberButton" />
+					</div>
 				}
 			</section>
 		}
 	</main>
 </div>
+
+<ng-template #addMemberButton>
+	<button mat-stroked-button class="stroked-button" id="add-member-btn" type="button" (click)="openAddMemberDialog()">
+		<mat-icon>person_add</mat-icon>
+		{{ 'ROOMS.WIZARD.ACCESS.ADD_MEMBER' | translate }}
+	</button>
+</ng-template>

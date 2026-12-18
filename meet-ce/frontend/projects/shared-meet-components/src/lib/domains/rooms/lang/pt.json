@@ -248,39 +248,47 @@
       "ACCESS": {
         "TITLE": "Acesso à sala",
         "DESCRIPTION": "Defina quem pode aceder a esta sala e que permissões tem.",
-        "ACCESS_POLICY": "POLÍTICA DE ACESSO",
-        "ACCESS_POLICY_SUBTITLE": "Os membros podem sempre aceder a esta sala. As opções abaixo permitem conceder acesso adicional a não membros.",
+        "ACCESS_POLICY": "Quem pode entrar",
+        "ACCESS_POLICY_SUBTITLE": "Os membros podem sempre entrar. Estas opções deixam entrar outras pessoas",
         "ANONYMOUS_MODERATOR": "Moderador anónimo",
         "ANONYMOUS_MODERATOR_DESC": "Permitir que convidados anónimos acedam à sala com permissões de Moderador",
         "ANONYMOUS_SPEAKER": "Orador anónimo",
         "ANONYMOUS_SPEAKER_DESC": "Permitir que convidados anónimos acedam à sala com permissões de Orador",
         "ALL_USERS": "Todos os utilizadores",
         "ALL_USERS_DESC": "Permitir que qualquer utilizador aceda à sala. Os não membros receberão permissões de Orador",
-        "LOCKED_ROOM": "SALA BLOQUEADA",
+        "LOCKED_ROOM": "Esperam para ser admitidos?",
         "LOCKED_ROOM_SUBTITLE": "Escolha se as pessoas têm de ser admitidas antes de entrarem.",
         "LOCKED_ROOM_ENABLED": "Sala bloqueada",
         "LOCKED_ROOM_ENABLED_DESC": "As pessoas sem a permissão \"Entrar numa sala bloqueada\" esperam até alguém as admitir",
         "LOCKED_ROOM_MESSAGE": "Mensagem para quem espera (opcional)",
         "LOCKED_ROOM_MESSAGE_HINT": "As pessoas veem-na enquanto esperam para serem admitidas",
         "LOCKED_ROOM_MESSAGE_MAXLENGTH": "A mensagem não pode exceder os 500 caracteres",
-        "ROLE_PERMISSIONS": "PERMISSÕES DE FUNÇÃO",
+        "ROLE_PERMISSIONS": "O que pode fazer cada função",
         "MODERATOR": "Moderador",
         "MODERATOR_PANEL_DESC": "Configure o que os moderadores podem fazer nesta sala",
         "SPEAKER": "Orador",
         "SPEAKER_PANEL_DESC": "Configure o que os oradores podem fazer nesta sala",
-        "MEMBERS": "MEMBROS",
+        "MEMBERS": "Membros",
         "MEMBERS_SUBTITLE": "Adicione membros específicos a esta sala e atribua-lhes permissões personalizadas.",
         "ADD_MEMBER": "Adicionar membro",
         "MEMBERS_TO_ADD_PREFIX": "Membros a adicionar (",
         "MEMBERS_TO_ADD_SUFFIX": ")",
         "EDIT_MEMBER": "Editar membro",
         "REMOVE_MEMBER": "Remover membro",
-        "FEATURE_DISABLED_PERMISSION": "Ative a funcionalidade correspondente no passo Reunião para configurar esta permissão."
+        "FEATURE_DISABLED_PERMISSION": "Ative a funcionalidade correspondente no passo Reunião para configurar esta permissão.",
+        "ROLE_PERMISSIONS_DESC": "Permissões predefinidas de quem entra por uma ligação",
+        "LINK_MODERATOR": "Ligação de moderador",
+        "LINK_SPEAKER": "Ligação de orador",
+        "ROLE_DEFAULT": "Predefinição",
+        "ROLE_CHANGES": "{count, plural, one {# alteração} other {# alterações}}",
+        "CUSTOMIZE": "Personalizar",
+        "CUSTOMIZE_DONE": "Concluído",
+        "MEMBERS_EMPTY": "Ainda não há membros",
+        "MEMBERS_EMPTY_DESC": "Os membros entram com a sua própria ligação e permissões, mesmo com o acesso anónimo desativado"
       },
       "MEETING": {
         "TITLE": "Reunião",
         "DESCRIPTION": "Configure as reuniões desta sala e as funcionalidades disponíveis nelas",
-        "CONFIGURATION": "Configuração",
         "FEATURES": "Funcionalidades",
         "E2EE": "Encriptação ponto a ponto",
         "E2EE_DESC": "Adicione uma camada extra de segurança às suas reuniões. Ninguém fora da reunião, nem mesmo quem tem acesso ao servidor, pode ver ou ouvir a conversa.",
@@ -331,7 +339,17 @@
         "MAX_PARTICIPANTS_INVALID": "Introduza um número inteiro de participantes",
         "MAX_PARTICIPANTS_TOO_LOW": "Introduza pelo menos 1 participante",
         "MAX_PARTICIPANTS_TOO_HIGH_PREFIX": "Introduza no máximo ",
-        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " participantes"
+        "MAX_PARTICIPANTS_TOO_HIGH_SUFFIX": " participantes",
+        "LIMITS": "Limites",
+        "LIMITS_DESC": "Deixe um campo vazio para não ter limite",
+        "JOIN": "Quando as pessoas entram",
+        "JOIN_DESC": "Como cada participante entra na reunião",
+        "FEATURES_DESC": "O que as pessoas podem usar durante a reunião",
+        "GROUP_COMMUNICATION": "Comunicação",
+        "GROUP_MEDIA": "Multimédia",
+        "GROUP_SECURITY": "Segurança",
+        "UNIT_PEOPLE": "pessoas",
+        "UNIT_MINUTES": "min"
       },
       "RECORDING": {
         "TITLE": "Gravação",
@@ -344,7 +362,8 @@
         "ALLOW_RECORDING_DESC": "Ative as funcionalidades de gravação para esta sala, permitindo que participantes autorizados iniciem e giram gravações.",
         "SHARING": "Partilha",
         "ANONYMOUS_ACCESS_LABEL": "Acesso anónimo às gravações",
-        "ANONYMOUS_ACCESS_DESC": "Permitir que qualquer pessoa com a ligação aceda a gravações individuais sem iniciar sessão"
+        "ANONYMOUS_ACCESS_DESC": "Permitir que qualquer pessoa com a ligação aceda a gravações individuais sem iniciar sessão",
+        "SHARING_DESC": "Quem pode ver as gravações"
       },
       "RECORDING_LAYOUT": {
         "TITLE": "Esquema",
@@ -353,13 +372,13 @@
         "SPEAKER_TITLE": "Esquema do orador",
         "SPEAKER_DESC": "Destacar o orador ativo com os outros participantes abaixo",
         "SINGLE_SPEAKER_TITLE": "Orador único",
-        "SINGLE_SPEAKER_DESC": "Mostrar apenas o orador ativo"
+        "SINGLE_SPEAKER_DESC": "Mostrar apenas o orador ativo",
+        "DESCRIPTION": "Como os participantes são organizados na gravação"
       },
       "RECORDING_TRIGGER": {
         "TITLE": "Acionador",
         "MANUAL_TITLE": "Manualmente",
         "MANUAL_DESC": "Inicie a gravação manualmente quando for necessário",
-        "AUTOSTART_MODE_LABEL": "Quando a gravação deve começar?",
         "AUTOSTART_MODE_FIRST_TITLE": "O primeiro participante entra",
         "AUTOSTART_MODE_FIRST_DESC": "Começa logo que a reunião é iniciada",
         "AUTOSTART_MODE_SECOND_TITLE": "O segundo participante entra",
@@ -367,7 +386,8 @@
         "AUTOSTART_MODE_MODERATOR_TITLE": "Um moderador entra",
         "AUTOSTART_MODE_MODERATOR_DESC": "Começa logo que um moderador entra ou é promovido",
         "AUTOSTART_UNREACHABLE_TITLE": "Acionador de gravação inalcançável",
-        "AUTOSTART_UNREACHABLE_MESSAGE": "Este acionador precisa de pelo menos {required} participantes para ser ativado, mas o limite de participantes da sala está definido como {limit}."
+        "AUTOSTART_UNREACHABLE_MESSAGE": "Este acionador precisa de pelo menos {required} participantes para ser ativado, mas o limite de participantes da sala está definido como {limit}.",
+        "DESCRIPTION": "Quando a gravação começa"
       },
       "BROADCAST": {
         "TITLE": "Transmissão ao vivo",
@@ -400,8 +420,10 @@
         "KEYS_HIDDEN": "As chaves de transmissão ficam ocultas depois de salvas.",
         "COST_NOTE": "Cada destino é uma transmissão separada enviada do seu servidor, cerca de {mbps} Mbps de upload cada em 720p. Com estes {count} destinos, uma transmissão usa cerca de {total} Mbps enquanto a reunião estiver ao vivo.",
         "PERMISSIONS_HINT": "Quem pode entrar ao vivo, escolher destinos ou adicionar outros é definido por função em",
-        "PERMISSIONS_LINK": "Acesso à sala"
-      }
+        "PERMISSIONS_LINK": "Acesso à sala",
+        "LAYOUT_DESC": "Como os participantes aparecem na transmissão"
+      },
+      "OFF_PREVIEW_TITLE": "Se permitir, escolhe"
     },
     "ERRORS": {
       "LOADING_ROOMS": "Erro ao carregar as salas",

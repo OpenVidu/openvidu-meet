@@ -93,7 +93,6 @@
 						[class.selected]="form.controls.autoDeletionPolicyWithMeeting.value === policy.value"
 					>
 						<input type="radio" formControlName="autoDeletionPolicyWithMeeting" [value]="policy.value" />
-						<span class="policy-mark" aria-hidden="true"></span>
 						<span class="policy-text">
 							<span class="policy-title">{{
 								'ROOMS.WIZARD.SETTINGS.MEETING_' + policy.key + '_TITLE' | translate
@@ -114,7 +113,6 @@
 						[class.selected]="form.controls.autoDeletionPolicyWithRecordings.value === policy.value"
 					>
 						<input type="radio" formControlName="autoDeletionPolicyWithRecordings" [value]="policy.value" />
-						<span class="policy-mark" aria-hidden="true"></span>
 						<span class="policy-text">
 							<span class="policy-title">{{
 								'ROOMS.WIZARD.SETTINGS.RECORDINGS_' + policy.key + '_TITLE' | translate

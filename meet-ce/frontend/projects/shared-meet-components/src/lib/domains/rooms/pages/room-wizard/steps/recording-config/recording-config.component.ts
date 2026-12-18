@@ -5,6 +5,10 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import { E2eeExclusionWarningComponent } from '../../../../components/e2ee-exclusion-warning/e2ee-exclusion-warning.component';
+import {
+	WizardOffPreviewComponent,
+	WizardOffPreviewItem
+} from '../../../../components/wizard-off-preview/wizard-off-preview.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
 import {
 	RECORDING_TRIGGER_OPTIONS,
@@ -22,6 +26,7 @@ import { RoomWizardStateService } from '../../../../services/wizard-state.servic
 		MatSlideToggleModule,
 		E2eeExclusionWarningComponent,
 		LayoutPickerComponent,
+		WizardOffPreviewComponent,
 		TranslatePipe
 	],
 	templateUrl: './recording-config.component.html',
@@ -38,6 +43,25 @@ export class RecordingConfigComponent {
 	autoStartWarningMessage = this.wizardService.recordingAutoStartWarningMessage;
 
 	readonly triggerOptions = RECORDING_TRIGGER_OPTIONS;
+
+	/** What the step offers once recording is allowed, listed while it is not. */
+	readonly offPreview: WizardOffPreviewItem[] = [
+		{
+			icon: 'play_circle',
+			titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.DESCRIPTION'
+		},
+		{
+			icon: 'dashboard',
+			titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.DESCRIPTION'
+		},
+		{
+			icon: 'share',
+			titleKey: 'ROOMS.WIZARD.RECORDING.SHARING',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING.SHARING_DESC'
+		}
+	];
 
 	constructor() {
 		const recordingStep = this.wizardService.getStepById(WizardStepId.RECORDING);

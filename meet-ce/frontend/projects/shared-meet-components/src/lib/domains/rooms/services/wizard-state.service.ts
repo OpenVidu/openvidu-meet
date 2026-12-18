@@ -46,7 +46,7 @@ export const DEFAULT_ROOM_NAME = 'Room';
 export const MAX_ROOM_NAME_LENGTH = 50;
 
 // Default permissions for each role (kept in sync with the backend's room.service defaults)
-const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
+export const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	recordingControl: true,
 	recordingList: true,
 	recordingPlay: true,
@@ -74,7 +74,7 @@ const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	waitingParticipantAdmin: true
 };
 
-const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
+export const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
 	recordingControl: false,
 	recordingList: true,
 	recordingPlay: true,

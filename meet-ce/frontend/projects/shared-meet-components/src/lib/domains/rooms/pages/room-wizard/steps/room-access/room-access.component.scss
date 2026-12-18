@@ -1,20 +1,6 @@
 @use '_design-tokens.scss';
 @use '../wizard-step';
 
-@mixin access-row-base {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--ov-meet-spacing-sm);
-	padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
-	border-radius: var(--ov-meet-radius-sm);
-	transition: background-color var(--ov-meet-transition-fast);
-
-	&:hover {
-		background: var(--ov-meet-surface-hover);
-	}
-}
-
 @mixin permission-row-base {
 	display: flex;
 	align-items: center;
@@ -68,152 +54,147 @@
 }
 
 .room-access-step {
-	@include design-tokens.ov-page-content;
-	@include wizard-step.header;
-	@include wizard-step.section-dividers('section');
-	gap: var(--ov-meet-spacing-md);
+	@include wizard-step.step;
 
-	// ─── Step Content ────────────────────────────────────────────────────────────
-
-	.step-content {
-		display: flex;
-		flex-direction: column;
-		gap: var(--ov-meet-spacing-lg);
-
-		form {
-			display: flex;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-lg);
-		}
-	}
-
-	// ─── Section Label ───────────────────────────────────────────────────────────
-
-	.section-label {
-		margin: 0 0 var(--ov-meet-spacing-sm) var(--ov-meet-spacing-xs);
-		font-size: var(--ov-meet-font-size-xs);
-		font-weight: var(--ov-meet-font-weight-semibold);
-		color: var(--ov-meet-text-hint);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
-	.section-subtitle {
-		margin: 0 0 var(--ov-meet-spacing-xs) var(--ov-meet-spacing-xs);
-		font-size: var(--ov-meet-font-size-sm);
-		color: var(--ov-meet-text-secondary);
-		line-height: var(--ov-meet-line-height-normal);
-	}
-
-	// ─── Access Section ─────────────────────────────────────────────────────────
-
-	.access-section {
-		display: flex;
-		flex-direction: column;
+	.feature-row .link-badge {
+		display: inline-flex;
+		align-items: center;
 		gap: var(--ov-meet-spacing-xs);
-	}
+		padding: 2px var(--ov-meet-spacing-sm);
+		border-radius: var(--ov-meet-radius-lg);
+		background: color-mix(in srgb, var(--ov-meet-color-success) 14%, transparent);
+		color: var(--ov-meet-text-primary);
+		font-size: var(--ov-meet-font-size-xs);
+		font-weight: var(--ov-meet-font-weight-medium);
+		white-space: nowrap;
 
-	.access-row {
-		@include access-row-base;
-		border: 1px solid var(--ov-meet-border-secondary);
-		background: var(--ov-meet-surface-variant);
-
-		&:hover {
-			background: var(--ov-meet-surface-hover);
-		}
-
-		.access-info {
-			display: flex;
-			align-items: center;
-			gap: var(--ov-meet-spacing-sm);
-			flex: 1;
-			min-width: 0;
-
-			.access-icon {
-				@include design-tokens.ov-icon(md);
-				color: var(--ov-meet-icon-settings);
-				flex-shrink: 0;
-			}
-
-			.access-text {
-				display: flex;
-				flex-direction: column;
-				gap: 2px;
-				min-width: 0;
-
-				.access-label {
-					font-size: var(--ov-meet-font-size-md);
-					font-weight: var(--ov-meet-font-weight-medium);
-					color: var(--ov-meet-text-primary);
-					line-height: var(--ov-meet-line-height-tight);
-				}
-
-				.access-description {
-					font-size: var(--ov-meet-font-size-sm);
-					color: var(--ov-meet-text-secondary);
-					line-height: var(--ov-meet-line-height-normal);
-				}
-			}
-		}
-
-		.access-toggle {
-			flex-shrink: 0;
+		mat-icon {
+			@include design-tokens.ov-icon(xs);
+			color: var(--ov-meet-color-success);
 		}
 	}
 
 	.locked-message-field {
 		width: 100%;
-		margin-top: var(--ov-meet-spacing-xs);
 	}
 
-	// ─── Permissions Section ─────────────────────────────────────────────────────
+	// ─── Role cards ──────────────────────────────────────────────────────────────
 
-	.permissions-section {
+	.role-cards {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--ov-meet-spacing-sm);
+	}
+
+	.role-card {
 		display: flex;
 		flex-direction: column;
-	}
+		align-items: flex-start;
+		gap: var(--ov-meet-spacing-sm);
+		padding: var(--ov-meet-spacing-md);
+		border: 1px solid var(--ov-meet-border-color);
+		border-radius: var(--ov-meet-radius-md);
+		background: var(--ov-meet-surface-elevated);
 
-	.roles-accordion {
-		.mat-expansion-panel:first-of-type {
-			border-top-right-radius: var(--ov-meet-radius-sm);
-			border-top-left-radius: var(--ov-meet-radius-sm);
+		.role-card-header {
+			display: flex;
+			align-items: center;
+			gap: var(--ov-meet-spacing-sm);
+			align-self: stretch;
 		}
-		.mat-expansion-panel:last-of-type {
-			border-bottom-right-radius: var(--ov-meet-radius-sm);
-			border-bottom-left-radius: var(--ov-meet-radius-sm);
+
+		.role-icon {
+			@include design-tokens.ov-icon(md);
+			color: var(--ov-meet-icon-primary);
 		}
-		.role-expansion-panel {
-			background: var(--ov-meet-card-background);
-			&.mat-expanded {
-				border-radius: var(--ov-meet-radius-sm);
+
+		.role-name {
+			flex: 1;
+			margin: 0;
+			font-size: var(--ov-meet-font-size-md);
+			font-weight: var(--ov-meet-font-weight-medium);
+			color: var(--ov-meet-text-primary);
+		}
+
+		.role-badge {
+			padding: 2px var(--ov-meet-spacing-sm);
+			border-radius: var(--ov-meet-radius-lg);
+			background: var(--ov-meet-surface-variant);
+			color: var(--ov-meet-text-secondary);
+			font-size: var(--ov-meet-font-size-xs);
+			font-weight: var(--ov-meet-font-weight-medium);
+
+			&.changed {
+				background: color-mix(in srgb, var(--ov-meet-color-warning) 16%, transparent);
+				color: var(--ov-meet-color-warning-text);
 			}
+		}
 
-			.role-panel-title {
+		.role-highlights {
+			display: flex;
+			flex-direction: column;
+			gap: var(--ov-meet-spacing-xs);
+			margin: 0;
+			padding: 0;
+			list-style: none;
+
+			li {
 				display: flex;
 				align-items: center;
 				gap: var(--ov-meet-spacing-sm);
-				font-size: var(--ov-meet-font-size-md);
-				font-weight: var(--ov-meet-font-weight-medium);
-				color: var(--ov-meet-text-primary);
-
-				.role-panel-icon {
-					@include design-tokens.ov-icon(md);
-					color: var(--ov-meet-icon-primary);
-				}
-			}
-
-			.role-panel-description {
 				font-size: var(--ov-meet-font-size-sm);
 				color: var(--ov-meet-text-secondary);
+
+				mat-icon {
+					@include design-tokens.ov-icon(xs);
+				}
+
+				&.allowed {
+					color: var(--ov-meet-text-primary);
+
+					mat-icon {
+						color: var(--ov-meet-color-success);
+					}
+				}
 			}
 		}
 	}
 
-	.role-permissions-content {
+	.stroked-button {
+		@include design-tokens.ov-button-base;
+		border-radius: var(--ov-meet-radius-sm);
+		border-color: var(--ov-meet-color-primary);
+		color: var(--ov-meet-color-primary);
+		white-space: nowrap;
+	}
+
+	// ─── Permission editor of the role being customized ─────────────────────────
+
+	.role-editor {
 		display: flex;
 		flex-direction: column;
 		gap: var(--ov-meet-spacing-xs);
-		padding: var(--ov-meet-spacing-sm) 0;
+		padding: var(--ov-meet-spacing-md);
+		border: 1px solid var(--ov-meet-color-primary);
+		border-radius: var(--ov-meet-radius-md);
+		background: var(--ov-meet-surface-elevated);
+
+		&[hidden] {
+			display: none;
+		}
+
+		.role-editor-title {
+			margin: 0 0 var(--ov-meet-spacing-xs);
+			font-size: var(--ov-meet-font-size-sm);
+			color: var(--ov-meet-text-secondary);
+
+			span {
+				margin-right: var(--ov-meet-spacing-xs);
+				font-size: var(--ov-meet-font-size-md);
+				font-weight: var(--ov-meet-font-weight-medium);
+				color: var(--ov-meet-text-primary);
+			}
+		}
 
 		.permission-group {
 			display: flex;
@@ -269,124 +250,136 @@
 		}
 	}
 
-	// ─── Members Section ─────────────────────────────────────────────────────────
+	// ─── Members ─────────────────────────────────────────────────────────────────
 
-	.members-section {
+	.members-empty {
 		display: flex;
-		flex-direction: column;
+		align-items: center;
+		gap: var(--ov-meet-spacing-md);
+		padding: var(--ov-meet-spacing-md);
+		border: 1px dashed var(--ov-meet-border-color-strong);
+		border-radius: var(--ov-meet-radius-md);
+
+		.members-empty-icon {
+			@include design-tokens.ov-icon(md);
+			box-sizing: content-box;
+			padding: 10px;
+			border-radius: var(--ov-meet-radius-circle);
+			background: var(--ov-meet-surface-variant);
+			color: var(--ov-meet-text-secondary);
+		}
+
+		.members-empty-text {
+			display: flex;
+			flex-direction: column;
+			flex: 1;
+			min-width: 0;
+		}
+
+		.members-empty-title {
+			font-size: var(--ov-meet-font-size-md);
+			font-weight: var(--ov-meet-font-weight-medium);
+			color: var(--ov-meet-text-primary);
+		}
+
+		.members-empty-description {
+			font-size: var(--ov-meet-font-size-sm);
+			color: var(--ov-meet-text-secondary);
+		}
 	}
 
-	.members-header {
+	.pending-member-row {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--ov-meet-spacing-xl);
-		margin-bottom: var(--ov-meet-spacing-md);
+		gap: var(--ov-meet-spacing-sm);
+		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-md);
 
-		.members-header-text {
-			display: flex;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-sm);
-
-			.section-label,
-			.section-subtitle {
-				margin-bottom: 0;
-			}
-		}
-	}
-
-	.pending-members-list {
-		display: flex;
-		flex-direction: column;
-		gap: var(--ov-meet-spacing-xs);
-
-		.pending-label {
-			margin: 0 0 var(--ov-meet-spacing-xs) var(--ov-meet-spacing-xs);
-			font-size: var(--ov-meet-font-size-xs);
-			font-weight: var(--ov-meet-font-weight-semibold);
-			color: var(--ov-meet-text-hint);
-			letter-spacing: 0.06em;
-			text-transform: uppercase;
-		}
-
-		.pending-member-row {
+		.member-info {
 			display: flex;
 			align-items: center;
-			justify-content: space-between;
 			gap: var(--ov-meet-spacing-sm);
-			padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-md);
-			border-radius: var(--ov-meet-radius-sm);
-			background: var(--ov-meet-surface-variant);
-			border: 1px solid var(--ov-meet-border-secondary);
+			flex: 1;
+			min-width: 0;
 
-			.member-info {
-				display: flex;
-				align-items: center;
-				gap: var(--ov-meet-spacing-sm);
-				flex: 1;
-				min-width: 0;
-
-				.member-icon {
-					@include design-tokens.ov-icon(md);
-					color: var(--ov-meet-icon-primary);
-					flex-shrink: 0;
-				}
-
-				.member-text {
-					display: flex;
-					flex-direction: column;
-					gap: 2px;
-					min-width: 0;
-
-					.member-user-id {
-						font-size: var(--ov-meet-font-size-md);
-						font-weight: var(--ov-meet-font-weight-medium);
-						color: var(--ov-meet-text-primary);
-						overflow: hidden;
-						text-overflow: ellipsis;
-						white-space: nowrap;
-					}
-
-					.member-role {
-						font-size: var(--ov-meet-font-size-sm);
-						color: var(--ov-meet-text-secondary);
-					}
-				}
-			}
-
-			.member-actions {
-				display: flex;
-				align-items: center;
-				gap: var(--ov-meet-spacing-xs);
+			.member-icon {
+				@include design-tokens.ov-icon(md);
+				color: var(--ov-meet-icon-primary);
 				flex-shrink: 0;
 			}
 
-			.edit-member-button {
-				color: var(--ov-meet-text-secondary);
+			.member-text {
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+				min-width: 0;
 
-				&:hover {
-					color: var(--ov-meet-color-primary);
+				.member-user-id {
+					font-size: var(--ov-meet-font-size-md);
+					font-weight: var(--ov-meet-font-weight-medium);
+					color: var(--ov-meet-text-primary);
+					overflow: hidden;
+					text-overflow: ellipsis;
+					white-space: nowrap;
+				}
+
+				.member-role {
+					font-size: var(--ov-meet-font-size-sm);
+					color: var(--ov-meet-text-secondary);
 				}
 			}
+		}
 
-			.remove-member-button {
-				color: var(--ov-meet-text-secondary);
+		.member-actions {
+			display: flex;
+			align-items: center;
+			gap: var(--ov-meet-spacing-xs);
+			flex-shrink: 0;
+		}
 
-				&:hover {
-					color: var(--ov-meet-color-warn);
-				}
+		.edit-member-button {
+			color: var(--ov-meet-text-secondary);
+
+			&:hover {
+				color: var(--ov-meet-color-primary);
+			}
+		}
+
+		.remove-member-button {
+			color: var(--ov-meet-text-secondary);
+
+			&:hover {
+				color: var(--ov-meet-color-warn);
 			}
 		}
 	}
 
-	// ─── Responsive ─────────────────────────────────────────────────────────────
-
 	@include design-tokens.ov-mobile-down {
-		.members-header {
-			flex-direction: column;
-			align-items: stretch;
+		.role-cards {
+			grid-template-columns: 1fr;
+		}
 
-			button {
+		.feature-row {
+			flex-wrap: wrap;
+
+			.feature-info {
+				flex: 1 1 calc(100% - 72px);
+			}
+
+			.link-badge {
+				order: 2;
+				margin-left: 40px;
+			}
+		}
+
+		.members-empty {
+			flex-wrap: wrap;
+
+			.members-empty-text {
+				flex-basis: calc(100% - 72px);
+			}
+
+			.stroked-button {
 				width: 100%;
 			}
 		}
