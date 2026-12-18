@@ -56,6 +56,17 @@ import {
 	updateRoomMemberPermissions,
 	waitForNoActiveMeeting
 } from './helpers/meet-api.helper';
+import {
+	expectPreviewDrawn,
+	filePreview,
+	pdfOf,
+	pngOf,
+	textFile,
+	trackFileRequests,
+	videoFile,
+	viewer,
+	viewerName
+} from './helpers/chat-previews.helper';
 import { clickJoinMeeting, openMeeting, reopenPrejoin } from './helpers/meeting-navigation.helper';
 import { toggleParticipantsPanel } from './helpers/panels.helper';
 import {
@@ -642,6 +653,236 @@ test.describe('Chat files E2E Tests', () => {
 				]);
 			}
 		});
+	});
+
+	/** Attaches the files, sends them in a message and gives the id of the message and the ones of its files. */
+	const sendFiles = async (sender: Joined, files: TestFile[], text: string) => {
+		await attachFiles(sender.page, files);
+		await chatInput(sender.page).fill(text);
+		await expect(sender.page.locator('#send-btn')).toBeEnabled({ timeout: 60_000 });
+
+		const response = sender.page.waitForResponse((candidate) => candidate.url().endsWith('/files/send'));
+
+		await sender.page.locator('#send-btn').click();
+
+		return ((await (await response).json()) as { files: { fileId: string; name: string }[] }).files;
+	};
+
+	test('should show the preview of images and PDF and open the files of a message in a viewer of the one who opens it', async ({
+		browser
+	}) => {
+		test.setTimeout(180_000);
+
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+		const reached: string[] = [];
+		const notes = [
+			'# Release notes',
+			'<script>window.__pwned = 1</script>',
+			'<img src="x" onerror="window.__pwned = 1">',
+			'![logo](https://example.com/logo.png)',
+			'<div style="background:url(https://example.com/t.png)">styled text</div>',
+			'<style>body { display: none }</style>',
+			'[OpenVidu](https://openvidu.io) and [bad link](javascript:window.__pwned=1)'
+		].join('\n\n');
+
+		await bob.page.context().route('**/*', (route) => {
+			const { hostname } = new URL(route.request().url());
+
+			if (hostname === 'example.com' || hostname === 'openvidu.io') {
+				reached.push(hostname);
+
+				return route.fulfill({ body: '<html><body>stub</body></html>', contentType: 'text/html' });
+			}
+
+			return route.fallback();
+		});
+
+		await test.step('Everyone sees the preview of an image and of a PDF, and the card of a Markdown file', async () => {
+			await sendFiles(
+				alice,
+				[pdfOf('slides.pdf', 3), { name: 'panel.png', head: pngOf(), size: 0 }, textFile('notes.md', notes)],
+				'the files'
+			);
+
+			for (const reader of [alice, bob]) {
+				await expectPreviewDrawn(reader.page, 'panel.png');
+				await expectPreviewDrawn(reader.page, 'slides.pdf');
+				await expect(fileCard(reader.page, 'notes.md').locator('.file-open')).toBeVisible();
+			}
+
+			const width = await filePreview(bob.page, 'panel.png')
+				.locator('img')
+				.evaluate((image: HTMLImageElement) => image.naturalWidth);
+
+			expect(width).toBe(480);
+		});
+
+		await test.step('Opening the image shows it over the meeting, for bob alone, who goes on in the meeting', async () => {
+			await filePreview(bob.page, 'panel.png').click();
+
+			await expect(viewer(bob.page)).toBeVisible();
+			await expect(viewerName(bob.page)).toHaveText('panel.png');
+			await expect(bob.page.locator('ov-file-viewer .viewer-position')).toHaveText('2 of 3');
+			await expect(viewer(alice.page)).toHaveCount(0);
+
+			await chatInput(bob.page).fill('looking at it');
+			await chatInput(bob.page).press('Enter');
+			await expect(alice.page.locator('#chat-container .chat-message p')).toHaveText([
+				'the files',
+				'looking at it'
+			]);
+			await expect(bob.page.locator('.local_participant').first()).toBeVisible();
+		});
+
+		await test.step('Zooming grows the image', async () => {
+			const dismiss = bob.page.getByRole('button', { name: 'Dismiss' });
+
+			if (await dismiss.isVisible()) await dismiss.click();
+
+			await bob.page.locator('ov-image-viewer [aria-label="Zoom in"]').click();
+
+			await expect(bob.page.locator('ov-image-viewer img')).toHaveCSS('transform', /matrix\(1\.25/);
+		});
+
+		await test.step('The right arrow shows the Markdown without running or asking for anything', async () => {
+			await bob.page.locator('ov-file-viewer .viewer').focus();
+			await bob.page.keyboard.press('ArrowRight');
+
+			await expect(viewerName(bob.page)).toHaveText('notes.md');
+			await expect(bob.page.locator('ov-file-viewer .viewer-position')).toHaveText('3 of 3');
+			await expect(bob.page.locator('ov-markdown-viewer h1')).toHaveText('Release notes');
+			await expect(bob.page.locator('ov-markdown-viewer')).toContainText('logo');
+			await expect(bob.page.locator('ov-markdown-viewer')).toContainText('styled text');
+			await expect(bob.page.locator('ov-markdown-viewer').locator('script, style, img')).toHaveCount(0);
+			await expect(bob.page.locator('ov-markdown-viewer a[href^="javascript"]')).toHaveCount(0);
+			await expect(bob.page.locator('ov-markdown-viewer')).toContainText('bad link');
+			await expect(bob.page.locator('#chat-container')).toBeVisible();
+
+			expect(await bob.page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+			expect(reached).toEqual([]);
+		});
+
+		await test.step('A link opens in another tab and the meeting stays where it is', async () => {
+			const popup = bob.page.context().waitForEvent('page');
+
+			await bob.page.locator('ov-markdown-viewer a', { hasText: 'OpenVidu' }).click();
+
+			expect((await popup).url()).toBe('https://openvidu.io/');
+			await expect(viewerName(bob.page)).toHaveText('notes.md');
+
+			await (await popup).close();
+		});
+
+		await test.step('Turning pages of the PDF changes nobody else', async () => {
+			await bob.page.locator('ov-file-viewer .viewer').focus();
+			await bob.page.keyboard.press('ArrowLeft');
+			await bob.page.keyboard.press('ArrowLeft');
+
+			await expect(viewerName(bob.page)).toHaveText('slides.pdf');
+			await expect(bob.page.locator('ov-pdf-viewer .page-position')).toHaveText('Page 1 of 3');
+
+			await bob.page.locator('ov-pdf-viewer [aria-label="Next page"]').click();
+			await bob.page.locator('ov-pdf-viewer [aria-label="Next page"]').click();
+
+			await expect(bob.page.locator('ov-pdf-viewer .page-position')).toHaveText('Page 3 of 3');
+			await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible();
+			await expect(viewer(alice.page)).toHaveCount(0);
+		});
+
+		await test.step('Escape closes it', async () => {
+			await bob.page.locator('ov-file-viewer .viewer').focus();
+			await bob.page.keyboard.press('Escape');
+
+			await expect(viewer(bob.page)).toHaveCount(0);
+		});
+
+		await test.step('A message that is deleted takes the viewer with it', async () => {
+			await filePreview(bob.page, 'slides.pdf').click();
+			await expect(viewer(bob.page)).toBeVisible();
+
+			await deleteFromMenu(alice.page, 'the files');
+			await confirmDeletion(alice.page);
+
+			await expect(viewer(bob.page)).toHaveCount(0);
+		});
+	});
+
+	test('should take the whole screen of a phone and go back to the chat with its arrow', async ({ browser }) => {
+		const room = await createChatRoom();
+		const PHONE = { width: 390, height: 844 };
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+
+		await sendFiles(alice, [pdfOf('plan.pdf', 3)], 'the plan');
+		await bob.page.setViewportSize(PHONE);
+		await filePreview(bob.page, 'plan.pdf').click();
+
+		await expect(viewer(bob.page)).toBeVisible();
+		await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible();
+		await expect.poll(() => viewer(bob.page).boundingBox()).toEqual({ x: 0, y: 0, ...PHONE });
+
+		await viewer(bob.page).locator('.back').click();
+
+		await expect(viewer(bob.page)).toHaveCount(0);
+		await expect(bob.page.locator('#chat-container')).toBeVisible();
+	});
+
+	test('should play a video in the message fetching the parts it plays', async ({ browser }) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+		const requests = trackFileRequests(bob.page);
+
+		await sendFiles(alice, [videoFile()], 'a clip');
+
+		const player = bob.page.locator('#chat-container video.file-player');
+
+		await expect(player).toBeVisible();
+		await expect(player)
+			.toHaveJSProperty('readyState', 4, { timeout: 15_000 })
+			.catch(() => undefined);
+		await player.evaluate((element: HTMLVideoElement) => {
+			element.currentTime = element.duration / 2;
+		});
+		await expect.poll(() => player.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(5);
+		await expect(player).toHaveJSProperty('seeking', false);
+
+		expect(requests.length).toBeGreaterThan(0);
+		expect(requests.every((request) => request.range && request.status === 206)).toBe(true);
+	});
+
+	test('should show the first page of a PDF of 40 MB before the whole file has downloaded', async ({ browser }) => {
+		test.setTimeout(240_000);
+
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+		const requests = trackFileRequests(bob.page);
+
+		await sendFiles(alice, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
+		await filePreview(bob.page, 'manual.pdf').click();
+
+		await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible({ timeout: 30_000 });
+		await expect(bob.page.locator('ov-pdf-viewer .page-position')).toHaveText('Page 1 of 5');
+
+		const ranged = requests.filter((request) => request.range);
+
+		expect(ranged.length).toBeGreaterThan(0);
+		expect(ranged.every((request) => request.status === 206)).toBe(true);
+		expect(ranged.reduce((total, request) => total + request.bytes, 0)).toBeLessThan(10 * MB);
+		await expect
+			.poll(() => requests.filter((request) => !request.range).every((request) => request.cancelled))
+			.toBe(true);
 	});
 
 	test('should keep serving the files already shared in a room that stops sharing more', async ({ browser }) => {

@@ -3,6 +3,8 @@ import {
 	FILE_HEAD_BYTES,
 	fileExtensionOf,
 	headMatchesExtension,
+	imageHeaderOf,
+	isPreviewable,
 	mimeTypeOfExtension,
 	normalizeFileName
 } from '../../../src/helpers/file-type.helper.js';
@@ -34,6 +36,58 @@ const HEADS: Record<string, Buffer> = {
 	ogg: Buffer.from('OggS'),
 	wav: Buffer.concat([Buffer.from('RIFF'), bytes(1, 2, 3, 4), Buffer.from('WAVE')]),
 	mp3: Buffer.from('ID3\x03')
+};
+
+const uint16 = (value: number, littleEndian = false) => {
+	const buffer = Buffer.alloc(2);
+
+	if (littleEndian) buffer.writeUInt16LE(value);
+	else buffer.writeUInt16BE(value);
+
+	return buffer;
+};
+
+const pngOf = (width: number, height: number) => {
+	const size = Buffer.alloc(8);
+	size.writeUInt32BE(width);
+	size.writeUInt32BE(height, 4);
+	return Buffer.concat([HEADS.png, bytes(0, 0, 0, 13), Buffer.from('IHDR'), size, Buffer.alloc(9)]);
+};
+
+/** A JPEG with an EXIF segment before its start-of-frame, as a camera writes it. */
+const jpegOf = (width: number, height: number) =>
+	Buffer.concat([
+		bytes(0xff, 0xd8, 0xff, 0xe1, 0x00, 0x0a, ...Array<number>(8).fill(0)),
+		bytes(0xff, 0xc0, 0x00, 0x11, 0x08),
+		uint16(height),
+		uint16(width),
+		Buffer.alloc(10)
+	]);
+
+const webpOf = (chunk: 'VP8 ' | 'VP8L' | 'VP8X', width: number, height: number) => {
+	const riffHeader = Buffer.concat([Buffer.from('RIFF'), bytes(0, 0, 0, 0), Buffer.from('WEBP'), Buffer.from(chunk)]);
+	const chunkSize = bytes(0, 0, 0, 0);
+
+	if (chunk === 'VP8 ') {
+		return Buffer.concat([
+			riffHeader,
+			chunkSize,
+			bytes(0, 0, 0, 0x9d, 0x01, 0x2a),
+			uint16(width, true),
+			uint16(height, true)
+		]);
+	}
+
+	if (chunk === 'VP8L') {
+		const bits = Buffer.alloc(4);
+		bits.writeUInt32LE((width - 1) | ((height - 1) << 14));
+		return Buffer.concat([riffHeader, chunkSize, bytes(0x2f), bits, Buffer.alloc(8)]);
+	}
+
+	const canvas = Buffer.alloc(6);
+	canvas.writeUIntLE(width - 1, 0, 3);
+	canvas.writeUIntLE(height - 1, 3, 3);
+	return Buffer.concat([riffHeader, chunkSize, bytes(0, 0, 0, 0), canvas]);
 };
 
 const WINDOWS_PROGRAM = padded(Buffer.from('MZ\x90\x00'));
@@ -119,6 +173,46 @@ describe('file-type helper', () => {
 
 			expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
 			expect(name.endsWith('.pdf')).toBe(true);
+		});
+	});
+
+	describe('preview image', () => {
+		it.each([
+			['a PNG', pngOf(480, 270), 'image/png', 480, 270],
+			['a JPEG with an EXIF segment', jpegOf(640, 360), 'image/jpeg', 640, 360],
+			['a lossy WebP', webpOf('VP8 ', 480, 300), 'image/webp', 480, 300],
+			['a lossless WebP', webpOf('VP8L', 321, 200), 'image/webp', 321, 200],
+			['an extended WebP', webpOf('VP8X', 1000, 2000), 'image/webp', 1000, 2000]
+		])('reads the type and size of %s from its header', (_name, content, mimeType, width, height) => {
+			expect(imageHeaderOf(content)).toEqual({ mimeType, width, height });
+		});
+
+		it.each([
+			['a ZIP', Buffer.from('PK\x03\x04 and the rest of an archive, long enough')],
+			['a GIF', Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(30)])],
+			['a program', WINDOWS_PROGRAM],
+			['text', Buffer.from('this is not an image at all, but it is long enough')],
+			['a PNG cut before its size', pngOf(10, 10).subarray(0, 20)],
+			['a JPEG without a start-of-frame', bytes(0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0, 0xff, 0xda, 0, 2)],
+			[
+				'a WebP of an unknown chunk',
+				Buffer.concat([webpOf('VP8X', 1, 1).subarray(0, 12), Buffer.from('ABCD'), Buffer.alloc(20)])
+			]
+		])('reads no header from %s', (_name, content) => {
+			expect(imageHeaderOf(content)).toBeUndefined();
+		});
+
+		it.each([
+			['image/png', true],
+			['image/jpeg', true],
+			['image/gif', true],
+			['image/webp', true],
+			['application/pdf', true],
+			['video/mp4', false],
+			['text/markdown', false],
+			['application/zip', false]
+		])('lets a file of type %s have a preview: %s', (mimeType, previewable) => {
+			expect(isPreviewable(mimeType)).toBe(previewable);
 		});
 	});
 });

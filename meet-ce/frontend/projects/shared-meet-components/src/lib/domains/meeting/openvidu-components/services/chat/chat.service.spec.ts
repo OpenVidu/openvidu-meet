@@ -48,6 +48,7 @@ import {
 	ChatService,
 	MAX_FORWARDED_CHAT_MESSAGES
 } from './chat.service';
+import { ChatFilePreviewService } from './chat-file-preview.service';
 import { ChatFilesService } from './chat-files.service';
 
 /** The id the browser of `identity` gives a message: their identity, a colon and a UUID, here numbered. */
@@ -169,6 +170,7 @@ describe('ChatService', () => {
 	let sendText: jasmine.Spy;
 	let sharesFiles: WritableSignal<boolean>;
 	let chatFiles: jasmine.SpyObj<ChatFilesService>;
+	let filePreviews: jasmine.SpyObj<ChatFilePreviewService>;
 	let getRequest: jasmine.Spy;
 	/** A remote participant as the media server's metadata describes them; `canReadChat` also gives `chatWrite`. */
 	type RemoteStub = {
@@ -285,8 +287,12 @@ describe('ChatService', () => {
 			'discard',
 			'discardAll',
 			'deleteOfMessage',
-			'download'
+			'download',
+			'uploadPreview'
 		]);
+		filePreviews = jasmine.createSpyObj<ChatFilePreviewService>('ChatFilePreviewService', ['make']);
+		filePreviews.make.and.resolveTo(undefined);
+		chatFiles.uploadPreview.and.resolveTo();
 		chatFiles.discardAll.and.resolveTo();
 		chatFiles.discard.and.resolveTo();
 		chatFiles.deleteOfMessage.and.resolveTo();
@@ -372,6 +378,7 @@ describe('ChatService', () => {
 					useValue: { roomId: () => 'room1', meetingUI: () => ({ showFileSharing: sharesFiles() }) }
 				},
 				{ provide: ChatFilesService, useValue: chatFiles },
+				{ provide: ChatFilePreviewService, useValue: filePreviews },
 				{
 					provide: TranslateService,
 					useValue: {
@@ -7298,6 +7305,249 @@ describe('ChatService', () => {
 				await settle();
 
 				expect(service.stateOf('moderators')!.fileOf(failed.id)!.status).toBe('uploaded');
+			});
+		});
+
+		describe('previews of images and PDF', () => {
+			const preview = new Blob(['preview'], { type: 'image/webp' });
+			const previewsOf = (channel: MeetChatChannel = 'all') => filesOf(channel).map((file) => file.preview);
+
+			const deferred = <T>() => {
+				let resolve!: (value: T) => void;
+				let reject!: (reason: unknown) => void;
+				const promise = new Promise<T>((done, fail) => {
+					resolve = done;
+					reject = fail;
+				});
+
+				return { promise, resolve, reject };
+			};
+
+			it('makes the preview of an image while it uploads, uploads it after the file and waits for it before sending', async () => {
+				const made = deferred<Blob | undefined>();
+				const uploading = deferred<void>();
+
+				filePreviews.make.and.returnValue(made.promise);
+				chatFiles.uploadPreview.and.returnValue(uploading.promise);
+				await service.attachFiles('all', [pdf('photo.png')]);
+				await settle();
+
+				expect(filePreviews.make).toHaveBeenCalledOnceWith(filesOf()[0].file, jasmine.any(AbortSignal));
+				expect(statusesOf()).toEqual(['uploaded']);
+				expect(previewsOf()).toEqual(['making']);
+				expect(service.stateOf('all')!.readyToSend()).toBeFalse();
+
+				made.resolve(preview);
+				await settle();
+
+				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
+					'id-photo.png',
+					preview,
+					jasmine.any(AbortSignal)
+				);
+				expect(previewsOf()).toEqual(['uploading']);
+				expect(service.stateOf('all')!.readyToSend()).toBeFalse();
+
+				uploading.resolve();
+				await settle();
+
+				expect(previewsOf()).toEqual(['done']);
+				expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+			});
+
+			it('makes the preview of a PDF the same way', async () => {
+				filePreviews.make.and.resolveTo(preview);
+				await service.attachFiles('all', [pdf('slides.pdf')]);
+				await settle();
+
+				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
+					'id-slides.pdf',
+					preview,
+					jasmine.any(AbortSignal)
+				);
+				expect(previewsOf()).toEqual(['done']);
+			});
+
+			it('makes no preview of a file of another type', async () => {
+				await service.attachFiles('all', [pdf('contract.docx')]);
+				await settle();
+
+				expect(filePreviews.make).not.toHaveBeenCalled();
+				expect(previewsOf()).toEqual(['none']);
+				expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+			});
+
+			it('sends the file without a preview when it cannot be made, as a PDF with a password', async () => {
+				filePreviews.make.and.resolveTo(undefined);
+				await service.attachFiles('all', [pdf('secret.pdf')]);
+				await settle();
+
+				expect(chatFiles.uploadPreview).not.toHaveBeenCalled();
+				expect(previewsOf()).toEqual(['none']);
+				expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+			});
+
+			it('gives up a preview that is not ready 10 seconds after its file uploaded', async () => {
+				jasmine.clock().install();
+
+				try {
+					filePreviews.make.and.returnValue(new Promise(() => {}));
+					await service.attachFiles('all', [pdf('photo.png')]);
+					await settle();
+					jasmine.clock().tick(9_999);
+					await settle();
+
+					expect(previewsOf()).toEqual(['making']);
+
+					jasmine.clock().tick(1);
+					await settle();
+
+					expect(previewsOf()).toEqual(['none']);
+					expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+					expect(chatFiles.uploadPreview).not.toHaveBeenCalled();
+				} finally {
+					jasmine.clock().uninstall();
+				}
+			});
+
+			it('does not hold the message back when its preview fails to upload', async () => {
+				filePreviews.make.and.resolveTo(preview);
+				chatFiles.uploadPreview.and.rejectWith(new HttpErrorResponse({ status: 503 }));
+				await service.attachFiles('all', [pdf('photo.png')]);
+				await settle();
+
+				expect(previewsOf()).toEqual(['none']);
+				expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+
+				await service.sendDraft('look');
+
+				expect(chatFiles.send).toHaveBeenCalledOnceWith(
+					jasmine.objectContaining({ fileIds: ['id-photo.png'] })
+				);
+			});
+
+			it('cuts the upload of the preview of a file that is removed', async () => {
+				filePreviews.make.and.resolveTo(preview);
+				chatFiles.uploadPreview.and.returnValue(new Promise(() => {}));
+				await service.attachFiles('all', [pdf('photo.png')]);
+				await settle();
+
+				service.removeFile('all', filesOf()[0].id);
+
+				expect(chatFiles.uploadPreview.calls.mostRecent().args[2].aborted).toBeTrue();
+				expect(chatFiles.discard).toHaveBeenCalledOnceWith('id-photo.png');
+			});
+
+			it('gives up a preview whose upload takes longer than 10 seconds, and does not hold the message back', async () => {
+				jasmine.clock().install();
+
+				try {
+					filePreviews.make.and.resolveTo(preview);
+					chatFiles.uploadPreview.and.callFake(
+						(_fileId, _preview, signal) =>
+							new Promise<void>((_resolve, reject) =>
+								signal.addEventListener('abort', () => reject(signal.reason))
+							)
+					);
+					await service.attachFiles('all', [pdf('photo.png')]);
+					await settle();
+					jasmine.clock().tick(9_999);
+					await settle();
+
+					expect(previewsOf()).toEqual(['uploading']);
+					expect(service.stateOf('all')!.readyToSend()).toBeFalse();
+
+					jasmine.clock().tick(1);
+					await settle();
+
+					expect(previewsOf()).toEqual(['none']);
+					expect(service.stateOf('all')!.readyToSend()).toBeTrue();
+				} finally {
+					jasmine.clock().uninstall();
+				}
+			});
+
+			describe('cuts the upload of a preview in progress when', () => {
+				const attachWithUploadingPreview = async () => {
+					filePreviews.make.and.resolveTo(preview);
+					chatFiles.uploadPreview.and.returnValue(new Promise(() => {}));
+					await service.attachFiles('all', [pdf('photo.png')]);
+					await settle();
+				};
+
+				const cut = () => chatFiles.uploadPreview.calls.mostRecent().args[2].aborted;
+
+				it('the participant can no longer share files', async () => {
+					await attachWithUploadingPreview();
+
+					sharesFiles.set(false);
+					TestBed.tick();
+
+					expect(cut()).toBeTrue();
+				});
+
+				it('the participant loses chatWrite', async () => {
+					await attachWithUploadingPreview();
+
+					chatInput.set(false);
+					TestBed.tick();
+
+					expect(cut()).toBeTrue();
+				});
+
+				it('the participant leaves the meeting', async () => {
+					await attachWithUploadingPreview();
+
+					service.clear();
+
+					expect(cut()).toBeTrue();
+				});
+			});
+
+			it('does not upload the preview of a file removed while it was being made', async () => {
+				const made = deferred<Blob | undefined>();
+
+				filePreviews.make.and.returnValue(made.promise);
+				await service.attachFiles('all', [pdf('photo.png')]);
+				await settle();
+
+				service.removeFile('all', filesOf()[0].id);
+				made.resolve(preview);
+				await settle();
+
+				expect(chatFiles.uploadPreview).not.toHaveBeenCalled();
+			});
+
+			it('leaves no preview for a file that failed, and makes it again when it is retried', async () => {
+				filePreviews.make.and.resolveTo(preview);
+				chatFiles.upload.and.rejectWith(new HttpErrorResponse({ status: 503 }));
+				await service.attachFiles('all', [pdf('photo.png')]);
+				await settle();
+
+				expect(statusesOf()).toEqual(['failed']);
+				expect(previewsOf()).toEqual(['none']);
+
+				chatFiles.upload.and.callFake(async (file) => asFile(file));
+				service.retryFile('all', filesOf()[0].id);
+				await settle();
+
+				expect(filePreviews.make).toHaveBeenCalledTimes(2);
+				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
+					'id-photo.png',
+					preview,
+					jasmine.any(AbortSignal)
+				);
+				expect(previewsOf()).toEqual(['done']);
+			});
+
+			it('does not make the preview of a file the server refuses', async () => {
+				sharesFiles.set(true);
+				await service.attachFiles('all', [pdf('photo.png', 60 * 1024 * 1024)]);
+				await settle();
+
+				expect(statusesOf()).toEqual(['refused']);
+				expect(filePreviews.make).not.toHaveBeenCalled();
+				expect(previewsOf()).toEqual(['none']);
 			});
 		});
 

@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "Subiendo {name}",
 			"MODERATORS_NOT_SAVED_FILES": "Solo lo leen los moderadores. Los mensajes y archivos se borran al terminar la reunión",
 			"NOT_SAVED_FILES": "Los mensajes y archivos se borran al terminar la reunión",
+			"OPEN": "Abrir",
+			"OPEN_FILE": "Abrir {name}",
 			"SEND_FAILED": "No se pudo enviar. Inténtalo de nuevo"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "Solo los moderadores pueden iniciar o detener la emisión en directo.",
 			"NO_TRACKS": "Comparte audio o vídeo para emitir en directo."
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "Volver al chat",
+		"CANNOT_SHOW": "No se puede mostrar este archivo",
+		"CLOSE": "Cerrar",
+		"NEXT": "Archivo siguiente",
+		"NEXT_PAGE": "Página siguiente",
+		"PAGE_POSITION": "Página {page} de {total}",
+		"POSITION": "{index} de {total}",
+		"PREVIOUS": "Archivo anterior",
+		"PREVIOUS_PAGE": "Página anterior",
+		"TOO_LARGE": "Este archivo es demasiado grande para mostrarlo",
+		"ZOOM_FIT": "Ajustar a la pantalla",
+		"ZOOM_IN": "Acercar",
+		"ZOOM_OUT": "Alejar"
 	},
 	"ERRORS": {
 		"SESSION": "Hubo un error al conectar a la reunión",

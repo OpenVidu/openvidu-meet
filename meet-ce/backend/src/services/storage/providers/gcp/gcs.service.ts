@@ -27,6 +27,14 @@ function getErrorCode(error: unknown): string | number | undefined {
 	return undefined;
 }
 
+interface ObjectHeaders {
+	ContentLength?: number;
+	LastModified?: Date;
+	ContentType?: string;
+	ETag?: string;
+	Metadata: NonNullable<FileMetadata['metadata']>;
+}
+
 @injectable()
 export class GCSService {
 	protected storage: Storage;
@@ -164,16 +172,23 @@ export class GCSService {
 		}
 	}
 
-	async getObjectHeaders(
-		name: string,
-		bucket: string = MEET_ENV.S3_BUCKET
-	): Promise<{
-		ContentLength?: number;
-		LastModified?: Date;
-		ContentType?: string;
-		ETag?: string;
-		Metadata: NonNullable<FileMetadata['metadata']>;
-	}> {
+	async getObjectHeaders(name: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<ObjectHeaders> {
+		const headers = await this.findObjectHeaders(name, bucket);
+
+		if (!headers) {
+			this.logger.error(`Object '${this.getFullKey(name)}' does not exist in bucket '${bucket}'`);
+			throw internalError('getting object headers from GCS Storage');
+		}
+
+		return headers;
+	}
+
+	/**
+	 * Retrieves the headers of an object.
+	 *
+	 * @returns The headers, or undefined when the object does not exist
+	 */
+	async findObjectHeaders(name: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<ObjectHeaders | undefined> {
 		try {
 			const bucketObj = bucket === MEET_ENV.S3_BUCKET ? this.bucket : this.storage.bucket(bucket);
 			const file = bucketObj.file(this.getFullKey(name));
@@ -192,6 +207,8 @@ export class GCSService {
 				Metadata: metadata.metadata || {}
 			};
 		} catch (error) {
+			if (getErrorCode(error) === 404) return undefined;
+
 			this.logger.error(
 				`Error retrieving headers for object '${this.getFullKey(name)}' in bucket '${bucket}'`,
 				error

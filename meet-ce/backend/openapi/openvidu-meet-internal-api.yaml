@@ -38,6 +38,8 @@ paths:
         $ref: './rooms/internal/rooms.yaml#/~1rooms~1{roomId}~1files~1send'
     /rooms/{roomId}/files/{fileId}:
         $ref: './rooms/internal/rooms.yaml#/~1rooms~1{roomId}~1files~1{fileId}'
+    /rooms/{roomId}/files/{fileId}/preview:
+        $ref: './rooms/internal/rooms.yaml#/~1rooms~1{roomId}~1files~1{fileId}~1preview'
     /rooms/{roomId}/files/messages/{messageId}:
         $ref: './rooms/internal/rooms.yaml#/~1rooms~1{roomId}~1files~1messages~1{messageId}'
     /rooms/{roomId}/members/token:

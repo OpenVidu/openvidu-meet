@@ -53,6 +53,23 @@ describe('ChatFileCardComponent', () => {
 		expect(element('.file-download')).not.toBeNull();
 	});
 
+	it('has no Open for a type the viewer does not show', async () => {
+		await render();
+
+		expect(element('.file-open')).toBeNull();
+	});
+
+	it('has Open for a type the viewer shows, which tells the card was asked to open it', async () => {
+		await render({ fileId: 'f3', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 2048 });
+		const opened = jasmine.createSpy('opened');
+
+		fixture.componentInstance.opened.subscribe(opened);
+		element('.file-open')!.click();
+
+		expect(element('.file-open')!.getAttribute('aria-label')).toBe('PANEL.CHAT.OPEN_FILE plan.pdf');
+		expect(opened).toHaveBeenCalledTimes(1);
+	});
+
 	it('names the type of an image by its translation', async () => {
 		await render({ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4 * 1024 * 1024 });
 

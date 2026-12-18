@@ -47,6 +47,7 @@ import { AssetsService } from '../../../../../../../shared/services/assets.servi
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
 import { RoomMemberUiUtils } from '../../../../../../room-members/utils/ui';
+import { isDraftFileBusy } from '../../../../services/chat/chat-channel-state';
 import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
 import { E2eeService } from '../../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../../services/panel/panel.service';
@@ -56,7 +57,7 @@ import { ParticipantAvatarComponent } from '../../../participant-avatar/particip
 import { emojiDataOf, pickerI18nOf, preloadEmojiData } from '../chat-emoji-picker/chat-emoji-data';
 import { ChatAttachmentsComponent } from '../chat-attachments/chat-attachments.component';
 import { ChatEmojiPickerComponent } from '../chat-emoji-picker/chat-emoji-picker.component';
-import { ChatFileCardComponent } from '../chat-file-card/chat-file-card.component';
+import { ChatFileComponent } from '../chat-file/chat-file.component';
 import { ChatMessageActionsComponent } from '../chat-message-actions/chat-message-actions.component';
 import { ChatTypingDotsComponent } from '../chat-typing-dots/chat-typing-dots.component';
 
@@ -138,7 +139,7 @@ const AT_END_TOLERANCE_PX = 4;
 		ChatMessageActionsComponent,
 		ChatAttachmentsComponent,
 		ChatEmojiPickerComponent,
-		ChatFileCardComponent,
+		ChatFileComponent,
 		ChatTypingDotsComponent
 	],
 	host: {
@@ -342,7 +343,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 */
 	readonly filesStatus = computed((): { key: string; params: Record<string, number> } | undefined => {
 		const files = this.draftFiles().filter(({ status }) => status === 'uploading' || status === 'uploaded');
-		const uploaded = files.filter(({ status }) => status === 'uploaded').length;
+		const uploaded = files.filter((file) => file.status === 'uploaded' && !isDraftFileBusy(file)).length;
 
 		if (files.length === 0) return undefined;
 

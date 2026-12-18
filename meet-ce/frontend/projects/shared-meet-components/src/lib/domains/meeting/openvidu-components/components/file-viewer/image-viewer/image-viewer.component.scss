@@ -1,0 +1,67 @@
+:host {
+	position: relative;
+	display: block;
+	height: 100%;
+	overflow: hidden;
+}
+
+.stage {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	height: 100%;
+	padding: 16px;
+	touch-action: none;
+	user-select: none;
+
+	&.zoomed {
+		cursor: grab;
+	}
+}
+
+img {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+	transform-origin: center;
+}
+
+.zoom-controls {
+	position: absolute;
+	bottom: 16px;
+	left: 50%;
+	display: flex;
+	gap: 4px;
+	padding: 4px;
+	border-radius: 24px;
+	background-color: color-mix(in srgb, var(--ov-surface-color) 88%, transparent);
+	transform: translateX(-50%);
+}
+
+.zoom-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: transparent;
+	color: var(--ov-text-surface-color);
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	&:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+}

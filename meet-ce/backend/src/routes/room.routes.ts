@@ -252,6 +252,22 @@ internalRoomRouter.post(
 	...shareFiles,
 	fileCtrl.uploadFile
 );
+internalRoomRouter.put(
+	'/:roomId/files/:fileId/preview',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	...shareFiles,
+	fileCtrl.uploadFilePreview
+);
+// Every reader asks for the preview of every file of its chat, so, like the download, it has no rate limit
+internalRoomRouter.get(
+	'/:roomId/files/:fileId/preview',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	withRoomPermission('chatRead'),
+	fileCtrl.downloadFilePreview
+);
 internalRoomRouter.post(
 	'/:roomId/files/send',
 	apiLimiter,

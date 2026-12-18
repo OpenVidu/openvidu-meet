@@ -12,9 +12,21 @@
 			</span>
 		}
 	</div>
+	@if (canOpen()) {
+		<button
+			type="button"
+			class="file-action file-open"
+			[attr.tabindex]="tabbable() ? null : -1"
+			[attr.aria-label]="'PANEL.CHAT.OPEN_FILE' | translate: { name: file().name }"
+			[matTooltip]="'PANEL.CHAT.OPEN' | translate"
+			(click)="opened.emit()"
+		>
+			<mat-icon class="material-symbols-outlined">visibility</mat-icon>
+		</button>
+	}
 	<button
 		type="button"
-		class="file-download"
+		class="file-action file-download"
 		[attr.tabindex]="tabbable() ? null : -1"
 		[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file().name }"
 		[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"

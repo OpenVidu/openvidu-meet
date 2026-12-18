@@ -231,6 +231,114 @@ describe('BlobStorageService reading and deleting recording media', () => {
 	});
 });
 
+describe('BlobStorageService previews of files', () => {
+	const build = (provider: Partial<StorageProvider>) =>
+		new BlobStorageService(
+			...([noopLogger, provider, keyBuilder] as unknown as ConstructorParameters<typeof BlobStorageService>)
+		);
+
+	it('stores a preview next to its file, with its size and type', async () => {
+		const puts: { key: string; body: Buffer; options: unknown }[] = [];
+		const service = build({
+			putObject: async (key: string, body: Readable, options: unknown) => {
+				const chunks: Buffer[] = [];
+
+				for await (const chunk of body) chunks.push(chunk as Buffer);
+
+				puts.push({ key, body: Buffer.concat(chunks), options });
+			}
+		} as Partial<StorageProvider>);
+
+		await service.putFilePreview('room-1', 'file-1', Buffer.from('image'), 'image/webp');
+
+		expect(puts).toEqual([
+			{
+				key: 'files/room-1/file-1.preview',
+				body: Buffer.from('image'),
+				options: { contentLength: 5, contentType: 'image/webp' }
+			}
+		]);
+	});
+
+	it('hands over the preview with the type it was stored with', async () => {
+		const service = build({
+			findObjectHeaders: async () => ({ contentLength: 5, contentType: 'image/webp' }),
+			getObjectAsStream: async () => Readable.from([Buffer.from('image')])
+		} as Partial<StorageProvider>);
+
+		await expect(service.getFilePreviewMedia({ roomId: 'room-1', fileId: 'file-1' })).resolves.toMatchObject({
+			fileSize: 5,
+			contentType: 'image/webp'
+		});
+	});
+
+	it('answers 404 for a file without a preview, without opening a stream', async () => {
+		const getObjectAsStream = jest.fn();
+		const service = build({
+			findObjectHeaders: async () => undefined,
+			getObjectAsStream
+		} as unknown as Partial<StorageProvider>);
+
+		await expect(service.getFilePreviewMedia({ roomId: 'room-1', fileId: 'file-1' })).rejects.toMatchObject({
+			statusCode: 404
+		});
+		expect(getObjectAsStream).not.toHaveBeenCalled();
+	});
+
+	it('answers 404 for a preview deleted after its headers were read, instead of the storage failure', async () => {
+		const headers = jest
+			.fn<() => Promise<{ contentLength: number } | undefined>>()
+			.mockResolvedValueOnce({ contentLength: 5 })
+			.mockResolvedValueOnce(undefined);
+		const service = build({
+			findObjectHeaders: headers,
+			getObjectAsStream: async () => Promise.reject(new Error('NoSuchKey'))
+		} as unknown as Partial<StorageProvider>);
+
+		await expect(service.getFilePreviewMedia({ roomId: 'room-1', fileId: 'file-1' })).rejects.toMatchObject({
+			statusCode: 404
+		});
+	});
+
+	it('keeps the storage failure of a preview that is still there', async () => {
+		const service = build({
+			findObjectHeaders: async () => ({ contentLength: 5 }),
+			getObjectAsStream: async () => Promise.reject(new Error('storage down'))
+		} as unknown as Partial<StorageProvider>);
+
+		await expect(service.getFilePreviewMedia({ roomId: 'room-1', fileId: 'file-1' })).rejects.toThrow(
+			'storage down'
+		);
+	});
+
+	it('deletes the content of every file together with its preview, in one call', async () => {
+		const deleted: string[][] = [];
+		const service = build({
+			deleteObjects: async (keys: string[]) => void deleted.push(keys)
+		} as Partial<StorageProvider>);
+
+		await service.deleteFiles([
+			{ roomId: 'room-1', fileId: 'file-1' },
+			{ roomId: 'room-2', fileId: 'file-2' }
+		]);
+
+		expect(deleted).toEqual([
+			['files/room-1/file-1', 'files/room-1/file-1.preview', 'files/room-2/file-2', 'files/room-2/file-2.preview']
+		]);
+	});
+
+	it('deletes only the preview of a file', async () => {
+		const deleted: string[] = [];
+		const service = build({
+			deleteObject: async (key: string) => void deleted.push(key)
+		} as Partial<StorageProvider>);
+
+		await service.deleteFilePreview({ roomId: 'room-1', fileId: 'file-1' });
+
+		expect(deleted).toEqual(['files/room-1/file-1.preview']);
+	});
+});
+
 describe('BlobStorageService.checkHealth', () => {
 	afterEach(() => {
 		jest.restoreAllMocks();

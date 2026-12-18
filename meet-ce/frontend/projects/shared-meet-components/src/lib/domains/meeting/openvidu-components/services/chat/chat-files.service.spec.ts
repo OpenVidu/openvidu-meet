@@ -139,6 +139,79 @@ describe('ChatFilesService', () => {
 		});
 	});
 
+	describe('previews', () => {
+		it('uploads the preview of a file as the raw body, as an octet stream, as the server wants', async () => {
+			const preview = new Blob(['preview'], { type: 'image/webp' });
+			const uploaded = service.uploadPreview('f1', preview, new AbortController().signal);
+			const request = http.expectOne(`/meet/${FILES}/f1/preview`);
+
+			expect(request.request.method).toBe('PUT');
+			expect(request.request.body).toBe(preview);
+			expect(request.request.headers.get('Content-Type')).toBe('application/octet-stream');
+
+			request.flush(null);
+
+			await expectAsync(uploaded).toBeResolved();
+		});
+
+		it('rejects with the answer of the server when it refuses the preview', async () => {
+			const uploaded = service.uploadPreview(
+				'f1',
+				new Blob(['x'], { type: 'image/webp' }),
+				new AbortController().signal
+			);
+
+			http.expectOne(`/meet/${FILES}/f1/preview`).flush(null, { status: 409, statusText: 'Conflict' });
+
+			await expectAsync(uploaded).toBeRejectedWith(jasmine.objectContaining({ status: 409 }));
+		});
+
+		it('cuts the request of a preview that is aborted and rejects, so that it is not taken as uploaded', async () => {
+			const abort = new AbortController();
+			const uploaded = service.uploadPreview('f1', new Blob(['x'], { type: 'image/webp' }), abort.signal);
+			const request = http.expectOne(`/meet/${FILES}/f1/preview`);
+
+			abort.abort();
+
+			await expectAsync(uploaded).toBeRejectedWith(jasmine.objectContaining({ name: 'AbortError' }));
+			expect(request.cancelled).toBeTrue();
+		});
+
+		it('does not send a preview for a signal that is already aborted', async () => {
+			const abort = new AbortController();
+
+			abort.abort();
+
+			await expectAsync(service.uploadPreview('f1', new Blob(['x']), abort.signal)).toBeRejected();
+			http.expectNone(`/meet/${FILES}/f1/preview`);
+		});
+
+		it('serves the preview and the file from URLs that carry the token of the participant', () => {
+			expect(service.previewUrl('f1')).toBe(
+				'/meet/internal-api/v1/rooms/room1/files/f1/preview?roomMemberToken=member-1'
+			);
+			expect(service.fileUrl('f1')).toBe('/meet/api/v1/rooms/room1/files/f1?roomMemberToken=member-1');
+		});
+	});
+
+	describe('isAvailable', () => {
+		it('says the file is gone when the server answers 404 and there otherwise', async () => {
+			fetchSpy.and.resolveTo(new Response(null, { status: 404 }));
+
+			expect(await service.isAvailable('f1')).toBeFalse();
+
+			fetchSpy.and.resolveTo(new Response(null, { status: 206 }));
+
+			expect(await service.isAvailable('f1')).toBeTrue();
+		});
+
+		it('says the file is there when the server cannot be reached, which does not say it is gone', async () => {
+			fetchSpy.and.rejectWith(new TypeError('Failed to fetch'));
+
+			expect(await service.isAvailable('f1')).toBeTrue();
+		});
+	});
+
 	describe('download', () => {
 		const answer = (status: number) => fetchSpy.and.resolveTo(new Response(null, { status }));
 

@@ -71,6 +71,11 @@ export class AssetsService {
 		return this.resolve('assets/livekit/livekit-client.e2ee.worker.mjs');
 	}
 
+	/** pdf.js worker module, which reads and draws the PDFs of the chat. */
+	get pdfWorker(): string {
+		return this.resolve('assets/pdfjs/pdf.worker.min.mjs');
+	}
+
 	// ── Virtual backgrounds ───────────────────────────────────────────────────
 
 	/**

@@ -4,12 +4,15 @@ import { MEET_BASE_URL } from './meet-api.helper';
 
 /**
  * A file the test hands to the chat, made in the browser: the start its type needs, then zeros up to `size`.
- * `startsAs` names the type whose start it has when that is not the one of its extension.
+ * `startsAs` names the type whose start it has when that is not the one of its extension. A file with `head`
+ * and `tail` starts with the first and ends with the second, whatever lies between them being zeros.
  */
 export interface TestFile {
 	name: string;
 	size?: number;
 	startsAs?: string;
+	head?: Buffer;
+	tail?: Buffer;
 }
 
 const SIGNATURES: Record<string, number[]> = {
@@ -27,7 +30,16 @@ const extensionOf = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLo
 /**
  * The bytes of a test file, for the test to compare with what a participant downloads.
  */
-export const contentOf = ({ name, size = 2048, startsAs = extensionOf(name) }: TestFile): Buffer => {
+export const contentOf = ({ name, size = 2048, startsAs = extensionOf(name), head, tail }: TestFile): Buffer => {
+	if (head) {
+		const bytes = Buffer.alloc(Math.max(size, head.length + (tail?.length ?? 0)));
+
+		head.copy(bytes);
+		tail?.copy(bytes, bytes.length - tail.length);
+
+		return bytes;
+	}
+
 	const signature = Buffer.from(SIGNATURES[startsAs] ?? []);
 
 	const fill = TEXT_TYPES.includes(extensionOf(name)) ? TEXT_BYTE : 0;
@@ -42,21 +54,33 @@ const makeTransfer = (page: Page, files: TestFile[]) =>
 	page.evaluateHandle(
 		({ files, signatures, textTypes, textByte }) => {
 			const transfer = new DataTransfer();
+			const decode = (base64?: string) => Uint8Array.from(atob(base64 ?? ''), (char) => char.charCodeAt(0));
 
-			for (const { name, size = 2048, startsAs } of files) {
+			for (const { name, size = 2048, startsAs, head, tail } of files) {
 				const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-				const signature = signatures[startsAs ?? extension] ?? [];
-				const bytes = new Uint8Array(Math.max(size, signature.length));
+				const signature = head ? decode(head) : (signatures[startsAs ?? extension] ?? []);
+				const end = decode(tail);
+				const bytes = new Uint8Array(Math.max(size, signature.length + end.length));
 
-				if (textTypes.includes(extension)) bytes.fill(textByte);
+				if (!head && textTypes.includes(extension)) bytes.fill(textByte);
 
 				bytes.set(signature);
+				bytes.set(end, bytes.length - end.length);
 				transfer.items.add(new File([bytes], name));
 			}
 
 			return transfer;
 		},
-		{ files, signatures: SIGNATURES, textTypes: TEXT_TYPES, textByte: TEXT_BYTE }
+		{
+			files: files.map((file) => ({
+				...file,
+				head: file.head?.toString('base64'),
+				tail: file.tail?.toString('base64')
+			})),
+			signatures: SIGNATURES,
+			textTypes: TEXT_TYPES,
+			textByte: TEXT_BYTE
+		}
 	);
 
 /** Hands files to the open chat the way a person would, without a file dialog. */

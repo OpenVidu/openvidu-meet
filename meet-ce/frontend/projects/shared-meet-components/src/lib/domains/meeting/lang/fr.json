@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "Envoi de {name}",
 			"MODERATORS_NOT_SAVED_FILES": "Seuls les modérateurs lisent ce chat. Les messages et les fichiers sont supprimés à la fin de la réunion",
 			"NOT_SAVED_FILES": "Les messages et les fichiers sont supprimés à la fin de la réunion",
+			"OPEN": "Ouvrir",
+			"OPEN_FILE": "Ouvrir {name}",
 			"SEND_FAILED": "Échec de l'envoi. Réessayez"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "Seuls les modérateurs peuvent démarrer ou arrêter la diffusion en direct.",
 			"NO_TRACKS": "Partagez de l'audio ou de la vidéo pour passer en direct."
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "Retour au chat",
+		"CANNOT_SHOW": "Impossible d'afficher ce fichier",
+		"CLOSE": "Fermer",
+		"NEXT": "Fichier suivant",
+		"NEXT_PAGE": "Page suivante",
+		"PAGE_POSITION": "Page {page} sur {total}",
+		"POSITION": "{index} sur {total}",
+		"PREVIOUS": "Fichier précédent",
+		"PREVIOUS_PAGE": "Page précédente",
+		"TOO_LARGE": "Ce fichier est trop volumineux pour être affiché",
+		"ZOOM_FIT": "Ajuster à l'écran",
+		"ZOOM_IN": "Zoom avant",
+		"ZOOM_OUT": "Zoom arrière"
 	},
 	"ERRORS": {
 		"SESSION": "Une erreur s'est produite lors de la connexion à la réunion",

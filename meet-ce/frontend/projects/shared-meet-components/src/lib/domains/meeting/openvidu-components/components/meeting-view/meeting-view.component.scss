@@ -52,6 +52,11 @@ $side-panel-width: 380px;
 	}
 }
 
+// The file viewer covers the video, below the status rail when it has something to say.
+#meeting-stage:has(ov-status-rail.has-status) {
+	--ov-viewer-top: var(--ov-status-rail-height);
+}
+
 // A side panel open beside the meeting keeps the corner notifications on the meeting, to its left.
 #meeting-stage:has(.sidenav-menu.mat-drawer-side.mat-drawer-opened) {
 	--ov-open-side-panel-width: #{$side-panel-width};
