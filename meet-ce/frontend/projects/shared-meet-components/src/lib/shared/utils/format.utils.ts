@@ -41,6 +41,18 @@ const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(),
 export const daysUntil = (date: number | Date, from: Date): number =>
 	Math.round((startOfDay(new Date(date)) - startOfDay(from)) / DAY_MS);
 
+/** The time of day as "09:05", 24 hours, in the format of `locale`. */
+export const formatTimeOfDay = (date: number | Date, locale?: string): string =>
+	new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+
+/** The day and short month of a date, with the year when it is not that of `now`. */
+export const formatShortDate = (date: number, now: Date, locale?: string): string =>
+	new Intl.DateTimeFormat(locale, {
+		day: 'numeric',
+		month: 'short',
+		...(new Date(date).getFullYear() !== now.getFullYear() && { year: 'numeric' })
+	}).format(date);
+
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /** Escapes text that a template renders as HTML, such as a dialog message, so it shows as written. */

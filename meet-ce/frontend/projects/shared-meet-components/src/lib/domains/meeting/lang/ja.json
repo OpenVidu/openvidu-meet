@@ -195,7 +195,20 @@
 			"OPEN": "開く",
 			"OPEN_FILE": "{name} を開く",
 			"PLAY_FILE": "{name} を再生",
-			"SEND_FAILED": "送信できませんでした。もう一度お試しください"
+			"SEND_FAILED": "送信できませんでした。もう一度お試しください",
+			"FILES": "共有ファイル",
+			"BACK_TO_CHAT": "チャットに戻る",
+			"FILES_FILTERS": "種類でファイルを絞り込む",
+			"FILES_FILTER_ALL": "すべて",
+			"FILES_FILTER_DOCUMENTS": "ドキュメント",
+			"FILES_FILTER_IMAGES": "画像",
+			"FILES_FILTER_MULTIMEDIA": "マルチメディア",
+			"FILES_EMPTY": "共有されたファイルはありません",
+			"FILES_EMPTY_TYPE": "この種類のファイルはありません",
+			"FILES_LOADING": "ファイルを読み込み中",
+			"FILES_LOAD_FAILED": "ファイルを読み込めませんでした",
+			"FILES_KEPT": "メッセージが保存されている間は保存されます",
+			"FILES_DELETED_AT_END": "ミーティングの終了時に削除されます"
 		},
 		"ACTIVITIES": {
 			"TITLE": "アクティビティ"

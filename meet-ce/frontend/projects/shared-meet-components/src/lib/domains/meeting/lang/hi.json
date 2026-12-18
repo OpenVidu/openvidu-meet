@@ -195,7 +195,20 @@
 			"OPEN": "खोलें",
 			"OPEN_FILE": "{name} खोलें",
 			"PLAY_FILE": "{name} चलाएँ",
-			"SEND_FAILED": "भेजा नहीं जा सका। फिर से कोशिश करें"
+			"SEND_FAILED": "भेजा नहीं जा सका। फिर से कोशिश करें",
+			"FILES": "साझा की गई फ़ाइलें",
+			"BACK_TO_CHAT": "चैट पर वापस जाएँ",
+			"FILES_FILTERS": "प्रकार के अनुसार फ़ाइलें फ़िल्टर करें",
+			"FILES_FILTER_ALL": "सभी",
+			"FILES_FILTER_DOCUMENTS": "दस्तावेज़",
+			"FILES_FILTER_IMAGES": "चित्र",
+			"FILES_FILTER_MULTIMEDIA": "मल्टीमीडिया",
+			"FILES_EMPTY": "अभी तक कोई फ़ाइल साझा नहीं की गई है",
+			"FILES_EMPTY_TYPE": "इस प्रकार की कोई फ़ाइल नहीं है",
+			"FILES_LOADING": "फ़ाइलें लोड हो रही हैं",
+			"FILES_LOAD_FAILED": "फ़ाइलें लोड नहीं हो सकीं",
+			"FILES_KEPT": "जब तक उनका संदेश रखा जाता है, तब तक रखी जाती हैं",
+			"FILES_DELETED_AT_END": "मीटिंग समाप्त होने पर हटा दी जाती हैं"
 		},
 		"ACTIVITIES": {
 			"TITLE": "गतिविधियाँ"

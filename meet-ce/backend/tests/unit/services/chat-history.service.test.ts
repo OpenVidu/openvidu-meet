@@ -30,6 +30,14 @@ const message = {
 	participant: { type: 'anonymous', participantIdentity: 'anon' }
 } as MeetChatMessage;
 
+const entry = {
+	file: { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 10 },
+	messageId: 'm-1',
+	participantIdentity: 'bob',
+	participantName: 'Bob',
+	sendDate: 1000
+};
+
 type Collaborators = {
 	room: { getParticipant: () => Promise<ParticipantInfo>; listRooms: () => Promise<Partial<Room>[]> };
 	/** Identities that are members of the room */
@@ -67,6 +75,11 @@ const buildService = ({
 		isTruncated: true,
 		nextPageToken: 't'
 	}));
+	const findFiles = jest.fn(async (_window: object, _page: object) => ({
+		items: [entry],
+		isTruncated: true,
+		nextPageToken: 'f'
+	}));
 	const findByRoomAndMemberIds = jest.fn(async (_roomId: string, ids: string[], _fields?: string[]) =>
 		ids.filter((id) => members.includes(id)).map((memberId) => ({ memberId }))
 	);
@@ -78,13 +91,23 @@ const buildService = ({
 		meetingService,
 		livekitService,
 		{ getMeetRoom } as unknown as RoomService,
-		{ findByMeeting, findByRoom } as unknown as ChatMessageRepository,
+		{ findByMeeting, findByRoom, findFiles } as unknown as ChatMessageRepository,
 		{ findByRoomAndMemberIds } as unknown as RoomMemberRepository,
 		{ findByUserIds } as unknown as UserRepository
 	);
 
-	return { service, findByMeeting, findByRoom, findByRoomAndMemberIds, findByUserIds, getMeetRoom };
+	return { service, findByMeeting, findByRoom, findFiles, findByRoomAndMemberIds, findByUserIds, getMeetRoom };
 };
+
+/** The service of a participant who is in the meeting `RM_1`, which saves its chat with the history given. */
+const inMeeting = (history: string, extra: Partial<Collaborators> = {}) =>
+	buildService({
+		room: {
+			getParticipant: async () => standardParticipant,
+			listRooms: async () => [{ sid: 'RM_1', metadata: metadataWith({ enabled: true, persist: true, history }) }]
+		},
+		...extra
+	});
 
 const outcome = (call: Promise<unknown>) =>
 	call.then(
@@ -178,17 +201,6 @@ describe('ChatHistoryService.listMessages', () => {
 		expect(await service.listMessages(ROOM_ID, IDENTITY, 'all', page)).toEqual({ items: [], isTruncated: false });
 		expect(findByMeeting).not.toHaveBeenCalled();
 	});
-
-	const inMeeting = (history: string, extra: Partial<Collaborators> = {}) =>
-		buildService({
-			room: {
-				getParticipant: async () => standardParticipant,
-				listRooms: async () => [
-					{ sid: 'RM_1', metadata: metadataWith({ enabled: true, persist: true, history }) }
-				]
-			},
-			...extra
-		});
 
 	it('answers an empty page, without reading the messages, with history none', async () => {
 		const { service, findByMeeting, findByRoom } = inMeeting('none');
@@ -316,5 +328,87 @@ describe('ChatHistoryService.listMessages', () => {
 
 			expect(stored.participant).not.toHaveProperty('formerMember');
 		});
+	});
+});
+
+describe('ChatHistoryService.listFiles', () => {
+	const page = { maxItems: 30 };
+	const notInMeeting = "403 Participant 'alice' is not in the meeting of room 'room-1'";
+
+	it('answers 503 when the media server refuses the connection, as the messages do', async () => {
+		const { service, findFiles } = buildService({
+			room: {
+				getParticipant: async () => standardParticipant,
+				listRooms: async () => {
+					throw refused();
+				}
+			}
+		});
+
+		expect(await outcome(service.listFiles(ROOM_ID, IDENTITY, 'all', page))).toBe('503 LiveKit is not available');
+		expect(findFiles).not.toHaveBeenCalled();
+	});
+
+	it('answers 403 when the participant is in no meeting, or the meeting ended after they were found in it', async () => {
+		const left = buildService({
+			room: {
+				getParticipant: async () => {
+					throw Object.assign(new Error('not found'), { status: 404, code: 'not_found' });
+				},
+				listRooms: async () => []
+			}
+		});
+		const ended = buildService({
+			room: { getParticipant: async () => standardParticipant, listRooms: async () => [] }
+		});
+
+		expect(await outcome(left.service.listFiles(ROOM_ID, IDENTITY, 'all', page))).toBe(notInMeeting);
+		expect(await outcome(ended.service.listFiles(ROOM_ID, IDENTITY, 'all', page))).toBe(notInMeeting);
+		expect(left.findFiles).not.toHaveBeenCalled();
+		expect(ended.findFiles).not.toHaveBeenCalled();
+	});
+
+	it('answers an empty page, without reading, for a meeting that does not save its chat', async () => {
+		const notSaving = metadataWith({ enabled: true, persist: false, history: 'all_meetings' });
+		const { service, findFiles } = buildService({
+			room: {
+				getParticipant: async () => standardParticipant,
+				listRooms: async () => [{ sid: 'RM_1', metadata: notSaving }]
+			}
+		});
+
+		expect(await service.listFiles(ROOM_ID, IDENTITY, 'all', page)).toEqual({ items: [], isTruncated: false });
+		expect(findFiles).not.toHaveBeenCalled();
+	});
+
+	it('answers an empty page, without reading, with history none', async () => {
+		const { service, findFiles } = inMeeting('none');
+
+		expect(await service.listFiles(ROOM_ID, IDENTITY, 'all', page)).toEqual({ items: [], isTruncated: false });
+		expect(findFiles).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['current_meeting', { roomId: ROOM_ID, channel: 'all', meetingId: 'RM_1' }],
+		['all_meetings', { roomId: ROOM_ID, channel: 'all', meetingId: undefined }]
+	] as const)('reads the files of the window history %s shows and keeps the page', async (history, window) => {
+		const { service, findFiles } = inMeeting(history);
+
+		const result = await service.listFiles(ROOM_ID, IDENTITY, 'all', {
+			type: 'images',
+			maxItems: 5,
+			nextPageToken: 'token'
+		});
+
+		expect(findFiles).toHaveBeenCalledWith(window, { type: 'images', maxItems: 5, nextPageToken: 'token' });
+		expect(result).toEqual({ items: [entry], isTruncated: true, nextPageToken: 'f' });
+	});
+
+	it('reads the files of the moderators chat apart from the other', async () => {
+		const { service, findFiles } = inMeeting('current_meeting');
+
+		await service.listFiles(ROOM_ID, IDENTITY, 'moderators', page);
+
+		expect(findFiles).toHaveBeenCalledWith({ roomId: ROOM_ID, channel: 'moderators', meetingId: 'RM_1' }, page);
 	});
 });

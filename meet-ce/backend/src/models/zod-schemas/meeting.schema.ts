@@ -1,6 +1,11 @@
-import type { MeetParticipantHandOptions, MeetParticipantReactionOptions } from '@openvidu-meet/typings';
+import type {
+	MeetChatFileType,
+	MeetParticipantHandOptions,
+	MeetParticipantReactionOptions
+} from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_CHANNELS,
+	MEET_CHAT_FILE_TYPE_MIME_TYPES,
 	MEET_CHAT_MAX_FILES,
 	MEET_MEETING_EXTRA_FIELDS,
 	MeetParticipantModerationAction,
@@ -19,6 +24,13 @@ export const GetMeetingQuerySchema = z.object({
 export const ListChatMessagesQuerySchema = z.object({
 	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),
 	maxItems: pageSizeSchema.default(20),
+	nextPageToken: z.string().optional()
+});
+
+export const ListChatFilesQuerySchema = z.object({
+	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),
+	type: z.enum(Object.keys(MEET_CHAT_FILE_TYPE_MIME_TYPES) as [MeetChatFileType, ...MeetChatFileType[]]).optional(),
+	maxItems: pageSizeSchema.default(30),
 	nextPageToken: z.string().optional()
 });
 

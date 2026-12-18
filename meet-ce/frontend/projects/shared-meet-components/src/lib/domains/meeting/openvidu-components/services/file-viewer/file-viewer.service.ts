@@ -1,19 +1,26 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
-import { MeetChatFile } from '@openvidu-meet/typings';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MeetChatChannel, MeetChatFile } from '@openvidu-meet/typings';
 import { ChatMessage } from '../../models/chat.model';
 import { keyOf } from '../chat/chat-channel-state';
 import { ChatService } from '../chat/chat.service';
 import { channelOf } from '../chat/chat-wire';
 
-/** The file of a message the participant has open, among the files of that message. */
+/**
+ * The files the participant has open in the viewer and which of them it shows: those of the message that opened it, or
+ * the one file of the list of shared files, with the key of its message and its chat.
+ */
 interface OpenFile {
-	message: ChatMessage;
+	files: readonly MeetChatFile[];
 	index: number;
+	message?: ChatMessage;
+	listed?: { key: string; channel: MeetChatChannel };
 }
 
 /**
- * The file the participant has open in the viewer, for themselves alone: the files of the message that opened it, and
- * which of them it shows. It closes when the message is no longer in a chat the participant reads, or was deleted.
+ * The file the participant has open in the viewer, for themselves alone. Opened from a message it closes when the message
+ * is no longer in a chat the participant reads, or was deleted; opened from the list, which may hold the file of a message
+ * the chat has not loaded, when its message is deleted or its chat is no longer read.
  * @internal
  */
 @Service()
@@ -22,8 +29,8 @@ export class FileViewerService {
 
 	private readonly opened = signal<OpenFile | undefined>(undefined);
 
-	/** The files of the message that opened the viewer. */
-	readonly files = computed<readonly MeetChatFile[]>(() => this.opened()?.message.files ?? []);
+	/** The files of the message that opened the viewer, or the one file the list opened. */
+	readonly files = computed<readonly MeetChatFile[]>(() => this.opened()?.files ?? []);
 	/** The position of the file on show among {@link files}. */
 	readonly index = computed(() => this.opened()?.index ?? 0);
 	/** The file on show, `undefined` while the viewer is closed. */
@@ -31,13 +38,26 @@ export class FileViewerService {
 
 	/** Closes the viewer when the message it shows leaves the chat the participant reads. */
 	private readonly messageGoneEffect = effect(() => {
-		const message = this.opened()?.message;
+		const { message, listed } = this.opened() ?? {};
 
-		if (message && !this.isShown(message)) untracked(() => this.close());
+		if (message ? !this.isShown(message) : listed && !this.chat.readableChannels().includes(listed.channel)) {
+			untracked(() => this.close());
+		}
 	});
 
+	constructor() {
+		this.chat.deletionReceived$.pipe(takeUntilDestroyed()).subscribe(({ key }) => {
+			if (this.opened()?.listed?.key === key) this.close();
+		});
+	}
+
 	open(message: ChatMessage, index: number): void {
-		if (message.files?.[index]) this.opened.set({ message, index });
+		if (message.files?.[index]) this.opened.set({ files: message.files, index, message });
+	}
+
+	/** Opens the file of the list of shared files alone, which is held by the message with `key` of the chat `channel`. */
+	openListed(file: MeetChatFile, key: string, channel: MeetChatChannel): void {
+		this.opened.set({ files: [file], index: 0, listed: { key, channel } });
 	}
 
 	/** Moves to the file that follows the one on show, or the one before when `step` is negative; it stops at the ends. */

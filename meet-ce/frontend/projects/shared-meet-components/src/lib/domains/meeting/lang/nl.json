@@ -195,7 +195,20 @@
 			"OPEN": "Openen",
 			"OPEN_FILE": "{name} openen",
 			"PLAY_FILE": "{name} afspelen",
-			"SEND_FAILED": "Verzenden mislukt. Probeer het opnieuw"
+			"SEND_FAILED": "Verzenden mislukt. Probeer het opnieuw",
+			"FILES": "Gedeelde bestanden",
+			"BACK_TO_CHAT": "Terug naar de chat",
+			"FILES_FILTERS": "Bestanden filteren op type",
+			"FILES_FILTER_ALL": "Alles",
+			"FILES_FILTER_DOCUMENTS": "Documenten",
+			"FILES_FILTER_IMAGES": "Afbeeldingen",
+			"FILES_FILTER_MULTIMEDIA": "Multimedia",
+			"FILES_EMPTY": "Er zijn nog geen bestanden gedeeld",
+			"FILES_EMPTY_TYPE": "Er zijn geen bestanden van dit type",
+			"FILES_LOADING": "Bestanden laden",
+			"FILES_LOAD_FAILED": "De bestanden konden niet worden geladen",
+			"FILES_KEPT": "Bewaard zolang hun bericht bewaard blijft",
+			"FILES_DELETED_AT_END": "Verwijderd wanneer de vergadering eindigt"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Activiteiten"

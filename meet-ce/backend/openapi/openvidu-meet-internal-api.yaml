@@ -52,6 +52,8 @@ paths:
         $ref: './meetings/internal/meetings.yaml#/~1meetings~1{roomId}~1reactions'
     /meetings/{roomId}/chat/messages:
         $ref: './meetings/internal/meetings.yaml#/~1meetings~1{roomId}~1chat~1messages'
+    /meetings/{roomId}/chat/files:
+        $ref: './meetings/internal/meetings.yaml#/~1meetings~1{roomId}~1chat~1files'
     /meetings/{roomId}/waiting-participants/leave:
         $ref: './meetings/internal/meetings.yaml#/~1meetings~1{roomId}~1waiting-participants~1leave'
     /recordings/summary:
