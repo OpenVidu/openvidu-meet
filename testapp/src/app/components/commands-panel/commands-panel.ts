@@ -23,4 +23,8 @@ export class CommandsPanel {
 	protected readonly optionsArgs = optionsArgs;
 	protected readonly ModerationAction = MeetParticipantModerationAction;
 	protected readonly reactions = Object.values(MeetReaction);
+
+	protected chooseChatFiles(event: Event): void {
+		this.commands.chatFiles.set(Array.from((event.target as HTMLInputElement).files ?? []));
+	}
 }

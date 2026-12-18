@@ -475,21 +475,37 @@ export const participantSendReactionCommand = async (page: Page, reaction: MeetR
 		.click();
 };
 
+/** A file the testapp hands to `chatSendMessage()`. */
+export interface CommandFile {
+	name: string;
+	mimeType: string;
+	buffer: Buffer;
+}
+
+/** A PDF of `size` bytes that starts as one, which the server accepts as `name`. */
+export const pdfFile = (name: string, size = 2048): CommandFile => ({
+	name,
+	mimeType: 'application/pdf',
+	buffer: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(size - 9)])
+});
+
 /**
  * Fills the text, where `@participantIdentity` mentions a participant, and, when given, the chat to send it to (any
- * text, so that an unknown one can be tried) and the message to reply to, and clicks the testapp's `chatSendMessage()`
- * button.
+ * text, so that an unknown one can be tried), the message to reply to and the files to send (a path for one too large
+ * to hand over in memory), and clicks the testapp's `chatSendMessage()` button.
  */
 export const chatSendMessageCommand = async (
 	page: Page,
 	text: string,
 	replyToMessageId = '',
-	channel = ''
+	channel = '',
+	files: CommandFile[] | string[] = []
 ): Promise<void> => {
 	await showControlsPanel(page, 'commands');
 	await page.getByTestId('input-chat-text').fill(text);
 	await page.getByTestId('input-chat-channel').fill(channel);
 	await page.getByTestId('input-chat-reply-message-id').fill(replyToMessageId);
+	await page.getByTestId('input-chat-files').setInputFiles(files);
 	await page.getByTestId('btn-chat-send-message').click();
 };
 

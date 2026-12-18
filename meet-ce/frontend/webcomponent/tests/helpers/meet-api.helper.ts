@@ -64,24 +64,30 @@ export const getRoom = async (roomId: string): Promise<MeetRoom> => {
 	return room;
 };
 
+/** The most rooms one deletion request names. */
+const MAX_ROOMS_PER_DELETE = 100;
+
 /**
- * Deletes the specified rooms via the Meet API.
+ * Deletes the specified rooms via the Meet API, in requests of at most {@link MAX_ROOMS_PER_DELETE}.
  */
 export const deleteRooms = async (roomIds: string[]): Promise<void> => {
 	const ids = roomIds.filter((id) => id.trim().length > 0);
 
-	if (ids.length === 0) return;
+	for (let start = 0; start < ids.length; start += MAX_ROOMS_PER_DELETE) {
+		const batch = ids.slice(start, start + MAX_ROOMS_PER_DELETE);
+		const response = await fetch(
+			withApiPath(
+				`/rooms?roomIds=${batch.map(encodeURIComponent).join(',')}&withMeeting=force&withRecordings=force`
+			),
+			{
+				method: 'DELETE',
+				headers: { 'x-api-key': MEET_API_KEY }
+			}
+		);
 
-	const response = await fetch(
-		withApiPath(`/rooms?roomIds=${ids.map(encodeURIComponent).join(',')}&withMeeting=force&withRecordings=force`),
-		{
-			method: 'DELETE',
-			headers: { 'x-api-key': MEET_API_KEY }
-		}
-	);
-
-	const responseText = await response.text();
-	assertOk(response, responseText, `delete rooms ${ids.join(',')}`);
+		const responseText = await response.text();
+		assertOk(response, responseText, `delete rooms ${batch.join(',')}`);
+	}
 };
 
 // ─── Room member operations ─────────────────────────────────────────────────

@@ -45,6 +45,13 @@ export type DraftFileReason =
 	| { kind: 'content' }
 	| { kind: 'failed' };
 
+/** A file that cannot go in a message, for `reason`. */
+export class FileRefusedError extends Error {
+	constructor(readonly reason: DraftFileReason) {
+		super(`The file is refused: ${reason.kind}`);
+	}
+}
+
 /**
  * Where the preview of an attached file is: being made in the browser, uploading, uploaded, or not going with the file
  * (it has none, it could not be made or it failed to upload).

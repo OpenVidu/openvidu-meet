@@ -431,20 +431,30 @@
             This endpoint supports range requests (`Range: bytes=start-end`, the only form accepted), allowing
             partial content retrieval and resuming a download.
 
-            Only a participant who is in the meeting reads it: the room member token must hold `chatRead` and the
-            media server must list the participant in the meeting. A file of the `moderators` chat is served only to a
-            moderator. A file of an earlier meeting of the room is served only while the room saves its chat with
-            `config.chat.history` `all_meetings`, and answers `404` otherwise. A file not sent in a message, one
-            that was deleted and one of another room answer `404`.
+            Two credentials reach it, each with its own reach:
 
-            A file of an end-to-end encrypted meeting is served as it is stored, encrypted: as
+            - **Room member token**: only a participant who is in the meeting reads it. The token must hold
+            `chatRead` and the media server must list the participant in the meeting. A file of the `moderators`
+            chat is served only to a moderator. A file of an earlier meeting of the room is served only while the
+            room saves its chat with `config.chat.history` `all_meetings`, and answers `404` otherwise.
+            - **API key**: the integrator's backend reads any file of the room, of any meeting and either chat,
+            whatever `config.chat.history` says, by the `fileId` of the `files` of a `chatMessageReceived` webhook or
+            of a message of the chat history. It is served while the room keeps it: a file of a room that saves its
+            chat, or of the meeting in progress. A file of an encrypted meeting is not served to it while the meeting
+            runs (`403`), and its files are deleted when the meeting ends (`404`), as is a file of a meeting that did
+            not save its chat.
+
+            A file not sent in a message, one that was deleted and one of another room answer `404`.
+
+            A file of an end-to-end encrypted meeting is served to a participant as it is stored, encrypted: as
             `application/octet-stream` and under its `fileId` as the name, since the server knows neither its name
             nor its type. Only the participants who hold the meeting's encryption key can read it.
 
-            Authenticate it with a room member token: an API key or a user access token is answered with `401`.
+            A user access token is answered with `401`.
         tags:
             - OpenVidu Meet - Rooms
         security:
+            - apiKeyHeader: []
             - roomMemberTokenHeader: []
         parameters:
             - $ref: './parameters/room-id-path.yaml'

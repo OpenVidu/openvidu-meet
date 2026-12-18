@@ -180,20 +180,22 @@ const attachmentHeader = (name: string): string => {
 export const downloadFile = async (req: Request, res: Response) => {
 	const { roomId, fileId } = req.params as Record<string, string>;
 	const session = container.get(RequestSessionService);
-	const participantIdentity = participantOf(req, res);
+	const withApiKey = session.getRoomIdFromMember() === undefined;
+	const participantIdentity = withApiKey ? undefined : participantOf(req, res);
 
-	if (!participantIdentity) return;
+	if (!withApiKey && !participantIdentity) return;
 
 	return sendStoredMedia(req, res, `file '${fileId}' of room '${roomId}'`, async () => {
-		const { file, media } = await container
-			.get(FileService)
-			.download(
-				roomId,
-				participantIdentity,
-				fileId,
-				{ badge: session.getRoomMemberBadge(), permissions: session.getRoomMemberPermissions() },
-				req.headers.range
-			);
+		const fileService = container.get(FileService);
+		const { file, media } = participantIdentity
+			? await fileService.download(
+					roomId,
+					participantIdentity,
+					fileId,
+					{ badge: session.getRoomMemberBadge(), permissions: session.getRoomMemberPermissions() },
+					req.headers.range
+				)
+			: await fileService.downloadWithApiKey(roomId, fileId, req.headers.range);
 		return {
 			...media,
 			headers: {
