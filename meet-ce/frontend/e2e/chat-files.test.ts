@@ -108,14 +108,23 @@ test.describe('Chat files E2E Tests', () => {
 		roomId: string,
 		name: string,
 		role: MeetRoomMemberRole,
-		customPermissions?: Partial<Record<MeetPermissionKey, boolean>>
+		customPermissions?: Partial<Record<MeetPermissionKey, boolean>>,
+		encryption?: { key: string; inUrl?: boolean }
 	) => {
 		const member = await createRoomMember(roomId, { name, baseRole: role, customPermissions });
 		const page = await browser.newPage();
 		pages.push(page);
 		const roomMemberToken = trackRoomMemberToken(page);
+		const accessUrl = new URL(member.accessUrl);
 
-		await openMeeting(page, member.accessUrl, { name, videoEnabled: false, audioEnabled: false });
+		if (encryption?.inUrl) accessUrl.searchParams.set('e2ee-key', encryption.key);
+
+		await openMeeting(page, accessUrl.toString(), {
+			name,
+			videoEnabled: false,
+			audioEnabled: false,
+			e2eeKey: encryption?.inUrl ? undefined : encryption?.key
+		});
 		await toggleChatPanel(page);
 
 		return { page, member, roomMemberToken, roomId };
@@ -910,5 +919,128 @@ test.describe('Chat files E2E Tests', () => {
 		const { content } = await downloadFromCard(bob.page, 'plan.pdf');
 
 		expect(content.equals(contentOf({ name: 'plan.pdf' }))).toBe(true);
+	});
+
+	test.describe('in an encrypted meeting', () => {
+		const KEY = 'shared-files-key-123';
+		const createEncryptedRoom = () =>
+			createChatRoom({ config: { e2ee: { enabled: true }, file: { enabled: true } } });
+		const joinWithKey = (browser: Browser, roomId: string, name: string, inUrl = false, key = KEY) =>
+			join(browser, roomId, name, SPEAKER, undefined, { key, inUrl });
+
+		test('should show the image to who has the key, hand the file back as it was sent and keep the server and who has another key or comes later from seeing it', async ({
+			browser
+		}) => {
+			const room = await createEncryptedRoom();
+			const alice = await joinWithKey(browser, room.roomId, 'alice', true);
+			const bob = await joinWithKey(browser, room.roomId, 'bob');
+			const carol = await joinWithKey(browser, room.roomId, 'carol', false, 'another-key-456');
+			const image: TestFile = { name: 'panel.png', size: 0, head: pngOf(300, 200) };
+			const contract: TestFile = { name: 'contract.docx', size: 3000 };
+			let sent: { fileId: string; name: string }[] = [];
+
+			await test.step('Alice attaches and sends an image and a document', async () => {
+				await expect(attachButton(alice.page)).toBeVisible();
+
+				sent = await sendFiles(alice, [image, contract], 'here they are');
+			});
+
+			await test.step('Bob sees the preview of the image and opens it in the viewer', async () => {
+				await expect(bob.page.locator('#chat-container .chat-message p')).toHaveText(['here they are']);
+				await expectPreviewDrawn(bob.page, 'panel.png');
+
+				await filePreview(bob.page, 'panel.png').click();
+
+				await expect(viewerName(bob.page)).toHaveText('panel.png');
+				await expect(viewer(bob.page).locator('img')).toHaveJSProperty('complete', true);
+
+				await bob.page.keyboard.press('Escape');
+			});
+
+			await test.step('Bob downloads the document equal to the one attached, while the server returns other bytes', async () => {
+				const { filename, content } = await downloadFromCard(bob.page, 'contract.docx');
+				const stored = await requestFile(room.roomId, sent[1].fileId, await bob.roomMemberToken());
+				const storedBytes = Buffer.from(await stored.arrayBuffer());
+
+				expect(filename).toBe('contract.docx');
+				expect(content.equals(contentOf(contract))).toBe(true);
+				expect(stored.status).toBe(200);
+				expect(stored.headers.get('content-type')).toBe('application/octet-stream');
+				expect(storedBytes.length).toBeGreaterThan(contentOf(contract).length);
+				expect(storedBytes.subarray(0, 4).toString('latin1')).toBe('OVMF');
+				expect(storedBytes.includes(contentOf(contract).subarray(0, 4))).toBe(false);
+			});
+
+			await test.step('Carol, who has another key, sees no message and no file', async () => {
+				await expect(carol.page.locator('#chat-container .chat-message')).toHaveCount(0);
+				await expect(shownFileNames(carol.page)).toHaveCount(0);
+				await expect(carol.page.locator('#chat-container ov-chat-file')).toHaveCount(0);
+			});
+
+			await test.step('Dave, who joins later, sees none either, as the meeting does not keep them', async () => {
+				const dave = await joinWithKey(browser, room.roomId, 'dave');
+
+				await expect(dave.page.locator('#chat-container .chat-message')).toHaveCount(0);
+				await expect(shownFileNames(dave.page)).toHaveCount(0);
+			});
+		});
+
+		test('should show the first page of a PDF of 40 MB asking the server only for the parts it needs', async ({
+			browser
+		}) => {
+			test.setTimeout(240_000);
+
+			const room = await createEncryptedRoom();
+			const [alice, bob] = await Promise.all([
+				joinWithKey(browser, room.roomId, 'alice', true),
+				joinWithKey(browser, room.roomId, 'bob')
+			]);
+			const requests = trackFileRequests(bob.page);
+
+			await sendFiles(alice, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
+			await filePreview(bob.page, 'manual.pdf').click();
+
+			await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible({ timeout: 30_000 });
+			await expect(bob.page.locator('ov-pdf-viewer .page-position')).toHaveText('Page 1 of 5');
+
+			const ranged = requests.filter((request) => request.range);
+
+			expect(ranged.length).toBeGreaterThan(0);
+			expect(requests.every((request) => request.range)).toBe(true);
+			expect(ranged.every((request) => request.status === 206)).toBe(true);
+			expect(ranged.reduce((total, request) => total + request.bytes, 0)).toBeLessThan(10 * MB);
+		});
+
+		test('should download nothing of a video until it is played, and then play it', async ({ browser }) => {
+			const room = await createEncryptedRoom();
+			const [alice, bob] = await Promise.all([
+				joinWithKey(browser, room.roomId, 'alice', true),
+				joinWithKey(browser, room.roomId, 'bob')
+			]);
+			const requests = trackFileRequests(bob.page);
+
+			await sendFiles(alice, [videoFile()], 'a clip');
+
+			const player = bob.page.locator('#chat-container ov-chat-file video');
+			const play = bob.page.locator('#chat-container ov-chat-file .file-play');
+
+			await expect(play).toBeVisible();
+			await expect(player).not.toHaveAttribute('src', /./);
+			await bob.page.waitForTimeout(1_000);
+
+			expect(requests).toEqual([]);
+
+			await play.click();
+
+			await expect(player).toHaveAttribute('src', /^blob:/, { timeout: 30_000 });
+			await expect
+				.poll(() => player.evaluate((element: HTMLVideoElement) => element.readyState), { timeout: 15_000 })
+				.toBeGreaterThanOrEqual(2);
+			await expect
+				.poll(() => player.evaluate((element: HTMLVideoElement) => element.currentTime))
+				.toBeGreaterThan(0);
+
+			expect(requests.length).toBeGreaterThan(0);
+		});
 	});
 });

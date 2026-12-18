@@ -300,11 +300,13 @@ MeetFileConfig:
             default: true
             example: true
             description: >
-                If true, participants holding `fileShare` can share files in the chat of the room's meetings. It has
-                no effect while `chat.enabled` is false or end-to-end encryption is on, and **it is not changed by
-                either**: an encrypted room keeps its value and offers no files. While it is false the server
-                rejects new files, and the files already shared stay downloadable (`fileDownload`) as long as their
-                message can be seen. Rooms created before 3.11.0 have it `false`.
+                If true, participants holding `fileShare` can share files in the chat of the room's meetings, with
+                end-to-end encryption or without it: in an encrypted room the browser encrypts each file with a key
+                derived from the meeting's encryption key, so the server stores it without being able to read it, and
+                deletes it when the meeting ends. It has no effect while `chat.enabled` is false, and **it is not
+                changed by it**. While it is false the server rejects new files, and the files already shared stay
+                downloadable (`fileDownload`) as long as their message can be seen. Rooms created before 3.11.0 have
+                it `false`.
 MeetReactionsConfig:
     type: object
     required:

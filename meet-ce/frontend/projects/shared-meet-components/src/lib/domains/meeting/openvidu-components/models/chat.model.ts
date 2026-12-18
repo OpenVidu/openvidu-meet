@@ -1,4 +1,5 @@
 import {
+	fileExtensionOf,
 	MEET_CHAT_MAX_FILES,
 	type MeetChatChannel,
 	type MeetChatFile,
@@ -436,13 +437,6 @@ export const chatFilesFrom = (value: unknown): MeetChatFile[] | undefined => {
 	const files = Array.isArray(value) ? value.filter(isChatFile).slice(0, MEET_CHAT_MAX_FILES) : [];
 
 	return files.length > 0 ? files : undefined;
-};
-
-/** The extension of a file name in lower case and without the dot; empty when it has none. */
-export const fileExtensionOf = (name: string): string => {
-	const dot = name.lastIndexOf('.');
-
-	return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 };
 
 /** How a type of file looks in a card: the letters of its chip, its color and how it is called. */
