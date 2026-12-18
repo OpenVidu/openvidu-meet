@@ -194,11 +194,11 @@ roomRouter.delete(
 	roomMemberCtrl.deleteRoomMember
 );
 
-// Only a participant in the meeting who reads the chat a file was sent to downloads it, so only the room member
-// token they joined with is accepted.
+// A participant in the meeting who reads the chat a file was sent to downloads it with the room member token they
+// joined with; the API key reaches the files of the room from the integrator's backend.
 roomRouter.get(
 	'/:roomId/files/:fileId',
-	withAuth(roomMemberTokenValidator),
+	withAuth(apiKeyValidator, roomMemberTokenValidator),
 	withValidRoomId,
 	withRoomPermission('chatRead'),
 	fileCtrl.downloadFile

@@ -420,10 +420,29 @@ export class FileService {
 		rangeHeader?: string
 	): Promise<{ file: MeetFile; media: StoredMedia }> {
 		const file = await this.findServedFile(roomId, participantIdentity, fileId, reader);
-		const range = rangeHeader ? parseRangeHeader(rangeHeader) : undefined;
-		const media = await this.available(() => this.blobStorage.getFileMedia(file, range));
+		return this.openFile(file, rangeHeader);
+	}
 
-		return { file, media };
+	/**
+	 * Opens a sent file for the API key, which reaches any sent file of the room, of any meeting and either chat,
+	 * whatever the room's history says, as long as it is kept, a stored message lists it or it belongs to the meeting
+	 * in progress and that meeting is not encrypted. A file found listed by a stored message is marked kept.
+	 *
+	 * @param rangeHeader - The `Range` header of the request
+	 * @throws 403 when the file is of an encrypted meeting in progress, 404 when the file does not exist, is not
+	 * sent, is being deleted or belongs to a meeting that is over and kept nothing, 416 for a range outside the file
+	 * and 503 when the storage, the database or the media server is unavailable
+	 */
+	async downloadWithApiKey(
+		roomId: string,
+		fileId: string,
+		rangeHeader?: string
+	): Promise<{ file: MeetFile; media: StoredMedia }> {
+		const file = await this.findSentFile(roomId, fileId);
+
+		if (!file.kept) await this.requireKeptOrOfOpenMeeting(file);
+
+		return this.openFile(file, rangeHeader);
 	}
 
 	/**
@@ -565,6 +584,43 @@ export class FileService {
 		}
 	}
 
+	protected async openFile(file: MeetFile, rangeHeader?: string): Promise<{ file: MeetFile; media: StoredMedia }> {
+		const range = rangeHeader ? parseRangeHeader(rangeHeader) : undefined;
+		const media = await this.available(() => this.blobStorage.getFileMedia(file, range));
+
+		return { file, media };
+	}
+
+	/**
+	 * Settles whether the API key reaches a sent file that is not marked kept: when a stored message lists it (which
+	 * keeps it) or it belongs to the meeting in progress. LiveKit is asked only for a file no message lists.
+	 *
+	 * @throws 403 when the meeting in progress is encrypted and 404 when the file belongs to another meeting
+	 */
+	protected async requireKeptOrOfOpenMeeting(file: MeetFile): Promise<void> {
+		if (await this.available(() => this.isListedInStoredMessage(file))) {
+			await this.available(() => this.fileRepository.markKept([file.fileId]));
+			return;
+		}
+
+		const meeting = await this.available(() => this.livekitService.findRoomOrUnavailable(file.roomId));
+
+		if (meeting?.sid !== file.meetingId) throw errorFileNotFound(file.fileId);
+
+		if (MeetRoomHelper.metadataIsEncrypted(meeting.metadata)) throw errorInsufficientPermissions();
+	}
+
+	/**
+	 * @throws 404 when the file does not exist, is of another room, is not sent or is being deleted
+	 */
+	protected async findSentFile(roomId: string, fileId: string): Promise<MeetFile> {
+		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
+
+		if (!file || file.roomId !== roomId || !file.messageId || file.deleting) throw errorFileNotFound(fileId);
+
+		return file;
+	}
+
 	/**
 	 * The sent file a participant who is in the meeting may read.
 	 *
@@ -578,9 +634,7 @@ export class FileService {
 		reader: { badge?: MeetRoomMemberUIBadge; permissions?: MeetRoomMemberPermissions }
 	): Promise<MeetFile> {
 		const meeting = await this.findMeeting(roomId, participantIdentity);
-		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
-
-		if (!file || file.roomId !== roomId || !file.messageId || file.deleting) throw errorFileNotFound(fileId);
+		const file = await this.findSentFile(roomId, fileId);
 
 		if (!chatAccessOf(file.channel!, reader).read) throw errorInsufficientPermissions();
 

@@ -141,7 +141,7 @@ class WebComponentDocGenerator {
      */
     resolveTypeNames(type, context) {
         const PRIMITIVES = new Set([
-            'string', 'number', 'boolean', 'true', 'false', 'void', 'null', 'undefined', 'any', 'unknown', 'object'
+            'string', 'number', 'boolean', 'true', 'false', 'void', 'null', 'undefined', 'any', 'unknown', 'object', 'File'
         ]);
         const index = this.getTypeIndex();
         const seen = new Set();

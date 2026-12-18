@@ -56,6 +56,8 @@ export class MeetCommandsService {
 	readonly chatChannel = signal('');
 	/** Message `chatSendMessage()` replies to, by its `messageId`; blank sends no reply. */
 	readonly chatReplyMessageId = signal('');
+	/** Files `chatSendMessage()` sends with the text; none sends no files. */
+	readonly chatFiles = signal<File[]>([]);
 	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
 	readonly chatReactMessageId = signal('');
 	/** Reaction `chatReactToMessage()` adds or removes, typed freely so a value that is not one can be sent. */
@@ -336,10 +338,12 @@ export class MeetCommandsService {
 	chatSendMessage(): void {
 		const replyTo = this.chatReplyMessageId();
 		const channel = this.chatChannel();
+		const files = this.chatFiles();
 		const message = {
 			text: this.chatText(),
 			...(channel && { channel }),
-			...(replyTo && { replyTo: { messageId: replyTo } })
+			...(replyTo && { replyTo: { messageId: replyTo } }),
+			...(files.length > 0 && { files })
 		} as EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>;
 
 		this.dispatch(
@@ -347,7 +351,10 @@ export class MeetCommandsService {
 			() => this.iframeHost.chatSendMessage(message),
 			(element) => element.chatSendMessage(message)
 		);
-		this.log.command('chatSendMessage', `(${JSON.stringify(message)})`);
+		this.log.command(
+			'chatSendMessage',
+			`(${JSON.stringify({ ...message, files: files.map(({ name }) => name) })})`
+		);
 	}
 
 	chatReactToMessage(): void {

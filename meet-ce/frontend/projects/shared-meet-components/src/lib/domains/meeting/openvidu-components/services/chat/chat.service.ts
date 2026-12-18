@@ -60,7 +60,16 @@ import type { ILogger } from '../../../../../shared/models/logger.model';
 import { RoomMemberContextService } from '../../../../room-members/services/room-member-context.service';
 import { MeetingContextService } from '../../../services/meeting-context.service';
 import { ChatSaveWebSocketService } from '../../../services/websocket.service';
-import { ChatChannelState, DraftFile, DraftFileReason, keyOf, MessageDeletion, messageKey } from './chat-channel-state';
+import {
+	ChatChannelState,
+	DraftFile,
+	DraftFilePreview,
+	DraftFileReason,
+	FileRefusedError,
+	keyOf,
+	MessageDeletion,
+	messageKey
+} from './chat-channel-state';
 import { ChatFilePreviewService } from './chat-file-preview.service';
 import { ChatFilesService } from './chat-files.service';
 import { ChatHistoryService, HISTORY_PAGE_SIZE } from './chat-history.service';
@@ -740,6 +749,58 @@ export class ChatService {
 		return leftOut;
 	}
 
+	/**
+	 * The reason the first of the files cannot go in a message by the limits of the deployment, if there is one. Rejects
+	 * when the limits cannot be read.
+	 */
+	async refusalOfFiles(files: readonly File[]): Promise<DraftFileReason | undefined> {
+		const limits = await this.chatFiles.limits();
+
+		return files.map((file) => this.refusalOf(file, limits)).find(Boolean);
+	}
+
+	/**
+	 * Sends a message with files that were not attached in the input, whose draft it leaves alone. It uploads the files one
+	 * after the other, each with its preview, and sends the message once they have. When an upload or the send fails it
+	 * discards what it uploaded and rejects.
+	 *
+	 * @returns The message appended to the chat
+	 */
+	async sendFiles(
+		channel: MeetChatChannel,
+		text: string,
+		files: readonly File[],
+		replyTo?: MeetChatMessageReplyTo,
+		mentions?: MeetChatMessageMention[]
+	): Promise<ChatMessage> {
+		const { signal } = new AbortController();
+		const messageId = chatMessageIdOf(this.participantService.getMyIdentity()!, crypto.randomUUID());
+		const uploaded: MeetChatFile[] = [];
+
+		try {
+			for (const file of files) {
+				const made = hasChatFilePreview(file) ? this.filePreviews.make(file, signal) : undefined;
+				const sent = await this.uploadChecked(file, () => {}, signal);
+
+				uploaded.push(sent);
+
+				if (made) await this.uploadPreview(sent, made, signal);
+			}
+
+			const message = await this.send(channel, text, uploaded, messageId, replyTo, mentions);
+
+			if (!message) throw new Error(`The ${channel} chat is no longer shown`);
+
+			return message;
+		} catch (error) {
+			uploaded.forEach(({ fileId }) =>
+				this.chatFiles.discard(fileId).catch((error) => this.log.w('Could not discard a file:', error))
+			);
+
+			throw error;
+		}
+	}
+
 	/** Takes a file out of the message being written, cutting its upload or discarding what it uploaded. */
 	removeFile(channel: MeetChatChannel, id: string): void {
 		const state = this.stateOf(channel);
@@ -822,18 +883,7 @@ export class ChatService {
 		let uploaded: MeetChatFile;
 
 		try {
-			await this.discardLeftovers();
-
-			if (abort.signal.aborted) return;
-
-			const refusal = this.chatFiles.encrypted() ? await this.encryptedRefusalOf(file) : undefined;
-
-			if (refusal) {
-				state.updateFile(id, { status: 'refused', reason: refusal, preview: 'none' });
-				return;
-			}
-
-			uploaded = await this.chatFiles.upload(
+			uploaded = await this.uploadChecked(
 				file,
 				(loaded) => state.updateFile(id, { loaded: Math.min(loaded, file.size) }),
 				abort.signal
@@ -846,7 +896,28 @@ export class ChatService {
 			return;
 		}
 
-		if (made) await this.uploadPreview(state, id, uploaded, made, abort.signal);
+		if (made) {
+			await this.uploadPreview(uploaded, made, abort.signal, (preview) => state.updateFile(id, { preview }));
+		}
+	}
+
+	/**
+	 * Uploads a file once what an earlier page left uploaded is discarded. Rejects with a {@link FileRefusedError} when, in
+	 * an encrypted meeting, the browser finds the file does not comply with "Accepted files".
+	 */
+	private async uploadChecked(
+		file: File,
+		onProgress: (loaded: number) => void,
+		signal: AbortSignal
+	): Promise<MeetChatFile> {
+		await this.discardLeftovers();
+		signal.throwIfAborted();
+
+		const refusal = this.chatFiles.encrypted() ? await this.encryptedRefusalOf(file) : undefined;
+
+		if (refusal) throw new FileRefusedError(refusal);
+
+		return this.chatFiles.upload(file, onProgress, signal);
 	}
 
 	/**
@@ -864,15 +935,15 @@ export class ChatService {
 	}
 
 	/**
-	 * Uploads the preview of an uploaded file once it is made. A preview not ready {@link PREVIEW_WAIT_MS} after its file
-	 * uploaded, whose upload takes longer than that or fails, is given up: the file goes without one.
+	 * Uploads the preview of an uploaded file that was not sent once it is made, telling where it is. A preview not ready
+	 * {@link PREVIEW_WAIT_MS} after its file uploaded, whose upload takes longer than that or fails, is given up: the file
+	 * goes without one.
 	 */
 	private async uploadPreview(
-		state: ChatChannelState,
-		id: string,
 		uploaded: MeetChatFile,
 		made: Promise<Blob | undefined>,
-		signal: AbortSignal
+		signal: AbortSignal,
+		onPreview: (preview: DraftFilePreview) => void = () => {}
 	): Promise<void> {
 		const preview = await new Promise<Blob | undefined>((resolve) => {
 			const timer = setTimeout(resolve, PREVIEW_WAIT_MS);
@@ -881,11 +952,11 @@ export class ChatService {
 		});
 
 		if (!preview || signal.aborted) {
-			state.updateFile(id, { preview: 'none' });
+			onPreview('none');
 			return;
 		}
 
-		state.updateFile(id, { preview: 'uploading' });
+		onPreview('uploading');
 
 		const tooLong = new AbortController();
 		const timer = setTimeout(() => tooLong.abort(), PREVIEW_WAIT_MS);
@@ -893,11 +964,11 @@ export class ChatService {
 		try {
 			await this.chatFiles.uploadPreview(uploaded, preview, AbortSignal.any([signal, tooLong.signal]));
 
-			state.updateFile(id, { preview: 'done' });
+			onPreview('done');
 		} catch (error) {
 			if (!signal.aborted) {
 				this.log.w('Could not upload the preview of a file:', error);
-				state.updateFile(id, { preview: 'none' });
+				onPreview('none');
 			}
 		} finally {
 			clearTimeout(timer);
@@ -905,6 +976,8 @@ export class ChatService {
 	}
 
 	private failureOf(error: unknown, file: File): Pick<DraftFile, 'status' | 'reason'> {
+		if (error instanceof FileRefusedError) return { status: 'refused', reason: error.reason };
+
 		const status = error instanceof HttpErrorResponse ? error.status : 0;
 
 		if (status === 413) {

@@ -670,6 +670,15 @@ describe('IframeBridgeService', () => {
 			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message as never);
 		});
 
+		it('forwards CHAT_SEND_MESSAGE with the files of its payload', () => {
+			startBridge();
+			const message = { files: [new File(['plan'], 'plan.pdf', { type: 'application/pdf' })] };
+
+			postFromHost({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: message });
+
+			expect(commandService.chatSendMessage).toHaveBeenCalledOnceWith(message);
+		});
+
 		it('leaves CHAT_SEND_MESSAGE without a text, or wrapped in a message, to the command service, posting no reply', async () => {
 			startBridge();
 
