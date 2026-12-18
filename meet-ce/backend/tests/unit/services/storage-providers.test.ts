@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PassThrough, Readable } from 'stream';
 import { MEET_ENV } from '../../../src/environment.js';
 import { ABSService } from '../../../src/services/storage/providers/abs/abs.service.js';
@@ -6,6 +6,7 @@ import { ABSStorageProvider } from '../../../src/services/storage/providers/abs/
 import { GCSService } from '../../../src/services/storage/providers/gcp/gcs.service.js';
 import { GCSStorageProvider } from '../../../src/services/storage/providers/gcp/gcs-storage.provider.js';
 import { S3Service } from '../../../src/services/storage/providers/s3/s3.service.js';
+import type { StorageProvider } from '../../../src/services/storage/storage.interface.js';
 import { S3KeyBuilder } from '../../../src/services/storage/providers/s3/s3-storage-key.builder.js';
 import { S3StorageProvider } from '../../../src/services/storage/providers/s3/s3-storage.provider.js';
 
@@ -193,4 +194,100 @@ describe('GCS putObject', () => {
 		await expect(write).rejects.toThrow();
 		expect(second.destroyed).toBe(true);
 	});
+});
+
+describe('looking for the headers of an object', () => {
+	const errorLogger = { ...noopLogger, error: jest.fn() };
+
+	const s3Provider = (send: () => Promise<unknown>) => {
+		const service = Object.create(S3Service.prototype) as Record<string, unknown>;
+		service.s3 = { send };
+		service.logger = errorLogger;
+		return new S3StorageProvider(errorLogger as never, service as unknown as S3Service);
+	};
+	const absProvider = (getProperties: () => Promise<unknown>) => {
+		const service = Object.create(ABSService.prototype) as Record<string, unknown>;
+		service.containerClient = { getBlobClient: () => ({ getProperties }) };
+		service.logger = errorLogger;
+		return new ABSStorageProvider(errorLogger as never, service as unknown as ABSService);
+	};
+	const gcsProvider = (getMetadata: () => Promise<unknown>) => {
+		const service = Object.create(GCSService.prototype) as Record<string, unknown>;
+		service.bucket = { file: () => ({ getMetadata }) };
+		service.logger = errorLogger;
+		return new GCSStorageProvider(errorLogger as never, service as unknown as GCSService);
+	};
+
+	const providers: [
+		string,
+		(failure?: unknown) => StorageProvider,
+		unknown,
+		{ contentLength: number; contentType: string }
+	][] = [
+		[
+			'S3',
+			(failure) =>
+				s3Provider(() =>
+					failure ? Promise.reject(failure) : Promise.resolve({ ContentLength: 7, ContentType: 'image/png' })
+				),
+			Object.assign(new Error('NotFound'), { name: 'NotFound', $metadata: { httpStatusCode: 404 } }),
+			{ contentLength: 7, contentType: 'image/png' }
+		],
+		[
+			'Azure',
+			(failure) =>
+				absProvider(() =>
+					failure ? Promise.reject(failure) : Promise.resolve({ contentLength: 7, contentType: 'image/png' })
+				),
+			Object.assign(new Error('BlobNotFound'), { statusCode: 404, code: 'BlobNotFound' }),
+			{ contentLength: 7, contentType: 'image/png' }
+		],
+		[
+			'GCS',
+			(failure) =>
+				gcsProvider(() =>
+					failure ? Promise.reject(failure) : Promise.resolve([{ size: '7', contentType: 'image/png' }])
+				),
+			Object.assign(new Error('No such object'), { code: 404 }),
+			{ contentLength: 7, contentType: 'image/png' }
+		]
+	];
+
+	beforeEach(() => {
+		errorLogger.error.mockClear();
+	});
+
+	it.each(providers)('%s gives the headers of an object that exists', async (_name, provider, _missing, headers) => {
+		await expect(provider().findObjectHeaders('files/room-1/file-1.preview')).resolves.toEqual(headers);
+	});
+
+	it.each(providers)(
+		'%s reports a missing object as not found, without an error',
+		async (_name, provider, missing) => {
+			await expect(provider(missing).findObjectHeaders('files/room-1/file-1.preview')).resolves.toBeUndefined();
+
+			expect(errorLogger.error).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each(providers)('%s fails and logs when the storage fails for another reason', async (_name, provider) => {
+		await expect(
+			provider(
+				Object.assign(new Error('boom'), { statusCode: 500, code: 500, name: 'InternalError' })
+			).findObjectHeaders('files/room-1/file-1.preview')
+		).rejects.toMatchObject({ statusCode: 500 });
+
+		expect(errorLogger.error).toHaveBeenCalled();
+	});
+
+	it.each(providers)(
+		'%s still fails for a missing object when its headers are required',
+		async (_name, provider, missing) => {
+			await expect(provider(missing).getObjectHeaders('recordings/room-1/room-1--abc.mp4')).rejects.toMatchObject(
+				{
+					statusCode: 500
+				}
+			);
+		}
+	);
 });

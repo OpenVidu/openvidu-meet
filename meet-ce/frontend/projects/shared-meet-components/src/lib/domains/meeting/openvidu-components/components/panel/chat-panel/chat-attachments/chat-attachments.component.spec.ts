@@ -8,6 +8,7 @@ const draft = (name: string, status: DraftFile['status'], extra: Partial<DraftFi
 	id: `id-${name}`,
 	file: new File([new Uint8Array(4 * 1024 * 1024)], name),
 	status,
+	preview: 'none',
 	loaded: 0,
 	...extra
 });
@@ -64,6 +65,19 @@ describe('ChatAttachmentsComponent', () => {
 
 		expect(rows()[0].querySelector('[role="progressbar"]')).toBeNull();
 		expect(status(0)).toBe('PANEL.CHAT.FILE_READY 4 MB');
+	});
+
+	it('keeps showing a file as uploading while its preview is being made or uploaded', async () => {
+		await render([
+			draft('photo.png', 'uploaded', { loaded: 4 * 1024 * 1024, preview: 'making' }),
+			draft('plan.pdf', 'uploaded', { loaded: 4 * 1024 * 1024, preview: 'uploading' }),
+			draft('slides.pdf', 'uploaded', { loaded: 4 * 1024 * 1024, preview: 'done' })
+		]);
+
+		expect(rows().map((row) => row.querySelector('[role="progressbar"]') !== null)).toEqual([true, true, false]);
+		expect(rows().map((row) => row.getAttribute('data-status'))).toEqual(['uploading', 'uploading', 'uploaded']);
+		expect(status(0)).toBe('PANEL.CHAT.FILE_UPLOADING 4 MB 4 MB');
+		expect(status(2)).toBe('PANEL.CHAT.FILE_READY 4 MB');
 	});
 
 	it('says what is wrong with each file that was refused, and offers Retry only for one that failed', async () => {

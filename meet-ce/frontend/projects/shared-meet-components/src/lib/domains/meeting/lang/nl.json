@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "{name} uploaden",
 			"MODERATORS_NOT_SAVED_FILES": "Alleen moderators lezen deze chat. Berichten en bestanden worden verwijderd als de vergadering eindigt",
 			"NOT_SAVED_FILES": "Berichten en bestanden worden verwijderd als de vergadering eindigt",
+			"OPEN": "Openen",
+			"OPEN_FILE": "{name} openen",
 			"SEND_FAILED": "Verzenden mislukt. Probeer het opnieuw"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "Alleen moderators kunnen de live-uitzending starten of stoppen.",
 			"NO_TRACKS": "Deel audio of video om live te gaan."
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "Terug naar de chat",
+		"CANNOT_SHOW": "Dit bestand kan niet worden getoond",
+		"CLOSE": "Sluiten",
+		"NEXT": "Volgend bestand",
+		"NEXT_PAGE": "Volgende pagina",
+		"PAGE_POSITION": "Pagina {page} van {total}",
+		"POSITION": "{index} van {total}",
+		"PREVIOUS": "Vorig bestand",
+		"PREVIOUS_PAGE": "Vorige pagina",
+		"TOO_LARGE": "Dit bestand is te groot om te tonen",
+		"ZOOM_FIT": "Aanpassen aan scherm",
+		"ZOOM_IN": "Inzoomen",
+		"ZOOM_OUT": "Uitzoomen"
 	},
 	"ERRORS": {
 		"SESSION": "Er is een fout opgetreden bij het verbinden met de meeting",

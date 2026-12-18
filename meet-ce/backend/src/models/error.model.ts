@@ -637,6 +637,22 @@ export const errorFilesNotSendable = (): OpenViduMeetError => {
 	);
 };
 
+export const errorFilePreviewNotAccepted = (fileId: string): OpenViduMeetError => {
+	return new OpenViduMeetError(
+		'File Error',
+		`File '${fileId}' takes no preview: it is not uploaded or was sent already`,
+		409
+	);
+};
+
+export const errorFilePreviewInvalid = (): OpenViduMeetError => {
+	return new OpenViduMeetError(
+		'File Error',
+		'A preview must be a PNG, JPEG or WebP image of at most 640 pixels a side, of a file that is an image or a PDF',
+		415
+	);
+};
+
 export const errorFileRangeNotSatisfiable = (fileId: string, fileSize: number): OpenViduMeetError => {
 	return new OpenViduMeetError('File Error', `File '${fileId}' range not satisfiable. File size: ${fileSize}`, 416);
 };

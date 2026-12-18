@@ -1,0 +1,22 @@
+@use '../text-renderer';
+
+$line: color-mix(in srgb, var(--ov-text-surface-color) 16%, transparent);
+
+table {
+	border-collapse: collapse;
+	font-size: 14px;
+	line-height: 20px;
+}
+
+th,
+td {
+	padding: 6px 12px;
+	border: 1px solid $line;
+	text-align: left;
+	vertical-align: top;
+}
+
+th {
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+	font-weight: 600;
+}

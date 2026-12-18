@@ -22,6 +22,14 @@ const hasStatusCode = (error: unknown, statusCode: number): boolean =>
 const UPLOAD_BLOCK_BYTES = 4 * 1024 * 1024;
 const UPLOAD_MAX_CONCURRENCY = 2;
 
+interface ObjectProperties {
+	ContentType?: string;
+	ContentLength?: number;
+	LastModified?: Date;
+	Etag?: string;
+	Metadata?: Record<string, string>;
+}
+
 @injectable()
 export class ABSService {
 	private containerClient: ContainerClient;
@@ -184,18 +192,28 @@ export class ABSService {
 	 * @param blobName - The name of the blob.
 	 * @returns The properties of the blob.
 	 */
-	async getObjectHeaders(blobName: string): Promise<{
-		ContentType?: string;
-		ContentLength?: number;
-		LastModified?: Date;
-		Etag?: string;
-		Metadata?: Record<string, string>;
-	}> {
+	async getObjectHeaders(blobName: string): Promise<ObjectProperties> {
+		const properties = await this.findObjectHeaders(blobName);
+
+		if (!properties) {
+			this.logger.error(`Blob '${blobName}' does not exist`);
+			throw internalError('getting object headers from ABS');
+		}
+
+		return properties;
+	}
+
+	/**
+	 * Gets the properties of a blob object.
+	 *
+	 * @param blobName - The name of the blob.
+	 * @returns The properties of the blob, or undefined when it does not exist.
+	 */
+	async findObjectHeaders(blobName: string): Promise<ObjectProperties | undefined> {
 		try {
 			const fullKey = this.getFullKey(blobName);
-			const blobClient = this.containerClient.getBlobClient(fullKey);
 			this.logger.verbose(`ABS getObjectHeaders: requesting headers for object '${fullKey}'`);
-			const properties = await blobClient.getProperties();
+			const properties = await this.containerClient.getBlobClient(fullKey).getProperties();
 			// Return only headers/metadata relevant info
 			return {
 				ContentType: properties.contentType,
@@ -205,6 +223,8 @@ export class ABSService {
 				Metadata: properties.metadata
 			};
 		} catch (error) {
+			if (hasStatusCode(error, 404)) return undefined;
+
 			this.logger.error(`Error retrieving headers for object '${blobName}'`, error);
 			throw internalError('getting object headers from ABS');
 		}

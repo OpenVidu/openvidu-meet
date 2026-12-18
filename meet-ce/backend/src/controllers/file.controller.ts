@@ -74,6 +74,34 @@ export const uploadFile = async (req: Request, res: Response) => {
 	}
 };
 
+export const uploadFilePreview = async (req: Request, res: Response) => {
+	const { roomId, fileId } = req.params as Record<string, string>;
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	try {
+		if (req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') {
+			throw errorFileContentTypeNotSupported();
+		}
+
+		await container
+			.get(FileService)
+			.uploadPreview({ roomId, participantIdentity, fileId, contentLength: declaredLength(req), body: req });
+		return res.status(204).end();
+	} catch (error) {
+		if (req.destroyed && !req.complete) {
+			container
+				.get(LoggerService)
+				.debug(`The upload of a preview of file '${fileId}' to room '${roomId}' was cut`);
+			return;
+		}
+
+		res.set('Connection', 'close');
+		handleError(res, error, `uploading the preview of file '${fileId}' of room '${roomId}'`);
+	}
+};
+
 export const sendFiles = async (req: Request, res: Response) => {
 	const roomId = req.params.roomId as string;
 	const participantIdentity = participantOf(req, res);
@@ -172,6 +200,31 @@ export const downloadFile = async (req: Request, res: Response) => {
 				'Content-Type': file.mimeType,
 				'Content-Disposition': attachmentHeader(file.name),
 				'Cache-Control': 'private, no-transform',
+				'X-Content-Type-Options': 'nosniff'
+			}
+		};
+	});
+};
+
+export const downloadFilePreview = async (req: Request, res: Response) => {
+	const { roomId, fileId } = req.params as Record<string, string>;
+	const session = container.get(RequestSessionService);
+	const participantIdentity = participantOf(req, res);
+
+	if (!participantIdentity) return;
+
+	return sendStoredMedia(req, res, `the preview of file '${fileId}' of room '${roomId}'`, async () => {
+		const { contentType, ...media } = await container
+			.get(FileService)
+			.downloadPreview(roomId, participantIdentity, fileId, {
+				badge: session.getRoomMemberBadge(),
+				permissions: session.getRoomMemberPermissions()
+			});
+		return {
+			...media,
+			headers: {
+				'Content-Type': contentType ?? 'application/octet-stream',
+				'Cache-Control': 'private, max-age=31536000, immutable',
 				'X-Content-Type-Options': 'nosniff'
 			}
 		};

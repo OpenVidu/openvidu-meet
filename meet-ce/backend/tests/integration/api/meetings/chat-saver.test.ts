@@ -31,6 +31,7 @@ import { ChatMessageStoreService } from '../../../../src/services/chat-message-s
 import { ChatSaveLimiter } from '../../../../src/services/chat-save-limiter.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { LoggerService } from '../../../../src/services/logger.service.js';
+import { BlobStorageService } from '../../../../src/services/storage/blob-storage.service.js';
 import { MeetingPresenceService } from '../../../../src/services/meeting-presence.service.js';
 import { ParticipantTokenRevocationService } from '../../../../src/services/participant-token-revocation.service.js';
 import { WebhookDispatcherService } from '../../../../src/services/webhook-dispatcher.service.js';
@@ -257,11 +258,23 @@ describe('Chat saver Tests', () => {
 
 		describe('files', () => {
 			const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(500, 'x')]);
+			const PREVIEW_PNG = Buffer.concat([
+				Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]),
+				Buffer.from('IHDR'),
+				Buffer.from([0, 0, 1, 0xe0, 0, 0, 1, 0x0e]),
+				Buffer.alloc(100)
+			]);
 			const filesPath = (roomId: string, suffix = '') =>
 				getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
 
 			/** Uploads a file as the participant and gives it to the message, as the chat does before it sends it. */
-			const attach = async (roomId: string, token: string, messageId: string, name: string) => {
+			const attach = async (
+				roomId: string,
+				token: string,
+				messageId: string,
+				name: string,
+				withPreview = false
+			) => {
 				const uploaded = await request(app)
 					.post(filesPath(roomId))
 					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
@@ -269,6 +282,16 @@ describe('Chat saver Tests', () => {
 					.set('Content-Type', 'application/octet-stream')
 					.send(PDF)
 					.expect(201);
+
+				if (withPreview) {
+					await request(app)
+						.put(filesPath(roomId, `/${uploaded.body.fileId}/preview`))
+						.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
+						.set('Content-Type', 'application/octet-stream')
+						.send(PREVIEW_PNG)
+						.expect(204);
+				}
+
 				await request(app)
 					.post(filesPath(roomId, '/send'))
 					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
@@ -375,6 +398,27 @@ describe('Chat saver Tests', () => {
 					.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${file.fileId}`))
 					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
 					.expect(404);
+			});
+
+			it('deletes the preview of a file with its stored message', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf', true);
+				const previewUrl = filesPath(roomId, `/${file.fileId}/preview`);
+				await client.sendUntilConfirmed('see the plan', { messageId, attributes: { fileIds: [file.fileId] } });
+				await request(app).get(previewUrl).set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token).expect(200);
+
+				await client.deleteUntilConfirmed(client.identity, messageId);
+
+				await pollUntil(async () => (await MeetFileModel.countDocuments({ fileId: file.fileId })) === 0, {
+					errorMessage: 'The files of the deleted message were not deleted'
+				});
+				await request(app).get(previewUrl).set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token).expect(404);
+				const blobStorage = container.get(BlobStorageService);
+				const previewKey = `${blobStorage['keyBuilder'].buildFileKey(roomId, file.fileId)}.preview`;
+				expect(await blobStorage['storageProvider'].findObjectHeaders(previewKey)).toBeUndefined();
 			});
 
 			it('sends the chatMessageDeleted webhook of a message whose files were deleted, without its files', async () => {

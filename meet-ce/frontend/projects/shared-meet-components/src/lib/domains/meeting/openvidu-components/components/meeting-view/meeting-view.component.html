@@ -80,6 +80,8 @@
 				</mat-sidenav-content>
 			</mat-sidenav-container>
 
+			<ov-file-viewer />
+
 			@if (templateRegistry.toolbar()) {
 				<div id="toolbar-container">
 					<ng-container *ngTemplateOutlet="templateRegistry.toolbar() ?? null" />

@@ -1,0 +1,144 @@
+$divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
+
+// Over the video of the meeting, leaving the side panel that is open and the toolbar free.
+:host {
+	position: absolute;
+	z-index: 3;
+	top: var(--ov-viewer-top, 0);
+	right: var(--ov-open-side-panel-width, 0);
+	bottom: var(--ov-toolbar-height, 70px);
+	left: 0;
+	pointer-events: none;
+}
+
+.viewer {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	outline: none;
+	background-color: var(--ov-surface-color);
+	color: var(--ov-text-surface-color);
+	pointer-events: auto;
+}
+
+.viewer-bar {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 4px;
+	box-sizing: border-box;
+	height: 56px;
+	padding: 0 8px 0 16px;
+	border-bottom: 1px solid $divider-color;
+}
+
+.viewer-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 16px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.viewer-note {
+	font-size: 12px;
+	color: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
+}
+
+.viewer-position {
+	min-width: 56px;
+	font-size: 13px;
+	text-align: center;
+}
+
+.bar-button {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	&:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+}
+
+// On a phone the arrow takes the place of the cross: both go back to the chat.
+.back {
+	display: none;
+	margin-left: -12px;
+}
+
+.viewer-body {
+	flex: 1;
+	min-height: 0;
+}
+
+.viewer-problem {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	height: 100%;
+	padding: 16px;
+	text-align: center;
+
+	p {
+		margin: 0;
+	}
+}
+
+.problem-download {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	border: 1px solid $divider-color;
+	border-radius: 20px;
+	background-color: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:hover {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+}
+
+@media only screen and (max-width: 790px) {
+	// Over the chat panel, which these widths stack at 1002, and over the toolbar.
+	:host {
+		z-index: 1003;
+		inset: 0;
+	}
+
+	.back {
+		display: flex;
+	}
+
+	.close {
+		display: none;
+	}
+}

@@ -18,6 +18,8 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'chat_bubble',
 	'check',
 	'check_circle',
+	'chevron_left',
+	'chevron_right',
 	'close',
 	'content_copy',
 	'crown',
@@ -40,6 +42,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'hourglass_top',
 	'keep',
 	'keep_off',
+	'keyboard_arrow_down',
 	'keyboard_arrow_up',
 	'light_mode',
 	'link',
@@ -93,6 +96,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'video_library',
 	'videocam',
 	'videocam_off',
+	'visibility',
 	'visibility_off',
 	'volume_off',
 	'volume_up',
@@ -100,6 +104,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'warning',
 	'wifi_off',
 	'zoom_in',
+	'zoom_out',
 	'zoom_out_map'
 ] as const;
 
