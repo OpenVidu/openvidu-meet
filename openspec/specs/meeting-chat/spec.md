@@ -1230,7 +1230,7 @@ The embedded element SHALL dispatch `chatMessageReceived`, with the message as p
 
 ### Requirement: chatSendMessage command
 
-The embedded command `chatSendMessage({ text, channel, replyTo })`, whose iframe `payload` is that same object, SHALL send `text` to the chat `channel` names, `all` (the default) or `moderators`, as the local participant, exactly as if they typed it, gated by `chatWrite` (execution rules in `embedded-api`), as a reply to the message the chat shows with `replyTo.messageId`, and mentioning whom its text names (`Mentions written in the text`). Its promise SHALL resolve with the sent message as `data`, in the shape of the `chatMessageReceived` payload. A blank text or one longer than 500 characters, as written or once its mentions are written as names, a text that mentions over 50 participants, another `channel`, and a `replyTo` naming a system message, a deleted one or one of the other chat SHALL fail with `invalid_parameters`; a `replyTo` naming no shown message with `not_found`; a room whose chat is disabled with `not_available`; a participant without `chatRead`, or who is not a moderator for `moderators`, with `permission_denied`. Each failure SHALL also log a console warning.
+The embedded command `chatSendMessage({ text, channel, replyTo, files })`, whose iframe `payload` is that same object, SHALL send `text`, `files` (`chat-files`) or both in one message to the chat `channel` names, `all` (the default) or `moderators`, as the local participant, exactly as if they typed it, gated by `chatWrite` (execution rules in `embedded-api`), as a reply to the message the chat shows with `replyTo.messageId`, and mentioning whom its text names (`Mentions written in the text`). Its promise SHALL resolve with the sent message as `data`, in the shape of the `chatMessageReceived` payload. A command whose text is absent or blank and that carries no files, a text longer than 500 characters, as written or once its mentions are written as names, a text that mentions over 50 participants, another `channel`, and a `replyTo` naming a system message, a deleted one or one of the other chat SHALL fail with `invalid_parameters`; a `replyTo` naming no shown message with `not_found`; a room whose chat is disabled with `not_available`; a participant without `chatRead`, or who is not a moderator for `moderators`, with `permission_denied`. Each failure SHALL also log a console warning.
 
 #### Scenario: Host sends a message
 
@@ -1314,6 +1314,12 @@ The embedded command `chatSendMessage({ text, channel, replyTo })`, whose iframe
 - **GIVEN** an embedded participant without `chatWrite`
 - **WHEN** the host calls `chatSendMessage({ text: 'hello' })`
 - **THEN** the promise resolves with `error.code` `permission_denied` and nobody receives a message
+
+#### Scenario: Neither text nor files
+
+- **GIVEN** an embedded participant holding `chatWrite`
+- **WHEN** the host calls `chatSendMessage({ text: '   ' })`
+- **THEN** the promise resolves with `error.code` `invalid_parameters`, the console warns, and nobody receives a message
 
 #### Scenario: Text too long
 

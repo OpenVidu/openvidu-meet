@@ -4,6 +4,7 @@ import {
 	encryptedFileSize,
 	MeetChatHistory,
 	MeetParticipantModerationAction,
+	MeetParticipantType,
 	MEET_FILE_NAME_HEADER
 } from '@openvidu-meet/typings';
 import { Express } from 'express';
@@ -20,7 +21,9 @@ import {
 	errorFileTooLarge,
 	errorTooManyUnsentFiles
 } from '../../../../src/models/error.model.js';
+import { MeetChatMessageModel } from '../../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { MeetFileModel } from '../../../../src/models/mongoose-schemas/file.schema.js';
+import { ChatMessageRepository } from '../../../../src/repositories/chat-message.repository.js';
 import { FileRepository } from '../../../../src/repositories/file.repository.js';
 import { ChatAccessService } from '../../../../src/services/chat-access.service.js';
 import { FileService } from '../../../../src/services/file.service.js';
@@ -36,6 +39,7 @@ import {
 	endMeeting,
 	generateRoomMemberToken,
 	getFullPath,
+	loginRootAdmin,
 	refreshRoomMemberTokenRequest,
 	startTestServer,
 	updateParticipant,
@@ -125,6 +129,9 @@ describe('Chat files Tests', () => {
 	const download = (roomId: string, token: string, fileId: string, via = request(app)) =>
 		withToken(via.get(downloadPath(roomId, fileId)), token);
 
+	const downloadWithApiKey = (roomId: string, fileId: string) =>
+		request(app).get(downloadPath(roomId, fileId)).set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY);
+
 	const discardAll = (roomId: string, token: string) => withToken(request(app).delete(internalPath(roomId)), token);
 
 	const putPreview = (roomId: string, token: string, fileId: string, content: Buffer = PREVIEW, via = request(app)) =>
@@ -184,6 +191,7 @@ describe('Chat files Tests', () => {
 		await disconnectFakeParticipants();
 		await deleteAllRooms();
 		await MeetFileModel.deleteMany({ roomId: /^TEST_ROOM|^room/ });
+		await MeetChatMessageModel.deleteMany({ roomId: /^TEST_ROOM|^room/ });
 		const livekit = container.get(LiveKitService);
 
 		for (const room of await livekit.listRooms()) {
@@ -671,18 +679,141 @@ describe('Chat files Tests', () => {
 			expect(response.headers['content-range']).toBe(`bytes 0-99/${PDF.length}`);
 		});
 
-		it('answers 404 for a file that is not sent, one that does not exist, and 401 to an API key', async () => {
+		it('answers 404 for a file that is not sent and one that does not exist, and 401 to a user access token', async () => {
 			const room = await plainRoom();
 			const alice = await join(room, 'speaker', 'Alice');
 			const bob = await join(room, 'moderator', 'Bob');
 			const unsent = await uploaded(room.room.roomId, alice.token, 'draft.pdf');
+			const { accessToken } = await loginRootAdmin();
 
 			await download(room.room.roomId, bob.token, unsent.fileId).expect(404);
 			await download(room.room.roomId, bob.token, 'missing').expect(404);
 			await request(app)
 				.get(downloadPath(room.room.roomId, unsent.fileId))
-				.set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY)
+				.set(INTERNAL_CONFIG.ACCESS_TOKEN_HEADER, accessToken)
 				.expect(401);
+		});
+
+		describe('with the API key', () => {
+			const endAndWait = async (room: RoomData) => {
+				const { roomId } = room.room;
+				const moderator = await join(room, 'moderator', 'Closer');
+				await endMeeting(roomId, moderator.token);
+				await pollUntil(async () => !(await container.get(LiveKitService).findRoom(roomId)), {
+					errorMessage: 'The meeting did not end'
+				});
+			};
+
+			const storedMessageOf = async (roomId: string, fileId: string) => {
+				const record = (await MeetFileModel.findOne({ fileId }).lean())!;
+				await container.get(ChatMessageRepository).save({
+					roomId,
+					meetingId: record.meetingId,
+					messageId: record.messageId!,
+					channel: 'all',
+					meetingStartDate: Date.now(),
+					text: '',
+					participant: { ...record.participant, type: MeetParticipantType.USER },
+					files: [{ fileId, name: record.name, mimeType: record.mimeType, sizeBytes: record.sizeBytes }]
+				});
+			};
+
+			it('serves the file of the meeting in progress under its name, and a range of it', async () => {
+				const room = await plainRoom();
+				const { roomId } = room.room;
+				const { file } = await sentFile(room);
+
+				const response = await downloadWithApiKey(roomId, file.fileId).buffer(true).parse(binaryParser);
+				const part = await downloadWithApiKey(roomId, file.fileId)
+					.set('Range', 'bytes=0-999')
+					.buffer(true)
+					.parse(binaryParser);
+
+				expect(response.status).toBe(200);
+				expect(response.body).toEqual(PDF);
+				expect(response.headers['content-disposition']).toContain(`filename*=UTF-8''plan%20%C3%A9.pdf`);
+				expect(part.status).toBe(206);
+				expect(part.body).toEqual(PDF.subarray(0, 1000));
+				expect(part.headers['content-range']).toBe(`bytes 0-999/${PDF.length}`);
+			});
+
+			it('serves the file of the moderators chat', async () => {
+				const room = await plainRoom();
+				const { file } = await sentFile(room, 'moderators');
+
+				await downloadWithApiKey(room.room.roomId, file.fileId).expect(200);
+			});
+
+			it('serves a kept file of an earlier meeting outside the history without asking the media server', async () => {
+				const room = await setupSingleRoom(false, 'TEST_ROOM', {
+					chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING }
+				});
+				const { roomId } = room.room;
+				const { file } = await sentFile(room);
+				await MeetFileModel.updateOne({ fileId: file.fileId }, { $set: { kept: true } });
+				await endAndWait(room);
+				await join(room, 'speaker', 'Reader');
+				const findRoom = jest.spyOn(container.get(LiveKitService), 'findRoomOrUnavailable');
+
+				await downloadWithApiKey(roomId, file.fileId).expect(200);
+
+				expect(findRoom).not.toHaveBeenCalled();
+			});
+
+			it('serves the file a stored message lists after its meeting ended before it was kept, and keeps it', async () => {
+				const room = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: true } });
+				const { roomId } = room.room;
+				const { file } = await sentFile(room);
+				await storedMessageOf(roomId, file.fileId);
+				await endAndWait(room);
+
+				await downloadWithApiKey(roomId, file.fileId).expect(200);
+
+				expect(await MeetFileModel.findOne({ fileId: file.fileId }).lean()).toMatchObject({ kept: true });
+			});
+
+			it('answers 404 for a file of an earlier meeting that no stored message lists', async () => {
+				const room = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: true } });
+				const { file } = await sentFile(room);
+				await endAndWait(room);
+
+				await downloadWithApiKey(room.room.roomId, file.fileId).expect(404);
+			});
+
+			it('answers 404 for the file of a meeting that did not save its chat once it ended', async () => {
+				const room = await plainRoom();
+				const { roomId } = room.room;
+				const { file } = await sentFile(room);
+				await downloadWithApiKey(roomId, file.fileId).expect(200);
+				await endAndWait(room);
+				await pollUntil(async () => (await records(roomId)).length === 0, {
+					errorMessage: 'The files of the meeting were not deleted'
+				});
+
+				await downloadWithApiKey(roomId, file.fileId).expect(404);
+			});
+
+			it('answers 404 for a file that is not sent, one that does not exist and one of another room', async () => {
+				const room = await plainRoom();
+				const other = await plainRoom();
+				const alice = await join(room, 'speaker', 'Alice');
+				const unsent = await uploaded(room.room.roomId, alice.token, 'draft.pdf');
+				const { file } = await sentFile(other);
+
+				await downloadWithApiKey(room.room.roomId, unsent.fileId).expect(404);
+				await downloadWithApiKey(room.room.roomId, 'missing').expect(404);
+				await downloadWithApiKey(room.room.roomId, file.fileId).expect(404);
+			});
+
+			it('answers 503 when the media server cannot say which meeting is in progress', async () => {
+				const room = await plainRoom();
+				const { file } = await sentFile(room);
+				jest.spyOn(container.get(LiveKitService), 'findRoomOrUnavailable').mockRejectedValue(
+					new Error('livekit down')
+				);
+
+				await downloadWithApiKey(room.room.roomId, file.fileId).expect(503);
+			});
 		});
 
 		it('answers 403 to a speaker for a file of the moderators chat, and serves it to a moderator', async () => {
@@ -1474,6 +1605,24 @@ describe('Chat files Tests', () => {
 
 			expect(servedByOther.body).toEqual(first);
 			expect(servedByThis.body).toEqual(second);
+		});
+
+		it('answers 403 to the API key for a file of the meeting in progress, and 404 once the meeting ended', async () => {
+			const room = await encryptedRoom();
+			const alice = await join(room, 'speaker', 'Alice');
+			const moderator = await join(room, 'moderator', 'Mod');
+			const file = await uploadedEncrypted(alice.roomId, alice.token, randomBytes(encryptedFileSize(3000)));
+			await sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [file.fileId]).expect(200);
+
+			await downloadWithApiKey(alice.roomId, file.fileId).expect(403);
+			await download(alice.roomId, moderator.token, file.fileId).expect(200);
+
+			await endMeeting(alice.roomId, moderator.token);
+			await pollUntil(async () => (await records(alice.roomId)).length === 0, {
+				errorMessage: 'The files of the meeting were not deleted'
+			});
+
+			await downloadWithApiKey(alice.roomId, file.fileId).expect(404);
 		});
 
 		it('deletes every file of the meeting, sent or not, with their previews, when it ends', async () => {

@@ -1,4 +1,5 @@
 import { EmbeddedCommandErrorCode, EmbeddedEventName, LeftEventReason } from '@openvidu-meet/typings';
+import { writeFileSync } from 'node:fs';
 import { Browser, BrowserContext, expect, Page, test } from '@playwright/test';
 import { createRoom, deleteRooms, sendChatSystemMessage } from '../helpers/meet-api.helper';
 import {
@@ -13,6 +14,7 @@ import {
 	chatReplyQuote,
 	chatReactToMessageCommand,
 	chatSendMessageCommand,
+	CommandFile,
 	commandResultLocator,
 	deletedChatLines,
 	endMeetingLegacyCommand,
@@ -25,6 +27,7 @@ import {
 	openMeeting,
 	openMeetingAtMediaSetup,
 	participantMuteCommand,
+	pdfFile,
 	recordingStartCommand,
 	recordingStopCommand,
 	resultOf,
@@ -217,6 +220,121 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			);
 
 			await reader.context.close();
+		});
+
+		test.describe('chatSendMessage with files', () => {
+			const plan = () => pdfFile('plan.pdf');
+			const sendFiles = (page: Page, files: CommandFile[] | string[] = [plan()], text = 'the plan') =>
+				resultOf(page, 'chatSendMessage', () => chatSendMessageCommand(page, text, '', '', files));
+
+			const expectNobodyReceived = async (reader: { page: Page }) => {
+				await expect(eventLocator(reader.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
+			};
+
+			test('should resolve with the message sent, its files included, the one the host also receives', async ({
+				page,
+				browser
+			}) => {
+				const reader = await hostWithReader(page, browser);
+
+				const result = await sendFiles(page);
+
+				const received = chatMessageReceivedLocator(page, 'the plan');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(result.success && result.data).toEqual(
+					expect.objectContaining({
+						messageId: await eventPayloadField(received, 'messageId'),
+						text: 'the plan',
+						files: [
+							expect.objectContaining({
+								name: 'plan.pdf',
+								fileId: await eventPayloadField(received, 'fileId')
+							})
+						]
+					})
+				);
+
+				await reader.context.close();
+			});
+
+			test('should resolve with an empty text when only files are sent', async ({ page, browser }) => {
+				const reader = await hostWithReader(page, browser);
+
+				const result = await sendFiles(page, [plan()], '');
+
+				expect(result.success && result.data).toEqual(
+					expect.objectContaining({ text: '', files: [expect.objectContaining({ name: 'plan.pdf' })] })
+				);
+
+				await reader.context.close();
+			});
+
+			test('should resolve invalid_parameters, warn and send nothing for a file over the limit', async ({
+				page,
+				browser
+			}, testInfo) => {
+				const warnings = collectConsole(page, 'warning');
+				const reader = await hostWithReader(page, browser);
+				const [small, demo] = [testInfo.outputPath('plan.pdf'), testInfo.outputPath('demo.pdf')];
+				writeFileSync(small, plan().buffer);
+				writeFileSync(demo, Buffer.alloc(51 * 1024 * 1024));
+
+				expect(await sendFiles(page, [small, demo], 'both')).toEqual(failure(INVALID_PARAMETERS));
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatSendMessage'))).toBe(true);
+				await expectNobodyReceived(reader);
+
+				await reader.context.close();
+			});
+
+			test('should resolve invalid_parameters for eleven files', async ({ page, browser }) => {
+				const reader = await hostWithReader(page, browser);
+				const eleven = Array.from({ length: 11 }, (_, i) => pdfFile(`f${i}.pdf`));
+
+				expect(await sendFiles(page, eleven)).toEqual(failure(INVALID_PARAMETERS));
+				await expectNobodyReceived(reader);
+
+				await reader.context.close();
+			});
+
+			test('should resolve invalid_parameters for a program renamed to report.pdf, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const reader = await hostWithReader(page, browser);
+				const program = {
+					name: 'report.pdf',
+					mimeType: 'application/pdf',
+					buffer: Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03])
+				};
+
+				expect(await sendFiles(page, [plan(), program])).toEqual(failure(INVALID_PARAMETERS));
+				await expectNobodyReceived(reader);
+
+				await reader.context.close();
+			});
+
+			test('should resolve permission_denied without fileShare, sending nothing', async ({ page, browser }) => {
+				const noFilesRoom = await newRoom({ roles: { moderator: { permissions: { fileShare: false } } } });
+				const reader = await hostWithReader(page, browser, noFilesRoom);
+
+				expect(await sendFiles(page)).toEqual(failure(PERMISSION_DENIED));
+				await expectNobodyReceived(reader);
+
+				await reader.context.close();
+			});
+
+			test('should resolve not_available when the room has files off, sending nothing', async ({
+				page,
+				browser
+			}) => {
+				const filesOffRoom = await newRoom({ config: { file: { enabled: false } } });
+				const reader = await hostWithReader(page, browser, filesOffRoom);
+
+				expect(await sendFiles(page)).toEqual(failure(NOT_AVAILABLE));
+				await expectNobodyReceived(reader);
+
+				await reader.context.close();
+			});
 		});
 
 		test('should resolve not_available when the room has its chat disabled', async ({ page }) => {
