@@ -1,0 +1,29 @@
+// What the wizard steps share: they sit on the page background under the shell's "Step N of 5"
+// eyebrow, with their sections apart by thin dividers
+@mixin header {
+	.step-header {
+		margin-bottom: var(--ov-meet-spacing-md);
+
+		.step-title {
+			margin: 0 0 var(--ov-meet-spacing-xs);
+			font-size: var(--ov-meet-font-size-xxl);
+			font-weight: var(--ov-meet-font-weight-medium);
+			color: var(--ov-meet-text-primary);
+			line-height: var(--ov-meet-line-height-tight);
+		}
+
+		.step-description {
+			margin: 0;
+			font-size: var(--ov-meet-font-size-md);
+			color: var(--ov-meet-text-secondary);
+			line-height: var(--ov-meet-line-height-normal);
+		}
+	}
+}
+
+@mixin section-dividers($section) {
+	#{$section} + #{$section} {
+		padding-top: var(--ov-meet-spacing-lg);
+		border-top: 1px solid var(--ov-meet-border-color);
+	}
+}

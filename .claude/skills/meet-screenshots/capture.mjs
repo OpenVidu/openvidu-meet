@@ -643,8 +643,6 @@ async function captureRoomWizard(token, theme) {
 	try {
 		await page.goto(`${APP}/rooms/new`, { waitUntil: 'domcontentloaded' });
 		await page.click('#wizard-advanced-mode-btn');
-		await page.waitForSelector('.room-details-step', { timeout: TIMEOUT });
-		await page.click('#wizard-next-btn');
 		await page.waitForSelector('#room-feature-max-participants', { timeout: TIMEOUT });
 		await page.locator('#room-feature-max-participants input').fill('10');
 		await page.locator('#room-feature-max-duration input').fill('60');
@@ -654,17 +652,17 @@ async function captureRoomWizard(token, theme) {
 
 		const recording = (suffix) => `images/meet/recordings/configuration/room-wizard-recording${suffix}-${theme}`;
 		// Reached from the step list, which stays hovered in this shot.
-		await page.locator('ov-step-indicator').getByText('Recording', { exact: true }).click();
+		await page.click('#wizard-step-recording');
 		await page.waitForSelector('#recording-trigger-section', { timeout: TIMEOUT });
 		await page.waitForTimeout(700);
 		await shotTo(page, recording(''), { format: 'png' });
 
 		await away();
-		await page.click('#recording-trigger-section mat-select');
-		await page.waitForSelector('mat-option', { timeout: TIMEOUT });
+		await page.click('#recording-trigger-when_first_participant_joins');
+		await away();
 		await page.waitForTimeout(500);
 		await shotTo(page, recording('-trigger'), { format: 'png' });
-		await page.keyboard.press('Escape');
+		await page.click('#recording-trigger-manual');
 		await page.waitForTimeout(400);
 
 		const box = await page.locator('#recording-anonymous-access').boundingBox();

@@ -3,6 +3,9 @@
 
 // Expose the light theme token overrides as a mixin for selector-agnostic reuse.
 @mixin emit-light-theme-token-values {
+	// Warning as text: 5:1 on the warning tint over a light surface
+	--ov-meet-color-warning-text: #905c10;
+
 	// === SURFACE COLORS - LIGHT THEME ===
 	--ov-meet-surface-color: #fdfdfd;
 	--ov-meet-surface-variant: #f5f5f5;
@@ -51,6 +54,7 @@
 // Activated when the [data-theme="dark"] attribute is present on html
 // Expose the dark theme token overrides as a reusable mixin for alternative roots.
 @mixin emit-dark-theme-token-values {
+	--ov-meet-color-warning-text: #f0bc73;
 	--ov-meet-color-info: #2a9bf7;
 
 	// === SURFACE COLORS - DARK THEME ===

@@ -1,148 +1,234 @@
 @use '_design-tokens.scss';
 
-// Main wizard container - fills viewport height exactly
+// The console content area scrolls the page: the header and the action bar are sticky bands of the
+// wizard, the steps a column beside the content.
+:host {
+	display: block;
+	--wizard-toolbar-height: 4rem;
+	--wizard-header-height: 96px;
+	--wizard-condensed-height: 56px;
+	--wizard-collapse: 0;
+	--wizard-sidebar-width: 300px;
+	--wizard-column-width: 840px;
+	--wizard-padding-x: 40px;
+}
+
 .wizard-container {
 	@include design-tokens.ov-theme-transition;
 	display: flex;
 	flex-direction: column;
-	height: 100%;
-	max-height: 100%;
-	max-width: var(--ov-meet-container-max-width);
-	margin: 0 auto;
-	padding: var(--ov-meet-spacing-lg) var(--ov-meet-spacing-xl);
-	gap: var(--ov-meet-spacing-lg);
-	overflow: hidden; // Prevent page scroll
+	min-height: calc(100dvh - var(--wizard-toolbar-height));
 }
 
-// Header section - fixed at top
+// ─── Header ───────────────────────────────────────────────────────────────────
+
 .wizard-header {
-	flex-shrink: 0;
-	text-align: center;
-	// padding-bottom: var(--ov-meet-spacing-md);
-
-	.subtitle {
-		margin: 0;
-		color: var(--ov-meet-text-secondary);
-		font-size: var(--ov-meet-font-size-lg);
-		line-height: var(--ov-meet-line-height-normal);
-	}
-}
-
-// Body section - contains sidebar and main content
-.wizard-body {
-	flex: 1 1 0; // Grow to fill space, shrink if needed, base size 0
-	display: flex;
-	gap: var(--ov-meet-spacing-xl);
-	min-height: 0; // Critical for flexbox overflow
-	max-height: calc(100% - 64px - var(--ov-meet-spacing-lg) - var(--ov-meet-spacing-lg) - 27px - var(--ov-meet-spacing-lg) - var(--ov-meet-spacing-lg) - 57px); // Calculate available height
-	align-items: stretch;
-	// overflow: hidden; // Prevent body overflow
-}
-
-// Sidebar for step indicator (large screens)
-.wizard-sidebar {
-	flex-shrink: 0;
-	width: 280px;
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-}
+	padding: 0 var(--wizard-padding-x);
+	background: var(--ov-meet-surface-color);
+	border-bottom: 1px solid var(--ov-meet-border-color);
+	transition: box-shadow var(--ov-meet-transition-fast);
 
-// Main content area
-.wizard-content {
-	flex: 1;
-	display: flex;
-	justify-content: center;
-	align-items: center;
-	min-height: 0; // Critical for flexbox overflow
-}
-
-// Step content card
-.step-content {
-	width: 100%;
-	max-width: 700px;
-	height: -webkit-fill-available;
-	height: -moz-available;
-	height: fill-available;
-	max-height: 100%;
-	display: flex;
-	flex-direction: column;
-	overflow-y: auto;
-	overflow-x: hidden;
-	@include design-tokens.ov-section-card;
-
-	// Inner content should be centered vertically when small
-	> :first-child {
-		width: 100%;
-		min-height: min-content;
-		height: 100%;
+	&.scrolled {
+		box-shadow: var(--ov-meet-shadow-sm);
 	}
-}
 
-// Footer section - fixed at bottom
-.wizard-footer {
-	flex-shrink: 0;
-	display: flex;
-	justify-content: center;
-	// padding-top: var(--ov-meet-spacing-md);
+	.wizard-header-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--ov-meet-spacing-md);
+		min-height: var(--wizard-condensed-height);
+	}
 
-	.basic-nav,
-	.wizard-nav {
-		width: 100%;
-		max-width: 700px;
+	.wizard-heading {
 		display: flex;
 		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
 	}
 
-	.basic-nav .wizard-navigation {
-		padding: var(--ov-meet-spacing-md) 0 0 0;
+	.wizard-title-row {
+		display: flex;
+		align-items: center;
+		gap: var(--ov-meet-spacing-sm);
+		min-width: 0;
+		font-size: var(--ov-meet-font-size-lg);
+		font-weight: var(--ov-meet-font-weight-medium);
+		line-height: var(--ov-meet-line-height-tight);
+		color: var(--ov-meet-text-primary);
 	}
 
-	.cancel-button {
-		@include design-tokens.ov-button-base;
-		border-radius: var(--ov-meet-radius-sm);
-		min-width: 120px;
+	.wizard-title {
+		flex: none;
+		margin: 0;
+		font-size: inherit;
+		font-weight: inherit;
+	}
+
+	.wizard-title-separator {
 		color: var(--ov-meet-text-secondary);
-		border-color: var(--ov-meet-border-color-strong);
+	}
+
+	.wizard-room-name {
+		color: inherit;
+	}
+
+	&.compact .wizard-breadcrumb {
+		display: none;
+	}
+
+	&.collapsed {
+		.wizard-breadcrumb,
+		.wizard-settings {
+			visibility: hidden;
+		}
+	}
+
+	.exit-btn {
+		@include design-tokens.ov-button-base;
+		flex-shrink: 0;
+		border-radius: var(--ov-meet-radius-sm);
+		color: var(--ov-meet-text-secondary);
+
 		&:hover {
 			background-color: var(--ov-meet-surface-hover);
 		}
 	}
+
+	.wizard-steps-header {
+		display: block;
+		padding-bottom: var(--ov-meet-spacing-xs);
+	}
 }
 
-.toggle-label {
-	font-size: var(--ov-meet-font-size-md);
-	font-weight: var(--ov-meet-font-weight-medium);
-	color: var(--ov-meet-text-primary);
+// ─── Body ─────────────────────────────────────────────────────────────────────
+
+.wizard-body {
+	flex: 1;
+	display: flex;
+	align-items: stretch;
 }
 
-.debug-section {
-	margin-top: var(--ov-meet-spacing-md);
+.wizard-sidebar {
+	flex: 0 0 var(--wizard-sidebar-width);
+	box-sizing: border-box;
+	padding: var(--ov-meet-spacing-lg) var(--ov-meet-spacing-md);
+	background: var(--ov-meet-surface-color);
+	border-right: 1px solid var(--ov-meet-border-color-light);
 
-	summary {
-		cursor: pointer;
-		font-size: var(--ov-meet-font-size-sm);
-		font-weight: var(--ov-meet-font-weight-medium);
-		color: var(--ov-meet-text-secondary);
-		margin-bottom: var(--ov-meet-spacing-sm);
+	ov-step-indicator {
+		position: sticky;
+		top: calc(var(--wizard-condensed-height) + var(--ov-meet-spacing-lg));
+		display: block;
+	}
+}
 
-		&:hover {
-			color: var(--ov-meet-text-primary);
+.wizard-content {
+	flex: 1;
+	min-width: 0;
+	padding: var(--ov-meet-spacing-xl) var(--wizard-padding-x);
+}
+
+.wizard-step {
+	max-width: var(--wizard-column-width);
+	margin: 0 auto;
+}
+
+.basic .wizard-content {
+	max-width: 700px;
+	margin: 0 auto;
+}
+
+// ─── Actions ──────────────────────────────────────────────────────────────────
+
+.wizard-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 3;
+	background: var(--ov-meet-surface-color);
+	border-top: 1px solid var(--ov-meet-border-color);
+	transition: box-shadow var(--ov-meet-transition-fast);
+
+	&.raised {
+		box-shadow: 0 -2px 8px rgb(0 0 0 / 10%);
+	}
+
+	.wizard-actions-row {
+		box-sizing: border-box;
+		width: 100%;
+		padding: var(--ov-meet-spacing-md) var(--wizard-padding-x);
+	}
+
+	.wizard-nav {
+		display: block;
+		max-width: var(--wizard-column-width);
+		margin: 0 auto;
+		container-type: inline-size;
+	}
+}
+
+// Where the column leaves no room for the reason beside the buttons, it shrinks to its warning icon
+@container (max-width: 560px) {
+	.wizard-blocked.link {
+		padding: 0 12px;
+
+		.blocked-text,
+		.blocked-arrow {
+			display: none;
 		}
 	}
-
-	&[open] summary {
-		color: var(--ov-meet-color-primary);
-	}
 }
 
-// Slide toggle customization
-.ov-slide-toggle-success {
-	.mat-mdc-slide-toggle {
-		--mat-slide-toggle-selected-track-color: var(--ov-meet-color-success);
-		--mat-slide-toggle-selected-handle-color: var(--ov-meet-color-success);
-		--mat-slide-toggle-selected-hover-handle-color: var(--ov-meet-color-success);
-		--mat-slide-toggle-selected-focus-handle-color: var(--ov-meet-color-success);
-		--mat-slide-toggle-selected-pressed-handle-color: var(--ov-meet-color-success);
+// Why Save and Finish is disabled: a link to the step that resolves it, then a hint once on that step.
+.wizard-blocked {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-sm);
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	border: 0;
+	background: none;
+	color: var(--ov-meet-color-warning-text);
+	font: inherit;
+	font-size: var(--ov-meet-font-size-sm);
+	font-weight: var(--ov-meet-font-weight-medium);
+
+	mat-icon {
+		@include design-tokens.ov-icon(sm);
+		flex-shrink: 0;
+	}
+
+	.blocked-text {
+		min-width: 0;
+		@include design-tokens.ov-text-truncate;
+	}
+
+	.blocked-action {
+		text-decoration: underline;
+	}
+
+	&.link {
+		height: 40px;
+		padding: 0 var(--ov-meet-spacing-md) 0 12px;
+		border-radius: var(--ov-meet-radius-sm);
+		background: color-mix(in srgb, var(--ov-meet-color-warning) 12%, var(--ov-meet-surface-color));
+		cursor: pointer;
+
+		&:hover {
+			background: color-mix(in srgb, var(--ov-meet-color-warning) 20%, var(--ov-meet-surface-color));
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--ov-meet-color-primary);
+			outline-offset: 2px;
+		}
 	}
 }
 
@@ -205,104 +291,108 @@
 	}
 }
 
-// Responsive design
-// Large desktop: sidebar on left (>=1200px)
+// From 1200 px the header shrinks as the page scrolls (--wizard-collapse goes from 0 to 1); its margin
+// grows by as much, so the content below does not move.
 @media (min-width: 1200px) {
-	.wizard-body {
-		flex-direction: row;
-	}
-
-	.wizard-sidebar {
-		display: flex;
-	}
-}
-
-// Medium screens: move step indicator to top (768px - 1199px)
-@media (max-width: 1199px) and (min-width: 769px) {
-	.wizard-body {
-		flex-direction: column;
-		gap: var(--ov-meet-spacing-md);
-	}
-
-	.wizard-sidebar {
-		width: 100%;
-		max-width: 100%;
-		flex-shrink: 0;
-	}
-
-	.step-content {
-		max-width: 800px;
-	}
-}
-
-// Tablet and below: compact vertical step indicator (<=768px)
-@include design-tokens.ov-tablet-down {
-	.wizard-container {
-		padding: var(--ov-meet-spacing-md);
-		gap: var(--ov-meet-spacing-md);
-		height: 100vh;
-		max-height: 100vh;
-		overflow: hidden;
-	}
-
 	.wizard-header {
-		padding-bottom: var(--ov-meet-spacing-sm);
+		--wizard-header-travel: calc(var(--wizard-header-height) - var(--wizard-condensed-height));
+		height: calc(var(--wizard-header-height) - var(--wizard-header-travel) * var(--wizard-collapse));
+		margin-bottom: calc(var(--wizard-header-travel) * var(--wizard-collapse));
+		justify-content: center;
 
-		.subtitle {
-			font-size: var(--ov-meet-font-size-md);
+		.wizard-breadcrumb,
+		.wizard-settings {
+			max-height: calc(28px * (1 - var(--wizard-collapse)));
+			overflow: hidden;
+			opacity: calc(1 - 2 * var(--wizard-collapse));
+		}
+
+		.wizard-title-row {
+			font-size: calc(var(--ov-meet-font-size-xxl) - 6px * var(--wizard-collapse));
 		}
 	}
 
-	.wizard-body {
-		flex-direction: column;
-		gap: var(--ov-meet-spacing-md);
+
+	.wizard-actions .wizard-actions-row {
+		padding-left: calc(var(--wizard-sidebar-width) + var(--wizard-padding-x));
+	}
+}
+
+// Wherever the console menu sits beside the wizard, the action bar is as tall as the menu's footer
+@media (min-width: 768px) {
+	.wizard-actions {
+		box-sizing: border-box;
+		height: var(--ov-console-footer-height, 64px);
+		display: flex;
+		align-items: center;
+
+		.wizard-actions-row {
+			padding-top: 0;
+			padding-bottom: 0;
+		}
+	}
+}
+
+@media (max-width: 1199px) {
+	:host {
+		--wizard-padding-x: 24px;
 	}
 
-	.wizard-sidebar {
+}
+
+@media (max-width: 768px) {
+	:host {
+		--wizard-toolbar-height: 3.5rem;
+	}
+}
+
+@media (max-width: 767px) {
+	:host {
+		--wizard-padding-x: 16px;
+	}
+
+	.wizard-header .exit-btn {
+		min-width: 0;
+		width: 48px;
+		padding: 0;
+
+		.exit-label {
+			display: none;
+		}
+
+		mat-icon {
+			margin: 0;
+		}
+	}
+
+	.wizard-content {
+		padding-top: var(--ov-meet-spacing-lg);
+	}
+
+	.wizard-actions .wizard-actions-row {
+		padding-bottom: max(var(--ov-meet-spacing-md), env(safe-area-inset-bottom));
+	}
+
+	// On a phone the reason is a strip across the bar, above the buttons
+	.wizard-actions > .wizard-blocked {
+		display: flex;
 		width: 100%;
-		flex-shrink: 0;
-	}
+		min-height: 44px;
+		padding: var(--ov-meet-spacing-sm) var(--wizard-padding-x);
+		border-radius: 0;
+		background: color-mix(in srgb, var(--ov-meet-color-warning) 12%, var(--ov-meet-surface-color));
 
-	.wizard-footer {
-		padding-top: var(--ov-meet-spacing-sm);
-
-		.basic-nav,
-		.wizard-nav {
-			max-width: 100%;
+		.blocked-text {
+			flex: 1;
+			white-space: normal;
 		}
 	}
 
 	.room-creation-loading {
 		padding: var(--ov-meet-spacing-lg);
 
-		.loading-content {
-			.loading-header {
-				.loading-title {
-					h2 {
-						font-size: var(--ov-meet-font-size-lg);
-					}
-				}
-			}
+		.loading-content .loading-header .loading-title h2 {
+			font-size: var(--ov-meet-font-size-lg);
 		}
-	}
-}
-
-// Mobile: further optimizations
-@include design-tokens.ov-mobile-down {
-	.wizard-container {
-		padding: var(--ov-meet-spacing-sm);
-		height: 100vh;
-		max-height: 100vh;
-		overflow: hidden;
-	}
-
-	.wizard-header {
-		.subtitle {
-			font-size: var(--ov-meet-font-size-sm);
-		}
-	}
-
-	.room-creation-loading {
-		padding: var(--ov-meet-spacing-md);
 	}
 }

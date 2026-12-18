@@ -853,11 +853,11 @@ async function driveCreateRoomWizard(page) {
 	await page.waitForSelector('#wizard-advanced-mode-btn', { state: 'visible', timeout: TIMEOUT });
 	await page.waitForTimeout(P(600));
 	await clickSelector(page, '#wizard-advanced-mode-btn');
-	await page.waitForSelector('.room-details-step', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForSelector('#wizard-room-name-input', { state: 'visible', timeout: TIMEOUT });
 	await page.waitForTimeout(P(400));
-	await typeText(page, '.room-details-step input[formcontrolname="roomName"]', 'Product Team');
+	await typeText(page, '#wizard-room-name-input', 'Product Team');
+	await page.keyboard.press('Enter');
 	await page.waitForTimeout(P(500));
-	await clickSelector(page, '#wizard-next-btn');
 	await page.waitForSelector('#room-feature-max-participants', { state: 'visible', timeout: TIMEOUT });
 	await page.waitForTimeout(P(500));
 	await typeText(page, '#room-feature-max-participants input', '10');
@@ -866,10 +866,7 @@ async function driveCreateRoomWizard(page) {
 	await clickSelector(page, '#wizard-next-btn');
 	await page.waitForSelector('#recording-trigger-section', { state: 'visible', timeout: TIMEOUT });
 	await page.waitForTimeout(P(900));
-	await clickSelector(page, '#recording-trigger-section mat-select');
-	await page.waitForSelector('mat-option', { state: 'visible', timeout: TIMEOUT });
-	await page.waitForTimeout(P(600));
-	await clickSelector(page, 'mat-option:has-text("First participant joins")');
+	await clickSelector(page, '#recording-trigger-when_first_participant_joins');
 	await page.waitForTimeout(P(900));
 	await clickSelector(page, '#recording-layout-section .layout-tile:has-text("Speaker")');
 	await page.waitForTimeout(P(900));

@@ -5,9 +5,15 @@ import {
 	MeetChatHistory,
 	MeetRecordingAutoStartMode,
 	MeetRecordingLayout,
+	MeetRoomDeletionPolicyWithMeeting,
+	MeetRoomDeletionPolicyWithRecordings,
 	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
+import { provideTranslations } from '../../../shared/models/translation-bundle.model';
+import { LanguageService } from '../../../shared/services/i18n/language.service';
 import { TranslateService } from '../../../shared/services/i18n/translate.service';
+import { MeetStorageService } from '../../../shared/services/storage.service';
+import { ROOMS_TRANSLATIONS } from '../lang/rooms-translations';
 import { WizardStepId } from '../models/wizard.model';
 import { RoomWizardStateService } from './wizard-state.service';
 
@@ -134,17 +140,6 @@ describe('RoomWizardStateService.recordingAutoStartUnreachable (cross-field guar
 
 		expect(service.recordingAutoStartUnreachable()).toBe(false);
 	});
-
-	it('flags the two steps that hold each side of the conflict', () => {
-		service.updateStepData({
-			config: {
-				maxParticipants: 1,
-				recording: { autoStart: MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS }
-			}
-		});
-
-		expect(service.stepsWithAutoStartWarning()).toEqual([WizardStepId.MEETING, WizardStepId.RECORDING]);
-	});
 });
 
 /**
@@ -259,20 +254,19 @@ describe('RoomWizardStateService.initializeWizard (steps)', () => {
 		service = TestBed.inject(RoomWizardStateService);
 	});
 
-	it('orders the steps room details, meeting, recording, broadcast, room access', () => {
+	it('orders the steps meeting, recording, broadcast, room access', () => {
 		service.initializeWizard(false);
 
 		expect(service.steps().map((step) => step.id)).toEqual([
-			WizardStepId.ROOM_DETAILS,
 			WizardStepId.MEETING,
 			WizardStepId.RECORDING,
 			WizardStepId.BROADCAST,
 			WizardStepId.ROOM_ACCESS
 		]);
-		expect(service.currentStep()?.id).toBe(WizardStepId.ROOM_DETAILS);
+		expect(service.currentStep()?.id).toBe(WizardStepId.MEETING);
 	});
 
-	it('opens an edited room on the Meeting step, since the room details cannot change', () => {
+	it('opens an edited room on the Meeting step too', () => {
 		service.initializeWizard(true, { roomName: 'Existing room' });
 
 		expect(service.currentStep()?.id).toBe(WizardStepId.MEETING);
@@ -468,7 +462,80 @@ describe('RoomWizardStateService.getStepById (maxParticipants control bounds)', 
 	});
 });
 
-describe('RoomWizardStateService.getStepById (auto-deletion date bound)', () => {
+describe('RoomWizardStateService.roomSettingsForm (name and auto-deletion in the room options)', () => {
+	let service: RoomWizardStateService;
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{ provide: TranslateService, useValue: { translate: (key: string) => key } }
+			]
+		});
+		service = TestBed.inject(RoomWizardStateService);
+		service.initializeWizard(false);
+	});
+
+	it('proposes the room "Room" with no auto-deletion', () => {
+		expect(service.roomOptions().roomName).toBe('Room');
+		expect(service.roomOptions().autoDeletionDate).toBeUndefined();
+		expect(service.roomSettingsForm.controls.autoDeletionDate.value).toBeUndefined();
+	});
+
+	it('follows the name', () => {
+		service.roomSettingsForm.patchValue({ roomName: 'Product Team' });
+
+		expect(service.roomOptions().roomName).toBe('Product Team');
+	});
+
+	it('follows the auto-deletion date, its time and its two policies', () => {
+		service.roomSettingsForm.patchValue({
+			autoDeletionDate: new Date(2027, 0, 15),
+			autoDeletionHour: 18,
+			autoDeletionMinute: 30,
+			autoDeletionPolicyWithMeeting: MeetRoomDeletionPolicyWithMeeting.FORCE,
+			autoDeletionPolicyWithRecordings: MeetRoomDeletionPolicyWithRecordings.FORCE
+		});
+
+		expect(service.roomOptions().autoDeletionDate).toBe(new Date(2027, 0, 15, 18, 30).getTime());
+		expect(service.roomOptions().autoDeletionPolicy).toEqual({
+			withMeeting: MeetRoomDeletionPolicyWithMeeting.FORCE,
+			withRecordings: MeetRoomDeletionPolicyWithRecordings.FORCE
+		});
+	});
+
+	it('keeps no auto-deletion settings once the date is cleared', () => {
+		service.roomSettingsForm.patchValue({ autoDeletionDate: new Date(2027, 0, 15) });
+		expect(service.roomOptions().autoDeletionDate).toBeDefined();
+		expect(service.roomOptions().autoDeletionPolicy).toBeDefined();
+
+		service.roomSettingsForm.patchValue({ autoDeletionDate: undefined });
+
+		expect(service.roomOptions().autoDeletionDate).toBeUndefined();
+		expect(service.roomOptions().autoDeletionPolicy).toBeUndefined();
+	});
+
+	it('shows the settings of an edited room and does not let them be edited', () => {
+		const deletionAt = new Date(2027, 0, 15, 18, 30).getTime();
+		service.initializeWizard(true, {
+			roomName: 'Existing room',
+			autoDeletionDate: deletionAt,
+			autoDeletionPolicy: {
+				withMeeting: MeetRoomDeletionPolicyWithMeeting.FORCE,
+				withRecordings: MeetRoomDeletionPolicyWithRecordings.FORCE
+			}
+		});
+
+		expect(service.roomSettingsForm.disabled).toBeTrue();
+		expect(service.roomSettingsForm.getRawValue()).toEqual(
+			jasmine.objectContaining({ roomName: 'Existing room', autoDeletionHour: 18, autoDeletionMinute: 30 })
+		);
+		expect(service.roomOptions().autoDeletionDate).toBe(deletionAt);
+	});
+});
+
+describe('RoomWizardStateService.roomSettingsForm (auto-deletion date bound)', () => {
 	const MINUTE_MS = 60_000;
 	let service: RoomWizardStateService;
 
@@ -484,7 +551,7 @@ describe('RoomWizardStateService.getStepById (auto-deletion date bound)', () => 
 		service.initializeWizard(false);
 	});
 
-	const detailsForm = () => service.getStepById(WizardStepId.ROOM_DETAILS)!.formGroup;
+	const detailsForm = () => service.roomSettingsForm;
 
 	const deleteIn = (minutes: number) => {
 		const at = new Date(Date.now() + minutes * MINUTE_MS);
@@ -495,18 +562,16 @@ describe('RoomWizardStateService.getStepById (auto-deletion date bound)', () => 
 		});
 	};
 
-	it('rejects a date less than an hour ahead and blocks Finish', () => {
+	it('rejects a date less than an hour ahead', () => {
 		deleteIn(30);
 
 		expect(detailsForm().hasError('minFutureDateTime')).toBe(true);
-		expect(service.getNavigationConfig().disableFinish).toBe(true);
 	});
 
 	it('accepts a date more than an hour ahead', () => {
 		deleteIn(120);
 
 		expect(detailsForm().valid).toBe(true);
-		expect(service.getNavigationConfig().disableFinish).toBe(false);
 	});
 
 	it('accepts no date', () => {
@@ -624,5 +689,277 @@ describe('RoomWizardStateService.initializeWizard (the room it proposes)', () =>
 			user: { enabled: false },
 			lock: { enabled: false }
 		});
+	});
+});
+
+/**
+ * The step overview of the wizard reads a short summary under each step, or the reason of its warning.
+ * Each step writes its form into the room options as its component does, so these specs patch the
+ * controls and the options together.
+ */
+describe('RoomWizardStateService.stepSummaries (the overview of the steps)', () => {
+	let service: RoomWizardStateService;
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				TranslateService,
+				LanguageService,
+				{ provide: MeetStorageService, useValue: { getLang: () => undefined, setLang: () => {} } },
+				provideTranslations(ROOMS_TRANSLATIONS)
+			]
+		});
+		service = TestBed.inject(RoomWizardStateService);
+		service.initializeWizard(false);
+	});
+
+	const summary = (id: WizardStepId) => service.stepSummaries()[id];
+	const text = (id: WizardStepId) => summary(id).text;
+
+	const meetingForm = () => service.getStepById(WizardStepId.MEETING)!.formGroup;
+	const recordingForm = () => service.getStepById(WizardStepId.RECORDING)!.formGroup;
+	const broadcastForm = () => service.getStepById(WizardStepId.BROADCAST)!.formGroup;
+	const accessForm = () => service.getStepById(WizardStepId.ROOM_ACCESS)!.formGroup;
+
+	const setLimits = (maxParticipants: number | null, maxDurationMinutes: number | null = null) => {
+		meetingForm().patchValue({ maxParticipants, maxDurationMinutes });
+		service.updateStepData({
+			config: meetingForm().invalid ? {} : { maxParticipants, maxDurationMinutes }
+		});
+	};
+
+	const setTrigger = (autoStart: MeetRecordingAutoStartMode) => {
+		recordingForm().patchValue({ trigger: autoStart });
+		service.updateStepData({ config: { recording: { autoStart } } });
+	};
+
+	it('summarizes a new room by the defaults of each step', () => {
+		expect(text(WizardStepId.MEETING)).toBe('No participant limit · No time limit');
+		expect(text(WizardStepId.RECORDING)).toBe('On · Manually · Grid Layout');
+		expect(text(WizardStepId.BROADCAST)).toBe('Off');
+		expect(text(WizardStepId.ROOM_ACCESS)).toBe('Moderator and speaker links');
+		expect(Object.values(service.stepSummaries()).some(({ warning }) => warning)).toBeFalse();
+	});
+
+	it('follows the meeting limits of the form, singular for one person', () => {
+		setLimits(10, 60);
+		expect(text(WizardStepId.MEETING)).toBe('Up to 10 people · 60 min');
+
+		setLimits(1);
+		expect(text(WizardStepId.MEETING)).toBe('Up to 1 person · No time limit');
+	});
+
+	it('names the trigger and the layout of the recording, or that it is off', () => {
+		setTrigger(MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS);
+		service.updateStepData({ config: { recording: { layout: MeetRecordingLayout.SPEAKER } } });
+		expect(text(WizardStepId.RECORDING)).toBe('On · A moderator joins · Speaker Layout');
+
+		service.updateStepData({ config: { recording: { enabled: false } } });
+		expect(text(WizardStepId.RECORDING)).toBe('Off');
+	});
+
+	it('counts the destinations of the live broadcast with its layout', () => {
+		const destination = (id: string) => ({ id, name: id, url: 'rtmp://a.rtmp.youtube.com/live2/********' });
+
+		const broadcast = (destinations: ReturnType<typeof destination>[]) => {
+			broadcastForm().patchValue({ broadcastEnabled: true, destinations });
+			service.updateStepData({
+				config: { broadcast: { enabled: true, destinations, layout: MeetRecordingLayout.SINGLE_SPEAKER } }
+			});
+		};
+
+		broadcast([destination('a')]);
+		expect(text(WizardStepId.BROADCAST)).toBe('1 destination · Single Speaker');
+
+		broadcast([destination('a'), destination('b')]);
+		expect(text(WizardStepId.BROADCAST)).toBe('2 destinations · Single Speaker');
+	});
+
+	it('says that a locked room is locked and which anonymous links it has', () => {
+		accessForm().patchValue({ lockedEnabled: true, anonymousModeratorEnabled: false });
+		service.updateStepData({
+			access: { lock: { enabled: true }, anonymous: { moderator: { enabled: false } } }
+		});
+
+		expect(text(WizardStepId.ROOM_ACCESS)).toBe('Locked · Speaker link');
+
+		service.updateStepData({
+			access: {
+				lock: { enabled: false },
+				anonymous: { moderator: { enabled: true }, speaker: { enabled: false } }
+			}
+		});
+		expect(text(WizardStepId.ROOM_ACCESS)).toBe('Moderator link');
+
+		service.updateStepData({ access: { anonymous: { moderator: { enabled: false } } } });
+		expect(text(WizardStepId.ROOM_ACCESS)).toBe('No anonymous links');
+	});
+
+	it('replaces the summary of the Meeting and Recording steps by the reason of an unreachable trigger', () => {
+		setLimits(1);
+		setTrigger(MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS);
+
+		for (const id of [WizardStepId.MEETING, WizardStepId.RECORDING]) {
+			expect(summary(id)).toEqual({ text: 'Trigger unreachable', warning: true });
+		}
+
+		expect(summary(WizardStepId.BROADCAST).warning).toBeFalse();
+	});
+
+	it('asks for a destination while live broadcast is allowed without one', () => {
+		broadcastForm().patchValue({ broadcastEnabled: true });
+		service.updateStepData({ config: { broadcast: { enabled: true, destinations: [] } } });
+
+		expect(summary(WizardStepId.BROADCAST)).toEqual({ text: 'Add a destination', warning: true });
+	});
+
+	it('shows invalid fields for any other invalid step, and the unreachable trigger before them', () => {
+		setLimits(31);
+		expect(summary(WizardStepId.MEETING)).toEqual({ text: 'Invalid fields', warning: true });
+
+		setLimits(1);
+		setTrigger(MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS);
+		setLimits(31);
+
+		expect(summary(WizardStepId.MEETING)).toEqual({ text: 'Trigger unreachable', warning: true });
+	});
+
+	it('goes back to the summary once the warning is fixed', () => {
+		setLimits(31);
+		setLimits(5);
+
+		expect(summary(WizardStepId.MEETING)).toEqual({ text: 'Up to 5 people · No time limit', warning: false });
+	});
+
+	describe('blockingReason (what the action bar says blocks Save and Finish)', () => {
+		const allowBroadcastWithoutDestination = () => {
+			broadcastForm().patchValue({ broadcastEnabled: true });
+			service.updateStepData({ config: { broadcast: { enabled: true, destinations: [] } } });
+		};
+
+		it('is none while nothing blocks', () => {
+			expect(service.blockingReason()).toBeNull();
+		});
+
+		it('asks for a destination on the Live broadcast step', () => {
+			allowBroadcastWithoutDestination();
+
+			expect(service.blockingReason()).toEqual({
+				warning: 'ADD_DESTINATION',
+				stepId: WizardStepId.BROADCAST,
+				message: 'Live broadcast needs a destination.',
+				action: 'Add one',
+				hint: 'Add a destination above'
+			});
+		});
+
+		it('names the step that has invalid fields', () => {
+			setLimits(31);
+
+			expect(service.blockingReason()).toEqual(
+				jasmine.objectContaining({
+					warning: 'INVALID_FIELDS',
+					stepId: WizardStepId.MEETING,
+					message: 'Meeting has invalid fields.'
+				})
+			);
+		});
+
+		it('sends an unreachable trigger to the Recording step, where the trigger is chosen', () => {
+			setLimits(1);
+			setTrigger(MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS);
+
+			expect(service.blockingReason()).toEqual(
+				jasmine.objectContaining({ warning: 'TRIGGER_UNREACHABLE', stepId: WizardStepId.RECORDING })
+			);
+		});
+
+		it('gives the unreachable trigger precedence over a missing destination and invalid fields', () => {
+			allowBroadcastWithoutDestination();
+			setLimits(31);
+			expect(service.blockingReason()?.warning).toBe('ADD_DESTINATION');
+
+			setLimits(1);
+			setTrigger(MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS);
+
+			expect(service.blockingReason()?.warning).toBe('TRIGGER_UNREACHABLE');
+		});
+
+		it('is gone once the warning is fixed, and enables the finish actions', () => {
+			allowBroadcastWithoutDestination();
+			expect(service.getNavigationConfig().disableFinish).toBeTrue();
+
+			broadcastForm().patchValue({ broadcastEnabled: false });
+			service.updateStepData({ config: { broadcast: { enabled: false } } });
+
+			expect(service.blockingReason()).toBeNull();
+			expect(service.getNavigationConfig().disableFinish).toBeFalse();
+		});
+	});
+});
+
+/**
+ * Save and Finish is the navigation config's `showSkipAndFinish` action: it finishes the wizard from any
+ * step but the last, where Finish does the same.
+ */
+describe('RoomWizardStateService.getNavigationConfig (Save and Finish)', () => {
+	let service: RoomWizardStateService;
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				TranslateService,
+				LanguageService,
+				{ provide: MeetStorageService, useValue: { getLang: () => undefined, setLang: () => {} } },
+				provideTranslations(ROOMS_TRANSLATIONS)
+			]
+		});
+		service = TestBed.inject(RoomWizardStateService);
+	});
+
+	for (const editMode of [false, true]) {
+		const mode = editMode ? 'edit' : 'create';
+
+		it(`is offered on every step but the last in ${mode} mode`, () => {
+			service.initializeWizard(editMode, editMode ? { roomName: 'Existing room' } : undefined);
+
+			const lastIndex = service.steps().length - 1;
+
+			for (let index = editMode ? 1 : 0; index < lastIndex; index++) {
+				service.goToStep(index);
+
+				const config = service.getNavigationConfig();
+
+				expect(config.showSkipAndFinish).withContext(`step ${index}`).toBeTrue();
+				expect(config.showFinish).toBeFalse();
+				expect(config.skipAndFinishLabel).toBe('Save and Finish');
+			}
+
+			service.goToStep(lastIndex);
+
+			const last = service.getNavigationConfig();
+
+			expect(last.showSkipAndFinish).toBeFalse();
+			expect(last.showFinish).toBeTrue();
+		});
+	}
+
+	it('is disabled whenever Finish is', () => {
+		service.initializeWizard(false);
+		service.goToStep(2);
+		expect(service.getNavigationConfig().disableFinish).toBeFalse();
+
+		const meeting = service.getStepById(WizardStepId.MEETING)!.formGroup;
+		meeting.patchValue({ maxParticipants: 31 });
+		service.updateStepData({ config: { maxParticipants: 31 } });
+
+		for (const index of [0, 2, 3, 4]) {
+			service.goToStep(index);
+			expect(service.getNavigationConfig().disableFinish).withContext(`step ${index}`).toBeTrue();
+		}
 	});
 });

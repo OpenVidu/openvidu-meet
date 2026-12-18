@@ -1,7 +1,6 @@
 <div class="recording-config-step fade-in">
 	<!-- Header Section -->
 	<header class="step-header">
-		<mat-icon class="ov-recording-icon step-icon">video_library</mat-icon>
 		<div class="step-title-group">
 			<h3 class="step-title">{{ 'ROOMS.WIZARD.RECORDING.TITLE' | translate }}</h3>
 			<p class="step-description">{{ 'ROOMS.WIZARD.RECORDING.DESCRIPTION' | translate }}</p>
@@ -44,23 +43,30 @@
 						<span class="section-label">{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE' | translate }}</span>
 					</div>
 
-					<div class="feature-row field-row">
-						<div class="feature-info">
-							<mat-icon class="feature-icon">schedule</mat-icon>
-							<div class="feature-text">
-								<span class="feature-label">{{
-									'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_LABEL' | translate
-								}}</span>
-								<span class="feature-description">{{ selectedTriggerDescription }}</span>
-							</div>
-						</div>
-						<mat-form-field appearance="outline" class="trigger-field" subscriptSizing="dynamic">
-							<mat-select formControlName="trigger">
-								@for (option of triggerOptions; track option.value) {
-									<mat-option [value]="option.value">{{ option.title }}</mat-option>
-								}
-							</mat-select>
-						</mat-form-field>
+					<p class="trigger-question" id="recording-trigger-label">
+						{{ 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_LABEL' | translate }}
+					</p>
+
+					<div class="trigger-options" role="radiogroup" aria-labelledby="recording-trigger-label">
+						@for (option of triggerOptions; track option.value) {
+							<label
+								class="trigger-tile"
+								[id]="'recording-trigger-' + option.value"
+								[class.selected]="option.value === recordingForm.controls.trigger.value"
+							>
+								<input
+									type="radio"
+									class="trigger-radio"
+									formControlName="trigger"
+									[value]="option.value"
+								/>
+								<span class="trigger-mark" aria-hidden="true"></span>
+								<span class="trigger-text">
+									<span class="trigger-title">{{ option.titleKey | translate }}</span>
+									<span class="trigger-description">{{ option.descriptionKey | translate }}</span>
+								</span>
+							</label>
+						}
 					</div>
 
 					@if (autoStartWarningMessage(); as message) {

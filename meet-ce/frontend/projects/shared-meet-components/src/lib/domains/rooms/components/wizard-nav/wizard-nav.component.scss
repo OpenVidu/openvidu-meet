@@ -2,21 +2,17 @@
 
 .wizard-navigation {
 	width: 100%;
-	padding: var(--ov-meet-spacing-md) 0 0 0;
 
 	.nav-buttons {
-		@include design-tokens.ov-container;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		padding: 0 0 var(--ov-meet-spacing-md) 0;
+		gap: var(--ov-meet-spacing-md);
 
 		.spacer {
 			flex: 1;
-		}
-
-		.cancel-btn, .back-btn {
-			margin-right: auto;
+			display: flex;
+			justify-content: flex-end;
+			min-width: 0;
 		}
 
 		.nav-group {
@@ -29,6 +25,7 @@
 			@include design-tokens.ov-button-base;
 			border-radius: var(--ov-meet-radius-sm);
 			min-width: 120px;
+			white-space: nowrap;
 
 			&:first-child {
 				margin-left: 0;
@@ -38,24 +35,13 @@
 				margin-right: 0;
 			}
 
-			&.cancel-btn, &.back-btn {
-				color: var(--ov-meet-text-secondary);
-				border-color: var(--ov-meet-border-color-strong);
-
-				&:hover {
-					background-color: var(--ov-meet-surface-hover);
-				}
-			}
-
-			&.skip-btn {
-				background-color: var(--ov-meet-color-success);
-				color: var(--ov-meet-text-on-primary);
-				box-shadow: var(--ov-meet-shadow-sm);
-			}
-
 			&.prev-btn {
+				min-width: 0;
+			}
+
+			&.prev-btn,
+			&.save-finish-btn {
 				color: var(--ov-meet-color-primary);
-				border-color: var(--ov-meet-color-primary);
 
 				&:hover {
 					background-color: var(--ov-meet-surface-hover);
@@ -63,6 +49,13 @@
 
 				&:disabled {
 					color: var(--ov-meet-text-disabled);
+				}
+			}
+
+			&.save-finish-btn {
+				border-color: var(--ov-meet-color-primary);
+
+				&:disabled {
 					border-color: var(--ov-meet-border-color);
 				}
 			}
@@ -119,41 +112,41 @@
 		}
 	}
 
-	@include design-tokens.ov-mobile-down {
-		padding: var(--ov-meet-spacing-md) 0;
-
+	// Phone: Previous is an icon beside the other buttons, all 48px tall
+	@media (max-width: 767px) {
 		.nav-buttons {
-			padding: 0 var(--ov-meet-spacing-sm);
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-md);
+			gap: var(--ov-meet-spacing-sm);
 
-			.cancel-btn, .back-btn {
-				margin-right: 0;
-				order: 3;
-				width: 100%;
+			.spacer {
+				display: none;
 			}
 
 			.nav-group {
-				width: 100%;
-				justify-content: space-between;
-
-				button {
-					flex: 1;
-					min-width: auto;
-					max-width: 150px;
-				}
-			}
-		}
-	}
-
-	@include design-tokens.ov-tablet-down {
-		.nav-buttons {
-			.nav-group {
+				flex: 1;
 				gap: var(--ov-meet-spacing-sm);
+			}
 
-				button {
-					min-width: 100px;
+			button {
+				height: 48px;
+				min-width: 0;
+			}
+
+			.prev-btn {
+				width: 48px;
+				padding: 0;
+
+				.button-label {
+					display: none;
 				}
+
+				mat-icon.leading-icon {
+					margin: 0;
+				}
+			}
+
+			.next-btn,
+			.finish-btn {
+				flex: 1;
 			}
 		}
 	}
@@ -171,7 +164,7 @@
 	}
 
 	&.loading {
-		button:not(.cancel-btn):not(.back-btn) {
+		button {
 			pointer-events: none;
 			opacity: 0.7;
 

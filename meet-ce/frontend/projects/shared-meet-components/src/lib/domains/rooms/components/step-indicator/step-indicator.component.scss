@@ -1,206 +1,198 @@
 @use '_design-tokens.scss';
 
-.step-indicator-wrapper {
+.step-list {
+	--step-padding: calc(var(--ov-meet-spacing-sm) + var(--ov-meet-spacing-xs));
+	--step-dot-size: 32px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.step-entry {
+	display: flex;
+	flex-direction: column;
+
+	// The line joining a step to the next one
+	&:not(:last-child)::after {
+		content: '';
+		width: 1px;
+		height: var(--ov-meet-spacing-md);
+		margin-left: calc(var(--step-padding) + var(--step-dot-size) / 2);
+		background: var(--ov-meet-border-color-strong);
+	}
+}
+
+.step-item {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--ov-meet-spacing-md);
 	width: 100%;
-	height: 100%;
+	padding: var(--step-padding);
+	border: 0;
+	border-radius: var(--ov-meet-radius-lg);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	@include design-tokens.ov-theme-transition;
 
-	// Large Desktop: Vertical Sidebar Layout (>1200px)
-	&[data-layout='vertical-sidebar'] {
-		.wizard-stepper {
-			padding: var(--ov-meet-spacing-lg);
-			@include design-tokens.ov-theme-transition;
+	&:hover {
+		background: var(--ov-meet-surface-variant);
+	}
 
-			::ng-deep {
-				.mat-stepper-vertical {
-					background: transparent;
+	&.current {
+		background: var(--ov-meet-surface-hover);
+	}
 
-					.mat-vertical-content-container {
-						margin-left: 0;
-						border-left: none;
-						padding-left: 0;
-					}
+	&:focus-visible {
+		outline: 2px solid var(--ov-meet-color-primary);
+		outline-offset: 2px;
+	}
 
-					.mat-vertical-stepper-content {
-						padding: 0;
-						margin-left: 0;
-					}
+	.step-dot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: var(--step-dot-size);
+		height: var(--step-dot-size);
+		border-radius: var(--ov-meet-radius-circle);
+		box-sizing: border-box;
+		border: 1px solid var(--ov-meet-border-color-strong);
+		background: var(--ov-meet-surface-variant);
+		color: var(--ov-meet-text-secondary);
+		font-size: var(--ov-meet-font-size-sm);
 
-					.mat-step-header {
-						padding: var(--ov-meet-spacing-md) 0;
-						margin-bottom: var(--ov-meet-spacing-sm);
-						pointer-events: none;
-
-						.mat-step-icon {
-							width: 32px;
-							height: 32px;
-							margin-right: var(--ov-meet-spacing-md);
-						}
-
-						.mat-step-label {
-							font-size: var(--ov-meet-font-size-md);
-							font-weight: var(--ov-meet-font-weight-medium);
-							color: var(--ov-meet-text-primary);
-						}
-					}
-				}
-			}
+		mat-icon {
+			@include design-tokens.ov-icon(sm);
 		}
 	}
 
-	// Medium Desktop: Horizontal Compact Layout (768-1200px)
-	&[data-layout='horizontal-compact'] {
-		.wizard-stepper {
-			width: 100%;
-			max-width: 100%;
-			padding: var(--ov-meet-spacing-md) var(--ov-meet-spacing-xs);
-			@include design-tokens.ov-theme-transition;
+	&.current .step-dot {
+		border-color: transparent;
+		background: var(--ov-meet-color-primary);
+		color: var(--ov-meet-text-on-primary);
+	}
 
-			::ng-deep {
-				.mat-step-text-label {
-					white-space: normal;
-					overflow: hidden;
-					text-wrap: auto;
-					text-overflow: clip !important;
-					max-width: 120px;
-				}
-				.mat-stepper-horizontal-line {
-					flex: 0 0 24px !important;
-					min-width: var(--ov-meet-spacing-sm) !important;
-					margin: auto !important;
-				}
+	&.warning .step-dot {
+		border-color: transparent;
+		background: var(--ov-meet-color-warning);
+		color: var(--ov-meet-text-on-primary);
+	}
 
-				.mat-stepper-horizontal {
-					background: transparent;
+	.step-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		padding-top: var(--ov-meet-spacing-xs);
+	}
 
-					.mat-horizontal-content-container {
-						padding: 0;
-						display: none; // Hide content in compact mode
-					}
+	.step-label {
+		font-size: var(--ov-meet-font-size-md);
+		font-weight: var(--ov-meet-font-weight-medium);
+		color: var(--ov-meet-text-primary);
+	}
 
-					.mat-horizontal-stepper-header-container {
-						display: flex;
-						justify-content: center;
-						align-items: center;
-						gap: var(--ov-meet-spacing-md);
-						margin: auto;
-					}
+	.step-summary {
+		font-size: var(--ov-meet-font-size-sm);
+		color: var(--ov-meet-text-secondary);
+	}
 
-					.mat-step-header {
-						padding: var(--ov-meet-spacing-sm);
-						flex: 0 0 auto;
-						pointer-events: none;
+	&.warning .step-summary {
+		color: var(--ov-meet-color-warning-text);
+	}
+}
 
-						.mat-step-icon {
-							width: 28px;
-							height: 28px;
-							margin-right: var(--ov-meet-spacing-xs);
-						}
+// Below 1200 px: progress header that opens the steps sheet
+.steps-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ov-meet-spacing-sm);
+	width: 100%;
+	padding: var(--ov-meet-spacing-xs) 0 var(--ov-meet-spacing-sm);
+	border: 0;
+	background: transparent;
+	color: var(--ov-meet-text-primary);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
 
-						.mat-step-label {
-							font-size: var(--ov-meet-font-size-sm);
-							font-weight: var(--ov-meet-font-weight-medium);
-							white-space: normal;
-							overflow: hidden;
-							// text-overflow: ellipsis;
-							text-wrap: auto;
-							text-overflow: clip !important;
-							max-width: 120px;
-						}
-					}
-				}
-			}
+	&:focus-visible {
+		outline: 2px solid var(--ov-meet-color-primary);
+		outline-offset: -2px;
+	}
+
+	.steps-header-row {
+		display: flex;
+		align-items: center;
+		gap: var(--ov-meet-spacing-sm);
+		font-size: var(--ov-meet-font-size-sm);
+	}
+
+	.steps-progress {
+		color: var(--ov-meet-text-secondary);
+	}
+
+	.steps-current {
+		flex: 1;
+		font-weight: var(--ov-meet-font-weight-semibold);
+	}
+
+	.steps-all {
+		display: flex;
+		align-items: center;
+		font-weight: var(--ov-meet-font-weight-medium);
+		color: var(--ov-meet-color-primary);
+
+		&.warning {
+			color: var(--ov-meet-color-warning-text);
+		}
+
+		mat-icon {
+			@include design-tokens.ov-icon(sm);
 		}
 	}
 
-	// Mobile/Tablet: Vertical Compact Layout (<768px)
-	&[data-layout='vertical-compact'] {
-		.wizard-stepper {
-			width: 100%;
-			padding: var(--ov-meet-spacing-md);
-			background-color: var(--ov-meet-surface-variant);
-			border-radius: var(--ov-meet-radius-md);
-			margin-bottom: var(--ov-meet-spacing-md);
-			@include design-tokens.ov-theme-transition;
+	.steps-bar {
+		display: flex;
+		gap: var(--ov-meet-spacing-xs);
+	}
 
-			::ng-deep {
-				.mat-stepper-vertical {
-					background: transparent;
+	.steps-bar-segment {
+		flex: 1;
+		height: 4px;
+		border-radius: var(--ov-meet-radius-xs);
+		background: var(--ov-meet-border-color);
 
-					.mat-vertical-content-container {
-						margin-left: 0;
-						border-left: none;
-						padding-left: 0;
-					}
+		&.reached {
+			background: var(--ov-meet-color-primary);
+		}
 
-					.mat-vertical-stepper-content {
-						padding: 0;
-						margin-left: 0;
-					}
-
-					.mat-step-header {
-						padding: var(--ov-meet-spacing-sm) 0;
-						margin-bottom: var(--ov-meet-spacing-xs);
-						pointer-events: none;
-
-						.mat-step-icon {
-							width: 24px;
-							height: 24px;
-							margin-right: var(--ov-meet-spacing-sm);
-						}
-
-						.mat-step-label {
-							font-size: var(--ov-meet-font-size-sm);
-							font-weight: var(--ov-meet-font-weight-medium);
-						}
-					}
-				}
-			}
+		&.warning {
+			background: var(--ov-meet-color-warning);
 		}
 	}
 }
 
-// Global stepper overrides
-::ng-deep {
-	.mat-horizontal-content-container {
-		padding: 0 !important;
+.steps-sheet {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ov-meet-spacing-xs);
+
+	.steps-sheet-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
 	}
 
-	mat-stepper {
-		background: transparent !important;
-	}
-
-	.mat-horizontal-stepper-header {
-		height: auto !important;
-		padding: 5px 15px !important;
-
-		.mat-step-label {
-			white-space: normal !important;
-			text-wrap: auto;
-			text-overflow: clip;
-		}
-	}
-
-	.mat-stepper-vertical {
-		// Remove absolute positioning to work with flexbox
-	}
-
-	// Shrinks the glyph inside the fixed-size circle (rather than growing the circle itself) so the
-	// icon has breathing room around it without changing the stepper's overall footprint.
-	.mat-step-icon .mat-icon {
-		font-size: 14px !important;
-		width: 14px !important;
-		height: 14px !important;
-	}
-
-	.mat-step-header .mat-step-icon-selected {
-		background-color: var(--ov-meet-color-primary) !important;
-	}
-	.mat-step-icon-state-done {
-		background-color: var(--ov-meet-color-success) !important;
-		color: var(--ov-meet-text-on-primary) !important;
-	}
-	.mat-step-icon-state-error {
-		background-color: var(--ov-meet-color-error) !important;
-		color: var(--ov-meet-text-on-primary) !important;
+	.steps-sheet-title {
+		margin: 0;
+		font-size: var(--ov-meet-font-size-lg);
+		font-weight: var(--ov-meet-font-weight-medium);
+		color: var(--ov-meet-text-primary);
 	}
 }

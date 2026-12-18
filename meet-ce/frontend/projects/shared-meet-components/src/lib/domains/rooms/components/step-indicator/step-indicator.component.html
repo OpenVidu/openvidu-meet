@@ -1,22 +1,83 @@
-<div class="step-indicator-wrapper" [attr.data-layout]="layoutType()">
-	<mat-stepper
-		#stepper
-		[selectedIndex]="currentStepIndex()"
-		[orientation]="stepperOrientation()"
-		[linear]="false"
-		class="wizard-stepper"
-		[attr.data-layout]="layoutType()"
-		(selectionChange)="onStepClick($event)"
-	>
-		@for (step of steps(); track step.id) {
-			<mat-step
-				[stepControl]="step.formGroup"
-				[hasError]="stepHasError(step)"
-				[errorMessage]="'ROOMS.WIZARD.INVALID_FIELDS' | translate"
-				[editable]="true"
-				[label]="step.label"
-				[completed]="step.isCompleted"
-			/>
+@if (wide()) {
+	<nav class="steps-nav" [attr.aria-label]="'ROOMS.WIZARD.STEPS_ARIA' | translate">
+		<ng-container [ngTemplateOutlet]="stepList" />
+	</nav>
+} @else {
+	<button type="button" id="wizard-steps-header" class="steps-header" aria-haspopup="dialog" (click)="openSheet()">
+		<span class="steps-header-row">
+			<span class="steps-progress">{{
+				'ROOMS.WIZARD.STEP_PROGRESS' | translate: { current: currentStepIndex() + 1, total: steps().length }
+			}}</span>
+			<span class="steps-current">{{ currentStep()?.label }}</span>
+			<span class="steps-all" [class.warning]="hasWarning()">
+				@if (hasWarning()) {
+					<mat-icon class="steps-warning-icon">warning</mat-icon>
+				}
+				{{ 'ROOMS.WIZARD.ALL_STEPS' | translate }}
+				<mat-icon>expand_more</mat-icon>
+			</span>
+		</span>
+		<span class="steps-bar" aria-hidden="true">
+			@for (step of steps(); track step.id; let i = $index) {
+				<span
+					class="steps-bar-segment"
+					[class.reached]="i <= currentStepIndex()"
+					[class.warning]="summaries()[step.id]?.warning"
+				></span>
+			}
+		</span>
+	</button>
+}
+
+<ng-template #stepList>
+	<ol class="step-list">
+		@for (step of steps(); track step.id; let i = $index) {
+			@let summary = summaries()[step.id];
+			<li class="step-entry">
+				<button
+					type="button"
+					class="step-item"
+					[id]="'wizard-step-' + step.id"
+					[class.current]="i === currentStepIndex()"
+					[class.warning]="summary?.warning"
+					[attr.aria-current]="i === currentStepIndex() ? 'step' : null"
+					(click)="onStepClick(i)"
+				>
+					<span class="step-dot" aria-hidden="true">
+						@if (summary?.warning) {
+							<mat-icon>warning</mat-icon>
+						} @else if (showsEditIcon(step, i)) {
+							<mat-icon>edit</mat-icon>
+						} @else {
+							{{ i + 1 }}
+						}
+					</span>
+					<span class="step-text">
+						<span class="step-label">{{ step.label }}</span>
+						<span class="step-summary">{{ summary?.text }}</span>
+					</span>
+				</button>
+			</li>
 		}
-	</mat-stepper>
-</div>
+	</ol>
+</ng-template>
+
+<ng-template #stepsSheet>
+	<div class="steps-sheet">
+		<div class="steps-sheet-header">
+			<h2 class="steps-sheet-title">{{ 'ROOMS.WIZARD.ALL_STEPS' | translate }}</h2>
+			<button
+				mat-icon-button
+				type="button"
+				id="wizard-steps-close-btn"
+				[attr.aria-label]="'ROOMS.COMMON.CLOSE' | translate"
+				(click)="closeSheet()"
+			>
+				<mat-icon>close</mat-icon>
+			</button>
+		</div>
+		<nav [attr.aria-label]="'ROOMS.WIZARD.STEPS_ARIA' | translate">
+			<ng-container [ngTemplateOutlet]="stepList" />
+		</nav>
+	</div>
+</ng-template>
