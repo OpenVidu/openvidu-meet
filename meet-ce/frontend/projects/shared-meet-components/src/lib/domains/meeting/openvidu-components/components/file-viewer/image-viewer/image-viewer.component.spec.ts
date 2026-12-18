@@ -1,13 +1,14 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
-import { ChatFilesService } from '../../../services/chat/chat-files.service';
+import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { FileViewerProblem } from '../file-renderer';
 import { ImageViewerComponent } from './image-viewer.component';
 
 describe('ImageViewerComponent', () => {
 	let fixture: ComponentFixture<ImageViewerComponent>;
 	let isAvailable: jasmine.Spy;
+	let chatFiles: { isAvailable: jasmine.Spy; encrypted: WritableSignal<boolean>; decryptedBlob: jasmine.Spy };
 	let problems: FileViewerProblem[];
 
 	const image = () => fixture.nativeElement.querySelector('img') as HTMLImageElement;
@@ -28,10 +29,11 @@ describe('ImageViewerComponent', () => {
 	beforeEach(async () => {
 		problems = [];
 		isAvailable = jasmine.createSpy('isAvailable').and.resolveTo(true);
+		chatFiles = { isAvailable, encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
-				{ provide: ChatFilesService, useValue: { isAvailable } },
+				{ provide: ChatFilesService, useValue: chatFiles },
 				{
 					provide: TranslateService,
 					useValue: { translate: (key: string) => key, translationsLoaded: signal(0), locale: 'en' }
@@ -133,5 +135,88 @@ describe('ImageViewerComponent', () => {
 		await isAvailable.calls.mostRecent().returnValue;
 
 		expect(problems).toEqual(['unreadable']);
+	});
+
+	describe('in an encrypted meeting', () => {
+		const open = async () => {
+			fixture = TestBed.createComponent(ImageViewerComponent);
+			fixture.componentRef.setInput('file', {
+				fileId: 'f1',
+				name: 'panel.png',
+				mimeType: 'image/png',
+				sizeBytes: 10
+			});
+			fixture.componentRef.setInput('url', '/files/f1');
+			fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));
+			fixture.detectChanges();
+			await fixture.whenStable();
+			fixture.detectChanges();
+		};
+
+		beforeEach(() => {
+			fixture.destroy();
+			problems = [];
+			chatFiles.encrypted.set(true);
+		});
+
+		it('draws the decrypted file from an object URL instead of the URL of the file', async () => {
+			chatFiles.decryptedBlob.and.resolveTo(new Blob(['png'], { type: 'image/png' }));
+			await open();
+
+			expect(image().getAttribute('src')).toMatch(/^blob:/);
+			expect(chatFiles.decryptedBlob).toHaveBeenCalledOnceWith(
+				jasmine.objectContaining({ fileId: 'f1' }),
+				undefined,
+				jasmine.any(AbortSignal)
+			);
+			expect(problems).toEqual([]);
+		});
+
+		it('draws nothing while the file downloads, and revokes the object URL when it is destroyed', async () => {
+			let resolve!: (blob: Blob) => void;
+
+			chatFiles.decryptedBlob.and.returnValue(new Promise<Blob>((done) => (resolve = done)));
+			await open();
+
+			expect(image().hasAttribute('src')).toBeFalse();
+
+			const revoke = spyOn(URL, 'revokeObjectURL').and.callThrough();
+
+			resolve(new Blob(['png']));
+			await fixture.whenStable();
+			fixture.detectChanges();
+
+			const url = image().getAttribute('src')!;
+
+			fixture.destroy();
+
+			expect(revoke).toHaveBeenCalledOnceWith(url);
+		});
+
+		it('says it could not be decrypted when the file does not decrypt', async () => {
+			chatFiles.decryptedBlob.and.rejectWith(new FileReadError('undecryptable'));
+			await open();
+
+			expect(problems).toEqual(['undecryptable']);
+		});
+
+		it('says the file is no longer available when the server does not have it', async () => {
+			chatFiles.decryptedBlob.and.rejectWith(new FileReadError('unavailable'));
+			await open();
+
+			expect(problems).toEqual(['unavailable']);
+		});
+
+		it('stops downloading the file when it is destroyed', async () => {
+			chatFiles.decryptedBlob.and.returnValue(new Promise(() => {}));
+			await open();
+			const signal = chatFiles.decryptedBlob.calls.mostRecent().args[2] as AbortSignal;
+
+			fixture.destroy();
+			await Promise.resolve();
+
+			expect(signal.aborted).toBeTrue();
+			expect(problems).toEqual([]);
+		});
 	});
 });

@@ -28,7 +28,7 @@ import {
  * the "Meeting" step — and are restored when the feature is turned back on ("keep as-is"):
  *   - Chat feature off        -> chatRead / chatWrite / chatAdmin disabled for both roles.
  *   - Virtual background off  -> mediaChangeVirtualBackground disabled for both roles.
- *   - Share files off, chat off or encryption on -> fileShare disabled for both roles, keeping its value.
+ *   - Share files off or chat off -> fileShare disabled for both roles, keeping its value.
  * A permission that only takes effect with another one is disabled likewise while its role lacks that
  * other ones (chatWrite / chatRead, chatAdmin / chatRead and chatWrite, mediaChangeVirtualBackground /
  * mediaPublishVideo, broadcastEdit / broadcastControl).
@@ -255,23 +255,27 @@ test.describe('Room wizard E2E Tests', () => {
 		}
 	});
 
-	test('encryption on: "Share files" says it is not available yet and fileShare is disabled, both coming back after', async ({
+	test('encryption on: "Share files" and fileShare stay available, and the restrictions list the files', async ({
 		page
 	}) => {
 		await openWizardAtMeeting(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 
-		await expect(page.locator('#room-feature-files button')).toBeDisabled();
+		await expect(page.locator('#room-feature-files button')).toBeEnabled();
 		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
-		await expect(page.locator('#files-e2ee-warning')).toContainText(
-			'Sharing files is not available yet with end-to-end encryption'
+		await expect(page.locator('#files-e2ee-warning')).toHaveCount(0);
+		await expect(page.locator('#e2ee-restriction-files-encrypted')).toContainText(
+			'Files shared in the chat are encrypted too: the server stores them without being able to see them'
+		);
+		await expect(page.locator('#e2ee-restriction-files-deleted')).toContainText(
+			'Files shared in the chat are deleted when the meeting ends'
 		);
 
 		await gotoRoomAccess(page);
 
 		for (const role of ROLES) {
-			await expect(permissionSwitch(page, role, 'fileShare')).toBeDisabled();
+			await expect(permissionSwitch(page, role, 'fileShare')).toBeEnabled();
 			await expect(permissionSwitch(page, role, 'fileShare')).toHaveAttribute('aria-checked', 'true');
 		}
 
@@ -280,7 +284,8 @@ test.describe('Room wizard E2E Tests', () => {
 
 		await expect(page.locator('#room-feature-files button')).toBeEnabled();
 		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
-		await expect(page.locator('#files-e2ee-warning')).toHaveCount(0);
+		await expect(page.locator('#e2ee-restriction-files-encrypted')).toHaveCount(0);
+		await expect(page.locator('#e2ee-restriction-files-deleted')).toHaveCount(0);
 	});
 
 	test('fileShare needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({

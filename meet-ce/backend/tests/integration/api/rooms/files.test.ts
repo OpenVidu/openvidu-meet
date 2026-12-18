@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatChannel, MeetChatFile } from '@openvidu-meet/typings';
-import { MeetChatHistory, MeetParticipantModerationAction, MEET_FILE_NAME_HEADER } from '@openvidu-meet/typings';
+import {
+	encryptedFileSize,
+	MeetChatHistory,
+	MeetParticipantModerationAction,
+	MEET_FILE_NAME_HEADER
+} from '@openvidu-meet/typings';
 import { Express } from 'express';
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
@@ -458,11 +464,8 @@ describe('Chat files Tests', () => {
 			expect(await records(room.room.roomId)).toEqual([]);
 		});
 
-		it.each([
-			['files off in the room', { file: { enabled: false } }],
-			['end-to-end encryption', { e2ee: { enabled: true } }]
-		])('answers 403 in a meeting of a room with %s', async (_case, config) => {
-			const room = await plainRoom(config);
+		it('answers 403 in a meeting of a room with files off', async () => {
+			const room = await plainRoom({ file: { enabled: false } });
 			const { token } = await join(room, 'speaker', 'Alice');
 
 			const response = await upload(room.room.roomId, token, 'plan.pdf', PDF);
@@ -1334,6 +1337,162 @@ describe('Chat files Tests', () => {
 			);
 			expect(await objectExists(roomId, keptFile.fileId)).toBe(true);
 			expect(await objectExists(roomId, keptOfEndedMeeting)).toBe(true);
+		});
+	});
+
+	describe('Encrypted meetings', () => {
+		const encryptedRoom = (config: object = {}) => plainRoom({ e2ee: { enabled: true }, ...config });
+
+		const uploadEncrypted = (roomId: string, token: string, content: Buffer, via = request(app)) =>
+			withToken(via.post(internalPath(roomId)), token)
+				.set('Content-Type', 'application/octet-stream')
+				.send(content);
+
+		const uploadedEncrypted = async (roomId: string, token: string, content: Buffer, via = request(app)) => {
+			const response = await uploadEncrypted(roomId, token, content, via);
+			expect(response.status).toBe(201);
+			return response.body as MeetChatFile;
+		};
+
+		it('accepts an upload without a name and records the fileId as name and application/octet-stream as type, in the record and in the send answer', async () => {
+			const room = await encryptedRoom();
+			const { token, client } = await join(room, 'speaker', 'Alice');
+			const content = randomBytes(encryptedFileSize(2000));
+
+			const file = await uploadedEncrypted(room.room.roomId, token, content);
+			const sent = await sendFiles(room.room.roomId, token, messageIdOf(client), [file.fileId]).expect(200);
+
+			const expected = {
+				fileId: file.fileId,
+				name: file.fileId,
+				mimeType: 'application/octet-stream',
+				sizeBytes: content.length
+			};
+			expect(file).toEqual(expected);
+			expect(sent.body.files).toEqual([expected]);
+			expect(await records(room.room.roomId)).toMatchObject([{ fileId: file.fileId, name: file.fileId }]);
+		});
+
+		it('accepts a body named installer.exe, as it cannot see its type or its content', async () => {
+			const room = await encryptedRoom();
+			const { token } = await join(room, 'speaker', 'Alice');
+
+			const response = await upload(room.room.roomId, token, 'installer.exe', WINDOWS_PROGRAM);
+
+			expect(response.status).toBe(201);
+			expect(response.body.name).toBe(response.body.fileId);
+		});
+
+		it('accepts a body at the limit plus what encryption adds and answers 413 naming the limit of the file one byte over it', async () => {
+			MEET_ENV.FILE_MAX_SIZE_MB = 1;
+			const room = await encryptedRoom();
+			const { token } = await join(room, 'speaker', 'Alice');
+			const limit = encryptedFileSize(MEGABYTE);
+
+			await uploadedEncrypted(room.room.roomId, token, randomBytes(limit));
+			const response = await uploadEncrypted(room.room.roomId, token, randomBytes(limit + 1));
+
+			expectMeetError(response, errorFileTooLarge(MEGABYTE));
+			expect(await records(room.room.roomId)).toHaveLength(1);
+		});
+
+		it('answers 415 to an empty body', async () => {
+			const room = await encryptedRoom();
+			const { token } = await join(room, 'speaker', 'Alice');
+
+			await uploadEncrypted(room.room.roomId, token, Buffer.alloc(0)).expect(415);
+
+			expect(await records(room.room.roomId)).toEqual([]);
+		});
+
+		it('answers 403 to an upload in a room with files off', async () => {
+			const room = await encryptedRoom({ file: { enabled: false } });
+			const { token } = await join(room, 'speaker', 'Alice');
+
+			const response = await uploadEncrypted(room.room.roomId, token, randomBytes(100));
+
+			expectMeetError(response, errorFilesNotShared(room.room.roomId));
+			expect(await records(room.room.roomId)).toEqual([]);
+		});
+
+		it('stores a preview that is not an image, answers 413 to one of 2 MB and 403 to one from another participant', async () => {
+			const room = await encryptedRoom();
+			const alice = await join(room, 'speaker', 'Alice');
+			const bob = await join(room, 'speaker', 'Bob');
+			const file = await uploadedEncrypted(alice.roomId, alice.token, randomBytes(2000));
+
+			await putPreview(alice.roomId, alice.token, file.fileId, randomBytes(encryptedFileSize(512 * 1024))).expect(
+				204
+			);
+			expect(await objectExists(alice.roomId, file.fileId, true)).toBe(true);
+			await putPreview(alice.roomId, alice.token, file.fileId, randomBytes(2 * MEGABYTE)).expect(413);
+			await putPreview(alice.roomId, bob.token, file.fileId, randomBytes(100)).expect(403);
+		});
+
+		it('serves a sent file as it is stored, as application/octet-stream under its fileId, and its preview', async () => {
+			const room = await encryptedRoom();
+			const alice = await join(room, 'speaker', 'Alice');
+			const content = randomBytes(encryptedFileSize(3000));
+			const preview = randomBytes(encryptedFileSize(1000));
+			const file = await uploadedEncrypted(alice.roomId, alice.token, content);
+			await putPreview(alice.roomId, alice.token, file.fileId, preview).expect(204);
+			await sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [file.fileId]).expect(200);
+			const reader = await join(room, 'speaker', 'Reader');
+
+			const response = await download(alice.roomId, reader.token, file.fileId).buffer(true).parse(binaryParser);
+			const previewResponse = await getPreview(alice.roomId, reader.token, file.fileId)
+				.buffer(true)
+				.parse(binaryParser);
+
+			expect(response.status).toBe(200);
+			expect(response.body).toEqual(content);
+			expect(response.headers['content-type']).toBe('application/octet-stream');
+			expect(response.headers['content-disposition']).toContain(`filename="${file.fileId}"`);
+			expect(previewResponse.status).toBe(200);
+			expect(previewResponse.body).toEqual(preview);
+			expect(previewResponse.headers['content-type']).toBe('application/octet-stream');
+		});
+
+		it('serves through another replica a file uploaded through this one, and the other way round', async () => {
+			const room = await encryptedRoom();
+			const alice = await join(room, 'speaker', 'Alice');
+			const first = randomBytes(encryptedFileSize(3000));
+			const second = randomBytes(encryptedFileSize(4000));
+			const fromThis = await uploadedEncrypted(alice.roomId, alice.token, first);
+			const fromOther = await uploadedEncrypted(alice.roomId, alice.token, second, otherReplica());
+			await sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [
+				fromThis.fileId,
+				fromOther.fileId
+			]).expect(200);
+
+			const servedByOther = await download(alice.roomId, alice.token, fromThis.fileId, otherReplica())
+				.buffer(true)
+				.parse(binaryParser);
+			const servedByThis = await download(alice.roomId, alice.token, fromOther.fileId)
+				.buffer(true)
+				.parse(binaryParser);
+
+			expect(servedByOther.body).toEqual(first);
+			expect(servedByThis.body).toEqual(second);
+		});
+
+		it('deletes every file of the meeting, sent or not, with their previews, when it ends', async () => {
+			const room = await encryptedRoom();
+			const alice = await join(room, 'speaker', 'Alice');
+			const sent = await uploadedEncrypted(alice.roomId, alice.token, randomBytes(2000));
+			await putPreview(alice.roomId, alice.token, sent.fileId, randomBytes(500)).expect(204);
+			await sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [sent.fileId]).expect(200);
+			const draft = await uploadedEncrypted(alice.roomId, alice.token, randomBytes(2000));
+			const moderator = await join(room, 'moderator', 'Mod');
+
+			await endMeeting(alice.roomId, moderator.token);
+
+			await pollUntil(async () => (await records(alice.roomId)).length === 0, {
+				errorMessage: 'The files of the meeting were not deleted'
+			});
+			expect(await objectExists(alice.roomId, sent.fileId)).toBe(false);
+			expect(await objectExists(alice.roomId, sent.fileId, true)).toBe(false);
+			expect(await objectExists(alice.roomId, draft.fileId)).toBe(false);
 		});
 	});
 });

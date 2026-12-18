@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MeetChatFile } from '@openvidu-meet/typings';
@@ -6,7 +6,10 @@ import { TranslateService } from '../../../../../../../shared/services/i18n/tran
 import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
 import { chatFileKindOf, chatFileViewKindOf } from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
-import { ChatFilesService } from '../../../../services/chat/chat-files.service';
+import { ChatFilesService, type FileDownloadResult } from '../../../../services/chat/chat-files.service';
+
+/** What a file of the chat could not do: it is gone, it does not decrypt, or the request failed. */
+export type ChatFileProblem = Exclude<FileDownloadResult, 'saved'>;
 
 /**
  * A file of a chat message: its type, name and size, and the buttons that open it, when the viewer shows its type, and
@@ -26,8 +29,17 @@ export class ChatFileCardComponent {
 	/** The participant asked to open the file in the viewer. */
 	readonly opened = output<void>();
 
-	/** What the last download said: the file is no longer there, or the request failed. */
-	readonly problem = signal<'unavailable' | 'failed' | undefined>(undefined);
+	/** What stopped reading the file before the card showed. */
+	readonly readProblem = input<ChatFileProblem>();
+
+	/** What the last download or read said: the file is no longer there, it cannot be decrypted or the request failed. */
+	readonly problem = linkedSignal<ChatFileProblem | undefined>(() => this.readProblem());
+
+	protected readonly problemKeys: Record<ChatFileProblem, string> = {
+		unavailable: 'PANEL.CHAT.FILE_UNAVAILABLE',
+		undecryptable: 'PANEL.CHAT.FILE_UNDECRYPTABLE',
+		failed: 'PANEL.CHAT.FILE_DOWNLOAD_FAILED'
+	};
 
 	private readonly chatFiles = inject(ChatFilesService);
 	private readonly translate = inject(TranslateService);

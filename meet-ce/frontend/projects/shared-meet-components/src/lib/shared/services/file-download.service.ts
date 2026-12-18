@@ -24,8 +24,14 @@ export class FileDownloadService {
 			throw new Error(`Download request failed with status ${response.status}`);
 		}
 
-		const objectUrl = URL.createObjectURL(await response.blob());
-		this.clickLink(objectUrl, this.filenameFrom(response) ?? filename);
+		this.save(await response.blob(), this.filenameFrom(response) ?? filename);
+	}
+
+	/** Saves a blob the browser holds as `filename`. */
+	save(blob: Blob, filename: string): void {
+		const objectUrl = URL.createObjectURL(blob);
+
+		this.clickLink(objectUrl, filename);
 
 		// Defer revocation so the browser has captured the blob for the download.
 		// FIXME: This may lead to increased memory usage if the user triggers many downloads in a short period of time.

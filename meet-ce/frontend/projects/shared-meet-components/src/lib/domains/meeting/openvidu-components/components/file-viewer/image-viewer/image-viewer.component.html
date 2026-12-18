@@ -7,7 +7,7 @@
 	(pointerup)="onPointerUp($event)"
 	(pointercancel)="onPointerUp($event)"
 >
-	<img [src]="url()" [alt]="file().name" [style.transform]="transform()" draggable="false" (error)="onError()" />
+	<img [attr.src]="src()" [alt]="file().name" [style.transform]="transform()" draggable="false" (error)="onError()" />
 </div>
 <div class="zoom-controls">
 	<button

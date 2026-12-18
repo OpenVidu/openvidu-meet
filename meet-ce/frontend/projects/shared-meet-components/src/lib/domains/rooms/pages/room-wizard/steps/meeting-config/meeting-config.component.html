@@ -208,6 +208,14 @@
 													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_SUFFIX' | translate
 												}}
 											</li>
+											<li id="e2ee-restriction-files-encrypted">
+												{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_ENCRYPTED' | translate
+												}}
+											</li>
+											<li id="e2ee-restriction-files-deleted">
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_DELETED' | translate }}
+											</li>
 										</ul>
 									</div>
 								</div>
@@ -343,16 +351,11 @@
 									<span class="feature-description">{{
 										'ROOMS.WIZARD.MEETING.FILES_DESC' | translate
 									}}</span>
-									@if (e2eeEnabled) {
-										<span class="feature-description" id="files-e2ee-warning">{{
-											'ROOMS.WIZARD.MEETING.FILES_E2EE_WARNING' | translate
-										}}</span>
-									}
 								</div>
 							</div>
 							<mat-slide-toggle
 								[checked]="fileEnabled"
-								[disabled]="!chatEnabled || e2eeEnabled"
+								[disabled]="!chatEnabled"
 								(change)="onFileToggleChange($event)"
 								color="primary"
 								class="feature-toggle"

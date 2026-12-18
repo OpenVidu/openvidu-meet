@@ -13,7 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
-import { PdfjsService } from '../../../services/file-viewer/pdfjs.service';
+import { PdfjsService, type PdfSource } from '../../../services/file-viewer/pdfjs.service';
 import { FileRenderer, FileViewerProblem } from '../file-renderer';
 
 /** A link of the page, as the box it covers over the page in CSS pixels. */
@@ -26,9 +26,6 @@ interface PdfLink {
 }
 
 const OPENED_LINK = /^(?:https?|mailto):/i;
-
-const problemOf = (error: unknown): FileViewerProblem =>
-	(error as { status?: number })?.status === 404 ? 'unavailable' : 'unreadable';
 
 /**
  * Shows a PDF one page at a time, asking the server only for the parts the page needs. Its links open in a new tab when
@@ -84,15 +81,29 @@ export class PdfViewerComponent extends FileRenderer implements OnInit {
 
 	async ngOnInit(): Promise<void> {
 		try {
-			const pdf = await this.pdfjs.open({ url: this.url() }, this.closed.signal);
+			const pdf = await this.pdfjs.open(this.source(), this.closed.signal);
 
 			if (this.closed.signal.aborted) return;
 
 			this.pages.set(pdf.numPages);
 			this.pdf.set(pdf);
 		} catch (error) {
-			if (!this.closed.signal.aborted) this.failed.emit(problemOf(error));
+			this.fail(this.problemOf(error));
 		}
+	}
+
+	/** Where pdf.js reads the PDF from: its URL, or in an encrypted meeting the chunks it decrypts as it needs them. */
+	private source(): PdfSource {
+		return this.chatFiles.encrypted()
+			? { range: this.chatFiles.pdfRange(this.file(), (error) => this.fail(this.problemOf(error))) }
+			: { url: this.url() };
+	}
+
+	private fail(problem: FileViewerProblem): void {
+		if (this.closed.signal.aborted) return;
+
+		this.closed.abort();
+		this.failed.emit(problem);
 	}
 
 	protected go(step: 1 | -1): void {
@@ -148,9 +159,7 @@ export class PdfViewerComponent extends FileRenderer implements OnInit {
 				})
 			);
 		} catch (error) {
-			if (!cancelled() && (error as Error).name !== 'RenderingCancelledException') {
-				this.failed.emit('unreadable');
-			}
+			if (!cancelled() && (error as Error).name !== 'RenderingCancelledException') this.fail('unreadable');
 		}
 	}
 }

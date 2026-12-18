@@ -1,14 +1,20 @@
 import { DestroyRef, Directive, inject, input, OnInit, output, signal } from '@angular/core';
 import { MeetChatFile } from '@openvidu-meet/typings';
+import { ChatFilesService, fileReadProblemOf } from '../../services/chat/chat-files.service';
 
-/** Why the viewer cannot show a file: it is gone, too large to read here, or it cannot be read (damaged, locked). */
-export type FileViewerProblem = 'unavailable' | 'too-large' | 'unreadable';
+/**
+ * Why the viewer cannot show a file: it is gone, too large to read here, it cannot be read (damaged, locked) or, in an
+ * encrypted meeting, it does not decrypt.
+ */
+export type FileViewerProblem = 'unavailable' | 'too-large' | 'unreadable' | 'undecryptable';
 
 /** The most a Markdown, text or CSV file may weigh to be shown. */
 export const MAX_VIEWED_TEXT_BYTES = 2 * 1024 * 1024;
 
 /**
  * What every renderer of the viewer takes: the file and the URL that serves it, and what it says when it cannot show it.
+ * In an encrypted meeting the URL serves what cannot be shown as it is, so each renderer reads the file decrypted
+ * instead.
  * @internal
  */
 @Directive()
@@ -16,6 +22,15 @@ export abstract class FileRenderer {
 	readonly file = input.required<MeetChatFile>();
 	readonly url = input.required<string>();
 	readonly failed = output<FileViewerProblem>();
+
+	protected readonly chatFiles = inject(ChatFilesService);
+
+	/** What the viewer says of an error that stopped reading the file. */
+	protected problemOf(error: unknown): FileViewerProblem {
+		const gone = (error as { status?: number })?.status === 404;
+
+		return fileReadProblemOf(error) ?? (gone ? 'unavailable' : 'unreadable');
+	}
 }
 
 /**
@@ -45,12 +60,18 @@ export abstract class TextFileRenderer extends FileRenderer implements OnInit {
 
 			if ('text' in read) this.text.set(read.text);
 			else this.failed.emit(read.problem);
-		} catch {
-			if (!this.aborted.signal.aborted) this.failed.emit('unreadable');
+		} catch (error) {
+			if (!this.aborted.signal.aborted) this.failed.emit(this.problemOf(error));
 		}
 	}
 
 	private async read(): Promise<{ text: string } | { problem: FileViewerProblem }> {
+		if (this.chatFiles.encrypted()) {
+			return {
+				text: await (await this.chatFiles.decryptedBlob(this.file(), undefined, this.aborted.signal)).text()
+			};
+		}
+
 		const response = await fetch(this.url(), { signal: this.aborted.signal });
 
 		if (!response.ok) return { problem: response.status === 404 ? 'unavailable' : 'unreadable' };

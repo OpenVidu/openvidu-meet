@@ -4,7 +4,18 @@ import type {
 	MeetChatFilesSendRequest,
 	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
-import { chatAccessOf, isChatMessageIdOf, MEET_CHAT_MAX_FILES, MeetChatHistory } from '@openvidu-meet/typings';
+import {
+	chatAccessOf,
+	encryptedFileSize,
+	FILE_HEAD_BYTES,
+	fileExtensionOf,
+	headMatchesExtension,
+	isChatMessageIdOf,
+	MEET_CHAT_MAX_FILES,
+	MeetChatHistory,
+	mimeTypeOfExtension,
+	normalizeFileName
+} from '@openvidu-meet/typings';
 import type { MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
@@ -12,13 +23,8 @@ import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import {
-	FILE_HEAD_BYTES,
-	fileExtensionOf,
-	headMatchesExtension,
 	imageHeaderOf,
 	isPreviewable,
-	mimeTypeOfExtension,
-	normalizeFileName,
 	PREVIEW_MAX_BYTES,
 	PREVIEW_MAX_SIDE_PIXELS
 } from '../helpers/file-type.helper.js';
@@ -55,6 +61,9 @@ import type { StoredMedia } from './storage/blob-storage.service.js';
 import { BlobStorageService } from './storage/blob-storage.service.js';
 
 const BYTES_PER_MB = 1024 * 1024;
+
+/** The type Meet records for the file of an encrypted meeting, whose real type only the participants know. */
+const ENCRYPTED_FILE_MIME_TYPE = 'application/octet-stream';
 
 const isPreviewSide = (pixels: number): boolean => pixels > 0 && pixels <= PREVIEW_MAX_SIDE_PIXELS;
 
@@ -106,7 +115,9 @@ export class FileService {
 
 	/**
 	 * Stores the content of a file the participant uploaded and answers the file as it is stored. The file stays
-	 * unsent until the participant sends it in a message.
+	 * unsent until the participant sends it in a message. In an encrypted meeting the content is ciphertext: the server
+	 * checks only the size (the limit plus what encryption adds) and records the `fileId` as name and
+	 * `application/octet-stream` as type.
 	 *
 	 * @throws 403 when the participant is not in the meeting or the meeting shares no files, 411 without a content
 	 * length, 413 over the limit, 415 for an empty file, a type not allowed or a content that is not what its
@@ -125,26 +136,30 @@ export class FileService {
 
 		if (!MeetRoomHelper.metadataSharesFiles(meeting.metadata)) throw errorFilesNotShared(roomId);
 
-		const name = normalizeFileName(encodedName ?? '');
+		const encrypted = MeetRoomHelper.metadataIsEncrypted(meeting.metadata);
+		const fileId = randomUUID();
+		const name = encrypted ? fileId : normalizeFileName(encodedName ?? '');
 		const extension = fileExtensionOf(name);
 		const maxSizeBytes = MEET_ENV.FILE_MAX_SIZE_MB * BYTES_PER_MB;
 
 		if (contentLength === undefined) throw errorFileLengthRequired();
 
-		if (contentLength > maxSizeBytes) throw errorFileTooLarge(maxSizeBytes);
+		if (contentLength > (encrypted ? encryptedFileSize(maxSizeBytes) : maxSizeBytes)) {
+			throw errorFileTooLarge(maxSizeBytes);
+		}
 
-		if (!MEET_ENV.FILE_ALLOWED_TYPES.includes(extension)) throw errorFileTypeNotAllowed(name);
+		if (!encrypted && !MEET_ENV.FILE_ALLOWED_TYPES.includes(extension)) throw errorFileTypeNotAllowed(name);
 
 		if (contentLength === 0) throw errorFileEmpty(name);
 
 		const owner = { roomId, meetingId: meeting.meetingId, participantIdentity };
 		const file: MeetFile = {
-			fileId: randomUUID(),
+			fileId,
 			roomId,
 			meetingId: meeting.meetingId,
 			participant: { participantIdentity, participantName: meeting.participantName },
 			name,
-			mimeType: mimeTypeOfExtension(extension),
+			mimeType: encrypted ? ENCRYPTED_FILE_MIME_TYPE : mimeTypeOfExtension(extension),
 			sizeBytes: contentLength,
 			kept: false
 		};
@@ -154,9 +169,15 @@ export class FileService {
 		try {
 			await this.checkUnsentLimit(owner);
 
-			const { head, content } = await this.takeHead(body, Math.min(FILE_HEAD_BYTES, contentLength));
+			let content = body;
 
-			if (!headMatchesExtension(extension, head)) throw errorFileContentMismatch(name);
+			if (!encrypted) {
+				const start = await this.takeHead(body, Math.min(FILE_HEAD_BYTES, contentLength));
+
+				if (!headMatchesExtension(extension, start.head)) throw errorFileContentMismatch(name);
+
+				content = start.content;
+			}
 
 			await this.available(() =>
 				this.blobStorage.putFile(roomId, file.fileId, content, {
@@ -181,7 +202,9 @@ export class FileService {
 
 	/**
 	 * Stores the preview of a file the participant uploaded and has not sent, replacing the one it had. The type it
-	 * is stored with is the one its own header shows, never the one the client sent. A file that is gone, being
+	 * is stored with is the one its own header shows, never the one the client sent. In an encrypted meeting the
+	 * preview is ciphertext, accepted for any file up to {@link PREVIEW_MAX_BYTES} plus what encryption adds and stored
+	 * as `application/octet-stream`. A file that is gone, being
 	 * deleted or sent while the preview is stored loses it again, so no preview outlives the record of its file.
 	 *
 	 * @throws 403 when the participant is not in the meeting, the meeting shares no files or the file is not theirs,
@@ -197,26 +220,36 @@ export class FileService {
 
 		if (contentLength === undefined) throw errorFileLengthRequired();
 
-		if (contentLength > PREVIEW_MAX_BYTES) throw errorFileTooLarge(PREVIEW_MAX_BYTES);
+		const encrypted = MeetRoomHelper.metadataIsEncrypted(meeting.metadata);
+
+		if (contentLength > (encrypted ? encryptedFileSize(PREVIEW_MAX_BYTES) : PREVIEW_MAX_BYTES)) {
+			throw errorFileTooLarge(PREVIEW_MAX_BYTES);
+		}
 
 		const owner = { roomId, meetingId: meeting.meetingId, participantIdentity };
-		await this.requireFileForPreview(owner, fileId);
+		await this.requireFileForPreview(owner, fileId, encrypted);
 
 		const chunks: Buffer[] = [];
 
 		for await (const chunk of body) chunks.push(chunk as Buffer);
 
 		const content = Buffer.concat(chunks);
-		const image = imageHeaderOf(content);
+		let mimeType = ENCRYPTED_FILE_MIME_TYPE;
 
-		if (!image || !isPreviewSide(image.width) || !isPreviewSide(image.height)) {
-			throw errorFilePreviewInvalid();
+		if (!encrypted) {
+			const image = imageHeaderOf(content);
+
+			if (!image || !isPreviewSide(image.width) || !isPreviewSide(image.height)) {
+				throw errorFilePreviewInvalid();
+			}
+
+			mimeType = image.mimeType;
 		}
 
-		await this.available(() => this.blobStorage.putFilePreview(roomId, fileId, content, image.mimeType));
+		await this.available(() => this.blobStorage.putFilePreview(roomId, fileId, content, mimeType));
 
 		try {
-			await this.requireFileForPreview(owner, fileId);
+			await this.requireFileForPreview(owner, fileId, encrypted);
 		} catch (error) {
 			await this.removePreview({ roomId, fileId });
 			throw error;
@@ -573,7 +606,7 @@ export class FileService {
 	 * @throws 403 when it is another participant's, 404 when it does not exist or is being deleted, 409 when it is not
 	 * uploaded or was sent and 415 when it is neither an image nor a PDF
 	 */
-	protected async requireFileForPreview(owner: MeetFileOwner, fileId: string): Promise<void> {
+	protected async requireFileForPreview(owner: MeetFileOwner, fileId: string, encrypted: boolean): Promise<void> {
 		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
 
 		if (file?.roomId !== owner.roomId || file.deleting) throw errorFileNotFound(fileId);
@@ -584,7 +617,7 @@ export class FileService {
 
 		if (file.messageId || !file.uploadDate) throw errorFilePreviewNotAccepted(fileId);
 
-		if (!isPreviewable(file.mimeType)) throw errorFilePreviewInvalid();
+		if (!encrypted && !isPreviewable(file.mimeType)) throw errorFilePreviewInvalid();
 	}
 
 	protected async removePreview(file: Pick<MeetFile, 'roomId' | 'fileId'>): Promise<void> {

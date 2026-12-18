@@ -257,14 +257,24 @@ export class MeetRoomHelper {
 	}
 
 	/**
-	 * Whether the meeting a LiveKit room hosts lets its participants share files: its chat is on, its room has files
-	 * on and it is not end-to-end encrypted.
+	 * Whether the meeting a LiveKit room hosts lets its participants share files: its chat is on and its room has
+	 * files on, with end-to-end encryption or without it.
 	 *
 	 * @param metadata - The raw LiveKit room metadata.
 	 */
 	static metadataSharesFiles(metadata?: string): boolean {
 		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
-		return !!config?.chat?.enabled && !!config.file?.enabled && !config.e2ee?.enabled;
+		return !!config?.chat?.enabled && !!config.file?.enabled;
+	}
+
+	/**
+	 * Whether the meeting a LiveKit room hosts is end-to-end encrypted, by the config it started with, which its
+	 * metadata carries: its files are then uploaded encrypted by the browser.
+	 *
+	 * @param metadata - The raw LiveKit room metadata.
+	 */
+	static metadataIsEncrypted(metadata?: string): boolean {
+		return !!this.extractRoomOptionsFromMetadata(metadata)?.config?.e2ee?.enabled;
 	}
 
 	/**

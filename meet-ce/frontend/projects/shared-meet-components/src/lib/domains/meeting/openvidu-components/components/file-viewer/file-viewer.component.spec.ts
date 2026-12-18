@@ -1,9 +1,9 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../shared/services/i18n/translate.service';
 import { ChatMessage } from '../../models/chat.model';
-import { ChatFilesService, FileDownloadResult } from '../../services/chat/chat-files.service';
+import { ChatFilesService, FileDownloadResult, FileReadError } from '../../services/chat/chat-files.service';
 import { ChatService } from '../../services/chat/chat.service';
 import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { PdfjsService } from '../../services/file-viewer/pdfjs.service';
@@ -23,6 +23,8 @@ describe('FileViewerComponent', () => {
 	let download: jasmine.Spy<(file: MeetChatFile) => Promise<FileDownloadResult>>;
 	let pdfjs: jasmine.SpyObj<PdfjsService>;
 	let fetchSpy: jasmine.Spy;
+	let filesEncrypted: WritableSignal<boolean>;
+	let decryptedBlob: jasmine.Spy;
 	let opener: HTMLButtonElement;
 	let shown: ReturnType<typeof signal<ChatMessage[]>>;
 
@@ -54,6 +56,8 @@ describe('FileViewerComponent', () => {
 	beforeEach(() => {
 		download = jasmine.createSpy('download').and.resolveTo('saved');
 		pdfjs = jasmine.createSpyObj<PdfjsService>('PdfjsService', ['open']);
+		filesEncrypted = signal(false);
+		decryptedBlob = jasmine.createSpy('decryptedBlob');
 		fetchSpy = spyOn(window, 'fetch').and.callFake(async () => new Response('# Notes'));
 		shown = signal<ChatMessage[]>([]);
 		TestBed.configureTestingModule({
@@ -72,6 +76,13 @@ describe('FileViewerComponent', () => {
 					useValue: {
 						fileUrl: (fileId: string) => `/files/${fileId}`,
 						download,
+						encrypted: filesEncrypted,
+						decryptedBlob,
+						pdfRange: (_file: MeetChatFile, onError: (error: unknown) => void) => ({
+							length: 0,
+							read: async () => new Uint8Array(),
+							onError
+						}),
 						isAvailable: async () => true
 					}
 				},
@@ -266,6 +277,42 @@ describe('FileViewerComponent', () => {
 
 			expect(element('.viewer-problem')).toBeNull();
 			expect(element('ov-markdown-viewer')).not.toBeNull();
+		});
+	});
+
+	describe('in an encrypted meeting', () => {
+		beforeEach(() => filesEncrypted.set(true));
+
+		it('shows the decrypted content of the files, which the URL of the file would not give', async () => {
+			decryptedBlob.and.resolveTo(new Blob(['# Heading']));
+			await open([file('notes.md')]);
+
+			while (!element('ov-markdown-viewer h1')) {
+				await new Promise((resolve) => setTimeout(resolve));
+				fixture.detectChanges();
+			}
+
+			expect(element('ov-markdown-viewer h1')!.textContent).toBe('Heading');
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it('says the file could not be decrypted, without a download, when it does not decrypt', async () => {
+			decryptedBlob.and.rejectWith(new FileReadError('undecryptable'));
+			await open([file('notes.md')]);
+
+			expect(text('.viewer-problem p')).toBe('PANEL.CHAT.FILE_UNDECRYPTABLE');
+			expect(element('.problem-download')).toBeNull();
+		});
+
+		it('says the same when the download finds that it does not decrypt', async () => {
+			download.and.resolveTo('undecryptable');
+			decryptedBlob.and.resolveTo(new Blob(['# Heading']));
+			await open([file('notes.md')]);
+			element('[aria-label="PANEL.CHAT.DOWNLOAD_FILE notes.md"]')!.click();
+			await flush();
+
+			expect(text('.viewer-problem p')).toBe('PANEL.CHAT.FILE_UNDECRYPTABLE');
+			expect(element('.problem-download')).toBeNull();
 		});
 	});
 
