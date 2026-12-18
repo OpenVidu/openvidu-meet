@@ -1,4 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
+import type { MeetChatFileType } from '@openvidu-meet/typings';
+import { MEET_CHAT_FILE_TYPE_MIME_TYPES } from '@openvidu-meet/typings';
 import {
 	FILE_HEAD_BYTES,
 	fileExtensionOf,
@@ -143,6 +145,57 @@ describe('file-type helper', () => {
 
 		it('gives an extension Meet does not know application/octet-stream', () => {
 			expect(mimeTypeOfExtension('dwg')).toBe('application/octet-stream');
+		});
+
+		describe("groups of the list of a chat's files", () => {
+			const GROUP_OF_EXTENSION: Record<string, MeetChatFileType | undefined> = {
+				pdf: 'documents',
+				md: 'documents',
+				txt: 'documents',
+				csv: 'documents',
+				docx: 'documents',
+				xlsx: 'documents',
+				pptx: 'documents',
+				odt: 'documents',
+				ods: 'documents',
+				odp: 'documents',
+				zip: undefined,
+				png: 'images',
+				jpg: 'images',
+				jpeg: 'images',
+				gif: 'images',
+				webp: 'images',
+				mp4: 'multimedia',
+				webm: 'multimedia',
+				mov: 'multimedia',
+				mp3: 'multimedia',
+				m4a: 'multimedia',
+				ogg: 'multimedia',
+				wav: 'multimedia'
+			};
+			const groupsOf = (mimeType: string) =>
+				(Object.keys(MEET_CHAT_FILE_TYPE_MIME_TYPES) as MeetChatFileType[]).filter((group) =>
+					MEET_CHAT_FILE_TYPE_MIME_TYPES[group].includes(mimeType)
+				);
+
+			it('names a group for every known extension', () => {
+				expect(Object.keys(GROUP_OF_EXTENSION).sort()).toEqual(Object.keys(HEADS).sort());
+			});
+
+			it.each(Object.entries(GROUP_OF_EXTENSION))(
+				'puts .%s in the group %s and in no other',
+				(extension, group) => {
+					expect(groupsOf(mimeTypeOfExtension(extension))).toEqual(group ? [group] : []);
+				}
+			);
+
+			it('holds no type that no known extension has', () => {
+				const knownMimeTypes = new Set(Object.keys(HEADS).map(mimeTypeOfExtension));
+
+				for (const mimeType of Object.values(MEET_CHAT_FILE_TYPE_MIME_TYPES).flat()) {
+					expect(knownMimeTypes.has(mimeType)).toBe(true);
+				}
+			});
 		});
 
 		it('names the extension in lower case, empty when the name has none', () => {

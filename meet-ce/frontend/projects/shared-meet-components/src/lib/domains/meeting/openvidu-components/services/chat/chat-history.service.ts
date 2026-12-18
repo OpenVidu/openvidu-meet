@@ -1,5 +1,11 @@
 import { Service, inject } from '@angular/core';
-import { MeetChatChannel, MeetChatHistoryMessage, MeetChatMessageReaction } from '@openvidu-meet/typings';
+import {
+	MeetChatChannel,
+	MeetChatFileType,
+	MeetChatFilesPage,
+	MeetChatHistoryMessage,
+	MeetChatMessageReaction
+} from '@openvidu-meet/typings';
 import { ChatMessage } from '../../models/chat.model';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
@@ -152,6 +158,30 @@ export class ChatHistoryService {
 			),
 			next: pagination.isTruncated ? pagination.nextPageToken : undefined
 		};
+	}
+
+	/** A page of the files of a chat's history, newest message first, of one type or of all when `type` is absent. */
+	async fetchFilesPage(
+		channel: MeetChatChannel,
+		type?: MeetChatFileType,
+		pageToken?: string
+	): Promise<MeetChatFilesPage> {
+		const roomId = this.meetingContext.roomId();
+
+		if (!roomId) throw new Error('There is no meeting to read the chat files of');
+
+		const query = new URLSearchParams();
+
+		if (channel !== 'all') query.set('channel', channel);
+
+		if (type) query.set('type', type);
+
+		if (pageToken !== undefined) query.set('nextPageToken', pageToken);
+
+		return this.httpService.getRequest<MeetChatFilesPage>(
+			`${HttpService.INTERNAL_API_PATH_PREFIX}/meetings/${roomId}/chat/files?${query}`,
+			{ [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' }
+		);
 	}
 
 	async rememberSent(messageId: string, identity: string) {

@@ -195,7 +195,20 @@
 			"OPEN": "Öffnen",
 			"OPEN_FILE": "{name} öffnen",
 			"PLAY_FILE": "{name} abspielen",
-			"SEND_FAILED": "Senden fehlgeschlagen. Versuche es erneut"
+			"SEND_FAILED": "Senden fehlgeschlagen. Versuche es erneut",
+			"FILES": "Geteilte Dateien",
+			"BACK_TO_CHAT": "Zurück zum Chat",
+			"FILES_FILTERS": "Dateien nach Typ filtern",
+			"FILES_FILTER_ALL": "Alle",
+			"FILES_FILTER_DOCUMENTS": "Dokumente",
+			"FILES_FILTER_IMAGES": "Bilder",
+			"FILES_FILTER_MULTIMEDIA": "Multimedia",
+			"FILES_EMPTY": "Es wurden noch keine Dateien geteilt",
+			"FILES_EMPTY_TYPE": "Es gibt keine Dateien dieses Typs",
+			"FILES_LOADING": "Dateien werden geladen",
+			"FILES_LOAD_FAILED": "Die Dateien konnten nicht geladen werden",
+			"FILES_KEPT": "Gespeichert, solange ihre Nachricht gespeichert bleibt",
+			"FILES_DELETED_AT_END": "Werden gelöscht, wenn das Meeting endet"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Aktivitäten"

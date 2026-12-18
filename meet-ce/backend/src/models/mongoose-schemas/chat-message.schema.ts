@@ -204,6 +204,10 @@ MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, m
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 });
 // The history of a chat of a room across its meetings
 MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: 1, _id: 1 });
+// The files of a chat, which only the messages that carry one index, newest first
+const WITH_FILES = { partialFilterExpression: { 'files.0': { $exists: true } } };
+MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
+MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

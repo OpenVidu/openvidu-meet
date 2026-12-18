@@ -246,6 +246,9 @@ export class ChatService {
 	private readonly messageDelete = new Subject<ChatMessageDeleted>();
 	/** Each message after a deletion applied live, the participant's own included. */
 	readonly messageDeleted$ = this.messageDelete.asObservable();
+	private readonly deletionReceived = new Subject<{ channel: MeetChatChannel; key: string }>();
+	/** The `messageKey` of each message deleted in a chat, as soon as the deletion arrives, whether the chat shows the message or not. */
+	readonly deletionReceived$ = this.deletionReceived.asObservable();
 
 	/** The chats the participant read the last time their access was looked at. */
 	private readonly reading = new Set<MeetChatChannel>();
@@ -1205,6 +1208,8 @@ export class ChatService {
 
 		const deleteDate = Date.now();
 
+		this.deletionReceived.next({ channel: channelOf(message), key: messageKey(sender, messageId!) });
+
 		if (
 			!this.applyDelete(
 				this.stateOfMessage(message),
@@ -1302,6 +1307,7 @@ export class ChatService {
 		const deletedBy = participantInfo(deleter.identity, deleter.name, deleter.type);
 		const deleteDate = dateOf(change.deleteDate, streamDate);
 
+		this.deletionReceived.next({ channel, key: messageKey(change.sender, change.messageId) });
 		this.receiveChange(
 			channel,
 			(state, quiet) => this.applyDelete(state, change.messageId, change.sender, deletedBy, deleteDate, quiet),
@@ -1423,6 +1429,7 @@ export class ChatService {
 
 			state.fill(gap, missed, fetched, served);
 			this.reapplyOwnChanges(state, fetched);
+			served.deletions.forEach((_, key) => this.deletionReceived.next({ channel: state.channel, key }));
 		} catch (error) {
 			this.log.w('Could not load the chat messages missed while disconnected:', error);
 		} finally {

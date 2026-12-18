@@ -7,6 +7,7 @@ import { apiLimiter } from '../middlewares/rate-limit.middleware.js';
 import {
 	validateBulkRejectWaitingParticipantsReq,
 	validateGetMeetingReq,
+	validateListChatFilesReq,
 	validateListChatMessagesReq,
 	validateWaitingParticipantLeaveReq,
 	validateLowerAllHandsReq,
@@ -188,4 +189,13 @@ internalMeetingRouter.get(
 	validateListChatMessagesReq,
 	withRoomPermission('chatRead'),
 	meetingCtrl.listChatMessages
+);
+
+internalMeetingRouter.get(
+	'/:roomId/chat/files',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	validateListChatFilesReq,
+	withRoomPermission('chatRead'),
+	meetingCtrl.listChatFiles
 );

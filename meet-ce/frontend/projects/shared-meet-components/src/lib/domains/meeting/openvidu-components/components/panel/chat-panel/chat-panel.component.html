@@ -1,13 +1,13 @@
 <div class="panel-container" id="chat-container">
 	<div class="panel-header-container" (keydown.escape)="onEscape($event)">
-		@if (isOneOfSeveral() || coversMeeting()) {
+		@if (isOneOfSeveral() || coversMeeting() || listOpen()) {
 			<div class="back-container">
 				<button
 					class="panel-back-button"
 					mat-icon-button
-					matTooltip="{{ (isOneOfSeveral() ? 'PANEL.CHAT.BACK_TO_CHATS' : 'PANEL.CHAT.BACK') | translate }}"
+					matTooltip="{{ backKey() | translate }}"
 					[attr.aria-label]="
-						unreadElsewhere() > 0 && isOneOfSeveral()
+						unreadElsewhere() > 0 && isOneOfSeveral() && !listOpen()
 							? ('PANEL.CHAT.BACK_TO_CHATS_UNREAD' | translate: { count: unreadElsewhere() })
 							: null
 					"
@@ -15,12 +15,19 @@
 				>
 					<mat-icon>arrow_back</mat-icon>
 				</button>
-				@if (isOneOfSeveral() && unreadElsewhere() > 0) {
+				@if (isOneOfSeveral() && !listOpen() && unreadElsewhere() > 0) {
 					<span class="unread-elsewhere" aria-hidden="true">{{ unreadElsewhere() }}</span>
 				}
 			</div>
 		}
-		@if (isOneOfSeveral()) {
+		@if (listOpen()) {
+			<div class="chat-heading">
+				<h3 class="panel-title">{{ 'PANEL.CHAT.FILES' | translate }}</h3>
+				@if (active() === 'moderators') {
+					<span class="chat-subtitle">{{ 'PANEL.CHAT.MODERATORS_ONLY' | translate }}</span>
+				}
+			</div>
+		} @else if (isOneOfSeveral()) {
 			<span class="chat-icon" [attr.data-channel]="active()" aria-hidden="true">
 				<mat-icon>{{ active() === 'all' ? 'people' : 'shield' }}</mat-icon>
 			</span>
@@ -35,6 +42,17 @@
 		} @else {
 			<h3 class="panel-title">{{ 'PANEL.CHAT.TITLE' | translate }}</h3>
 		}
+		@if (offersFiles() && !listOpen()) {
+			<button
+				class="panel-files-button"
+				mat-icon-button
+				matTooltip="{{ 'PANEL.CHAT.FILES' | translate }}"
+				[attr.aria-label]="'PANEL.CHAT.FILES' | translate"
+				(click)="listOpen.set(true)"
+			>
+				<mat-icon>folder_open</mat-icon>
+			</button>
+		}
 		@if (!coversMeeting()) {
 			<button
 				class="panel-close-button"
@@ -47,15 +65,19 @@
 		}
 	</div>
 
-	@switch (active()) {
-		@case ('all') {
-			<ov-chat-conversation #conversation channel="all" />
-		}
-		@case ('moderators') {
-			<ov-chat-conversation #conversation channel="moderators" />
-		}
-		@default {
-			<ov-chat-list />
+	@if (listOpen()) {
+		<ov-chat-file-list [channel]="active()!" />
+	} @else {
+		@switch (active()) {
+			@case ('all') {
+				<ov-chat-conversation #conversation channel="all" />
+			}
+			@case ('moderators') {
+				<ov-chat-conversation #conversation channel="moderators" />
+			}
+			@default {
+				<ov-chat-list />
+			}
 		}
 	}
 </div>

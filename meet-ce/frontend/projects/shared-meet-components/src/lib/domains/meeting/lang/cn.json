@@ -195,7 +195,20 @@
 			"OPEN": "打开",
 			"OPEN_FILE": "打开 {name}",
 			"PLAY_FILE": "播放 {name}",
-			"SEND_FAILED": "发送失败，请重试"
+			"SEND_FAILED": "发送失败，请重试",
+			"FILES": "共享文件",
+			"BACK_TO_CHAT": "返回聊天",
+			"FILES_FILTERS": "按类型筛选文件",
+			"FILES_FILTER_ALL": "全部",
+			"FILES_FILTER_DOCUMENTS": "文档",
+			"FILES_FILTER_IMAGES": "图片",
+			"FILES_FILTER_MULTIMEDIA": "多媒体",
+			"FILES_EMPTY": "尚未共享任何文件",
+			"FILES_EMPTY_TYPE": "没有此类型的文件",
+			"FILES_LOADING": "正在加载文件",
+			"FILES_LOAD_FAILED": "无法加载文件",
+			"FILES_KEPT": "只要消息保留，文件就会保留",
+			"FILES_DELETED_AT_END": "会议结束时删除"
 		},
 		"ACTIVITIES": {
 			"TITLE": "活动"

@@ -11,6 +11,7 @@ import {
 	MeetReaction,
 	MeetRoomMemberUIBadge
 } from '@openvidu-meet/typings';
+import { EMPTY } from 'rxjs';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../../models/layout/layout.model';
@@ -163,6 +164,7 @@ describe('ChatConversationComponent', () => {
 				{
 					provide: ChatService,
 					useValue: {
+						deletionReceived$: EMPTY,
 						stateOf: (channel: MeetChatChannel) => {
 							if (!channelStates.has(channel)) {
 								const files = signal<DraftFile[]>([]);

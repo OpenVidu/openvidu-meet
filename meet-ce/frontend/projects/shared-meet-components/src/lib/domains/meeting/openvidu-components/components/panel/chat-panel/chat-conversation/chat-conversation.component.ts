@@ -45,7 +45,7 @@ import { MentionsPipe } from '../../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
-import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
+import { formatFileSize, formatShortDate, formatTimeOfDay } from '../../../../../../../shared/utils/format.utils';
 import { RoomMemberUiUtils } from '../../../../../../room-members/utils/ui';
 import { isDraftFileBusy } from '../../../../services/chat/chat-channel-state';
 import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
@@ -1378,11 +1378,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		return (
 			joinedAt &&
 			this.translate.translate('PANEL.CHAT.MENTION_JOINED_AT', {
-				time: new Intl.DateTimeFormat(this.translate.locale, {
-					hour: '2-digit',
-					minute: '2-digit',
-					hourCycle: 'h23'
-				}).format(joinedAt)
+				time: formatTimeOfDay(joinedAt, this.translate.locale)
 			})
 		);
 	}
@@ -1441,17 +1437,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 				: daysAgo === 1
 					? this.translate.translate('PANEL.CHAT.YESTERDAY')
 					: this.translate.translate('PANEL.CHAT.MEETING_OF', {
-							date: new Intl.DateTimeFormat(locale, {
-								day: 'numeric',
-								month: 'short',
-								...(new Date(start).getFullYear() !== now.getFullYear() && { year: 'numeric' })
-							}).format(start)
+							date: formatShortDate(start, now, locale)
 						});
 
 		if (!withTime) return day;
 
-		const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-		return `${day} \u00b7 ${time.format(start)}`;
+		return `${day} \u00b7 ${formatTimeOfDay(start, locale)}`;
 	}
 }

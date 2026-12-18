@@ -5,6 +5,7 @@ import {
 	BulkRejectWaitingParticipantsReqSchema,
 	WaitingParticipantLeaveReqSchema,
 	GetMeetingQuerySchema,
+	ListChatFilesQuerySchema,
 	ListChatMessagesQuerySchema,
 	LowerAllHandsReqSchema,
 	MuteParticipantMediaReqSchema,
@@ -32,6 +33,17 @@ export const validateGetMeetingReq = (req: Request, res: Response, next: NextFun
 
 export const validateListChatMessagesReq = (req: Request, res: Response, next: NextFunction) => {
 	const { success, error, data } = ListChatMessagesQuerySchema.safeParse(req.query);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.validatedQuery = data;
+	next();
+};
+
+export const validateListChatFilesReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ListChatFilesQuerySchema.safeParse(req.query);
 
 	if (!success) {
 		return rejectUnprocessableRequest(res, error);
