@@ -1,11 +1,13 @@
-import { Component, computed, inject, viewChild } from '@angular/core';
+import { Component, computed, inject, linkedSignal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MeetChatChannel } from '@openvidu-meet/typings';
 import { PanelType } from '../../../models/panel.model';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
 import { ChatService } from '../../../services/chat/chat.service';
 import { PanelService } from '../../../services/panel/panel.service';
+import { ChatFileListComponent } from './chat-file-list/chat-file-list.component';
 import { ChatConversationComponent } from './chat-conversation/chat-conversation.component';
 import { ChatListComponent } from './chat-list/chat-list.component';
 
@@ -22,6 +24,7 @@ import { ChatListComponent } from './chat-list/chat-list.component';
 		MatTooltipModule,
 		TranslatePipe,
 		ChatConversationComponent,
+		ChatFileListComponent,
 		ChatListComponent
 	],
 	templateUrl: './chat-panel.component.html',
@@ -39,11 +42,38 @@ export class ChatPanelComponent {
 	readonly active = this.chatService.activeChannel;
 
 	/**
+	 * Whether the list of the shared files of the chat on screen is shown in place of the chat, which losing the chat closes.
+	 * @ignore
+	 */
+	readonly listOpen = linkedSignal<MeetChatChannel | undefined, boolean>({
+		source: this.active,
+		computation: () => false
+	});
+
+	/**
+	 * Whether the chat on screen offers the list of its shared files, as long as the room has files on.
+	 * @ignore
+	 */
+	readonly offersFiles = computed(() => this.chatService.filesEnabled() && this.active() !== undefined);
+
+	/**
 	 * Whether a chat is on screen next to others the participant reads, which the arrow of its header goes back from.
 	 * @ignore
 	 */
 	readonly isOneOfSeveral = computed(
 		() => this.active() !== undefined && this.chatService.readableChannels().length > 1
+	);
+
+	/**
+	 * What the arrow of the header goes back to, by the translation key of its label.
+	 * @ignore
+	 */
+	readonly backKey = computed(() =>
+		this.listOpen()
+			? 'PANEL.CHAT.BACK_TO_CHAT'
+			: this.isOneOfSeveral()
+				? 'PANEL.CHAT.BACK_TO_CHATS'
+				: 'PANEL.CHAT.BACK'
 	);
 
 	/**
@@ -64,11 +94,13 @@ export class ChatPanelComponent {
 	readonly coversMeeting = this.panelService.coversMeeting;
 
 	/**
-	 * The arrow goes from a chat to the list and, on a phone, from the list to the meeting.
+	 * The arrow goes from the list of files to its chat, from a chat to the list and, on a phone, from the list to the
+	 * meeting.
 	 * @ignore
 	 */
 	goBack() {
-		if (this.isOneOfSeveral()) this.chatService.showChat();
+		if (this.listOpen()) this.listOpen.set(false);
+		else if (this.isOneOfSeveral()) this.chatService.showChat();
 		else this.close();
 	}
 

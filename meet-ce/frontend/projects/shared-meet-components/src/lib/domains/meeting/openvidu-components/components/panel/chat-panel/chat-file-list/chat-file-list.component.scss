@@ -1,0 +1,242 @@
+@use '../file-chip' as file;
+
+$subtle-surface: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+$divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
+$error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
+
+:host {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 12px 16px 8px;
+}
+
+.filter {
+	padding: 6px 14px;
+	border: 1px solid $divider-color;
+	border-radius: 16px;
+	background-color: transparent;
+	color: var(--ov-text-surface-color);
+	font: inherit;
+	font-size: 13px;
+	line-height: 18px;
+	cursor: pointer;
+
+	&:hover {
+		background-color: var(--ov-hover-color);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	&[aria-pressed='true'] {
+		border-color: transparent;
+		background-color: color-mix(in srgb, var(--ov-accent-action-color) 35%, var(--ov-surface-color));
+		color: var(--ov-text-surface-color);
+		font-weight: 500;
+	}
+}
+
+.files-scroll {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.files {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 4px 8px;
+	list-style: none;
+}
+
+.file-item {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	border-radius: 8px;
+
+	@include file.tones;
+
+	&:hover {
+		background-color: var(--ov-hover-color);
+	}
+}
+
+.file-main {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+	padding: 8px 4px 8px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--ov-text-surface-color);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+
+	&:disabled {
+		cursor: default;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+		outline-offset: -2px;
+	}
+}
+
+.file-chip {
+	@include file.chip(40px);
+}
+
+.file-info {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.file-name {
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 18px;
+	overflow-wrap: anywhere;
+}
+
+.file-details {
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+	overflow-wrap: anywhere;
+}
+
+.file-problem {
+	color: $error-text;
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.file-download {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	margin-right: 4px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: transparent;
+	color: var(--ov-text-surface-color);
+	cursor: pointer;
+
+	&:hover {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	mat-icon {
+		width: 20px;
+		height: 20px;
+		font-size: 20px;
+	}
+}
+
+.files-status {
+	display: flex;
+	align-items: center;
+	align-self: center;
+	gap: 8px;
+	margin: 12px 0;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.files-failed {
+	color: $error-text;
+}
+
+.files-retry {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 500;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	margin: auto;
+	padding: 24px;
+	text-align: center;
+
+	mat-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: content-box;
+		width: 22px;
+		height: 22px;
+		padding: 13px;
+		border-radius: 50%;
+		background-color: $subtle-surface;
+		color: var(--ov-text-secondary-color);
+		font-size: 22px;
+	}
+
+	p {
+		margin: 0;
+	}
+}
+
+.empty-title {
+	font-size: 15px;
+	font-weight: 500;
+}
+
+.files-foot {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	margin: 0;
+	padding: 10px 16px;
+	border-top: 1px solid $divider-color;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+
+	mat-icon {
+		flex-shrink: 0;
+		width: 14px;
+		height: 14px;
+		font-size: 14px;
+	}
+}

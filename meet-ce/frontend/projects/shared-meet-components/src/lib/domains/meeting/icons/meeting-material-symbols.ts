@@ -32,6 +32,7 @@ export const MEETING_MATERIAL_SYMBOLS = [
 	'error',
 	'event_busy',
 	'expand_more',
+	'folder_open',
 	'front_hand',
 	'fullscreen',
 	'fullscreen_exit',

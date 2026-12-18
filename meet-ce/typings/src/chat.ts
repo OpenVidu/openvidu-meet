@@ -420,3 +420,58 @@ export const encryptedFileSize = (sizeBytes: number): number =>
 	MEET_ENCRYPTED_FILE_HEADER_BYTES +
 	sizeBytes +
 	MEET_ENCRYPTED_FILE_TAG_BYTES * Math.ceil(sizeBytes / MEET_ENCRYPTED_FILE_CHUNK_BYTES);
+
+/**
+ * The groups the list of a chat's files filters by.
+ * @internal
+ */
+export type MeetChatFileType = 'documents' | 'images' | 'multimedia';
+
+/**
+ * The `mimeType`s of each {@link MeetChatFileType}; a file of any other `mimeType` belongs to no group.
+ * @internal
+ */
+export const MEET_CHAT_FILE_TYPE_MIME_TYPES: Record<MeetChatFileType, readonly string[]> = {
+	documents: [
+		'application/pdf',
+		'text/markdown',
+		'text/plain',
+		'text/csv',
+		'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+		'application/vnd.oasis.opendocument.text',
+		'application/vnd.oasis.opendocument.spreadsheet',
+		'application/vnd.oasis.opendocument.presentation'
+	],
+	images: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+	multimedia: ['video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav']
+};
+
+/**
+ * A file of the list of a chat's files: the file and the message that carries it.
+ * @internal
+ */
+export interface MeetChatFileEntry {
+	/** The file */
+	file: MeetChatFile;
+	/** `messageId` of the message that carries the file */
+	messageId: string;
+	/** Identity of the sender of the message */
+	participantIdentity: string;
+	/** Name of the sender of the message */
+	participantName: string;
+	/** When the sender's browser sent the message, in milliseconds since epoch */
+	sendDate: number;
+}
+
+/**
+ * A page of the list of a chat's files, newest message first and the files of a message in its order.
+ * @internal
+ */
+export interface MeetChatFilesPage {
+	/** The files of the page */
+	items: MeetChatFileEntry[];
+	/** Whether more pages follow, and the token of the next one */
+	pagination: { isTruncated: boolean; nextPageToken?: string; maxItems: number };
+}

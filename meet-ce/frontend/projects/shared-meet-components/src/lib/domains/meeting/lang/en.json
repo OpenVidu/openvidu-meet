@@ -195,7 +195,20 @@
 			"OPEN": "Open",
 			"OPEN_FILE": "Open {name}",
 			"PLAY_FILE": "Play {name}",
-			"SEND_FAILED": "Couldn't send. Try again"
+			"SEND_FAILED": "Couldn't send. Try again",
+			"FILES": "Shared files",
+			"BACK_TO_CHAT": "Back to the chat",
+			"FILES_FILTERS": "Filter files by type",
+			"FILES_FILTER_ALL": "All",
+			"FILES_FILTER_DOCUMENTS": "Documents",
+			"FILES_FILTER_IMAGES": "Images",
+			"FILES_FILTER_MULTIMEDIA": "Multimedia",
+			"FILES_EMPTY": "No files have been shared",
+			"FILES_EMPTY_TYPE": "There are no files of this type",
+			"FILES_LOADING": "Loading files",
+			"FILES_LOAD_FAILED": "Couldn't load the files",
+			"FILES_KEPT": "Kept while their message is kept",
+			"FILES_DELETED_AT_END": "Deleted when the meeting ends"
 		},
 		"PARTICIPANTS": {
 			"TITLE": "Participants",

@@ -4309,6 +4309,20 @@ describe('ChatService', () => {
 				sendText.calls.reset();
 			});
 
+			it('tells every deletion it accepts as it arrives, whether the chat shows the message or not, and the own ones', async () => {
+				const received: { channel: string; key: string }[] = [];
+
+				service.deletionReceived$.subscribe((change) => received.push(change));
+				service.addRemoteDelete(deletion('unknown'), moderator);
+				service.addRemoteDelete(deletion(M1), bob);
+				await service.delete(own());
+
+				expect(received).toEqual([
+					{ channel: 'all', key: 'alice|unknown' },
+					{ channel: 'all', key: `me|${own().messageId}` }
+				]);
+			});
+
 			it('shows an own message deleted at once, without text, reactions or edit mark, and emits it', async () => {
 				service.addRemoteReaction(
 					{ messageId: own().messageId, sender: 'me', reaction: MeetReaction.THUMBS_UP, remove: false },
@@ -4606,6 +4620,17 @@ describe('ChatService', () => {
 					store(saved('ready?', alice, M1));
 				});
 
+				it('tells a deletion as it arrives, before the chat has its history', () => {
+					const received: { channel: string; key: string }[] = [];
+
+					start(SAVES);
+					service.deletionReceived$.subscribe((change) => received.push(change));
+
+					service.addRemoteDelete(deletion(M0), alice);
+
+					expect(received).toEqual([{ channel: 'all', key: `alice|${M0}` }]);
+				});
+
 				it('keeps a deletion received before the first page until it is in place, and then applies it without emitting it', async () => {
 					start(SAVES);
 					subscribe();
@@ -4728,6 +4753,22 @@ describe('ChatService', () => {
 					expect(service.deletionOf(shown(M2))).toEqual({ deletedAt: 3_000, deletedBy });
 					expect(service.isDeleted(shown(M3))).toBeTrue();
 					expect(service.textOf(shown(M3))).toBe('');
+				});
+
+				it('tells the deletions a reload fetches', async () => {
+					TestBed.resetTestingModule();
+					configure();
+					store(saved('first', alice, M1), saved('second', alice, M2));
+					start(SAVES);
+					await settle();
+					service.connectionLost();
+					stored[1] = saved('', alice, M2, { deleteDate: 3_000, deletedBy });
+					const received: { channel: string; key: string }[] = [];
+
+					service.deletionReceived$.subscribe((change) => received.push(change));
+					await service.connectionRestored();
+
+					expect(received).toEqual([{ channel: 'all', key: `alice|${M2}` }]);
 				});
 
 				it('drops the own unconfirmed reaction and edit of a message the server serves deleted, which are not sent again', async () => {

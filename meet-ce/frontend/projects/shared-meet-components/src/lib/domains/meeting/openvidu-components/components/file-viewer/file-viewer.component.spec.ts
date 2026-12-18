@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetChatFile } from '@openvidu-meet/typings';
+import { EMPTY } from 'rxjs';
 import { TranslateService } from '../../../../../shared/services/i18n/translate.service';
 import { ChatMessage } from '../../models/chat.model';
 import { ChatFilesService, FileDownloadResult, FileReadError } from '../../services/chat/chat-files.service';
@@ -66,6 +67,7 @@ describe('FileViewerComponent', () => {
 				{
 					provide: ChatService,
 					useValue: {
+						deletionReceived$: EMPTY,
 						readableChannels: signal(['all']),
 						stateOf: () => ({ messages: shown }),
 						isDeleted: () => false

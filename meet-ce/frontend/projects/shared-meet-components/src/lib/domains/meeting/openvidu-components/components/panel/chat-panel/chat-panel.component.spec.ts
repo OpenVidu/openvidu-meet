@@ -6,6 +6,7 @@ import { SidenavMode } from '../../../models/layout/layout.model';
 import { PanelType } from '../../../models/panel.model';
 import { ChatService } from '../../../services/chat/chat.service';
 import { PanelService } from '../../../services/panel/panel.service';
+import { ChatFileListComponent } from './chat-file-list/chat-file-list.component';
 import { ChatConversationComponent } from './chat-conversation/chat-conversation.component';
 import { ChatListComponent } from './chat-list/chat-list.component';
 import { ChatPanelComponent } from './chat-panel.component';
@@ -24,6 +25,11 @@ class ConversationStub {
 @Component({ selector: 'ov-chat-list', template: '' })
 class ListStub {}
 
+@Component({ selector: 'ov-chat-file-list', template: '' })
+class FileListStub {
+	readonly channel = input.required<MeetChatChannel>();
+}
+
 describe('ChatPanelComponent', () => {
 	let fixture: ComponentFixture<ChatPanelComponent>;
 	let sidenavMode: WritableSignal<SidenavMode>;
@@ -32,6 +38,7 @@ describe('ChatPanelComponent', () => {
 	let readable: WritableSignal<MeetChatChannel[]>;
 	let active: WritableSignal<MeetChatChannel | undefined>;
 	let unread: Record<MeetChatChannel, WritableSignal<number>>;
+	let filesEnabled: WritableSignal<boolean>;
 
 	const element = (selector: string): HTMLElement => fixture.nativeElement.querySelector(selector);
 	const text = (selector: string) => element(selector)?.textContent?.replace(/\s+/g, ' ').trim();
@@ -55,6 +62,7 @@ describe('ChatPanelComponent', () => {
 		readable = signal<MeetChatChannel[]>(['all']);
 		active = signal<MeetChatChannel | undefined>('all');
 		unread = { all: signal(0), moderators: signal(0) };
+		filesEnabled = signal(false);
 
 		TestBed.configureTestingModule({
 			providers: [
@@ -77,14 +85,15 @@ describe('ChatPanelComponent', () => {
 					useValue: {
 						activeChannel: active,
 						readableChannels: readable,
+						filesEnabled,
 						showChat,
 						stateOf: (channel: MeetChatChannel) => ({ unreadCount: unread[channel] })
 					}
 				}
 			]
 		}).overrideComponent(ChatPanelComponent, {
-			remove: { imports: [ChatConversationComponent, ChatListComponent] },
-			add: { imports: [ConversationStub, ListStub] }
+			remove: { imports: [ChatConversationComponent, ChatListComponent, ChatFileListComponent] },
+			add: { imports: [ConversationStub, ListStub, FileListStub] }
 		});
 	});
 
@@ -243,5 +252,96 @@ describe('ChatPanelComponent', () => {
 		element('.panel-close-button').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
 		expect(closeEmojiPicker).toHaveBeenCalledTimes(1);
+	});
+
+	describe('list of shared files', () => {
+		const fileList = () => element('#chat-container > ov-chat-file-list');
+
+		it('offers no list while the room has files off', async () => {
+			await render();
+
+			expect(element('.panel-files-button')).toBeNull();
+		});
+
+		it('offers the list from the header of a chat while the room has files on, and not from the list of chats', async () => {
+			filesEnabled.set(true);
+			readable.set(['all', 'moderators']);
+			await render();
+
+			expect(element('.panel-files-button')).not.toBeNull();
+
+			active.set(undefined);
+			await update();
+
+			expect(element('.panel-files-button')).toBeNull();
+		});
+
+		it('shows the list of the chat in place of the conversation, titled Shared files, with an arrow back to the chat', async () => {
+			filesEnabled.set(true);
+			await render();
+
+			element('.panel-files-button').click();
+			await update();
+
+			expect(fileList()).not.toBeNull();
+			expect(element('ov-chat-conversation')).toBeNull();
+			expect(element('.panel-files-button')).toBeNull();
+			expect(text('.panel-title')).toBe('PANEL.CHAT.FILES');
+			expect(element('.panel-back-button').getAttribute('aria-label')).toBeNull();
+
+			element('.panel-back-button').click();
+			await update();
+
+			expect(fileList()).toBeNull();
+			expect(element('#chat-container > ov-chat-conversation')).not.toBeNull();
+			expect(togglePanel).not.toHaveBeenCalled();
+			expect(showChat).not.toHaveBeenCalled();
+		});
+
+		it('gives the list the chat it shows, and says who reads the list of the moderators chat', async () => {
+			filesEnabled.set(true);
+			readable.set(['all', 'moderators']);
+			active.set('moderators');
+			await render();
+
+			element('.panel-files-button').click();
+			await update();
+
+			expect(
+				fixture.debugElement.query((node) => node.name === 'ov-chat-file-list').componentInstance.channel()
+			).toBe('moderators');
+			expect(text('.chat-subtitle')).toBe('PANEL.CHAT.MODERATORS_ONLY');
+		});
+
+		it('goes back to its chat, not to the list of chats, with the arrow', async () => {
+			filesEnabled.set(true);
+			readable.set(['all', 'moderators']);
+			await render();
+
+			element('.panel-files-button').click();
+			await update();
+			element('.panel-back-button').click();
+			await update();
+
+			expect(showChat).not.toHaveBeenCalled();
+			expect(element('#chat-container > ov-chat-conversation')).not.toBeNull();
+		});
+
+		it('is lost with the chat it shows', async () => {
+			filesEnabled.set(true);
+			readable.set(['all', 'moderators']);
+			active.set('moderators');
+			await render();
+
+			element('.panel-files-button').click();
+			await update();
+
+			readable.set(['all']);
+			active.set('all');
+			await update();
+
+			expect(fileList()).toBeNull();
+			expect(element('#chat-container > ov-chat-conversation')).not.toBeNull();
+		});
 	});
 });
