@@ -88,6 +88,20 @@ export class GCSStorageProvider implements StorageProvider {
 	}
 
 	/**
+	 * Retrieves metadata headers for an object, undefined when it does not exist.
+	 */
+	async findObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string } | undefined> {
+		try {
+			this.logger.debug(`Looking for object headers in GCS Storage: ${key}`);
+			const data = await this.gcsService.findObjectHeaders(key);
+			return data && { contentLength: data.ContentLength, contentType: data.ContentType };
+		} catch (error) {
+			this.logger.debug(`Error fetching object headers from GCS Storage ${key}`, error);
+			throw error;
+		}
+	}
+
+	/**
 	 * Retrieves an object from GCS Storage as a readable stream.
 	 */
 	async getObjectAsStream(key: string, range?: { start: number; end: number }): Promise<Readable> {

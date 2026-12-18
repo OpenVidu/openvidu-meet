@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "Uploading {name}",
 			"MODERATORS_NOT_SAVED_FILES": "Only moderators read this chat. Messages and files are deleted when the meeting ends",
 			"NOT_SAVED_FILES": "Messages and files are removed when the meeting ends",
+			"OPEN": "Open",
+			"OPEN_FILE": "Open {name}",
 			"SEND_FAILED": "Couldn't send. Try again"
 		},
 		"PARTICIPANTS": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "Only moderators can start or stop the live broadcast.",
 			"NO_TRACKS": "Share audio or video to go live."
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "Back to the chat",
+		"CANNOT_SHOW": "This file cannot be shown",
+		"CLOSE": "Close",
+		"NEXT": "Next file",
+		"NEXT_PAGE": "Next page",
+		"PAGE_POSITION": "Page {page} of {total}",
+		"POSITION": "{index} of {total}",
+		"PREVIOUS": "Previous file",
+		"PREVIOUS_PAGE": "Previous page",
+		"TOO_LARGE": "This file is too large to show",
+		"ZOOM_FIT": "Fit to screen",
+		"ZOOM_IN": "Zoom in",
+		"ZOOM_OUT": "Zoom out"
 	},
 	"ERRORS": {
 		"SESSION": "There was an error connecting to the meeting",

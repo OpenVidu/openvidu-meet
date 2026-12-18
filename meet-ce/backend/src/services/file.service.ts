@@ -15,8 +15,12 @@ import {
 	FILE_HEAD_BYTES,
 	fileExtensionOf,
 	headMatchesExtension,
+	imageHeaderOf,
+	isPreviewable,
 	mimeTypeOfExtension,
-	normalizeFileName
+	normalizeFileName,
+	PREVIEW_MAX_BYTES,
+	PREVIEW_MAX_SIDE_PIXELS
 } from '../helpers/file-type.helper.js';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
 import type { MeetFile, MeetFileOwner } from '../models/file.model.js';
@@ -28,6 +32,8 @@ import {
 	errorFileEmpty,
 	errorFileLengthRequired,
 	errorFileNotFound,
+	errorFilePreviewInvalid,
+	errorFilePreviewNotAccepted,
 	errorFilesNotSendable,
 	errorFilesNotShared,
 	errorFileTooLarge,
@@ -50,6 +56,8 @@ import { BlobStorageService } from './storage/blob-storage.service.js';
 
 const BYTES_PER_MB = 1024 * 1024;
 
+const isPreviewSide = (pixels: number): boolean => pixels > 0 && pixels <= PREVIEW_MAX_SIDE_PIXELS;
+
 /** An upload as the server receives it: the raw body is the content of the file. */
 export interface FileUpload {
 	roomId: string;
@@ -60,6 +68,15 @@ export interface FileUpload {
 	body: Readable;
 	/** Aborted when the client cuts the request. */
 	signal: AbortSignal;
+}
+
+/** A preview as the server receives it: the raw body is the image. */
+export interface PreviewUpload {
+	roomId: string;
+	participantIdentity: string;
+	fileId: string;
+	contentLength: number | undefined;
+	body: Readable;
 }
 
 /** The meeting a participant is in. */
@@ -160,6 +177,50 @@ export class FileService {
 		}
 
 		return toChatFile(file);
+	}
+
+	/**
+	 * Stores the preview of a file the participant uploaded and has not sent, replacing the one it had. The type it
+	 * is stored with is the one its own header shows, never the one the client sent. A file that is gone, being
+	 * deleted or sent while the preview is stored loses it again, so no preview outlives the record of its file.
+	 *
+	 * @throws 403 when the participant is not in the meeting, the meeting shares no files or the file is not theirs,
+	 * 404 when the file does not exist or is being deleted, 409 when it is not uploaded or was sent, 411 without a
+	 * content length, 413 over {@link PREVIEW_MAX_BYTES}, 415 for a file that is neither an image nor a PDF and for a
+	 * body that is not a PNG, JPEG or WebP image of at most {@link PREVIEW_MAX_SIDE_PIXELS} pixels a side, and 503
+	 * when the storage, the database or the media server is unavailable
+	 */
+	async uploadPreview({ roomId, participantIdentity, fileId, contentLength, body }: PreviewUpload): Promise<void> {
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+
+		if (!MeetRoomHelper.metadataSharesFiles(meeting.metadata)) throw errorFilesNotShared(roomId);
+
+		if (contentLength === undefined) throw errorFileLengthRequired();
+
+		if (contentLength > PREVIEW_MAX_BYTES) throw errorFileTooLarge(PREVIEW_MAX_BYTES);
+
+		const owner = { roomId, meetingId: meeting.meetingId, participantIdentity };
+		await this.requireFileForPreview(owner, fileId);
+
+		const chunks: Buffer[] = [];
+
+		for await (const chunk of body) chunks.push(chunk as Buffer);
+
+		const content = Buffer.concat(chunks);
+		const image = imageHeaderOf(content);
+
+		if (!image || !isPreviewSide(image.width) || !isPreviewSide(image.height)) {
+			throw errorFilePreviewInvalid();
+		}
+
+		await this.available(() => this.blobStorage.putFilePreview(roomId, fileId, content, image.mimeType));
+
+		try {
+			await this.requireFileForPreview(owner, fileId);
+		} catch (error) {
+			await this.removePreview({ roomId, fileId });
+			throw error;
+		}
 	}
 
 	/**
@@ -325,30 +386,26 @@ export class FileService {
 		reader: { badge?: MeetRoomMemberUIBadge; permissions?: MeetRoomMemberPermissions },
 		rangeHeader?: string
 	): Promise<{ file: MeetFile; media: StoredMedia }> {
-		const meeting = await this.findMeeting(roomId, participantIdentity);
-		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
-
-		if (!file || file.roomId !== roomId || !file.messageId || file.deleting) throw errorFileNotFound(fileId);
-
-		if (!chatAccessOf(file.channel!, reader).read) throw errorInsufficientPermissions();
-
-		const isOfEarlierMeeting = file.meetingId !== meeting.meetingId;
-
-		if (
-			isOfEarlierMeeting &&
-			!(
-				file.kept &&
-				MeetRoomHelper.metadataSavesChat(meeting.metadata) &&
-				MeetRoomHelper.metadataChatHistory(meeting.metadata) === MeetChatHistory.ALL_MEETINGS
-			)
-		) {
-			throw errorFileNotFound(fileId);
-		}
-
+		const file = await this.findServedFile(roomId, participantIdentity, fileId, reader);
 		const range = rangeHeader ? parseRangeHeader(rangeHeader) : undefined;
 		const media = await this.available(() => this.blobStorage.getFileMedia(file, range));
 
 		return { file, media };
+	}
+
+	/**
+	 * Opens the preview of a sent file for the participant who asks for it, under the rules of {@link download}.
+	 *
+	 * @throws The errors of {@link download}, and 404 when the file has no preview
+	 */
+	async downloadPreview(
+		roomId: string,
+		participantIdentity: string,
+		fileId: string,
+		reader: { badge?: MeetRoomMemberUIBadge; permissions?: MeetRoomMemberPermissions }
+	): Promise<StoredMedia & { contentType: string | undefined }> {
+		const file = await this.findServedFile(roomId, participantIdentity, fileId, reader);
+		return this.available(() => this.blobStorage.getFilePreviewMedia(file));
 	}
 
 	/**
@@ -472,6 +529,69 @@ export class FileService {
 		} catch (error) {
 			this.logger.warn(`Could not ask LiveKit whether room '${roomId}' runs a meeting`, error);
 			return null;
+		}
+	}
+
+	/**
+	 * The sent file a participant who is in the meeting may read.
+	 *
+	 * @throws 403 when the participant is not in the meeting or does not read the chat of the file, 404 when the file
+	 * does not exist, is not sent, is being deleted or is of an earlier meeting the room does not serve
+	 */
+	protected async findServedFile(
+		roomId: string,
+		participantIdentity: string,
+		fileId: string,
+		reader: { badge?: MeetRoomMemberUIBadge; permissions?: MeetRoomMemberPermissions }
+	): Promise<MeetFile> {
+		const meeting = await this.findMeeting(roomId, participantIdentity);
+		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
+
+		if (!file || file.roomId !== roomId || !file.messageId || file.deleting) throw errorFileNotFound(fileId);
+
+		if (!chatAccessOf(file.channel!, reader).read) throw errorInsufficientPermissions();
+
+		const isOfEarlierMeeting = file.meetingId !== meeting.meetingId;
+
+		if (
+			isOfEarlierMeeting &&
+			!(
+				file.kept &&
+				MeetRoomHelper.metadataSavesChat(meeting.metadata) &&
+				MeetRoomHelper.metadataChatHistory(meeting.metadata) === MeetChatHistory.ALL_MEETINGS
+			)
+		) {
+			throw errorFileNotFound(fileId);
+		}
+
+		return file;
+	}
+
+	/**
+	 * Checks that the file is one of the participant that may take a preview: an uploaded image or PDF not sent yet.
+	 *
+	 * @throws 403 when it is another participant's, 404 when it does not exist or is being deleted, 409 when it is not
+	 * uploaded or was sent and 415 when it is neither an image nor a PDF
+	 */
+	protected async requireFileForPreview(owner: MeetFileOwner, fileId: string): Promise<void> {
+		const file = await this.available(() => this.fileRepository.findByFileId(fileId));
+
+		if (file?.roomId !== owner.roomId || file.deleting) throw errorFileNotFound(fileId);
+
+		if (file.meetingId !== owner.meetingId || file.participant.participantIdentity !== owner.participantIdentity) {
+			throw errorInsufficientPermissions();
+		}
+
+		if (file.messageId || !file.uploadDate) throw errorFilePreviewNotAccepted(fileId);
+
+		if (!isPreviewable(file.mimeType)) throw errorFilePreviewInvalid();
+	}
+
+	protected async removePreview(file: Pick<MeetFile, 'roomId' | 'fileId'>): Promise<void> {
+		try {
+			await this.blobStorage.deleteFilePreview(file);
+		} catch (error) {
+			this.logger.warn(`Error deleting the preview of file '${file.fileId}':`, error);
 		}
 	}
 

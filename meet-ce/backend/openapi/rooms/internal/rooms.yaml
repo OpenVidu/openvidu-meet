@@ -194,6 +194,117 @@
                 $ref: '../../shared/responses/errors/internal-server.yaml'
             '503':
                 $ref: '../../shared/responses/errors/service-unavailable.yaml'
+/rooms/{roomId}/files/{fileId}/preview:
+    put:
+        operationId: filePreviewUpload
+        summary: Upload the preview of a file the participant uploaded
+        description: |
+            Stores the reduced image the participant's browser made of an image or of the first page of a PDF, which
+            readers show in the message instead of the card of the file. The body is the whole image
+            (`application/octet-stream`), a second call replaces the preview of the first, and nothing is written on
+            the file: whether it has a preview is whether this object exists.
+
+            The server checks everything the client says: the request must declare a `Content-Length` (`411`
+            otherwise), the preview must not exceed 512 KB (`413`, answered before reading the body), and its
+            content must be a PNG, JPEG or WebP image of at most 640 pixels a side, read from its own header and
+            stored with that type, whatever the client sent (`415`, also for a `Content-Type` other than
+            `application/octet-stream` and for a file that is neither an image nor a PDF). Meet does not check that it
+            shows its file.
+
+            Only the participant who uploaded the file, in the meeting in progress, may upload its preview, and only
+            before a message carries the file (`409` after it, and `409` while the file is not uploaded). A file that
+            does not exist or is being deleted answers `404`, also when it is deleted while the preview is stored: the
+            server reads the file again after storing and deletes the preview of a file that is gone, being deleted
+            or sent meanwhile.
+
+            Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
+            room whose `config.chat.enabled` and `config.file.enabled` are on and whose `config.e2ee.enabled` is off
+            (`403` otherwise). A storage that does not answer is answered with `503`.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../parameters/room-id-path.yaml'
+            - $ref: '../parameters/file-id-path.yaml'
+        requestBody:
+            required: true
+            content:
+                application/octet-stream:
+                    schema:
+                        type: string
+                        format: binary
+        responses:
+            '204':
+                description: The preview was stored
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/file-error.yaml'
+            '409':
+                $ref: './responses/errors/file-error.yaml'
+            '411':
+                $ref: './responses/errors/file-error.yaml'
+            '413':
+                $ref: './responses/errors/file-error.yaml'
+            '415':
+                $ref: './responses/errors/file-error.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+    get:
+        operationId: filePreviewDownload
+        summary: Get the preview of a file shared in the chat
+        description: |
+            Serves the preview of a file a chat message of the room carries, with the content type it was stored with,
+            `X-Content-Type-Options: nosniff` and a long private cache, to whoever may download the file (see
+            `GET /rooms/{roomId}/files/{fileId}`): the participant in the meeting whose room member token holds
+            `chatRead`, with the same rules for the `moderators` chat and for files of earlier meetings. A file
+            without a preview, one not sent, one that was deleted and one of another room answer `404`.
+
+            Every reader asks for the preview of every file of its chat, so, like the download, this endpoint has no
+            rate limit. The token may go in the `roomMemberToken` query parameter, which an `<img>` needs.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../parameters/room-id-path.yaml'
+            - $ref: '../parameters/file-id-path.yaml'
+        responses:
+            '200':
+                description: The preview
+                headers:
+                    Content-Length:
+                        $ref: '../../recordings/headers/content-length.yaml'
+                content:
+                    image/png:
+                        schema:
+                            type: string
+                            format: binary
+                    image/jpeg:
+                        schema:
+                            type: string
+                            format: binary
+                    image/webp:
+                        schema:
+                            type: string
+                            format: binary
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/file-error.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
 /rooms/{roomId}/files/messages/{messageId}:
     delete:
         operationId: fileDeleteOfMessage

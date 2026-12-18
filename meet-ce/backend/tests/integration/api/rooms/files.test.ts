@@ -19,6 +19,7 @@ import { FileRepository } from '../../../../src/repositories/file.repository.js'
 import { ChatAccessService } from '../../../../src/services/chat-access.service.js';
 import { FileService } from '../../../../src/services/file.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
+import { LoggerService } from '../../../../src/services/logger.service.js';
 import { BlobStorageService } from '../../../../src/services/storage/blob-storage.service.js';
 import { expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { ChatClient } from '../../../helpers/chat-client.js';
@@ -43,8 +44,49 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const WINDOWS_PROGRAM = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(500)]);
 const MEGABYTE = 1024 * 1024;
 
+const uint16 = (value: number, littleEndian = false) => {
+	const bytes = Buffer.alloc(2);
+
+	if (littleEndian) bytes.writeUInt16LE(value);
+	else bytes.writeUInt16BE(value);
+
+	return bytes;
+};
+const pngOf = (width: number, height: number) => {
+	const size = Buffer.alloc(8);
+	size.writeUInt32BE(width);
+	size.writeUInt32BE(height, 4);
+	return Buffer.concat([
+		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]),
+		Buffer.from('IHDR'),
+		size,
+		Buffer.alloc(300, 7)
+	]);
+};
+const jpegOf = (width: number, height: number) =>
+	Buffer.concat([
+		Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08]),
+		uint16(height),
+		uint16(width),
+		Buffer.alloc(300, 8)
+	]);
+const webpOf = (width: number, height: number) =>
+	Buffer.concat([
+		Buffer.from('RIFF'),
+		Buffer.alloc(4),
+		Buffer.from('WEBPVP8 '),
+		Buffer.alloc(4),
+		Buffer.from([0, 0, 0, 0x9d, 0x01, 0x2a]),
+		uint16(width, true),
+		uint16(height, true),
+		Buffer.alloc(300, 9)
+	]);
+const PREVIEW = pngOf(480, 270);
+const ZIP = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(300, 1)]);
+
 const internalPath = (roomId: string, suffix = '') =>
 	getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
+const previewPath = (roomId: string, fileId: string) => internalPath(roomId, `/${fileId}/preview`);
 const downloadPath = (roomId: string, fileId: string) =>
 	getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${fileId}`);
 
@@ -79,8 +121,17 @@ describe('Chat files Tests', () => {
 
 	const discardAll = (roomId: string, token: string) => withToken(request(app).delete(internalPath(roomId)), token);
 
-	const objectExists = async (roomId: string, fileId: string) => {
-		const key = container.get(BlobStorageService)['keyBuilder'].buildFileKey(roomId, fileId);
+	const putPreview = (roomId: string, token: string, fileId: string, content: Buffer = PREVIEW, via = request(app)) =>
+		withToken(via.put(previewPath(roomId, fileId)), token)
+			.set('Content-Type', 'application/octet-stream')
+			.send(content);
+
+	const getPreview = (roomId: string, token: string, fileId: string, via = request(app)) =>
+		withToken(via.get(previewPath(roomId, fileId)), token);
+
+	const objectExists = async (roomId: string, fileId: string, preview = false) => {
+		const fileKey = container.get(BlobStorageService)['keyBuilder'].buildFileKey(roomId, fileId);
+		const key = preview ? `${fileKey}.preview` : fileKey;
 		const provider = container.get(BlobStorageService)['storageProvider'];
 		return provider
 			.getObjectHeaders(key)
@@ -601,6 +652,22 @@ describe('Chat files Tests', () => {
 			expect(outside.status).toBe(416);
 		});
 
+		it('exposes the headers of a range to another origin', async () => {
+			const room = await plainRoom();
+			const { token, file } = await sentFile(room);
+
+			const response = await download(room.room.roomId, token, file.fileId)
+				.set('Origin', 'https://app.example.com')
+				.set('Range', 'bytes=0-99');
+
+			expect(response.status).toBe(206);
+			expect(response.headers['access-control-allow-origin']).toBeDefined();
+			expect(response.headers['access-control-expose-headers'].split(/\s*,\s*/)).toEqual(
+				expect.arrayContaining(['Content-Range', 'Accept-Ranges', 'Content-Length'])
+			);
+			expect(response.headers['content-range']).toBe(`bytes 0-99/${PDF.length}`);
+		});
+
 		it('answers 404 for a file that is not sent, one that does not exist, and 401 to an API key', async () => {
 			const room = await plainRoom();
 			const alice = await join(room, 'speaker', 'Alice');
@@ -706,10 +773,264 @@ describe('Chat files Tests', () => {
 		});
 	});
 
+	describe('Previews', () => {
+		const attached = async (room: RoomData, name = 'photo.png', content: Buffer = PNG) => {
+			const alice = await join(room, 'speaker', 'Alice');
+			const file = await uploaded(room.room.roomId, alice.token, name, content);
+			return { ...alice, file };
+		};
+		const sendAs = (alice: { token: string; client: ChatClient; roomId: string }, fileId: string) =>
+			sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [fileId]).expect(200);
+
+		it.each([
+			['a PNG', pngOf(480, 270), 'image/png'],
+			['a JPEG', jpegOf(640, 360), 'image/jpeg'],
+			['a WebP', webpOf(300, 200), 'image/webp']
+		])(
+			'serves %s, stored under the type its header shows, to a reader once its file is sent',
+			async (_case, image, mimeType) => {
+				const room = await plainRoom();
+				const alice = await attached(room);
+				await putPreview(alice.roomId, alice.token, alice.file.fileId, image).expect(204);
+				await sendAs(alice, alice.file.fileId);
+				const reader = await join(room, 'speaker', 'Reader');
+
+				const response = await getPreview(alice.roomId, reader.token, alice.file.fileId)
+					.buffer(true)
+					.parse(binaryParser);
+
+				expect(response.status).toBe(200);
+				expect(response.body).toEqual(image);
+				expect(response.headers['content-type']).toBe(mimeType);
+				expect(response.headers['content-length']).toBe(String(image.length));
+				expect(response.headers['x-content-type-options']).toBe('nosniff');
+				expect(response.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+			}
+		);
+
+		it('takes the preview of a PDF', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room, 'plan.pdf', PDF);
+
+			await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(204);
+
+			expect(await objectExists(alice.roomId, alice.file.fileId, true)).toBe(true);
+		});
+
+		it('replaces the preview with a second one', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			const second = jpegOf(300, 300);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId, PREVIEW).expect(204);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId, second).expect(204);
+			await sendAs(alice, alice.file.fileId);
+
+			const response = await getPreview(alice.roomId, alice.token, alice.file.fileId)
+				.buffer(true)
+				.parse(binaryParser);
+
+			expect(response.headers['content-type']).toBe('image/jpeg');
+			expect(response.body).toEqual(second);
+		});
+
+		it("answers 403 to another participant's preview, and the file keeps none", async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			const bob = await join(room, 'moderator', 'Bob');
+
+			await putPreview(alice.roomId, bob.token, alice.file.fileId).expect(403);
+
+			expect(await objectExists(alice.roomId, alice.file.fileId, true)).toBe(false);
+		});
+
+		it('answers 403 to a token whose role lacks fileShare, before looking for the file', async () => {
+			const room = await plainRoom();
+			await updateRoomRoles(room.room.roomId, { speaker: { permissions: { fileShare: false } } });
+			const { token, roomId } = await join(room, 'speaker', 'Alice');
+
+			await putPreview(roomId, token, 'unknown-file').expect(403);
+		});
+
+		it('answers 409 to a preview of a file whose message was sent, and keeps the one it had', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(204);
+			await sendAs(alice, alice.file.fileId);
+
+			await putPreview(alice.roomId, alice.token, alice.file.fileId, jpegOf(10, 10)).expect(409);
+
+			const response = await getPreview(alice.roomId, alice.token, alice.file.fileId)
+				.buffer(true)
+				.parse(binaryParser);
+			expect(response.body).toEqual(PREVIEW);
+		});
+
+		it.each([
+			['a ZIP', ZIP],
+			['a PDF', PDF],
+			['an image of 641 pixels', pngOf(641, 100)],
+			['an image with no pixels', pngOf(0, 0)],
+			['no bytes at all', Buffer.alloc(0)]
+		])('answers 415 to %s as a preview, and stores nothing', async (_case, content) => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+
+			await putPreview(alice.roomId, alice.token, alice.file.fileId, content).expect(415);
+
+			expect(await objectExists(alice.roomId, alice.file.fileId, true)).toBe(false);
+		});
+
+		it('answers 413 to a preview over 512 KB, and 415 to one for a document', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			const document = await uploaded(room.room.roomId, alice.token, 'contract.docx', ZIP);
+
+			await putPreview(
+				alice.roomId,
+				alice.token,
+				alice.file.fileId,
+				Buffer.concat([PREVIEW, Buffer.alloc(512 * 1024)])
+			).expect(413);
+			await putPreview(alice.roomId, alice.token, document.fileId).expect(415);
+
+			expect(await objectExists(alice.roomId, alice.file.fileId, true)).toBe(false);
+			expect(await objectExists(alice.roomId, document.fileId, true)).toBe(false);
+		});
+
+		it('answers 404 to a preview of a file that does not exist', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+
+			await putPreview(alice.roomId, alice.token, 'missing').expect(404);
+		});
+
+		it.each([
+			['gone', 404, (fileId: string) => MeetFileModel.deleteOne({ fileId })],
+			[
+				'being deleted',
+				404,
+				(fileId: string) => MeetFileModel.updateOne({ fileId }, { $set: { deleting: true } })
+			],
+			[
+				'sent',
+				409,
+				(fileId: string) => MeetFileModel.updateOne({ fileId }, { $set: { messageId: 'x:y', channel: 'all' } })
+			]
+		])(
+			'deletes the preview it stored when its file turns out %s meanwhile, and answers %s',
+			async (_case, status, change) => {
+				const room = await plainRoom();
+				const alice = await attached(room);
+				const put = blobStorage.putFilePreview.bind(blobStorage);
+				jest.spyOn(blobStorage, 'putFilePreview').mockImplementation(async (...args) => {
+					await put(...args);
+					await change(alice.file.fileId);
+				});
+
+				await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(status);
+
+				expect(await objectExists(alice.roomId, alice.file.fileId, true)).toBe(false);
+			}
+		);
+
+		it('answers 404 for a file without a preview, and logs no error', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			await sendAs(alice, alice.file.fileId);
+			const error = jest.spyOn(container.get(LoggerService), 'error');
+
+			await getPreview(alice.roomId, alice.token, alice.file.fileId).expect(404);
+
+			expect(error).not.toHaveBeenCalled();
+		});
+
+		it('answers 404 for the preview of a file that is not sent, and 403 to a speaker for one of the moderators chat', async () => {
+			const room = await plainRoom();
+			const moderator = await join(room, 'moderator', 'Mod');
+			const file = await uploaded(room.room.roomId, moderator.token, 'photo.png', PNG);
+			await putPreview(moderator.roomId, moderator.token, file.fileId).expect(204);
+			const speaker = await join(room, 'speaker', 'Sam');
+
+			await getPreview(moderator.roomId, speaker.token, file.fileId).expect(404);
+
+			await sendFiles(
+				moderator.roomId,
+				moderator.token,
+				messageIdOf(moderator.client),
+				[file.fileId],
+				'moderators'
+			).expect(200);
+			await getPreview(moderator.roomId, speaker.token, file.fileId).expect(403);
+			await getPreview(moderator.roomId, moderator.token, file.fileId).expect(200);
+		});
+
+		it('answers 404 to the preview of a message its sender deleted', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			const messageId = messageIdOf(alice.client);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(204);
+			await sendFiles(alice.roomId, alice.token, messageId, [alice.file.fileId]).expect(200);
+			const reader = await join(room, 'speaker', 'Reader');
+
+			await withToken(
+				request(app).delete(internalPath(alice.roomId, `/messages/${encodeURIComponent(messageId)}`)),
+				alice.token
+			).expect(204);
+
+			await getPreview(alice.roomId, reader.token, alice.file.fileId).expect(404);
+		});
+
+		it('serves through another replica a preview uploaded through this one, and the other way round', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			const other = await uploaded(room.room.roomId, alice.token, 'other.png', PNG);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(204);
+			await putPreview(alice.roomId, alice.token, other.fileId, jpegOf(20, 20), otherReplica()).expect(204);
+			await sendFiles(alice.roomId, alice.token, messageIdOf(alice.client), [
+				alice.file.fileId,
+				other.fileId
+			]).expect(200);
+
+			const fromOther = await getPreview(alice.roomId, alice.token, alice.file.fileId, otherReplica())
+				.buffer(true)
+				.parse(binaryParser);
+			const fromThis = await getPreview(alice.roomId, alice.token, other.fileId).expect(200);
+
+			expect(fromOther.status).toBe(200);
+			expect(fromOther.body).toEqual(PREVIEW);
+			expect(fromThis.headers['content-type']).toBe('image/jpeg');
+		});
+
+		it('is not rate limited, however many previews a reader asks for', async () => {
+			const room = await plainRoom();
+			const alice = await attached(room);
+			await putPreview(alice.roomId, alice.token, alice.file.fileId).expect(204);
+			await sendAs(alice, alice.file.fileId);
+			const { NODE_ENV } = process.env;
+			const statuses: number[] = [];
+			process.env.NODE_ENV = 'production';
+
+			try {
+				for (let batch = 0; batch < 26; batch++) {
+					const responses = await Promise.all(
+						Array.from({ length: 20 }, () => getPreview(alice.roomId, alice.token, alice.file.fileId))
+					);
+					statuses.push(...responses.map(({ status }) => status));
+				}
+			} finally {
+				process.env.NODE_ENV = NODE_ENV;
+			}
+
+			expect(statuses).toHaveLength(520);
+			expect(statuses.filter((status) => status !== 200)).toEqual([]);
+		});
+	});
+
 	describe('Deleting', () => {
 		const sentBy = async (room: RoomData, role: 'speaker' | 'moderator', name: string) => {
 			const sender = await join(room, role, name);
 			const file = await uploaded(room.room.roomId, sender.token, 'plan.pdf');
+			await putPreview(room.room.roomId, sender.token, file.fileId).expect(204);
 			const messageId = messageIdOf(sender.client);
 			await sendFiles(room.room.roomId, sender.token, messageId, [file.fileId]).expect(200);
 			return { ...sender, file, messageId };
@@ -726,6 +1047,7 @@ describe('Chat files Tests', () => {
 
 			await download(room.room.roomId, reader.token, alice.file.fileId).expect(404);
 			expect(await objectExists(room.room.roomId, alice.file.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, alice.file.fileId, true)).toBe(false);
 			expect(await records(room.room.roomId)).toEqual([]);
 		});
 
@@ -834,6 +1156,7 @@ describe('Chat files Tests', () => {
 			const bob = await join(room, 'moderator', 'Bob');
 			const aliceFile = await uploaded(room.room.roomId, alice.token, 'a.pdf');
 			const bobFile = await uploaded(room.room.roomId, bob.token, 'b.pdf');
+			await putPreview(room.room.roomId, alice.token, aliceFile.fileId).expect(204);
 
 			await withToken(
 				request(app).delete(internalPath(room.room.roomId, `/${bobFile.fileId}`)),
@@ -846,6 +1169,7 @@ describe('Chat files Tests', () => {
 				alice.token
 			).expect(204);
 			expect(await objectExists(room.room.roomId, aliceFile.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, aliceFile.fileId, true)).toBe(false);
 			expect((await records(room.room.roomId)).map(({ fileId }) => fileId)).toEqual([bobFile.fileId]);
 		});
 
@@ -870,12 +1194,14 @@ describe('Chat files Tests', () => {
 				errorMessage: 'The files of the room were not deleted'
 			});
 			expect(await objectExists(room.room.roomId, alice.file.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, alice.file.fileId, true)).toBe(false);
 		});
 
 		it('deletes the files of a room that does not save its chat when its meeting ends', async () => {
 			const room = await plainRoom();
 			const alice = await sentBy(room, 'speaker', 'Alice');
 			const draft = await uploaded(room.room.roomId, alice.token, 'draft.pdf');
+			await putPreview(room.room.roomId, alice.token, draft.fileId).expect(204);
 			const moderator = await join(room, 'moderator', 'Mod');
 
 			await endMeeting(room.room.roomId, moderator.token);
@@ -884,13 +1210,16 @@ describe('Chat files Tests', () => {
 				errorMessage: 'The files of the meeting were not deleted'
 			});
 			expect(await objectExists(room.room.roomId, alice.file.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, alice.file.fileId, true)).toBe(false);
 			expect(await objectExists(room.room.roomId, draft.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, draft.fileId, true)).toBe(false);
 		});
 
 		it('deletes the unsent files of a room that saves its chat when its meeting ends, and the clean-up another replica runs deletes the sent ones no stored message lists', async () => {
 			const room = await setupSingleRoom(false, 'TEST_ROOM', { chat: { enabled: true, persist: true } });
 			const alice = await sentBy(room, 'speaker', 'Alice');
 			const draft = await uploaded(room.room.roomId, alice.token, 'draft.pdf');
+			await putPreview(room.room.roomId, alice.token, draft.fileId).expect(204);
 			const moderator = await join(room, 'moderator', 'Mod');
 
 			await endMeeting(room.room.roomId, moderator.token);
@@ -898,12 +1227,14 @@ describe('Chat files Tests', () => {
 			await pollUntil(async () => !(await objectExists(room.room.roomId, draft.fileId)), {
 				errorMessage: 'The unsent file was not deleted'
 			});
+			expect(await objectExists(room.room.roomId, draft.fileId, true)).toBe(false);
 			expect((await records(room.room.roomId)).map(({ fileId }) => fileId)).toEqual([alice.file.fileId]);
 
 			await container.get(FileService).cleanUp();
 
 			expect(await records(room.room.roomId)).toEqual([]);
 			expect(await objectExists(room.room.roomId, alice.file.fileId)).toBe(false);
+			expect(await objectExists(room.room.roomId, alice.file.fileId, true)).toBe(false);
 		});
 	});
 
@@ -955,6 +1286,19 @@ describe('Chat files Tests', () => {
 			expect(await MeetFileModel.findOne({ fileId }).lean()).toMatchObject(change);
 			expect((await MeetFileModel.findOne({ fileId }).lean())?.deleting).toBeFalsy();
 			expect(await objectExists(roomId, fileId)).toBe(true);
+		});
+
+		it('deletes the preview a stopped replica left behind with its file', async () => {
+			const room = await plainRoom();
+			const { roomId } = room.room;
+			const fileId = await stage(roomId, 'RM_ended');
+			await blobStorage.putFilePreview(roomId, fileId, PREVIEW, 'image/png');
+			expect(await objectExists(roomId, fileId, true)).toBe(true);
+
+			await container.get(FileService).cleanUp();
+
+			expect(await objectExists(roomId, fileId)).toBe(false);
+			expect(await objectExists(roomId, fileId, true)).toBe(false);
 		});
 
 		it('never writes kept on a file that is being deleted', async () => {

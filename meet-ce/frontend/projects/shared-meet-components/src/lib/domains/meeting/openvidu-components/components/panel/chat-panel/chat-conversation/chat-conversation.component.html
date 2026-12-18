@@ -188,7 +188,11 @@
 								@if (data.files; as files) {
 									<div class="message-files">
 										@for (file of files; track file.fileId) {
-											<ov-chat-file-card [file]="file" [tabbable]="data === tabStop()" />
+											<ov-chat-file
+												[message]="data"
+												[file]="file"
+												[tabbable]="data === tabStop()"
+											/>
 										}
 									</div>
 								}

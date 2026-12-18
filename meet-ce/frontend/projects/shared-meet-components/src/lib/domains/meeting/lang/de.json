@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "{name} wird hochgeladen",
 			"MODERATORS_NOT_SAVED_FILES": "Nur Moderatoren lesen diesen Chat. Nachrichten und Dateien werden am Ende des Meetings gelöscht",
 			"NOT_SAVED_FILES": "Nachrichten und Dateien werden am Ende des Meetings gelöscht",
+			"OPEN": "Öffnen",
+			"OPEN_FILE": "{name} öffnen",
 			"SEND_FAILED": "Senden fehlgeschlagen. Versuche es erneut"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "Nur Moderatoren können die Live-Übertragung starten oder beenden.",
 			"NO_TRACKS": "Teilen Sie Audio oder Video, um live zu gehen."
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "Zurück zum Chat",
+		"CANNOT_SHOW": "Diese Datei kann nicht angezeigt werden",
+		"CLOSE": "Schließen",
+		"NEXT": "Nächste Datei",
+		"NEXT_PAGE": "Nächste Seite",
+		"PAGE_POSITION": "Seite {page} von {total}",
+		"POSITION": "{index} von {total}",
+		"PREVIOUS": "Vorherige Datei",
+		"PREVIOUS_PAGE": "Vorherige Seite",
+		"TOO_LARGE": "Diese Datei ist zu groß, um angezeigt zu werden",
+		"ZOOM_FIT": "An Bildschirm anpassen",
+		"ZOOM_IN": "Vergrößern",
+		"ZOOM_OUT": "Verkleinern"
 	},
 	"ERRORS": {
 		"SESSION": "Es ist ein Fehler beim Verbinden mit dem Meeting aufgetreten",

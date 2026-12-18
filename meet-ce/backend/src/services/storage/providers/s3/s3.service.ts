@@ -214,20 +214,34 @@ export class S3Service {
 	}
 
 	async getObjectHeaders(name: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<HeadObjectCommandOutput> {
-		try {
-			const fullKey = this.getFullKey(name);
-			const headParams: HeadObjectCommand = new HeadObjectCommand({
-				Bucket: bucket,
-				Key: fullKey
-			});
-			this.logger.verbose(`Requesting headers for object '${fullKey}' in bucket '${bucket}'`);
-			return await this.run(headParams);
-		} catch (error) {
-			this.logger.error(
-				`Error retrieving headers for object '${this.getFullKey(name)}' in bucket '${bucket}'`,
-				error
-			);
+		const headers = await this.findObjectHeaders(name, bucket);
 
+		if (!headers) {
+			this.logger.error(`Object '${this.getFullKey(name)}' does not exist in bucket '${bucket}'`);
+			throw internalError('getting object headers from S3');
+		}
+
+		return headers;
+	}
+
+	/**
+	 * Retrieves the headers of an object.
+	 *
+	 * @returns The headers, or undefined when the object does not exist
+	 */
+	async findObjectHeaders(
+		name: string,
+		bucket: string = MEET_ENV.S3_BUCKET
+	): Promise<HeadObjectCommandOutput | undefined> {
+		const fullKey = this.getFullKey(name);
+
+		try {
+			this.logger.verbose(`Requesting headers for object '${fullKey}' in bucket '${bucket}'`);
+			return await this.run(new HeadObjectCommand({ Bucket: bucket, Key: fullKey }));
+		} catch (error) {
+			if (hasErrorName(error, 'NotFound')) return undefined;
+
+			this.logger.error(`Error retrieving headers for object '${fullKey}' in bucket '${bucket}'`, error);
 			throw internalError('getting object headers from S3');
 		}
 	}

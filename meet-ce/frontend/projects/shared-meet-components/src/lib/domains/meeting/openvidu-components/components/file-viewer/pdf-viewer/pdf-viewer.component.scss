@@ -1,0 +1,76 @@
+:host {
+	position: relative;
+	display: block;
+	height: 100%;
+	outline: none;
+}
+
+.stage {
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	padding: 16px 16px 72px;
+}
+
+.page {
+	position: relative;
+	margin: 0 auto;
+	background-color: #fff;
+	box-shadow: 0 1px 6px rgb(0 0 0 / 30%);
+}
+
+.canvas-host {
+	line-height: 0;
+}
+
+.page-link {
+	position: absolute;
+	display: block;
+}
+
+.page-controls {
+	position: absolute;
+	bottom: 16px;
+	left: 50%;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px;
+	border-radius: 24px;
+	background-color: color-mix(in srgb, var(--ov-surface-color) 88%, transparent);
+	color: var(--ov-text-surface-color);
+	transform: translateX(-50%);
+}
+
+.page-position {
+	min-width: 88px;
+	font-size: 13px;
+	text-align: center;
+}
+
+.page-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	&:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+}

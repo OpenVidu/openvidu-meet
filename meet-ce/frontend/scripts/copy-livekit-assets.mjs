@@ -6,6 +6,7 @@
 //      @livekit/track-processors for the virtual background)
 //   3) emoji-picker-element-data, the CLDR emoji of each     -> src/assets/emoji/
 //      Meet language, for the chat's emoji picker
+//   4) pdfjs-dist's worker, which draws the PDFs of the chat -> src/assets/pdfjs/
 // They are version-coupled to their packages, so they are copied from node_modules
 // on every build/serve/install (gitignored) instead of being committed. Resolving
 // via require.resolve keeps it robust to pnpm hoisting and the track-processors
@@ -54,4 +55,12 @@ for (const [lang, dataLocale] of Object.entries(EMOJI_DATA_LOCALES)) {
 	copyFileSync(join(emojiDataDir, dataLocale, 'cldr', 'data.json'), join(emojiDir, `${lang}.json`));
 }
 
-console.log('[livekit] Vendored E2EE worker + MediaPipe WASM + emoji data into src/assets/');
+// 4) pdfjs-dist worker -> assets/pdfjs/
+const pdfjsDir = join(assetsDir, 'pdfjs');
+mkdirSync(pdfjsDir, { recursive: true });
+copyFileSync(
+	join(dirname(require.resolve('pdfjs-dist/package.json')), 'build', 'pdf.worker.min.mjs'),
+	join(pdfjsDir, 'pdf.worker.min.mjs')
+);
+
+console.log('[livekit] Vendored E2EE worker + MediaPipe WASM + emoji data + pdf.js worker into src/assets/');

@@ -73,7 +73,7 @@ export const AREAS = {
 		backend: ['api/rooms/files.test.ts', 'api/global-config/files.test.ts'],
 		frontend: ['chat-files.test.ts', ['e2ee.test.ts', 'encrypted meeting']],
 		console: [['room-wizard.test.ts', 'files|fileShare']],
-		wc: [['events.test.ts', 'message with files|file of the chat']]
+		wc: ['chat-file-viewer.test.ts', ['events.test.ts', 'message with files|file of the chat']]
 	},
 	console: {
 		paths: [

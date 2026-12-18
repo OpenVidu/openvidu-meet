@@ -1,0 +1,42 @@
+<div
+	class="stage"
+	[class.zoomed]="zoom() > 1"
+	(wheel)="onWheel($event)"
+	(pointerdown)="onPointerDown($event)"
+	(pointermove)="onPointerMove($event)"
+	(pointerup)="onPointerUp($event)"
+	(pointercancel)="onPointerUp($event)"
+>
+	<img [src]="url()" [alt]="file().name" [style.transform]="transform()" draggable="false" (error)="onError()" />
+</div>
+<div class="zoom-controls">
+	<button
+		type="button"
+		class="zoom-button"
+		[disabled]="zoom() === 1"
+		[attr.aria-label]="'FILE_VIEWER.ZOOM_OUT' | translate"
+		[matTooltip]="'FILE_VIEWER.ZOOM_OUT' | translate"
+		(click)="step(-1)"
+	>
+		<mat-icon class="material-symbols-outlined">zoom_out</mat-icon>
+	</button>
+	<button
+		type="button"
+		class="zoom-button"
+		[disabled]="zoom() === 1"
+		[attr.aria-label]="'FILE_VIEWER.ZOOM_FIT' | translate"
+		[matTooltip]="'FILE_VIEWER.ZOOM_FIT' | translate"
+		(click)="fit()"
+	>
+		<mat-icon class="material-symbols-outlined">zoom_out_map</mat-icon>
+	</button>
+	<button
+		type="button"
+		class="zoom-button"
+		[attr.aria-label]="'FILE_VIEWER.ZOOM_IN' | translate"
+		[matTooltip]="'FILE_VIEWER.ZOOM_IN' | translate"
+		(click)="step(1)"
+	>
+		<mat-icon class="material-symbols-outlined">zoom_in</mat-icon>
+	</button>
+</div>

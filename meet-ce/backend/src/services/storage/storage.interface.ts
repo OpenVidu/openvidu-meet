@@ -77,6 +77,14 @@ export interface StorageProvider {
 	}>;
 
 	/**
+	 * Like {@link getObjectHeaders}, but an object that does not exist is not an error.
+	 *
+	 * @param key - The storage key/path of the object
+	 * @returns A promise that resolves to object metadata, or to undefined when the object does not exist
+	 */
+	findObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string } | undefined>;
+
+	/**
 	 * Retrieves an object as a readable stream.
 	 * Useful for large files or when you need streaming access.
 	 *

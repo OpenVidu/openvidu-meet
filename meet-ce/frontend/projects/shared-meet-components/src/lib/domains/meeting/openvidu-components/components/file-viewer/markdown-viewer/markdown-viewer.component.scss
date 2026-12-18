@@ -1,0 +1,104 @@
+$line: color-mix(in srgb, var(--ov-text-surface-color) 16%, transparent);
+$subtle-surface: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+
+:host {
+	display: block;
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	padding: 16px 24px;
+}
+
+.markdown {
+	max-width: 860px;
+	margin: 0 auto;
+	color: var(--ov-text-surface-color);
+	font-size: 15px;
+	line-height: 24px;
+	overflow-wrap: anywhere;
+
+	::ng-deep {
+		h1,
+		h2,
+		h3,
+		h4,
+		h5,
+		h6 {
+			margin: 24px 0 8px;
+			line-height: 1.3;
+		}
+
+		h1 {
+			font-size: 28px;
+		}
+
+		h2 {
+			font-size: 22px;
+		}
+
+		h3 {
+			font-size: 18px;
+		}
+
+		p,
+		ul,
+		ol,
+		blockquote,
+		pre,
+		table {
+			margin: 0 0 12px;
+		}
+
+		a {
+			color: var(--ov-accent-action-color);
+		}
+
+		blockquote {
+			padding-left: 12px;
+			border-left: 3px solid $line;
+			color: var(--ov-text-secondary-color);
+		}
+
+		code,
+		pre {
+			border-radius: 4px;
+			background-color: $subtle-surface;
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			font-size: 13px;
+		}
+
+		code {
+			padding: 1px 4px;
+		}
+
+		pre {
+			padding: 12px;
+			overflow-x: auto;
+
+			code {
+				padding: 0;
+				background: none;
+			}
+		}
+
+		table {
+			border-collapse: collapse;
+		}
+
+		th,
+		td {
+			padding: 6px 12px;
+			border: 1px solid $line;
+			text-align: left;
+		}
+
+		th {
+			background-color: $subtle-surface;
+		}
+
+		hr {
+			border: 0;
+			border-top: 1px solid $line;
+		}
+	}
+}

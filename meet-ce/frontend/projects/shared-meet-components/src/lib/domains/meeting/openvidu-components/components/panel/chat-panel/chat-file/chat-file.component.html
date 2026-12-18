@@ -1,0 +1,22 @@
+@switch (shape()) {
+	@case ('preview') {
+		<button
+			type="button"
+			class="file-preview"
+			[attr.tabindex]="tabbable() ? null : -1"
+			[attr.aria-label]="'PANEL.CHAT.OPEN_FILE' | translate: { name: file().name }"
+			(click)="open()"
+		>
+			<img [src]="previewUrl()" [alt]="file().name" (error)="fail()" />
+		</button>
+	}
+	@case ('video') {
+		<video class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></video>
+	}
+	@case ('audio') {
+		<audio class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></audio>
+	}
+	@default {
+		<ov-chat-file-card [file]="file()" [tabbable]="tabbable()" (opened)="open()" />
+	}
+}

@@ -45,18 +45,29 @@ export type DraftFileReason =
 	| { kind: 'content' }
 	| { kind: 'failed' };
 
+/**
+ * Where the preview of an attached file is: being made in the browser, uploading, uploaded, or not going with the file
+ * (it has none, it could not be made or it failed to upload).
+ */
+export type DraftFilePreview = 'making' | 'uploading' | 'done' | 'none';
+
 /** A file attached to the message being written: still uploading, uploaded, or kept out of the message by `reason`. */
 export interface DraftFile {
 	id: string;
 	file: File;
 	/** `refused` can never go with the message, `failed` can go again after trying to upload it once more. */
 	status: 'uploading' | 'uploaded' | 'failed' | 'refused';
+	preview: DraftFilePreview;
 	/** How many bytes the server has received while it uploads. */
 	loaded: number;
 	reason?: DraftFileReason;
 	/** The file as the server holds it, once uploaded. */
 	uploaded?: MeetChatFile;
 }
+
+/** Whether a file of the message is still on its way: it or its preview uploads, or the preview is being made. */
+export const isDraftFileBusy = ({ status, preview }: DraftFile): boolean =>
+	status === 'uploading' || preview === 'making' || preview === 'uploading';
 
 /** What the panel showed when the connection was lost: where the messages missed meanwhile go, and what to look for. */
 export interface ConnectionGap {
@@ -146,11 +157,13 @@ export class ChatChannelState {
 	readonly sending = this.sendingDraft.asReadonly();
 	/** Whether the last message sent from the draft did not go, and its text and files were kept. */
 	readonly sendFailed = this.sendFailure.asReadonly();
-	/** Whether the draft may be sent: none is being sent and every file that goes with it has uploaded or was refused. */
+	/**
+	 * Whether the draft may be sent: none is being sent and every file that goes with it has uploaded, with its preview
+	 * when it has one, or was refused.
+	 */
 	readonly readyToSend = computed(
 		() =>
-			!this.sendingDraft() &&
-			!this.draftFiles().some(({ status }) => status === 'uploading' || status === 'failed')
+			!this.sendingDraft() && !this.draftFiles().some((file) => file.status === 'failed' || isDraftFileBusy(file))
 	);
 
 	/** Who is typing in the chat, by identity, in the order they started. */
