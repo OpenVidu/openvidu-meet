@@ -40,9 +40,15 @@
             and the participant may hold at most 10 files uploaded and
             not sent (`409`). The type recorded is the one the extension names, never the one the client sent.
 
+            In an end-to-end encrypted meeting the body is the file encrypted by the participant's browser, which the
+            server cannot read: it ignores `X-File-Name`, checks neither the extension nor the content, accepts a
+            body up to `maxSizeBytes` plus what encryption adds (32 bytes plus 16 per 64 KB; `413` over it, naming
+            `maxSizeBytes`) and records the `fileId` as name and `application/octet-stream` as type. An empty body is
+            still `415`.
+
             Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
-            room whose `config.chat.enabled` and `config.file.enabled` are on and whose `config.e2ee.enabled` is off
-            (`403` otherwise). A storage that does not answer is answered with `503`. A client that cuts the upload
+            room whose `config.chat.enabled` and `config.file.enabled` are on, with end-to-end encryption or without
+            it (`403` otherwise). A storage that does not answer is answered with `503`. A client that cuts the upload
             leaves nothing behind.
         tags:
             - Internal API - Meetings
@@ -52,8 +58,10 @@
             - $ref: '../parameters/room-id-path.yaml'
             - name: X-File-Name
               in: header
-              required: true
-              description: Percent-encoded name of the file, with its extension.
+              required: false
+              description: >
+                  Percent-encoded name of the file, with its extension. Required in a meeting without end-to-end
+                  encryption (`415` without a name of an allowed type); ignored in an encrypted one.
               schema:
                   type: string
               example: 'Quarterly%20report.pdf'
@@ -126,7 +134,9 @@
         description: >
             Ties files the participant uploaded to the message they are about to send, answering the files as the
             server recorded them, in the order asked: the name, type and size the participant's client shows come from
-            this answer. It answers `409` when any file is not uploaded, already sent or another participant's, and
+            this answer, except in an end-to-end encrypted meeting, where the server records the `fileId` as name
+            and `application/octet-stream` as type and the client keeps the name, type and size of the file it
+            attached. It answers `409` when any file is not uploaded, already sent or another participant's, and
             then ties none. Requires `chatRead`, `chatWrite` and `fileShare`, the participant in the meeting and the
             right to write in the `channel`.
         tags:
@@ -211,6 +221,10 @@
             `application/octet-stream` and for a file that is neither an image nor a PDF). Meet does not check that it
             shows its file.
 
+            In an end-to-end encrypted meeting the body is the preview encrypted by the participant's browser, which
+            the server cannot read: it checks neither the image nor the type of the file, accepts a body of at most
+            512 KB plus what encryption adds (`413` over it) and stores it as `application/octet-stream`.
+
             Only the participant who uploaded the file, in the meeting in progress, may upload its preview, and only
             before a message carries the file (`409` after it, and `409` while the file is not uploaded). A file that
             does not exist or is being deleted answers `404`, also when it is deleted while the preview is stored: the
@@ -218,8 +232,8 @@
             or sent meanwhile.
 
             Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
-            room whose `config.chat.enabled` and `config.file.enabled` are on and whose `config.e2ee.enabled` is off
-            (`403` otherwise). A storage that does not answer is answered with `503`.
+            room whose `config.chat.enabled` and `config.file.enabled` are on, with end-to-end encryption or without
+            it (`403` otherwise). A storage that does not answer is answered with `503`.
         tags:
             - Internal API - Meetings
         security:

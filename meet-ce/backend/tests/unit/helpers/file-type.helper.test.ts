@@ -3,11 +3,10 @@ import {
 	FILE_HEAD_BYTES,
 	fileExtensionOf,
 	headMatchesExtension,
-	imageHeaderOf,
-	isPreviewable,
 	mimeTypeOfExtension,
 	normalizeFileName
-} from '../../../src/helpers/file-type.helper.js';
+} from '@openvidu-meet/typings';
+import { imageHeaderOf, isPreviewable } from '../../../src/helpers/file-type.helper.js';
 
 const bytes = (...values: number[]) => Buffer.from(values);
 const padded = (head: Buffer) => Buffer.concat([head, Buffer.alloc(64, 0x41)]);

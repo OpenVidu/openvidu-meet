@@ -45,15 +45,17 @@
 					<mat-icon class="material-symbols-outlined">chevron_right</mat-icon>
 				</button>
 			}
-			<button
-				type="button"
-				class="bar-button"
-				[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file.name }"
-				[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"
-				(click)="download(file)"
-			>
-				<mat-icon class="material-symbols-outlined">download</mat-icon>
-			</button>
+			@if (problem() !== 'undecryptable') {
+				<button
+					type="button"
+					class="bar-button"
+					[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file.name }"
+					[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"
+					(click)="download(file)"
+				>
+					<mat-icon class="material-symbols-outlined">download</mat-icon>
+				</button>
+			}
 			<button
 				type="button"
 				class="bar-button close"
@@ -133,7 +135,7 @@
 			<div class="viewer-problem" role="status">
 				<mat-icon class="material-symbols-outlined">error</mat-icon>
 				<p>{{ key | translate }}</p>
-				@if (key !== problemKeys.unavailable) {
+				@if (key !== problemKeys.unavailable && key !== problemKeys.undecryptable) {
 					<button type="button" class="problem-download" (click)="download(file)">
 						<mat-icon class="material-symbols-outlined">download</mat-icon>
 						{{ 'PANEL.CHAT.DOWNLOAD' | translate }}

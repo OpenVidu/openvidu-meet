@@ -238,8 +238,8 @@ describe('RoomAccessComponent (locked room)', () => {
 });
 
 /**
- * A role's `fileShare` is disabled, keeping its value, while the room's chat or files are off, encryption is on, or
- * the role lacks `chatRead` or `chatWrite`.
+ * A role's `fileShare` is disabled, keeping its value, while the room's chat or files are off or the role lacks
+ * `chatRead` or `chatWrite`, whether encryption is on or not.
  */
 describe('RoomAccessComponent (fileShare)', () => {
 	let wizardService: RoomWizardStateService;
@@ -303,8 +303,14 @@ describe('RoomAccessComponent (fileShare)', () => {
 		expectFileShare(false);
 	});
 
-	it('is disabled, and still on, while encryption is on', async () => {
+	it('is available while encryption is on, which encrypts the files too', async () => {
 		await render({ e2ee: { enabled: true } });
+
+		expectFileShare(true);
+	});
+
+	it('is disabled, and still on, while encryption is on and files are off', async () => {
+		await render({ e2ee: { enabled: true }, file: { enabled: false } });
 
 		expectFileShare(false);
 	});

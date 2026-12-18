@@ -1,7 +1,8 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { FileViewerProblem, MAX_VIEWED_TEXT_BYTES, TextFileRenderer } from '../file-renderer';
+import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { TextViewerComponent } from './text-viewer.component';
 
 const MB = 1024 * 1024;
@@ -11,6 +12,7 @@ describe('TextViewerComponent', () => {
 	let fixture: ComponentFixture<TextViewerComponent>;
 	let fetchSpy: jasmine.Spy;
 	let init: jasmine.Spy;
+	let chatFiles: { encrypted: ReturnType<typeof signal<boolean>>; decryptedBlob: jasmine.Spy };
 	let problems: FileViewerProblem[];
 
 	const render = async (file: MeetChatFile) => {
@@ -27,7 +29,10 @@ describe('TextViewerComponent', () => {
 		problems = [];
 		fetchSpy = spyOn(window, 'fetch');
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
-		TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
+		TestBed.configureTestingModule({
+			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+		});
 	});
 
 	it('shows the text of the file as it is, with its line breaks', async () => {
@@ -95,5 +100,42 @@ describe('TextViewerComponent', () => {
 		await render(log(30));
 
 		expect(problems).toEqual(['unreadable', 'unreadable']);
+	});
+
+	describe('in an encrypted meeting', () => {
+		beforeEach(() => chatFiles.encrypted.set(true));
+
+		it('shows the text of the decrypted file and does not ask the server for the URL of the file', async () => {
+			chatFiles.decryptedBlob.and.resolveTo(new Blob(['año\n  <b>secret</b>']));
+			await render(log(20));
+
+			expect(fixture.nativeElement.querySelector('pre').textContent).toBe('año\n  <b>secret</b>');
+			expect(chatFiles.decryptedBlob).toHaveBeenCalledOnceWith(log(20), undefined, jasmine.any(AbortSignal));
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(problems).toEqual([]);
+		});
+
+		it('says it could not be decrypted when what the server stores does not decrypt', async () => {
+			chatFiles.decryptedBlob.and.rejectWith(new FileReadError('undecryptable'));
+			await render(log(20));
+
+			expect(problems).toEqual(['undecryptable']);
+		});
+
+		it('says the file is no longer available when the server does not have it, and cannot be read when a request fails', async () => {
+			chatFiles.decryptedBlob.and.rejectWith(new FileReadError('unavailable'));
+			await render(log(20));
+			chatFiles.decryptedBlob.and.rejectWith(new TypeError('Failed to fetch'));
+			await render(log(20));
+
+			expect(problems).toEqual(['unavailable', 'unreadable']);
+		});
+
+		it('does not download a file whose message says it is over 2 MB', async () => {
+			await render(log(3 * MB));
+
+			expect(problems).toEqual(['too-large']);
+			expect(chatFiles.decryptedBlob).not.toHaveBeenCalled();
+		});
 	});
 });

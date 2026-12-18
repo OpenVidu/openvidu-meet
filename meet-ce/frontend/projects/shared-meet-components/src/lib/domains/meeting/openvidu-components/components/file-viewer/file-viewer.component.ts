@@ -18,7 +18,8 @@ import { TextViewerComponent } from './text-viewer/text-viewer.component';
 const PROBLEM_KEYS: Record<FileViewerProblem, string> = {
 	unavailable: 'PANEL.CHAT.FILE_UNAVAILABLE',
 	'too-large': 'FILE_VIEWER.TOO_LARGE',
-	unreadable: 'FILE_VIEWER.CANNOT_SHOW'
+	unreadable: 'FILE_VIEWER.CANNOT_SHOW',
+	undecryptable: 'PANEL.CHAT.FILE_UNDECRYPTABLE'
 };
 
 /**
@@ -99,7 +100,7 @@ export class FileViewerComponent implements OnDestroy {
 
 		const result = await this.chatFiles.download(file);
 
-		if (result === 'unavailable') this.problem.set('unavailable');
+		if (result === 'unavailable' || result === 'undecryptable') this.problem.set(result);
 		else this.downloadFailed.set(result === 'failed');
 	}
 

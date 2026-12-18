@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { MeetChatHistory } from '@openvidu-meet/typings';
+import { encryptedFileSize, MeetChatHistory } from '@openvidu-meet/typings';
 import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
@@ -29,6 +29,11 @@ const SHARING = metadataOf({
 	chat: { enabled: true, persist: false },
 	file: { enabled: true },
 	e2ee: { enabled: false }
+});
+const ENCRYPTED = metadataOf({
+	chat: { enabled: true, persist: false },
+	file: { enabled: true },
+	e2ee: { enabled: true }
 });
 const SAVING_ALL = metadataOf({
 	chat: { enabled: true, persist: true, history: MeetChatHistory.ALL_MEETINGS },
@@ -217,14 +222,6 @@ describe('FileService', () => {
 				'the meeting shares no files',
 				() => inMeeting(metadataOf({ chat: { enabled: true }, file: { enabled: false } })),
 				403
-			],
-			[
-				'the meeting is end-to-end encrypted',
-				() =>
-					inMeeting(
-						metadataOf({ chat: { enabled: true }, file: { enabled: true }, e2ee: { enabled: true } })
-					),
-				403
 			]
 		])('answers %s with %s and records nothing', async (_case, arrange, status) => {
 			arrange();
@@ -334,6 +331,64 @@ describe('FileService', () => {
 			await upload({ body: Readable.from([PDF.subarray(0, 3), PDF.subarray(3, 20), PDF.subarray(20)]) });
 
 			expect(Buffer.concat(stored)).toEqual(PDF);
+		});
+	});
+
+	describe('upload in an encrypted meeting', () => {
+		const encryptedLimit = encryptedFileSize(MEGABYTE);
+		const ciphertext = (length: number) => Buffer.alloc(length, 0x5a);
+
+		beforeEach(() => inMeeting(ENCRYPTED));
+
+		it('stores a body at the limit plus what encryption adds under the fileId, as application/octet-stream', async () => {
+			const content = ciphertext(encryptedLimit);
+
+			const result = await upload({ encodedName: 'plan.pdf' }, content);
+
+			expect(result).toEqual({
+				fileId: expect.any(String),
+				name: result.fileId,
+				mimeType: 'application/octet-stream',
+				sizeBytes: encryptedLimit
+			});
+			expect(blobStorage.putFile).toHaveBeenCalledWith(
+				'room-1',
+				result.fileId,
+				expect.anything(),
+				expect.objectContaining({ contentLength: encryptedLimit, contentType: 'application/octet-stream' })
+			);
+			expect(fileRepository.markUploaded).toHaveBeenCalledWith(result.fileId, expect.any(Number));
+		});
+
+		it('answers 413 naming the limit of the file for a body one byte over the limit plus what encryption adds', async () => {
+			await expect(upload({}, ciphertext(encryptedLimit + 1))).rejects.toMatchObject({
+				statusCode: 413,
+				message: expect.stringContaining(`${MEGABYTE} bytes`)
+			});
+
+			expect(fileRepository.create).not.toHaveBeenCalled();
+		});
+
+		it('accepts a body named installer.exe and one without a name, as it checks neither type nor content', async () => {
+			const named = await upload({ encodedName: 'installer.exe' }, ciphertext(100));
+			const unnamed = await upload({ encodedName: undefined }, ciphertext(100));
+
+			expect(named.name).toBe(named.fileId);
+			expect(unnamed.name).toBe(unnamed.fileId);
+			expect(blobStorage.putFile).toHaveBeenCalledTimes(2);
+		});
+
+		it('still answers 411 without a length and 415 for an empty body', async () => {
+			await expect(upload({ contentLength: undefined })).rejects.toMatchObject({ statusCode: 411 });
+			await expect(upload({ contentLength: 0 }, Buffer.alloc(0))).rejects.toMatchObject({ statusCode: 415 });
+
+			expect(fileRepository.create).not.toHaveBeenCalled();
+		});
+
+		it('answers 403 when the room has files off, with encryption on', async () => {
+			inMeeting(metadataOf({ chat: { enabled: true }, file: { enabled: false }, e2ee: { enabled: true } }));
+
+			await expect(upload({}, ciphertext(100))).rejects.toMatchObject({ statusCode: 403 });
 		});
 	});
 
@@ -812,6 +867,67 @@ describe('FileService', () => {
 			blobStorage.deleteFilePreview.mockRejectedValue(unavailable);
 
 			await expect(preview()).rejects.toMatchObject({ statusCode: 404 });
+		});
+	});
+
+	describe('uploadPreview in an encrypted meeting', () => {
+		const encryptedLimit = encryptedFileSize(512 * 1024);
+		const ciphertext = (length: number) => Buffer.alloc(length, 0x5a);
+		const preview = (content: Buffer, overrides: Partial<Parameters<FileService['uploadPreview']>[0]> = {}) =>
+			service.uploadPreview({
+				roomId: 'room-1',
+				participantIdentity: 'alice',
+				fileId: 'file-1',
+				contentLength: content.length,
+				body: Readable.from([content]),
+				...overrides
+			});
+
+		beforeEach(() => {
+			inMeeting(ENCRYPTED);
+			fileRepository.findByFileId.mockResolvedValue(
+				file({ messageId: undefined, channel: undefined, uploadDate: 1, mimeType: 'application/octet-stream' })
+			);
+		});
+
+		it('stores a body that is not an image, for a file of any type, as application/octet-stream', async () => {
+			const content = ciphertext(encryptedLimit);
+
+			await preview(content);
+
+			expect(blobStorage.putFilePreview).toHaveBeenCalledWith(
+				'room-1',
+				'file-1',
+				content,
+				'application/octet-stream'
+			);
+		});
+
+		it('answers 413 for a preview over 512 KB plus what encryption adds, 2 MB included, and stores nothing', async () => {
+			await expect(preview(ciphertext(encryptedLimit + 1))).rejects.toMatchObject({ statusCode: 413 });
+			await expect(preview(ciphertext(2 * MEGABYTE))).rejects.toMatchObject({ statusCode: 413 });
+
+			expect(blobStorage.putFilePreview).not.toHaveBeenCalled();
+		});
+
+		it("answers 403 for the preview of another participant's file", async () => {
+			fileRepository.findByFileId.mockResolvedValue(
+				file({
+					messageId: undefined,
+					uploadDate: 1,
+					participant: { participantIdentity: 'bob', participantName: 'Bob' }
+				})
+			);
+
+			await expect(preview(ciphertext(100))).rejects.toMatchObject({ statusCode: 403 });
+
+			expect(blobStorage.putFilePreview).not.toHaveBeenCalled();
+		});
+
+		it('answers 409 for the preview of a file already sent', async () => {
+			fileRepository.findByFileId.mockResolvedValue(file({ uploadDate: 1 }));
+
+			await expect(preview(ciphertext(100))).rejects.toMatchObject({ statusCode: 409 });
 		});
 	});
 

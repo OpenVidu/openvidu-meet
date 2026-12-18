@@ -256,7 +256,7 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 
 /**
  * The Meeting step's "Share files" switch is bound to `config.file.enabled`. It is disabled, keeping its value,
- * while chat is off and while end-to-end encryption is on, which says why.
+ * while chat is off, and stays available while end-to-end encryption is on, which encrypts the files too.
  */
 describe('MeetingConfigComponent (sharing files)', () => {
 	let wizardService: RoomWizardStateService;
@@ -337,17 +337,52 @@ describe('MeetingConfigComponent (sharing files)', () => {
 		expectFiles(true, true);
 	});
 
-	it('is disabled with its warning while encryption is on, and on and available afterwards', async () => {
+	it('stays on and available, with no warning beside it, while encryption is on and after', async () => {
 		await render();
 		await press('room-feature-e2ee');
 
-		expectFiles(true, false);
-		expect(warning()!.textContent).toContain('ROOMS.WIZARD.MEETING.FILES_E2EE_WARNING');
+		expectFiles(true, true);
+		expect(warning()).toBeNull();
 
 		await press('room-feature-e2ee');
 
 		expectFiles(true, true);
 		expect(warning()).toBeNull();
+	});
+
+	it('can be turned off and on while encryption is on', async () => {
+		await render();
+		await press('room-feature-e2ee');
+		await press('room-feature-files');
+
+		expectFiles(false, true);
+
+		await press('room-feature-files');
+
+		expectFiles(true, true);
+	});
+
+	it('lists that the files are encrypted and deleted when the meeting ends as restrictions of encryption only', async () => {
+		const restriction = (id: string) => element().querySelector(`#${id}`)?.textContent;
+
+		await render();
+
+		expect(restriction('e2ee-restriction-files-encrypted')).toBeUndefined();
+		expect(restriction('e2ee-restriction-files-deleted')).toBeUndefined();
+
+		await press('room-feature-e2ee');
+
+		expect(restriction('e2ee-restriction-files-encrypted')).toContain(
+			'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_ENCRYPTED'
+		);
+		expect(restriction('e2ee-restriction-files-deleted')).toContain(
+			'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_DELETED'
+		);
+
+		await press('room-feature-e2ee');
+
+		expect(restriction('e2ee-restriction-files-encrypted')).toBeUndefined();
+		expect(restriction('e2ee-restriction-files-deleted')).toBeUndefined();
 	});
 
 	it('keeps a value turned off through encryption going on and off', async () => {

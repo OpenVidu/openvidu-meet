@@ -166,14 +166,18 @@ describe('file sharing of the meeting', () => {
 		return features.showFileSharing;
 	};
 
-	it('is on when the room has chat and files, encryption is off and the participant holds chatRead, chatWrite and fileShare', () => {
+	it('is on when the room has chat and files and the participant holds chatRead, chatWrite and fileShare', () => {
 		expect(sharesFiles(roomConfig())).toBeTrue();
 	});
 
-	it('is off when the room has files off, chat off or encryption on', () => {
+	it('is on with end-to-end encryption, which encrypts the files in the browser', () => {
+		expect(sharesFiles(roomConfig({ e2ee: { enabled: true } }))).toBeTrue();
+	});
+
+	it('is off when the room has files off or chat off', () => {
 		expect(sharesFiles(roomConfig({ file: { enabled: false } }))).toBeFalse();
 		expect(sharesFiles(roomConfig({ chat: { enabled: false } as MeetRoomConfig['chat'] }))).toBeFalse();
-		expect(sharesFiles(roomConfig({ e2ee: { enabled: true } }))).toBeFalse();
+		expect(sharesFiles(roomConfig({ e2ee: { enabled: true }, file: { enabled: false } }))).toBeFalse();
 	});
 
 	it('is off without fileShare, and without chatRead or chatWrite although the participant holds fileShare', () => {

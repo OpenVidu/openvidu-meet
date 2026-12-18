@@ -1,8 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslatePipe } from '../../../pipes/translate.pipe';
-import { ChatFilesService } from '../../../services/chat/chat-files.service';
+import { objectUrls } from '../../../utils/object-urls';
 import { FileRenderer } from '../file-renderer';
 
 const MAX_ZOOM = 8;
@@ -19,8 +19,9 @@ const ZOOM_STEP = 1.25;
 	styleUrl: './image-viewer.component.scss'
 })
 export class ImageViewerComponent extends FileRenderer {
-	private readonly chatFiles = inject(ChatFilesService);
-
+	private readonly objectUrl = objectUrls();
+	/** What the image is drawn from: the URL of the file, or the decrypted file in an encrypted meeting. */
+	protected readonly src = signal<string | undefined>(undefined);
 	protected readonly zoom = signal(1);
 	private readonly offset = signal({ x: 0, y: 0 });
 	protected readonly transform = computed(() => {
@@ -31,6 +32,27 @@ export class ImageViewerComponent extends FileRenderer {
 
 	private readonly pointers = new Map<number, { x: number; y: number }>();
 	private pinchDistance = 0;
+
+	constructor() {
+		super();
+
+		effect((onCleanup) => {
+			if (!this.chatFiles.encrypted()) {
+				this.src.set(this.url());
+				return;
+			}
+
+			const abort = new AbortController();
+
+			onCleanup(() => abort.abort());
+			this.chatFiles.decryptedBlob(this.file(), undefined, abort.signal).then(
+				(blob) => this.src.set(this.objectUrl(blob)),
+				(error) => {
+					if (!abort.signal.aborted) this.failed.emit(this.problemOf(error));
+				}
+			);
+		});
+	}
 
 	protected zoomBy(factor: number): void {
 		const zoom = Math.min(MAX_ZOOM, Math.max(1, this.zoom() * factor));

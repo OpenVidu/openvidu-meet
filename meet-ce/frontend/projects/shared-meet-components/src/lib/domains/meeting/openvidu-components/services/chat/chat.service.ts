@@ -19,6 +19,9 @@ import {
 	MeetChatMessageReplyTo,
 	MeetChatReactionChange,
 	MeetChatSaveMessageType,
+	fileExtensionOf,
+	FILE_HEAD_BYTES,
+	headMatchesExtension,
 	MeetChatStreamAttribute,
 	MeetFileLimits,
 	MeetReaction,
@@ -28,7 +31,6 @@ import {
 import {
 	ChatMessage,
 	ChatSender,
-	fileExtensionOf,
 	filesSummaryOf,
 	hasChatFilePreview,
 	isChatTextValid,
@@ -693,7 +695,7 @@ export class ChatService {
 
 		if (epoch !== this.epoch || !this.canSendTo(channel)) throw new Error('The message cannot be sent any more');
 
-		return files;
+		return this.chatFiles.encrypted() ? message.files! : files;
 	}
 
 	/** Whether the participant may attach files to the chat: the room shares them, they may write in it and hold `fileShare`. */
@@ -769,12 +771,18 @@ export class ChatService {
 			file,
 			loaded: 0,
 			...(reason
-				? { status: 'refused', preview: 'none', reason }
+				? { status: reason.kind === 'failed' ? 'failed' : 'refused', preview: 'none', reason }
 				: { status: 'uploading', preview: hasChatFilePreview(file) ? 'making' : 'none' })
 		};
 	}
 
+	/**
+	 * Why the file cannot go, by the limits of the deployment. The server cannot check an encrypted file, so without the
+	 * limits an encrypted one fails to upload, to be tried again, where a plain one is left to the server.
+	 */
 	private refusalOf({ name, size }: File, limits?: MeetFileLimits): DraftFileReason | undefined {
+		if (!limits && this.chatFiles.encrypted()) return { kind: 'failed' };
+
 		if (limits && !limits.allowedTypes.includes(fileExtensionOf(name))) return { kind: 'type' };
 
 		if (size === 0) return { kind: 'empty' };
@@ -815,7 +823,18 @@ export class ChatService {
 
 			if (abort.signal.aborted) return;
 
-			uploaded = await this.chatFiles.upload(file, (loaded) => state.updateFile(id, { loaded }), abort.signal);
+			const refusal = this.chatFiles.encrypted() ? await this.encryptedRefusalOf(file) : undefined;
+
+			if (refusal) {
+				state.updateFile(id, { status: 'refused', reason: refusal, preview: 'none' });
+				return;
+			}
+
+			uploaded = await this.chatFiles.upload(
+				file,
+				(loaded) => state.updateFile(id, { loaded: Math.min(loaded, file.size) }),
+				abort.signal
+			);
 
 			state.updateFile(id, { status: 'uploaded', uploaded, loaded: file.size });
 		} catch (error) {
@@ -824,7 +843,21 @@ export class ChatService {
 			return;
 		}
 
-		if (made) await this.uploadPreview(state, id, uploaded.fileId, made, abort.signal);
+		if (made) await this.uploadPreview(state, id, uploaded, made, abort.signal);
+	}
+
+	/**
+	 * Applies "Accepted files" to a file the server cannot read, once the limits are known: the type, the size and the
+	 * start of its content. Rejects when the limits cannot be read, which fails the upload.
+	 */
+	private async encryptedRefusalOf(file: File): Promise<DraftFileReason | undefined> {
+		const refusal = this.refusalOf(file, await this.chatFiles.limits());
+
+		if (refusal) return refusal;
+
+		const head = new Uint8Array(await file.slice(0, FILE_HEAD_BYTES).arrayBuffer());
+
+		return headMatchesExtension(fileExtensionOf(file.name), head) ? undefined : { kind: 'content' };
 	}
 
 	/**
@@ -834,7 +867,7 @@ export class ChatService {
 	private async uploadPreview(
 		state: ChatChannelState,
 		id: string,
-		fileId: string,
+		uploaded: MeetChatFile,
 		made: Promise<Blob | undefined>,
 		signal: AbortSignal
 	): Promise<void> {
@@ -855,7 +888,7 @@ export class ChatService {
 		const timer = setTimeout(() => tooLong.abort(), PREVIEW_WAIT_MS);
 
 		try {
-			await this.chatFiles.uploadPreview(fileId, preview, AbortSignal.any([signal, tooLong.signal]));
+			await this.chatFiles.uploadPreview(uploaded, preview, AbortSignal.any([signal, tooLong.signal]));
 
 			state.updateFile(id, { preview: 'done' });
 		} catch (error) {

@@ -1,11 +1,13 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FileViewerProblem, TextFileRenderer } from '../file-renderer';
+import { ChatFilesService } from '../../../services/chat/chat-files.service';
 import { MarkdownViewerComponent } from './markdown-viewer.component';
 
 describe('MarkdownViewerComponent', () => {
 	let fixture: ComponentFixture<MarkdownViewerComponent>;
 	let init: jasmine.Spy;
+	let chatFiles: { encrypted: ReturnType<typeof signal<boolean>>; decryptedBlob: jasmine.Spy };
 	let fetchSpy: jasmine.Spy;
 	let problems: FileViewerProblem[];
 
@@ -24,7 +26,10 @@ describe('MarkdownViewerComponent', () => {
 		problems = [];
 		fetchSpy = spyOn(window, 'fetch');
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
-		TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
+		TestBed.configureTestingModule({
+			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+		});
 	});
 
 	it('shows the heading of a Markdown file that holds a script, and runs nothing', async () => {
@@ -56,5 +61,18 @@ describe('MarkdownViewerComponent', () => {
 
 		expect(fetchSpy).not.toHaveBeenCalled();
 		expect(problems).toEqual(['too-large']);
+	});
+
+	it('shows the heading of an encrypted Markdown file that holds a script, and runs nothing', async () => {
+		chatFiles.encrypted.set(true);
+		chatFiles.decryptedBlob.and.resolveTo(
+			new Blob(['# Release notes\n\n<script>document.title = "hacked"</script>'])
+		);
+		await render('x');
+
+		expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Release notes');
+		expect(fixture.nativeElement.querySelector('script')).toBeNull();
+		expect(document.title).not.toBe('hacked');
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });

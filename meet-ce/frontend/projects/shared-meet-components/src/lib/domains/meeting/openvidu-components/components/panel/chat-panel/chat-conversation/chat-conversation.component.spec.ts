@@ -3947,7 +3947,7 @@ describe('ChatConversationComponent', () => {
 
 			beforeEach(() => {
 				TestBed.overrideProvider(ChatFilesService, {
-					useValue: { previewUrl: () => 'about:blank', fileUrl: () => 'about:blank' }
+					useValue: { previewUrl: () => 'about:blank', fileUrl: () => 'about:blank', encrypted: () => false }
 				});
 			});
 
