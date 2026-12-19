@@ -385,13 +385,13 @@ export const normalizeFileName = (encodedName: string): string => {
 
 	const dot = name.lastIndexOf('.');
 	const extension = dot > 0 ? name.slice(dot) : '';
-	let stem = dot > 0 ? name.slice(0, dot) : name;
+	const stem = Array.from(dot > 0 ? name.slice(0, dot) : name);
 
-	while (utf8Length(stem + extension) > MAX_FILE_NAME_BYTES) {
-		stem = stem.slice(0, -1);
+	while (utf8Length(stem.join('') + extension) > MAX_FILE_NAME_BYTES) {
+		stem.pop();
 	}
 
-	return stem + extension;
+	return stem.join('') + extension;
 };
 
 /**

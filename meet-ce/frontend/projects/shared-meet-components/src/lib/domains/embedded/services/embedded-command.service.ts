@@ -287,7 +287,7 @@ export class EmbeddedCommandService {
 			if (
 				!Array.isArray(files) ||
 				files.length > MEET_CHAT_MAX_FILES ||
-				!files.every((file) => file instanceof File)
+				!Array.from(files).every((file) => file instanceof File)
 			) {
 				this.reject(
 					INVALID_PARAMETERS,
