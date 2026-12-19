@@ -1026,6 +1026,29 @@ test.describe('Chat E2E Tests', () => {
 			await expectChatMessageFromAt(again.page, 0, 'dave', true);
 		});
 
+		test('should not show an anonymous participant as their own the saved messages another participant sent from another tab of the same browser', async ({
+			browser
+		}) => {
+			const context = await browser.newContext();
+			const davePage = await context.newPage();
+			pages.push(davePage);
+			const daveToken = trackRoomMemberToken(davePage);
+			await openMeeting(davePage, accessUrl, { name: 'dave' });
+			await toggleChatPanel(davePage);
+			await sendChatMessage(davePage, 'hello');
+			await waitForChatStored(roomId, daveToken, ['hello']);
+
+			const erinPage = await context.newPage();
+			pages.push(erinPage);
+			const historyLoaded = waitForChatHistoryResponse(erinPage);
+			await openMeeting(erinPage, accessUrl, { name: 'erin' });
+			await historyLoaded;
+			await toggleChatPanel(erinPage);
+
+			await expectChatMessageTexts(erinPage, ['hello']);
+			await expectChatMessageFromAt(erinPage, 0, 'dave', true);
+		});
+
 		test('should label the messages of an anonymous participant in a room that does not save its chat', async ({
 			browser
 		}) => {

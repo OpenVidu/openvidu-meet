@@ -877,6 +877,25 @@ describe('Room Members API Tests', () => {
 			});
 		});
 
+		it('keeps the identity made from a long name within what LiveKit accepts', async () => {
+			const { room, moderatorSecret } = await setupSingleRoom();
+			const participantName = 'a'.repeat(300);
+			const response = await generateRoomMemberTokenRequest(room.roomId, {
+				secret: moderatorSecret,
+				joinMeeting: true,
+				participantName
+			});
+
+			expectValidRoomMemberTokenResponse(response, {
+				roomId: room.roomId,
+				badge: MeetRoomMemberUIBadge.MODERATOR,
+				permissions: room.roles.moderator.permissions,
+				joinMeeting: true,
+				participantName,
+				participantIdentityPrefix: `${'a'.repeat(100)}-`
+			});
+		});
+
 		it('should generate token when specifying joinMeeting true and participant already exists in the room', async () => {
 			// A room of its own: the shared one may still be clearing the names of the meeting the previous test ended
 			const { room, moderatorSecret } = await setupSingleRoom();

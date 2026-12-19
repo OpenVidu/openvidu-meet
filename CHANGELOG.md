@@ -71,7 +71,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 #### Integration
 
 - **Meeting webhooks:** A room used again right after its meeting ended, or a meeting end reported before its start, could miss `meetingStarted` and `meetingEnded` and leave the room `active_meeting` after its meeting ended; both webhooks are now sent once for each meeting and the room leaves `active_meeting` when its meeting ends.
-- **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own.
+- **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own. An anonymous participant with a name of about 240 characters or more could not join; the identity made from the name is now shortened.
 - **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
 - **Recordings:** With S3, deleting a recording answers an error when the storage refuses to delete its file, where before it answered that the recording was deleted and left the file there.
 

@@ -127,6 +127,37 @@ describe('ChatChangeStoreService', () => {
 	});
 
 	it.each([
+		[
+			'reaction',
+			() => chatMessageRepository.updateReaction,
+			() => webhookDispatcher.sendChatMessageReactionsChangedWebhook,
+			() => service.react(meeting, bob, change)
+		],
+		[
+			'edit',
+			() => chatMessageRepository.updateContent,
+			() => webhookDispatcher.sendChatMessageUpdatedWebhook,
+			() => service.edit(meeting, alice, edit)
+		],
+		[
+			'deletion',
+			() => chatMessageRepository.markDeleted,
+			() => webhookDispatcher.sendChatMessageDeletedWebhook,
+			() => service.delete(meeting, alice, deletion)
+		]
+	])(
+		'applies a %s to a message that was stored between its update and the read that looks for the message',
+		async (_, update, webhook, change) => {
+			update().mockResolvedValueOnce(undefined);
+
+			await expect(change()).resolves.toBe('confirmed');
+
+			expect(update()).toHaveBeenCalledTimes(2);
+			expect(webhook()).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each([
 		['a reaction that is not one of the eight', { reaction: '👍' }],
 		['no reaction', { reaction: undefined }],
 		['a message id that is not a string', { messageId: 1 }],

@@ -13,23 +13,39 @@ describe('ChatHistoryService', () => {
 	let service: ChatHistoryService;
 	let getRequest: jasmine.Spy;
 	let roomId: ReturnType<typeof signal<string | undefined>>;
+	let storage: jasmine.SpyObj<BrowserStorageService>;
 	const answer: MeetChatFilesPage = { items: [], pagination: { isTruncated: false, maxItems: 30 } };
 
 	beforeEach(() => {
 		getRequest = jasmine.createSpy('getRequest').and.resolveTo(answer);
 		roomId = signal<string | undefined>('room1');
+		storage = jasmine.createSpyObj<BrowserStorageService>('BrowserStorageService', ['get', 'set']);
+		storage.get.and.returnValue(null);
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: HttpService, useValue: { getRequest } },
 				{ provide: MeetingContextService, useValue: { roomId } },
-				{ provide: MeetingLiveKitService, useValue: {} },
+				{ provide: MeetingLiveKitService, useValue: { getRoom: () => ({ getSid: async () => 'meeting1' }) } },
 				{ provide: ParticipantService, useValue: {} },
-				{ provide: BrowserStorageService, useValue: {} },
+				{ provide: BrowserStorageService, useValue: storage },
 				{ provide: LoggerService, useValue: { get: () => ({}) } }
 			]
 		});
 		service = TestBed.inject(ChatHistoryService);
+	});
+
+	describe('the messages this tab sent', () => {
+		it('keeps them in the storage of the tab, so another tab of the browser does not take them as its own', async () => {
+			await service.rememberSent('m1', 'dave-1');
+
+			expect(storage.get).toHaveBeenCalledWith('chatSent-room1', 'session');
+			expect(storage.set).toHaveBeenCalledOnceWith(
+				'chatSent-room1',
+				{ meetingId: 'meeting1', sent: [['m1', 'dave-1']] },
+				'session'
+			);
+		});
 	});
 
 	describe('the files of a chat', () => {

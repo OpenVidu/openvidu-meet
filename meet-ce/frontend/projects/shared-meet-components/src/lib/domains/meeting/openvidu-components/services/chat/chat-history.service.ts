@@ -31,15 +31,15 @@ interface LoadedPage extends Served {
 	next?: string;
 }
 
-/** The `[messageId, identity]` pairs this browser sent in a room's current meeting. */
+/** The `[messageId, identity]` pairs this tab sent in a room's current meeting. */
 interface SentMessages {
 	meetingId: string;
 	sent: [string, string][];
 }
 
 /**
- * Reads the saved chat of the meeting's room from the server, and remembers which messages this browser sent, which
- * the server does not tell from another browser's of the same participant.
+ * Reads the saved chat of the meeting's room from the server, and remembers which messages this tab sent, which
+ * the server does not tell from another tab's of the same participant.
  * @internal
  */
 @Service()
@@ -188,7 +188,11 @@ export class ChatHistoryService {
 		try {
 			const record = await this.sentMessages();
 
-			this.storage.set(this.sentMessagesKey(), { ...record, sent: [...record.sent, [messageId, identity]] });
+			this.storage.set(
+				this.sentMessagesKey(),
+				{ ...record, sent: [...record.sent, [messageId, identity]] },
+				'session'
+			);
 		} catch (error) {
 			this.log.w('Could not remember a sent chat message:', error);
 		}
@@ -200,15 +204,15 @@ export class ChatHistoryService {
 
 			return new Set(sent.map(([messageId, identity]) => messageKey(identity, messageId)));
 		} catch (error) {
-			this.log.w('Could not read the chat messages this browser sent:', error);
+			this.log.w('Could not read the chat messages this tab sent:', error);
 			return new Set();
 		}
 	}
 
-	/** What this browser sent in the room's current meeting: a record of an earlier meeting does not count. */
+	/** What this tab sent in the room's current meeting: a record of an earlier meeting does not count. */
 	private async sentMessages(): Promise<SentMessages> {
 		const meetingId = await this.meetingLiveKit.getRoom().getSid();
-		const stored = this.storage.get<SentMessages>(this.sentMessagesKey());
+		const stored = this.storage.get<SentMessages>(this.sentMessagesKey(), 'session');
 
 		return stored?.meetingId === meetingId ? stored : { meetingId, sent: [] };
 	}

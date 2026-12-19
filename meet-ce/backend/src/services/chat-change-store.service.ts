@@ -166,7 +166,8 @@ export class ChatChangeStoreService {
 	/**
 	 * Runs one update, once LiveKit says the participant may write in the chat of the message (and hold `chatAdmin`
 	 * when `chatAdmin` is set) and, when it changed the message, sends its webhook; otherwise tells a message that is
-	 * not stored from one that already had the change.
+	 * not stored from one that already had the change, which the update runs again for, since the message may have
+	 * been stored after the first.
 	 */
 	protected async change(
 		description: string,
@@ -181,14 +182,17 @@ export class ChatChangeStoreService {
 		if (verdict !== 'allowed') return verdict === 'refused' ? 'confirmed' : 'failed';
 
 		try {
-			const message = await update();
+			let message = await update();
 
-			if (message) {
-				notify(message);
-				return 'confirmed';
+			if (!message) {
+				if (!(await this.chatMessageRepository.messageExists(key))) return 'missing';
+
+				message = await update();
 			}
 
-			return (await this.chatMessageRepository.messageExists(key)) ? 'confirmed' : 'missing';
+			if (message) notify(message);
+
+			return 'confirmed';
 		} catch (error) {
 			this.logger.error(`Error storing ${description}:`, error);
 			return 'failed';
