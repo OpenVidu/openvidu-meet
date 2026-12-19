@@ -54,5 +54,6 @@ export const enum RedisLockName {
 	API_KEY = 'api_key',
 	AI_ASSISTANT = 'ai_assistant',
 	PARTICIPANT_METADATA = 'participant_metadata',
-	HAND = 'hand'
+	HAND = 'hand',
+	CHAT_FILES = 'chat_files'
 }

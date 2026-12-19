@@ -30,6 +30,9 @@ export const INTERNAL_CONFIG = {
 	MEETING_DURATION_LIMIT_RETRY_DELAY: '5s' as StringValue, // First delay a fired duration-limit timer waits to retry an end it could not carry out; doubles per attempt, up to MEETING_DURATION_LIMIT_GC_INTERVAL
 	MEETING_ENDED_REASON_TTL: '24h' as StringValue, // Redis TTL for the per-room "meeting was force-ended for exceeding its duration limit" flag consumed by the room_finished handler; scoped to the meeting's LiveKit room sid, this is only a last-resort safety net
 	HAND_LOCK_TTL: '5s' as StringValue, // Redis lock TTL serializing the changes to one participant's hand, so each one reads the state the previous one left
+	CHAT_FILES_LOCK_TTL: '10s' as StringValue, // Redis lock TTL serializing the count and the record of one participant's uploads, so the limit of unsent files holds when many arrive at once; held for those two database operations, never for the transfer of the content
+	CHAT_FILES_LOCK_ATTEMPTS: 40, // Times an upload tries to take that lock
+	CHAT_FILES_LOCK_RETRY_DELAY: 50, // Milliseconds between those attempts, about 2 seconds in all, after which the upload is answered 503
 	MEETING_MIN_PARTICIPANTS_LIMIT: 1, // Lowest value config.maxParticipants may be set to; 0 would be a room nobody could ever join
 	MEETING_MAX_PARTICIPANTS_LIMIT: 30, // Highest value config.maxParticipants may be set to
 	MEETING_MIN_DURATION_MINUTES_LIMIT: 1, // Lowest value config.maxDurationMinutes may be set to; 0 would be indistinguishable from the null that means no limit

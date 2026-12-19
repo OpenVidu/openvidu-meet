@@ -347,6 +347,7 @@
 		"BACK": "Terug naar de chat",
 		"CANNOT_SHOW": "Dit bestand kan niet worden getoond",
 		"CLOSE": "Sluiten",
+		"CSV_TRUNCATED": "De eerste 1.000 rijen worden getoond. Download het bestand om ze allemaal te zien",
 		"NEXT": "Volgend bestand",
 		"NEXT_PAGE": "Volgende pagina",
 		"PAGE_POSITION": "Pagina {page} van {total}",

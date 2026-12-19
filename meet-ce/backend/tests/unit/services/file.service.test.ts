@@ -3,6 +3,7 @@ import { encryptedFileSize, MeetChatHistory } from '@openvidu-meet/typings';
 import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
+import { MeetLock } from '../../../src/helpers/redis.helper.js';
 import { errorFileNotFound } from '../../../src/models/error.model.js';
 import type { MeetFile } from '../../../src/models/file.model.js';
 import { FileService } from '../../../src/services/file.service.js';
@@ -100,6 +101,7 @@ describe('FileService', () => {
 		jest.Mock<(...args: unknown[]) => Promise<unknown>>
 	>;
 	let chatAccess: { canWrite: jest.Mock<(...args: unknown[]) => Promise<string>> };
+	let mutexService: { withRetryLock: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
 	let service: FileService;
 
 	const inMeeting = (metadata = SHARING, sid = 'RM_now') => {
@@ -157,6 +159,11 @@ describe('FileService', () => {
 			findParticipant: jest.fn<(...args: unknown[]) => Promise<unknown>>()
 		};
 		chatAccess = { canWrite: jest.fn<(...args: unknown[]) => Promise<string>>().mockResolvedValue('allowed') };
+		mutexService = {
+			withRetryLock: jest
+				.fn<(...args: unknown[]) => Promise<unknown>>()
+				.mockImplementation((_key, _ttl, callback) => (callback as () => Promise<unknown>)())
+		};
 		inMeeting();
 		service = new FileService(
 			logger as unknown as LoggerService,
@@ -165,7 +172,8 @@ describe('FileService', () => {
 			roomRepository as never,
 			blobStorage as never,
 			livekitService as never,
-			chatAccess as never
+			chatAccess as never,
+			mutexService as never
 		);
 	});
 
@@ -255,13 +263,32 @@ describe('FileService', () => {
 			expect(fileRepository.markDeletingUnkept).toHaveBeenCalledTimes(1);
 		});
 
-		it('answers 409 for the eleventh unsent file and deletes its record', async () => {
-			fileRepository.countUnsent.mockResolvedValue(11);
+		it('answers 409 for the eleventh unsent file and records nothing', async () => {
+			fileRepository.countUnsent.mockResolvedValue(10);
 
 			await expect(upload()).rejects.toMatchObject({ statusCode: 409 });
 
+			expect(fileRepository.create).not.toHaveBeenCalled();
 			expect(blobStorage.putFile).not.toHaveBeenCalled();
-			expect(fileRepository.markDeletingUnkept).toHaveBeenCalledTimes(1);
+		});
+
+		it('counts and records under the lock of the participant, and answers 503 when it is not taken', async () => {
+			await upload();
+
+			expect(mutexService.withRetryLock).toHaveBeenCalledWith(
+				MeetLock.getChatFilesLock('room-1', 'alice'),
+				expect.any(Number),
+				expect.any(Function),
+				INTERNAL_CONFIG.CHAT_FILES_LOCK_ATTEMPTS,
+				INTERNAL_CONFIG.CHAT_FILES_LOCK_RETRY_DELAY
+			);
+
+			mutexService.withRetryLock.mockResolvedValue(null);
+			fileRepository.create.mockClear();
+
+			await expect(upload()).rejects.toMatchObject({ statusCode: 503 });
+
+			expect(fileRepository.create).not.toHaveBeenCalled();
 		});
 
 		it('answers 503 and deletes the record when the storage fails', async () => {

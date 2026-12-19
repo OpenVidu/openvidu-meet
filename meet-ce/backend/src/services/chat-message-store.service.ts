@@ -179,7 +179,7 @@ export class ChatMessageStoreService {
 					meetingStartDate,
 					messageId,
 					channel,
-					text,
+					text: text.trim() ? text : '',
 					participant,
 					sendDate: validDate(sendDate),
 					...(files.length > 0 && { files }),

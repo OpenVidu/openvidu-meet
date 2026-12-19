@@ -19,6 +19,7 @@ import {
 import type { MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
+import ms from 'ms';
 import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
@@ -28,6 +29,7 @@ import {
 	PREVIEW_MAX_BYTES,
 	PREVIEW_MAX_SIDE_PIXELS
 } from '../helpers/file-type.helper.js';
+import { MeetLock } from '../helpers/redis.helper.js';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
 import type { MeetFile, MeetFileOwner } from '../models/file.model.js';
 import { toChatFile } from '../models/file.model.js';
@@ -57,6 +59,7 @@ import { parseRangeHeader } from '../utils/http-range.utils.js';
 import { ChatAccessService } from './chat-access.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
+import { MutexService } from './mutex.service.js';
 import type { StoredMedia } from './storage/blob-storage.service.js';
 import { BlobStorageService } from './storage/blob-storage.service.js';
 
@@ -110,7 +113,8 @@ export class FileService {
 		@inject(RoomRepository) protected roomRepository: RoomRepository,
 		@inject(BlobStorageService) protected blobStorage: BlobStorageService,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
-		@inject(ChatAccessService) protected chatAccess: ChatAccessService
+		@inject(ChatAccessService) protected chatAccess: ChatAccessService,
+		@inject(MutexService) protected mutexService: MutexService
 	) {}
 
 	/**
@@ -122,7 +126,7 @@ export class FileService {
 	 * @throws 403 when the participant is not in the meeting or the meeting shares no files, 411 without a content
 	 * length, 413 over the limit, 415 for an empty file, a type not allowed or a content that is not what its
 	 * extension says, 409 beyond {@link MEET_CHAT_MAX_FILES} unsent files and 503 when the storage or the media
-	 * server is unavailable
+	 * server is unavailable or the participant's unsent files cannot be counted in time
 	 */
 	async upload({
 		roomId,
@@ -164,11 +168,9 @@ export class FileService {
 			kept: false
 		};
 
-		await this.available(() => this.fileRepository.create(file));
+		await this.createWithinUnsentLimit(owner, file);
 
 		try {
-			await this.checkUnsentLimit(owner);
-
 			let content = body;
 
 			if (!encrypted) {
@@ -714,10 +716,30 @@ export class FileService {
 		if (verdict === 'refused') throw refusal();
 	}
 
-	protected async checkUnsentLimit(owner: MeetFileOwner): Promise<void> {
-		if ((await this.available(() => this.fileRepository.countUnsent(owner))) > MEET_CHAT_MAX_FILES) {
-			throw errorTooManyUnsentFiles(MEET_CHAT_MAX_FILES);
-		}
+	/**
+	 * Records the file unless the participant holds {@link MEET_CHAT_MAX_FILES} unsent ones. The count and the record
+	 * run under the participant's lock, so uploads arriving at once, through any replica, never pass the limit.
+	 *
+	 * @throws 409 at the limit and 503 when the lock is not taken within about 2 seconds
+	 */
+	protected async createWithinUnsentLimit(owner: MeetFileOwner, file: MeetFile): Promise<void> {
+		const created = await this.mutexService.withRetryLock(
+			MeetLock.getChatFilesLock(owner.roomId, owner.participantIdentity),
+			ms(INTERNAL_CONFIG.CHAT_FILES_LOCK_TTL),
+			() =>
+				this.available(async () => {
+					if ((await this.fileRepository.countUnsent(owner)) >= MEET_CHAT_MAX_FILES) {
+						throw errorTooManyUnsentFiles(MEET_CHAT_MAX_FILES);
+					}
+
+					await this.fileRepository.create(file);
+					return true;
+				}),
+			INTERNAL_CONFIG.CHAT_FILES_LOCK_ATTEMPTS,
+			INTERNAL_CONFIG.CHAT_FILES_LOCK_RETRY_DELAY
+		);
+
+		if (!created) throw errorFileUnavailable('the unsent files of the participant could not be counted');
 	}
 
 	/**

@@ -821,6 +821,37 @@ for (const integration of INTEGRATIONS) {
 				await reader.context.close();
 			});
 
+			test('should save the first message of the host when meetingLeave follows at once', async ({
+				page,
+				browser
+			}) => {
+				let roomMemberToken: string | undefined;
+				const readerContext = await browser.newContext();
+				const readerPage = await readerContext.newPage();
+				readerPage.on('request', (request) => {
+					roomMemberToken =
+						request.headers()['x-room-member-token']?.replace(/^Bearer\s+/i, '') ?? roomMemberToken;
+				});
+				await openMeeting(readerPage, roomId, { role: 'speaker', name: 'Reader' });
+				await expectEvent(readerPage, EmbeddedEventName.MEETING_JOINED);
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+
+				await chatSendMessageCommand(page, 'bye');
+				await leaveRoomCommand(page);
+
+				await expectEvent(page, EmbeddedEventName.MEETING_LEFT);
+				await expect
+					.poll(
+						async () =>
+							(await getChatHistory(roomId, roomMemberToken!).catch(() => [])).map(({ text }) => text),
+						{ timeout: 15_000 }
+					)
+					.toEqual(['bye']);
+
+				await readerContext.close();
+			});
+
 			test('should send the text as a reply to the message of the chat, quoting it for the others, and tell the host', async ({
 				page,
 				browser

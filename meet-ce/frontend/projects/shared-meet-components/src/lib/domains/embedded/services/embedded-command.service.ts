@@ -24,6 +24,7 @@ import {
 	ChatService,
 	FileRefusedError,
 	isBroadcastRunning,
+	LEAVE_SETTLE_MS,
 	LocalMediaService,
 	MeetingLiveKitService,
 	MeetingPhaseService,
@@ -137,6 +138,7 @@ export class EmbeddedCommandService {
 		return this.run(EmbeddedCommandName.MEETING_END, 'meetingEnd', async () => {
 			const roomId = this.requireRoomId('meetingEnd');
 
+			await this.chatService.settle(LEAVE_SETTLE_MS);
 			await this.meetingModerationService.endMeeting(roomId);
 		});
 	}
@@ -146,6 +148,7 @@ export class EmbeddedCommandService {
 			if (this.waitingParticipant.isWaiting()) {
 				this.waitingParticipant.leave();
 			} else {
+				await this.chatService.settle(LEAVE_SETTLE_MS);
 				await this.meetingLiveKitService.disconnect();
 			}
 		});

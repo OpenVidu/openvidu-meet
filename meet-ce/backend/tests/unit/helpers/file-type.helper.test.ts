@@ -220,6 +220,11 @@ describe('file-type helper', () => {
 			expect(normalizeFileName('C%3A%5Cusers%5Cme%5Cplan.pdf')).toBe('plan.pdf');
 		});
 
+		it('drops the characters that change the direction of text', () => {
+			expect(normalizeFileName(encodeURIComponent('invoice_‮fdp.zip'))).toBe('invoice_fdp.zip');
+			expect(normalizeFileName(encodeURIComponent('⁦a‎b‏c؜⁩.txt'))).toBe('abc.txt');
+		});
+
 		it('shortens a name over 255 bytes keeping its extension', () => {
 			const name = normalizeFileName(encodeURIComponent(`${'ñ'.repeat(200)}.pdf`));
 
