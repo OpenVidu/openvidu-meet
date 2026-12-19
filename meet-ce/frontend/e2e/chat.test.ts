@@ -511,11 +511,9 @@ test.describe('Chat E2E Tests', () => {
 			await toggleChatPanel(bob.page);
 
 			await expectSystemChatMessage(bob.page, notice);
-			await expect(bob.page.locator('.messages-container > ov-chat-message-actions > :first-child')).toHaveClass([
-				/^message /,
-				/^system-message$/,
-				/^message /
-			]);
+			await expect(
+				bob.page.locator('.messages-container > ov-chat-message-actions :is(.message, .system-message)')
+			).toHaveClass([/^message /, /^system-message$/, /^message /]);
 		});
 	});
 

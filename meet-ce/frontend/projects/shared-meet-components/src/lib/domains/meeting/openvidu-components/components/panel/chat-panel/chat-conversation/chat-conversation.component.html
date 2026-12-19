@@ -95,132 +95,14 @@
 					(editRequested)="startEdit(data)"
 					(deleteRequested)="askToDelete(data)"
 				>
-					<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
-						@if (!data.isLocal) {
-							<ov-participant-avatar
-								class="message-avatar"
-								variant="panel"
-								[nickname]="data.participantName"
-								[color]="avatarColor(data)"
-							/>
-						}
-						<div class="msg-detail">
-							<div class="participant-name-container">
-								<p>
-									{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
-									<span class="message-time">
-										&middot; {{ data.sentAt | date: 'HH:mm' }}
-										@if (editedAtOf(data); as editedAt) {
-											&middot;
-											<span
-												class="edited-mark"
-												[matTooltip]="
-													'PANEL.CHAT.EDITED_AT'
-														| translate: { time: (editedAt | date: 'HH:mm') ?? '' }
-												"
-												>{{ 'PANEL.CHAT.EDITED' | translate }}</span
-											>
-										}
-									</span>
-									@if (data.type === anonymousType && !data.isLocal) {
-										<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
-									}
-									@if (data.formerMember) {
-										<span class="former-member-label">{{
-											'PANEL.CHAT.FORMER_MEMBER' | translate
-										}}</span>
-									}
-								</p>
-							</div>
-							@if (deletionTextKeyOf(data); as deletedTextKey) {
-								<div class="deleted-message">
-									<mat-icon class="material-symbols-outlined">block</mat-icon>
-									<span>{{ deletedTextKey | translate }}</span>
-								</div>
-							} @else {
-								@if (quoteOf(data); as quote) {
-									<button
-										type="button"
-										class="reply-quote"
-										[disabled]="quote.state === 'unavailable'"
-										[attr.tabindex]="data === tabStop() ? null : -1"
-										[attr.aria-label]="'PANEL.CHAT.GO_TO_ORIGINAL' | translate"
-										(click)="goToOriginal(data)"
-									>
-										@switch (quote.state) {
-											@case ('shown') {
-												<span class="reply-quote-name">{{
-													quote.original.participantName
-												}}</span>
-												<span class="reply-quote-text">{{ firstLineOf(quote.original) }}</span>
-											}
-											@case ('earlier') {
-												@if (quote.name) {
-													<span class="reply-quote-name">{{ quote.name }}</span>
-												}
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_EARLIER' | translate
-												}}</span>
-											}
-											@case ('deleted') {
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_DELETED' | translate
-												}}</span>
-											}
-											@default {
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_UNAVAILABLE' | translate
-												}}</span>
-											}
-										}
-									</button>
-								}
-								@if (textOf(data)) {
-									<div
-										class="chat-message"
-										[class.editing]="data === editing()"
-										[class.mentioned]="mentionsMe(data)"
-										[class.only-emoji]="hasOnlyEmoji(data)"
-									>
-										<p [innerHTML]="textOf(data) | linkify | mentions: mentionsOf(data)"></p>
-									</div>
-								}
-								@if (data.files; as files) {
-									<div class="message-files">
-										@for (file of files; track file.fileId) {
-											<ov-chat-file
-												[message]="data"
-												[file]="file"
-												[tabbable]="data === tabStop()"
-											/>
-										}
-									</div>
-								}
-								@let reactions = reactionsOf(data);
-								@if (reactions.length > 0) {
-									<div class="reactions">
-										@for (entry of reactions; track entry.reaction) {
-											<button
-												type="button"
-												class="reaction-chip"
-												[class.mine]="hasReacted(data, entry.reaction)"
-												[class.read-only]="!canWrite()"
-												[attr.tabindex]="data === tabStop() ? null : -1"
-												[attr.data-reaction]="entry.reaction"
-												[attr.aria-pressed]="hasReacted(data, entry.reaction)"
-												[attr.aria-label]="reactionLabel(entry)"
-												[matTooltip]="reactionNames(entry)"
-												(click)="toggleReaction(data, entry.reaction)"
-											>
-												<span class="reaction-emoji">{{ reactionEmoji[entry.reaction] }}</span>
-												<span>{{ entry.participants.length }}</span>
-											</button>
-										}
-									</div>
-								}
-							}
-						</div>
-					</div>
+					<ov-chat-message
+						[message]="data"
+						[avatarColor]="avatarColor(data)"
+						[tabbable]="data === tabStop()"
+						[editing]="data === editing()"
+						[readOnly]="!canWrite()"
+						(quoteUsed)="goToOriginal(data)"
+					/>
 				</ov-chat-message-actions>
 			}
 		}

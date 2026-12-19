@@ -612,3 +612,40 @@ describe('ChatMessageRepository.findFiles', () => {
 		expect(aggregate).not.toHaveBeenCalled();
 	});
 });
+
+describe('ChatMessageRepository.fileIdsOfMessage', () => {
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	const stubFindOne = (stored: unknown) => {
+		const read = jest.fn().mockReturnValue({ lean: () => ({ exec: async () => stored }) });
+		const findOne = jest.spyOn(MeetChatMessageModel, 'findOne').mockReturnValue({ read } as never);
+
+		return { findOne, read };
+	};
+
+	it('reads the ids of all the files of a stored message in one query, from the primary', async () => {
+		const { findOne, read } = stubFindOne({ files: [{ fileId: 'file-a' }, { fileId: 'file-b' }] });
+		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
+
+		await expect(repository.fileIdsOfMessage('room-1', 'alice', 'msg-1')).resolves.toEqual(['file-a', 'file-b']);
+
+		expect(findOne).toHaveBeenCalledTimes(1);
+		expect(findOne.mock.calls[0]).toEqual([
+			{ roomId: 'room-1', 'participant.participantIdentity': 'alice', messageId: 'msg-1' },
+			{ _id: 0, 'files.fileId': 1 }
+		]);
+		expect(read).toHaveBeenCalledWith('primary');
+	});
+
+	it.each([
+		['is not stored', null],
+		['lists no files', {}]
+	])('has no files for a message that %s', async (_case, stored) => {
+		stubFindOne(stored);
+		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
+
+		await expect(repository.fileIdsOfMessage('room-1', 'alice', 'msg-1')).resolves.toEqual([]);
+	});
+});

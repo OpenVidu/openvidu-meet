@@ -22,33 +22,23 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import {
-	MEET_CHAT_MAX_FILES,
-	MeetChatChannel,
-	MeetChatMessageMention,
-	MeetChatMessageReaction,
-	MeetParticipantType,
-	MeetReaction
-} from '@openvidu-meet/typings';
+import { MEET_CHAT_MAX_FILES, MeetChatChannel, MeetChatMessageMention } from '@openvidu-meet/typings';
 import {
 	ChatMessage,
-	isOnlyEmoji,
 	MAX_CHAT_MESSAGE_LENGTH,
 	mentionableReaders,
 	normalizeMentions,
 	textHoldsMention,
 	typingNoticeOf
 } from '../../../../models/chat.model';
-import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
 import { LinkifyPipe } from '../../../../pipes/linkify.pipe';
-import { MentionsPipe } from '../../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { formatFileSize, formatShortDate, formatTimeOfDay } from '../../../../../../../shared/utils/format.utils';
 import { RoomMemberUiUtils } from '../../../../../../room-members/utils/ui';
 import { isDraftFileBusy } from '../../../../services/chat/chat-channel-state';
-import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
+import { ChatService } from '../../../../services/chat/chat.service';
 import { E2eeService } from '../../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../../services/panel/panel.service';
 import { ParticipantService } from '../../../../services/participant/participant.service';
@@ -57,7 +47,7 @@ import { ParticipantAvatarComponent } from '../../../participant-avatar/particip
 import { emojiDataOf, pickerI18nOf, preloadEmojiData } from '../chat-emoji-picker/chat-emoji-data';
 import { ChatAttachmentsComponent } from '../chat-attachments/chat-attachments.component';
 import { ChatEmojiPickerComponent } from '../chat-emoji-picker/chat-emoji-picker.component';
-import { ChatFileComponent } from '../chat-file/chat-file.component';
+import { ChatMessageComponent } from '../chat-message/chat-message.component';
 import { ChatMessageActionsComponent } from '../chat-message-actions/chat-message-actions.component';
 import { ChatTypingDotsComponent } from '../chat-typing-dots/chat-typing-dots.component';
 
@@ -96,20 +86,6 @@ const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu
 /** Whether the query is the start of the name or of any word of it. */
 const startsAWordOf = (name: string, query: string): boolean => ` ${folded(name)}`.includes(` ${folded(query)}`);
 
-const listFormats = new Map<string, Intl.ListFormat>();
-
-/** The formatter that joins names in a language, made once per language. */
-const listFormatOf = (locale: string): Intl.ListFormat => {
-	let format = listFormats.get(locale);
-
-	if (!format) {
-		format = new Intl.ListFormat(locale, { type: 'conjunction' });
-		listFormats.set(locale, format);
-	}
-
-	return format;
-};
-
 /** From how many characters the input shows how many it holds. */
 const COUNTER_FROM = 450;
 
@@ -133,13 +109,12 @@ const AT_END_TOLERANCE_PX = 4;
 		MatTooltipModule,
 		TranslatePipe,
 		LinkifyPipe,
-		MentionsPipe,
 		DatePipe,
 		ParticipantAvatarComponent,
 		ChatMessageActionsComponent,
 		ChatAttachmentsComponent,
 		ChatEmojiPickerComponent,
-		ChatFileComponent,
+		ChatMessageComponent,
 		ChatTypingDotsComponent
 	],
 	host: {
@@ -469,14 +444,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		source: this.mentionOptions,
 		computation: (options, previous) => Math.max(0, Math.min(previous?.value ?? 0, options.length - 1))
 	});
-	/**
-	 * @ignore
-	 */
-	readonly anonymousType = MeetParticipantType.ANONYMOUS;
-	/**
-	 * @ignore
-	 */
-	readonly reactionEmoji = REACTION_EMOJI;
 	/** The messages that arrived below what the participant is reading, deleted ones included, and whether each mentioned them. */
 	private readonly arrivedBelow = signal<readonly { message: ChatMessage; mentioned: boolean }[]>([]);
 	private readonly standingBelow = computed(() =>
@@ -529,8 +496,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 					.map(({ identity, colorProfile }) => [identity, colorProfile])
 			)
 	);
-	/** Whether each message shown is only emoji, for the text it had when last asked. */
-	private readonly onlyEmoji = new WeakMap<ChatMessage, { text: string; value: boolean }>();
 	private lastMessage?: ChatMessage;
 	/** The reply whose original is being looked for in earlier history, so as to go to it. */
 	private seeking?: ChatMessage;
@@ -701,49 +666,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	}
 
 	/**
-	 * Whether the message mentions the local participant, which highlights it.
-	 * @ignore
-	 */
-	mentionsMe(message: ChatMessage): boolean {
-		return this.chatService.mentionsMe(message);
-	}
-
-	/**
 	 * What stands for the message where its text does: its text, or its files when it has none.
 	 * @ignore
 	 */
 	summaryOf(message: ChatMessage): string {
 		return this.chatService.summaryOf(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	firstLineOf(message: ChatMessage): string {
-		return this.summaryOf(message).split('\n')[0];
-	}
-
-	/**
-	 * What the quote above a reply shows; `undefined` for a message that replies to nothing.
-	 * @ignore
-	 */
-	quoteOf(message: ChatMessage): ReplyQuote | undefined {
-		return this.chatService.replyQuoteOf(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	editedAtOf(message: ChatMessage): number | undefined {
-		return this.chatService.editedAtOf(message);
-	}
-
-	/**
-	 * What a deleted message reads, as a translation key; `undefined` for a message that is not deleted.
-	 * @ignore
-	 */
-	deletionTextKeyOf(message: ChatMessage): string | undefined {
-		return this.chatService.deletionTextKeyOf(message);
 	}
 
 	/**
@@ -775,71 +702,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		event?.stopPropagation();
 		this.pendingDeletion.set(undefined);
 		this.focusInput();
-	}
-
-	/**
-	 * @ignore
-	 */
-	reactionsOf(message: ChatMessage): readonly MeetChatMessageReaction[] {
-		return this.chatService.reactionsOf(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	hasReacted(message: ChatMessage, reaction: MeetReaction): boolean {
-		return this.chatService.hasReacted(message, reaction);
-	}
-
-	/**
-	 * @ignore
-	 */
-	toggleReaction(message: ChatMessage, reaction: MeetReaction): void {
-		void this.chatService.toggleReaction(message, reaction);
-	}
-
-	/**
-	 * The names of who reacted, the local participant last as "you".
-	 * @ignore
-	 */
-	reactionNames({ participants }: MeetChatMessageReaction): string {
-		const me = this.participantService.getMyIdentity();
-		const others = participants
-			.filter(({ participantIdentity }) => participantIdentity !== me)
-			.map(({ participantName, participantIdentity }) => participantName ?? participantIdentity);
-		const names =
-			participants.length > others.length
-				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]
-				: others;
-
-		return listFormatOf(this.translate.locale).format(names);
-	}
-
-	/**
-	 * @ignore
-	 */
-	reactionLabel({ reaction, participants }: MeetChatMessageReaction): string {
-		return this.translate.translate('PANEL.CHAT.REACTION_COUNT', {
-			reaction: this.translate.translate(REACTION_NAME_KEYS[reaction]),
-			count: participants.length
-		});
-	}
-
-	/**
-	 * Whether the message is only emoji, which show at double size.
-	 * @ignore
-	 */
-	hasOnlyEmoji(message: ChatMessage): boolean {
-		const text = this.textOf(message);
-		const known = this.onlyEmoji.get(message);
-
-		if (known?.text === text) return known.value;
-
-		const value = isOnlyEmoji(text);
-
-		this.onlyEmoji.set(message, { text, value });
-
-		return value;
 	}
 
 	/**

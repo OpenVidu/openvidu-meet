@@ -99,7 +99,9 @@ describe('ChatConversationComponent', () => {
 	/** What each row of the list is, a message looking through the actions that wrap it. */
 	const rowClasses = () =>
 		[...container().children].map((row) =>
-			row.tagName === 'OV-CHAT-MESSAGE-ACTIONS' ? row.firstElementChild!.className : row.className
+			row.tagName === 'OV-CHAT-MESSAGE-ACTIONS'
+				? row.querySelector('.message, .system-message')!.className
+				: row.className
 		);
 
 	const render = async () => {
@@ -707,6 +709,35 @@ describe('ChatConversationComponent', () => {
 			expect(input().value).toBe('');
 		});
 
+		it('does not read the text of the messages again while typing, however many there are', async () => {
+			messages.set(
+				Array.from({ length: 30 }, (_, i) => message(`m${i}`, { messageId: `m${i}`, identity: 'alice' }))
+			);
+			create();
+			await render();
+			const textOf = spyOn(TestBed.inject(ChatService), 'textOf').and.callThrough();
+
+			await type('half a thought');
+			await type('half a thought, more');
+
+			expect(textOf).not.toHaveBeenCalled();
+		});
+
+		it('reads only the text of a message that arrives, not of the ones already shown', async () => {
+			messages.set(
+				Array.from({ length: 30 }, (_, i) => message(`m${i}`, { messageId: `m${i}`, identity: 'alice' }))
+			);
+			create();
+			await render();
+			const textOf = spyOn(TestBed.inject(ChatService), 'textOf').and.callThrough();
+
+			messages.update((all) => [...all, message('new', { messageId: 'new', identity: 'alice' })]);
+			await render();
+
+			expect(textOf).toHaveBeenCalled();
+			expect(textOf.calls.allArgs().filter(([shown]) => shown.messageId !== 'new')).toEqual([]);
+		});
+
 		it('keeps the text an edit set aside, not the text being edited', async () => {
 			messages.set([message('old', { isLocal: true, identity: 'me', messageId: 'o1' })]);
 			create();
@@ -1115,12 +1146,17 @@ describe('ChatConversationComponent', () => {
 		it('names who reacted, the participant last as "you"', async () => {
 			create();
 			await render();
-			const names = (...identities: string[]) =>
-				fixture.componentInstance.reactionNames(react(MeetReaction.THUMBS_UP, ...identities));
 
-			expect(names('alice')).toBe('ALICE');
-			expect(names('me', 'alice')).toBe('ALICE and PANEL.CHAT.REACTED_YOU');
-			expect(names('alice', 'bob', 'me')).toBe('ALICE, BOB, and PANEL.CHAT.REACTED_YOU');
+			const names = async (...identities: string[]) => {
+				setReactions('m1', react(MeetReaction.THUMBS_UP, ...identities));
+				await render();
+
+				return fixture.debugElement.query(By.css('.reaction-chip')).injector.get(MatTooltip).message;
+			};
+
+			expect(await names('alice')).toBe('ALICE');
+			expect(await names('me', 'alice')).toBe('ALICE and PANEL.CHAT.REACTED_YOU');
+			expect(await names('alice', 'bob', 'me')).toBe('ALICE, BOB, and PANEL.CHAT.REACTED_YOU');
 		});
 
 		it('labels a chip with the reaction and its count for screen readers', async () => {
