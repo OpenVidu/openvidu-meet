@@ -221,6 +221,8 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	private dragDepth = 0;
 	/** Whether the message with files was being sent when the chat was last drawn. */
 	private wasSending = false;
+	/** Whether the message in the input is on its way, so that pressing send again does not send it twice. */
+	private submitting = false;
 	/** The locales whose emoji data and picker strings were already asked for. */
 	private readonly preloadedEmojiLocales = new Set<string>();
 	/** How many characters the input held when the picker refused an emoji that did not fit, until the text gets shorter. */
@@ -989,13 +991,14 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	async sendMessage(): Promise<void> {
-		if (!this.canWrite() || !this.readyToSend()) return;
+		if (!this.canWrite() || !this.readyToSend() || this.submitting) return;
 
 		if (this.message() || this.draftFiles().length > 0) {
 			const original = this.replyingTo();
 
 			this.emojiPickerOpen.set(false);
 			this.keepDraft();
+			this.submitting = true;
 
 			try {
 				await this.chatService.sendDraft(
@@ -1006,6 +1009,8 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 				);
 			} catch {
 				return;
+			} finally {
+				this.submitting = false;
 			}
 
 			this.filesLeftOut.set(false);

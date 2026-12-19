@@ -20,7 +20,13 @@ export class MarkdownViewerComponent extends TextFileRenderer {
 		effect(() => {
 			const text = this.text();
 
-			if (text !== undefined) this.content().nativeElement.replaceChildren(renderMarkdown(text));
+			if (text === undefined) return;
+
+			try {
+				this.content().nativeElement.replaceChildren(renderMarkdown(text));
+			} catch {
+				this.failed.emit('unreadable');
+			}
 		});
 	}
 }

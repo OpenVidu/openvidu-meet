@@ -226,6 +226,14 @@ describe('file-type helper', () => {
 			expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
 			expect(name.endsWith('.pdf')).toBe(true);
 		});
+
+		it('never cuts a character in half when it shortens a name', () => {
+			const name = normalizeFileName(encodeURIComponent(`${'😀'.repeat(70)}.pdf`));
+
+			expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+			expect(name).toBe(name.toWellFormed());
+			expect(name.endsWith('.pdf')).toBe(true);
+		});
 	});
 
 	describe('preview image', () => {

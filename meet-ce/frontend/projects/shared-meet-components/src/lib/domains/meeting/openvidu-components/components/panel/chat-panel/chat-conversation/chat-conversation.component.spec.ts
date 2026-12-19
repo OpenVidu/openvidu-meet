@@ -723,6 +723,29 @@ describe('ChatConversationComponent', () => {
 		});
 	});
 
+	describe('sending a text that is still on its way', () => {
+		const input = () => element('#chat-input') as HTMLTextAreaElement;
+
+		it('sends it once when Enter or the send button is pressed again before it has gone', async () => {
+			let arrived!: () => void;
+
+			sendMessage.and.returnValue(new Promise<void>((resolve) => (arrived = resolve)));
+			create();
+			await render();
+			input().value = 'on my way';
+			input().dispatchEvent(new Event('input'));
+			await render();
+
+			input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
+			input().dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
+			(element('#send-btn') as HTMLButtonElement).click();
+			arrived();
+			await render();
+
+			expect(sendMessage).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('meetings and former members', () => {
 		const earlier = (id: string, start: number) => ({ meeting: { id, startDate: start } });
 		const dividers = () =>

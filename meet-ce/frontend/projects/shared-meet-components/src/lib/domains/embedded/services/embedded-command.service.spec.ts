@@ -819,6 +819,15 @@ describe('EmbeddedCommandService', () => {
 				expect(chatService.refusalOfFiles).not.toHaveBeenCalled();
 			});
 
+			it('rejects a list with a gap, before anything uploads', async () => {
+				const gap = [plan];
+
+				gap[2] = plan;
+
+				expectNothingSent(await service.chatSendMessage({ files: gap }), INVALID_PARAMETERS);
+				expect(chatService.refusalOfFiles).not.toHaveBeenCalled();
+			});
+
 			it('rejects files that are not a list', async () => {
 				expectNothingSent(
 					await service.chatSendMessage({ text: 'hello', files: plan } as unknown as { files: File[] }),

@@ -202,6 +202,18 @@ describe('ChatFilesService', () => {
 			);
 			expect(service.fileUrl('f1')).toBe('/meet/api/v1/rooms/room1/files/f1?roomMemberToken=member-1');
 		});
+
+		it('keeps the id of a file a modified client of another participant sent as one path segment', () => {
+			const forged = '../../../../recordings/r1/media?x=1#';
+			const urls = [service.fileUrl(forged), service.previewUrl(forged)].map(
+				(url) => new URL(url, 'http://meet')
+			);
+
+			for (const url of urls) {
+				expect(url.pathname).toMatch(/^\/meet\/(internal-)?api\/v1\/rooms\/room1\/files\/[^/]+(\/preview)?$/);
+				expect(url.searchParams.get('roomMemberToken')).toBe('member-1');
+			}
+		});
 	});
 
 	describe('isAvailable', () => {

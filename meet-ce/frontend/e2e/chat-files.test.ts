@@ -982,6 +982,22 @@ test.describe('Chat files E2E Tests', () => {
 		await expect(bob.page.locator('#chat-container')).toBeVisible();
 	});
 
+	test('should say a Markdown file nested deeper than the viewer can follow cannot be shown and offer its download', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+
+		await sendFiles(alice, [textFile('nested.md', `${'> '.repeat(5000)}text`)], 'nested');
+		await fileCard(bob.page, 'nested.md').locator('.file-open').click();
+
+		await expect(viewer(bob.page).locator('.viewer-problem')).toContainText('This file cannot be shown');
+		await expect(viewer(bob.page).locator('.problem-download')).toBeVisible();
+	});
+
 	test('should play a video in the message fetching the parts it plays', async ({ browser }) => {
 		const room = await createChatRoom();
 		const [alice, bob] = await Promise.all([
