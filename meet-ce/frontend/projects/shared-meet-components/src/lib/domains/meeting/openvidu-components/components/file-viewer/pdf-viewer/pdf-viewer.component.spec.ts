@@ -32,7 +32,7 @@ describe('PdfViewerComponent', () => {
 		fixture.detectChanges();
 	};
 
-	const document_ = (pages: number, annotations: Annotation[] = []) => {
+	const document_ = (pages: number, annotations: Annotation[] = [], pageSize = { width: 600, height: 800 }) => {
 		pagesDrawn = [];
 		destroy = jasmine.createSpy('destroy').and.resolveTo();
 
@@ -41,9 +41,9 @@ describe('PdfViewerComponent', () => {
 			loadingTask: { destroy },
 			getPage: async (number: number) => ({
 				getViewport: ({ scale }: { scale: number }) => ({
-					width: 600 * scale,
-					height: 800 * scale,
-					convertToViewportPoint: (x: number, y: number) => [x * scale, (800 - y) * scale]
+					width: pageSize.width * scale,
+					height: pageSize.height * scale,
+					convertToViewportPoint: (x: number, y: number) => [x * scale, (pageSize.height - y) * scale]
 				}),
 				render: () => {
 					pagesDrawn.push(number);
@@ -178,6 +178,23 @@ describe('PdfViewerComponent', () => {
 		await render();
 
 		expect(problems).toEqual(['unreadable']);
+	});
+
+	it('says it cannot show a PDF whose page is too long or too narrow to draw', async () => {
+		pdfjs.open.and.resolveTo(document_(1, [], { width: 10, height: 100_000 }));
+		await render();
+
+		expect(problems).toEqual(['unreadable']);
+		expect(pagesDrawn).toEqual([]);
+		expect(fixture.nativeElement.querySelector('.canvas-host canvas')).toBeNull();
+	});
+
+	it('says it cannot show a PDF whose page has no width', async () => {
+		pdfjs.open.and.resolveTo(document_(1, [], { width: 0, height: 800 }));
+		await render();
+
+		expect(problems).toEqual(['unreadable']);
+		expect(pagesDrawn).toEqual([]);
 	});
 
 	it('aborts the opening of the document when it goes away', async () => {

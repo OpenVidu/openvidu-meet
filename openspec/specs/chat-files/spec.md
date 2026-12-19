@@ -205,7 +205,7 @@ A message SHALL carry at most 10 files. Each file SHALL be at most `MEET_FILE_MA
 
 ### Requirement: Uploads are checked by the server
 
-The server SHALL accept an upload only from a participant in the meeting whose token grants `chatRead`, `chatWrite` and `fileShare`, in a room that can share files, and answer `403` otherwise. It SHALL hold at most 10 unsent files of one participant, in both chats and across all replicas, answering `409` to one more, and SHALL answer `503` while the storage or the media server is unavailable. An upload cut halfway SHALL leave no file that can be sent or downloaded.
+The server SHALL accept an upload only from a participant in the meeting whose token grants `chatRead`, `chatWrite` and `fileShare`, in a room that can share files, and answer `403` otherwise. It SHALL hold at most 10 unsent files of one participant, in both chats and across all replicas, also when several uploads arrive at once, answering `409` to one more, and SHALL answer `503` while the storage or the media server is unavailable or while it cannot count the participant's files within about 2 seconds. An upload cut halfway SHALL leave no file that can be sent or downloaded. The name of a file SHALL be stored, and shown to those who receive it, without the characters that change the direction of text.
 
 #### Scenario: Upload without fileShare
 
@@ -224,6 +224,18 @@ The server SHALL accept an upload only from a participant in the meeting whose t
 - **WHEN** it uploads another one through replica B
 - **THEN** the server answers `409`
 
+#### Scenario: Many uploads at once
+
+- **GIVEN** two Meet replicas and a participant with no unsent files
+- **WHEN** their client uploads 20 files at the same time, 10 through each replica
+- **THEN** exactly 10 are accepted and the other 10 are answered `409`
+
+#### Scenario: Files that cannot be counted in time
+
+- **GIVEN** a participant whose unsent files the server is still counting for another upload after about 2 seconds
+- **WHEN** they attach a file
+- **THEN** the server answers `503` and the file says "Couldn't upload" with Retry
+
 #### Scenario: Page reloaded with files attached
 
 - **GIVEN** a room member who attached 10 files, sent none and reloaded the page
@@ -235,6 +247,11 @@ The server SHALL accept an upload only from a participant in the meeting whose t
 - **GIVEN** a deployment whose storage does not answer
 - **WHEN** a participant attaches a file
 - **THEN** the server answers `503` and the file says "Couldn't upload" with Retry
+
+#### Scenario: Name that reverses its extension
+
+- **WHEN** a participant uploads `invoice_` followed by U+202E and `fdp.zip`
+- **THEN** the file is stored and shown as `invoice_fdp.zip`
 
 ### Requirement: Sending files
 
@@ -506,13 +523,19 @@ A file of a stored message SHALL be kept until its message or its room is delete
 
 ### Requirement: Files in chat messages for integrators
 
-A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, sizeBytes }` per file in order, wherever it is served: the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events and the history. Its `text` SHALL be `""` when it has none. A message without files, a deleted one included, SHALL carry no `files`. In a stored message the server SHALL write `files` from what was uploaded, not from what the sender's client says.
+A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, sizeBytes }` per file in order, wherever it is served: the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events and the history. Its `text` SHALL be `""` when it has none or holds only whitespace. A message without files, a deleted one included, SHALL carry no `files`. In a stored message the server SHALL write `files` from what was uploaded, not from what the sender's client says.
 
 #### Scenario: Webhook for a message with only files
 
 - **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room that saves its chat
 - **WHEN** a participant sends `plan.pdf` without text
 - **THEN** one webhook is delivered whose `data` has `text` `""` and `files` with one entry holding its `fileId`, `name` `plan.pdf`, `mimeType` `application/pdf` and `sizeBytes`
+
+#### Scenario: Files with a blank text
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a modified client sends `plan.pdf` with the text `"   "`
+- **THEN** the history and the `chatMessageReceived` webhook carry `text` `""`
 
 #### Scenario: Embedded event in a room that does not save
 
@@ -669,7 +692,7 @@ A video or an audio of a message SHALL play inside the message, fetching only th
 
 ### Requirement: File viewer
 
-Images, PDF, Markdown, text and CSV SHALL open in a viewer over the video of the meeting, for the participant who opens it alone, while the meeting goes on. Opened from a message, it SHALL move between the files of that message, with arrows and the keyboard, showing "2 of 5"; opened from the list of shared files, it SHALL show that file alone and return to the list when closed. It SHALL close with its button or Escape. On a phone it SHALL take the whole screen, and its arrow SHALL go back to the chat, or to the list when opened from it.
+Images, PDF, Markdown, text and CSV SHALL open in a viewer over the video of the meeting, for the participant who opens it alone, while the meeting goes on. Opened from a message, it SHALL move between the files of that message, with arrows and the keyboard, showing "2 of 5"; an arrow key with no file in its direction SHALL scroll the content instead. Opened from the list of shared files, it SHALL show that file alone and return to the list when closed. It SHALL close with its button or Escape. On a phone it SHALL take the whole screen, and its arrow SHALL go back to the chat, or to the list when opened from it.
 
 #### Scenario: PDF opened during the meeting
 
@@ -686,6 +709,12 @@ Images, PDF, Markdown, text and CSV SHALL open in a viewer over the video of the
 - **GIVEN** a message with `slides.pdf`, `panel.png` and `notes.md`
 - **WHEN** `bob` opens `panel.png` and presses the right arrow
 - **THEN** the viewer shows `notes.md` and "3 of 3"
+
+#### Scenario: Arrow with no file in its direction
+
+- **GIVEN** a message with `sales.csv` alone, whose table is wider than the viewer
+- **WHEN** `bob` opens it and presses the right arrow
+- **THEN** the table scrolls to the right
 
 #### Scenario: Image zoom
 
@@ -721,12 +750,12 @@ Images, PDF, Markdown, text and CSV SHALL open in a viewer over the video of the
 
 ### Requirement: Documents in the viewer
 
-The viewer SHALL show a PDF page by page, fetching the parts it shows; Markdown with its format, without running scripts and without loading images from elsewhere, which show their alternative text; text as it is; and CSV as a table with its first row as the header, or as text when it is not a table. Links SHALL open in a new tab, and only `http`, `https` and `mailto` ones.
+The viewer SHALL show a PDF page by page, fetching the parts it shows; Markdown with its format, showing the HTML it holds as text and loading no images from elsewhere, which show their alternative text; text as it is; and CSV as a table with its first row as the header and at most 1,000 more rows, saying "Showing the first 1,000 rows. Download the file to see them all" with its download when it has more, or as text when it is not a table. Links SHALL open in a new tab, and only `http`, `https` and `mailto` ones.
 
 #### Scenario: Markdown with a script
 
 - **WHEN** `bob` opens `notes.md`, which holds a `<script>` and a heading
-- **THEN** the viewer shows the heading and runs nothing
+- **THEN** the viewer shows the heading and the `<script>` as text, and runs nothing
 
 #### Scenario: Markdown with an image from another site
 
@@ -736,7 +765,12 @@ The viewer SHALL show a PDF page by page, fetching the parts it shows; Markdown 
 #### Scenario: Markdown with styles
 
 - **WHEN** `bob` opens `notes.md`, which holds `<div style="background:url(https://example.com/t.png)">` and a `<style>`
-- **THEN** the viewer shows its text, asks `example.com` for nothing and the meeting looks the same
+- **THEN** the viewer shows those tags as text, asks `example.com` for nothing and the meeting looks the same
+
+#### Scenario: Markdown full of HTML
+
+- **WHEN** `bob` opens `notes.md` of 500 KB that holds 100,000 `<div>` tags
+- **THEN** the viewer shows them as text within a second, and the meeting goes on responding
 
 #### Scenario: Link of a document
 
@@ -753,6 +787,11 @@ The viewer SHALL show a PDF page by page, fetching the parts it shows; Markdown 
 - **WHEN** `bob` opens `sales.csv`
 - **THEN** the viewer shows a table whose header is the first row of `sales.csv`
 
+#### Scenario: Long CSV
+
+- **WHEN** `bob` opens `log.csv` of 2 MB with 100,000 rows
+- **THEN** the viewer shows its header and its next 1,000 rows, and says "Showing the first 1,000 rows. Download the file to see them all" with its download
+
 #### Scenario: Large PDF
 
 - **WHEN** `bob` opens a PDF of 40 MB at its first page
@@ -760,7 +799,7 @@ The viewer SHALL show a PDF page by page, fetching the parts it shows; Markdown 
 
 ### Requirement: What the viewer cannot show
 
-A Markdown, text or CSV file of more than 2 MB, and a file the viewer cannot draw (damaged, or a PDF with a password), SHALL show in the viewer with what happened and its download button.
+A Markdown, text or CSV file of more than 2 MB, and a file the viewer cannot draw (damaged, a PDF with a password, or a PDF page too long or too narrow to draw), SHALL show in the viewer with what happened and its download button.
 
 #### Scenario: Text too large
 
@@ -770,6 +809,11 @@ A Markdown, text or CSV file of more than 2 MB, and a file the viewer cannot dra
 #### Scenario: PDF with a password
 
 - **WHEN** `bob` opens `secret.pdf`, which needs a password
+- **THEN** the viewer says it cannot show it and offers its download
+
+#### Scenario: PDF page that cannot be drawn
+
+- **WHEN** `bob` opens `strip.pdf`, whose page is 10 points wide and 100,000 points tall
 - **THEN** the viewer says it cannot show it and offers its download
 
 #### Scenario: File no longer there when opened

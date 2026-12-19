@@ -11,10 +11,12 @@ import { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import ms from 'ms';
 import request from 'supertest';
 import { container } from '../../../../src/config/dependency-injector.config.js';
-import { INTERNAL_CONFIG } from '../../../../src/config/internal-config.js';
+import { INTERNAL_CONFIG, setInternalConfig } from '../../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
+import { MeetLock } from '../../../../src/helpers/redis.helper.js';
 import {
 	errorFileLengthRequired,
 	errorFilesNotShared,
@@ -29,6 +31,7 @@ import { ChatAccessService } from '../../../../src/services/chat-access.service.
 import { FileService } from '../../../../src/services/file.service.js';
 import { LiveKitService } from '../../../../src/services/livekit.service.js';
 import { LoggerService } from '../../../../src/services/logger.service.js';
+import { MutexService } from '../../../../src/services/mutex.service.js';
 import { BlobStorageService } from '../../../../src/services/storage/blob-storage.service.js';
 import { expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { ChatClient } from '../../../helpers/chat-client.js';
@@ -53,6 +56,8 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2000, 'x')]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(500, 1)]);
 const WINDOWS_PROGRAM = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(500)]);
 const MEGABYTE = 1024 * 1024;
+const ORIGINAL_LOCK_ATTEMPTS = INTERNAL_CONFIG.CHAT_FILES_LOCK_ATTEMPTS;
+const ORIGINAL_LOCK_RETRY_DELAY = INTERNAL_CONFIG.CHAT_FILES_LOCK_RETRY_DELAY;
 
 const uint16 = (value: number, littleEndian = false) => {
 	const bytes = Buffer.alloc(2);
@@ -186,6 +191,10 @@ describe('Chat files Tests', () => {
 	afterEach(async () => {
 		jest.restoreAllMocks();
 		MEET_ENV.FILE_MAX_SIZE_MB = 50;
+		setInternalConfig({
+			CHAT_FILES_LOCK_ATTEMPTS: ORIGINAL_LOCK_ATTEMPTS,
+			CHAT_FILES_LOCK_RETRY_DELAY: ORIGINAL_LOCK_RETRY_DELAY
+		});
 		await Promise.all(clients.splice(0).map((client) => client.disconnect().catch(() => {})));
 		await Promise.all(sockets.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
 		await disconnectFakeParticipants();
@@ -514,6 +523,36 @@ describe('Chat files Tests', () => {
 
 			expectMeetError(response, errorTooManyUnsentFiles(10));
 			expect(await records(room.room.roomId)).toHaveLength(10);
+		});
+
+		it('accepts exactly ten of twenty uploads made at once through two replicas, and answers 409 to the others', async () => {
+			const room = await plainRoom();
+			const { token } = await join(room, 'speaker', 'Alice');
+
+			const responses = await Promise.all(
+				Array.from({ length: 20 }, (_, index) =>
+					upload(room.room.roomId, token, `file-${index}.pdf`, PDF, index % 2 ? otherReplica() : request(app))
+				)
+			);
+
+			expect(responses.filter(({ status }) => status === 201)).toHaveLength(10);
+			expect(responses.filter(({ status }) => status === 409)).toHaveLength(10);
+			expect(await records(room.room.roomId)).toHaveLength(10);
+		});
+
+		it('answers 503 and records nothing when the lock of the unsent files is not taken in time', async () => {
+			const room = await plainRoom();
+			const { token, client } = await join(room, 'speaker', 'Alice');
+			setInternalConfig({ CHAT_FILES_LOCK_ATTEMPTS: 2, CHAT_FILES_LOCK_RETRY_DELAY: 5 });
+
+			const held = await container
+				.get(MutexService)
+				.withLock(MeetLock.getChatFilesLock(room.room.roomId, client.identity), ms('30s'), () =>
+					upload(room.room.roomId, token, 'plan.pdf', PDF)
+				);
+
+			expect(held?.status).toBe(503);
+			expect(await records(room.room.roomId)).toEqual([]);
 		});
 	});
 

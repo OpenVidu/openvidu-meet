@@ -27,6 +27,17 @@ interface PdfLink {
 
 const OPENED_LINK = /^(?:https?|mailto):/i;
 
+/** The limits of a canvas in the strictest browser supported, iOS Safari. */
+const MAX_CANVAS_SIDE = 32_767;
+const MAX_CANVAS_AREA = 16_777_216;
+
+const canDraw = (width: number, height: number): boolean =>
+	width >= 1 &&
+	height >= 1 &&
+	width <= MAX_CANVAS_SIDE &&
+	height <= MAX_CANVAS_SIDE &&
+	width * height <= MAX_CANVAS_AREA;
+
 /**
  * Shows a PDF one page at a time, asking the server only for the parts the page needs. Its links open in a new tab when
  * they go to `http`, `https` or `mailto`.
@@ -126,9 +137,17 @@ export class PdfViewerComponent extends FileRenderer implements OnInit {
 			const viewport = page.getViewport({ scale });
 			const ratio = window.devicePixelRatio || 1;
 			const canvas = document.createElement('canvas');
+			const canvasWidth = Math.floor(viewport.width * ratio);
+			const canvasHeight = Math.floor(viewport.height * ratio);
 
-			canvas.width = Math.floor(viewport.width * ratio);
-			canvas.height = Math.floor(viewport.height * ratio);
+			if (!canDraw(canvasWidth, canvasHeight)) {
+				if (!cancelled()) this.fail('unreadable');
+
+				return;
+			}
+
+			canvas.width = canvasWidth;
+			canvas.height = canvasHeight;
 			canvas.style.width = `${viewport.width}px`;
 			canvas.style.height = `${viewport.height}px`;
 

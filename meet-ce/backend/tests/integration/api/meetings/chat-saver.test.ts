@@ -360,6 +360,26 @@ describe('Chat saver Tests', () => {
 				expect(await stored(roomId)).toEqual([]);
 			});
 
+			it('stores a text that is only whitespace, sent with files, as an empty text, in the history and in the webhook', async () => {
+				const room = await savingRoom();
+				const { roomId } = room.room;
+				const { token, client } = await joinMeeting(room, 'Sender');
+				const messageId = client.newMessageId();
+				const file = await attach(roomId, token, messageId, 'plan.pdf');
+
+				await client.sendUntilConfirmed('   ', { messageId, attributes: { fileIds: [file.fileId] } });
+
+				expect(await stored(roomId)).toMatchObject([{ messageId, text: '', files: [file] }]);
+				const history = await listChatMessages(roomId, token);
+				expect(history.body.items[0]).toMatchObject({ messageId, text: '', files: [file] });
+				const webhook = await waitForWebhookEvent(
+					receivedWebhooks,
+					MeetWebhookEventType.CHAT_MESSAGE_RECEIVED,
+					{ roomId }
+				);
+				expect(webhook.body.data).toMatchObject({ messageId, text: '', files: [file] });
+			});
+
 			it('stores no message and no files when the deletion of a message with only files arrives before the message', async () => {
 				const room = await savingRoom();
 				const { roomId } = room.room;

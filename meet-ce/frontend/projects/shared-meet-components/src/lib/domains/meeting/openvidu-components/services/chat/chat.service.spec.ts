@@ -1256,6 +1256,72 @@ describe('ChatService', () => {
 		const sentToTheServer = () => saveSocket.sent.map(({ data }) => data);
 		const streamedIds = () => sendText.calls.allArgs().map(([, options]) => options.attributes['meet.messageId']);
 
+		describe('settling', () => {
+			const settled = () => {
+				const done = jasmine.createSpy('settled');
+
+				void service.settle(5_000).then(done);
+
+				return done;
+			};
+
+			beforeEach(async () => {
+				start(SAVES);
+				await service.sendMessage('bye');
+				TestBed.tick();
+			});
+
+			it('waits for the confirmation of a message still being saved, and resolves with it', async () => {
+				const done = settled();
+
+				await settle();
+				jasmine.clock().tick(4_999);
+				await settle();
+
+				expect(done).not.toHaveBeenCalled();
+
+				saveSocket.serverConfirms(streamedIds()[0]);
+				await settle();
+
+				expect(done).toHaveBeenCalledTimes(1);
+			});
+
+			it('gives up after the time it was given when the message is not confirmed', async () => {
+				const done = settled();
+
+				jasmine.clock().tick(4_999);
+				await settle();
+
+				expect(done).not.toHaveBeenCalled();
+
+				jasmine.clock().tick(1);
+				await settle();
+
+				expect(done).toHaveBeenCalledTimes(1);
+			});
+
+			it('resolves at once when every message is confirmed', async () => {
+				saveSocket.serverConfirms(streamedIds()[0]);
+
+				const done = settled();
+
+				await settle();
+
+				expect(done).toHaveBeenCalledTimes(1);
+			});
+
+			it('joins the wait in progress, so two callers resolve together', async () => {
+				const first = settled();
+				const second = settled();
+
+				saveSocket.serverConfirms(streamedIds()[0]);
+				await settle();
+
+				expect(first).toHaveBeenCalledTimes(1);
+				expect(second).toHaveBeenCalledTimes(1);
+			});
+		});
+
 		describe('opening and closing', () => {
 			const sendFirstMessage = async () => {
 				await service.sendMessage('first');
@@ -8459,6 +8525,22 @@ describe('ChatService', () => {
 				expect(chatMessages().length).toBe(1);
 				expect(chatMessages()[0].message).toBe('');
 				expect(chatMessages()[0].files).toEqual([slides]);
+			});
+
+			it('shows a message with files and a text that is only whitespace as one with no text', () => {
+				arrives('   ', [slides]);
+
+				expect(chatMessages()[0].message).toBe('');
+				expect(chatMessages()[0].files).toEqual([slides]);
+			});
+
+			it('shows the names of the files without the characters that change the direction of text', () => {
+				arrives('', [
+					{ ...slides, name: 'invoice_\u202Efdp.zip' },
+					{ ...panel, name: '100% real\u200F.png' }
+				]);
+
+				expect(chatMessages()[0].files!.map(({ name }) => name)).toEqual(['invoice_fdp.zip', '100% real.png']);
 			});
 
 			it('discards a message with neither text nor files, and ignores a list of files that is not one', () => {

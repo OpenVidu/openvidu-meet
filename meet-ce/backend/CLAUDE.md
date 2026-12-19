@@ -197,7 +197,9 @@ what LiveKit's webhooks never told.
   `POST /internal-api/v1/rooms/{roomId}/files` (name in `X-File-Name`), which streams it to the storage under
   `files/<roomId>/<fileId>` (`BlobStorageService.putFile`, never buffered) after the checks of the server (meeting,
   `Content-Length`, limit, extension and the start of the content); any other body type answers `415`. An upload that
-  fails removes its own content, also when its record went with the room (`discardFailedUpload`). The record (`MeetFile`) is written before the content
+  fails removes its own content, also when its record went with the room (`discardFailedUpload`). The limit of 10 unsent files
+  holds under concurrent uploads because the count and the record happen under the participant's lock
+  (`MeetLock.getChatFilesLock`, `createWithinUnsentLimit`), answering `503` when it is not taken in about 2 seconds. The record (`MeetFile`) is written before the content
   and deleted after it, and a record with `deleting` is no longer served, so a replica that stops half way leaves nothing
   a participant reaches and the `fileCleanupGC` task (`FileService.cleanUp`) finishes it: it also deletes the files of a
   meeting that is over and no stored message lists, and those of rooms that no longer exist. A file belongs to one

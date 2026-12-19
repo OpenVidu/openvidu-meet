@@ -142,6 +142,76 @@ describe('FileViewerComponent', () => {
 			expect(text('.viewer-position')).toBe('FILE_VIEWER.POSITION 1 3');
 		});
 
+		it('leaves an arrow with no file in its direction to the page, so that it scrolls the content', async () => {
+			await open(message, 0);
+
+			const left = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+			element('.viewer')!.dispatchEvent(left);
+
+			expect(left.defaultPrevented).toBeFalse();
+			expect(text('.viewer-name')).toBe('slides.pdf');
+
+			const right = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+			element('.viewer')!.dispatchEvent(right);
+
+			expect(right.defaultPrevented).toBeTrue();
+		});
+
+		it('leaves the arrows to the page when the message has one file', async () => {
+			await open([file('sales.csv')]);
+
+			const keys = ['ArrowLeft', 'ArrowRight'].map(
+				(key) => new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+			);
+
+			keys.forEach((key) => element('.viewer')!.dispatchEvent(key));
+
+			expect(keys.map(({ defaultPrevented }) => defaultPrevented)).toEqual([false, false]);
+		});
+
+		it('gives the focus to the renderer of the file, which scrolls with the arrows, and keeps the arrows working', async () => {
+			await open([file('notes.md'), file('log.txt'), file('sales.csv')]);
+
+			expect(document.activeElement).toBe(element('ov-markdown-viewer'));
+			expect(element('ov-markdown-viewer')!.getAttribute('tabindex')).toBe('0');
+
+			press('ArrowRight', document.activeElement as HTMLElement);
+			await flush();
+
+			expect(document.activeElement).toBe(element('ov-text-viewer'));
+			expect(element('ov-text-viewer')!.getAttribute('tabindex')).toBe('0');
+
+			press('ArrowRight', document.activeElement as HTMLElement);
+			await flush();
+
+			expect(document.activeElement).toBe(element('ov-csv-viewer'));
+			expect(element('ov-csv-viewer')!.getAttribute('tabindex')).toBe('0');
+		});
+
+		it('keeps the focus in the viewer when it moves to a file it cannot show', async () => {
+			await open([file('notes.md'), file('log.txt', 3 * MB)]);
+
+			press('ArrowRight', document.activeElement as HTMLElement);
+			await flush();
+
+			expect(element('.viewer-problem')).not.toBeNull();
+			expect(document.activeElement).toBe(element('.viewer'));
+		});
+
+		it('leaves the focus where the participant moved it out of the viewer', async () => {
+			await open([file('notes.md'), file('log.txt', 3 * MB)]);
+
+			const chatInput = document.body.appendChild(document.createElement('input'));
+
+			chatInput.focus();
+			press('ArrowRight', element('.viewer')!);
+			await flush();
+
+			expect(element('.viewer-problem')).not.toBeNull();
+			expect(document.activeElement).toBe(chatInput);
+			chatInput.remove();
+		});
+
 		it('moves with the arrows on screen, which stop at the ends', async () => {
 			await open(message, 0);
 
@@ -193,7 +263,7 @@ describe('FileViewerComponent', () => {
 		it('gives the focus back to what had it when it opened', async () => {
 			await open([file('notes.md')]);
 
-			expect(document.activeElement).toBe(element('.viewer'));
+			expect(document.activeElement).toBe(element('ov-markdown-viewer'));
 
 			viewer.close();
 			await flush();

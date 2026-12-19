@@ -30,7 +30,7 @@ import {
 } from '../../models/recording.model';
 import { DialogService } from '../../../../../shared/services/dialog.service';
 import { BroadcastStateService } from '../../services/broadcast/broadcast-state.service';
-import { ChatService } from '../../services/chat/chat.service';
+import { ChatService, LEAVE_SETTLE_MS } from '../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
 import { DeviceService } from '../../services/device/device.service';
 import { DocumentService } from '../../services/document/document.service';
@@ -446,6 +446,7 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	 */
 	async disconnect() {
 		try {
+			await this.chatService.settle(LEAVE_SETTLE_MS);
 			await this.meetingLiveKitService.disconnect(() => {
 				this.onParticipantLeft.emit({
 					roomName: this.meetingLiveKitService.getRoomName(),

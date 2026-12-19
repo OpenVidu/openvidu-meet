@@ -60,13 +60,16 @@ export class FileViewerService {
 		this.opened.set({ files: [file], index: 0, listed: { key, channel } });
 	}
 
+	/** Whether there is a file `step` places from the one on show: after it when 1, before it when -1. */
+	hasFile(step: 1 | -1): boolean {
+		const index = this.index() + step;
+
+		return index >= 0 && index < this.files().length;
+	}
+
 	/** Moves to the file that follows the one on show, or the one before when `step` is negative; it stops at the ends. */
 	move(step: 1 | -1): void {
-		this.opened.update((opened) => {
-			const index = opened ? opened.index + step : 0;
-
-			return opened && index >= 0 && index < this.files().length ? { ...opened, index } : opened;
-		});
+		if (this.hasFile(step)) this.opened.update((opened) => ({ ...opened!, index: opened!.index + step }));
 	}
 
 	close(): void {

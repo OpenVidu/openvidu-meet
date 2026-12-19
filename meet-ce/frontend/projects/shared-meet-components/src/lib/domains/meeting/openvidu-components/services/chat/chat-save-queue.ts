@@ -30,6 +30,7 @@ export class ChatSaveQueue {
 	/** The parked change on the server alone, awaiting its answer. */
 	private probe?: PendingChange;
 	private parkedTimer?: ReturnType<typeof setTimeout>;
+	private settledWaiters: (() => void)[] = [];
 
 	constructor(private readonly socket: ChatSaveWebSocketService) {
 		socket.messages$(MeetChatSaveMessageType.READY).subscribe(() => {
@@ -57,6 +58,13 @@ export class ChatSaveQueue {
 	/** The changes the server has not confirmed, the parked ones last. */
 	changes(): PendingChange[] {
 		return [...this.unconfirmed.filter(isPendingChange), ...this.parked];
+	}
+
+	/** Resolves once the server has confirmed everything unconfirmed; the parked changes are not waited for. */
+	settled(): Promise<void> {
+		return this.unconfirmed.length === 0
+			? Promise.resolve()
+			: new Promise((resolve) => this.settledWaiters.push(resolve));
 	}
 
 	/** Whether the server has no frame of this participant to answer, so the next one can go at once. */
@@ -113,6 +121,7 @@ export class ChatSaveQueue {
 
 		this.unconfirmed.splice(index, 1);
 		this.armResend();
+		this.resolveSettled();
 
 		if (index === 0) this.sendOldest();
 	}
@@ -136,6 +145,7 @@ export class ChatSaveQueue {
 		}
 
 		this.armResend();
+		this.resolveSettled();
 
 		if (this.unconfirmed[0] !== oldest) this.sendOldest();
 	}
@@ -157,6 +167,7 @@ export class ChatSaveQueue {
 			this.unconfirmed = this.unconfirmed.filter((item) => !isFollower(item));
 			this.armResend();
 			this.armParked();
+			this.resolveSettled();
 
 			if (queued === 0) this.sendOldest();
 		} else if (this.probe?.changeId === changeId) {
@@ -168,6 +179,10 @@ export class ChatSaveQueue {
 			];
 			this.probeAnswered();
 		}
+	}
+
+	private resolveSettled() {
+		if (this.unconfirmed.length === 0) this.settledWaiters.splice(0).forEach((resolve) => resolve());
 	}
 
 	private probeAnswered() {

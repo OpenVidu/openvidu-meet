@@ -1,7 +1,14 @@
 import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+import { Marked } from 'marked';
+import { escapeHtml } from '../../../../../../shared/utils/format.utils';
 
 const purify = DOMPurify(window);
+
+const markdown = new Marked({
+	renderer: {
+		html: ({ text }) => escapeHtml(text)
+	}
+});
 
 const ALLOWED_TAGS = [
 	'h1',
@@ -33,13 +40,13 @@ const ALLOWED_TAGS = [
 ];
 
 /**
- * A Markdown document as the nodes to show: its format, nothing it carries that runs, no style and no media. An image
- * shows as its alternative text, and a link opens in a new tab when it goes to `http`, `https` or `mailto`, and shows as
- * its text otherwise.
+ * A Markdown document as the nodes to show: its format, with the HTML it holds shown as text, nothing that runs, no
+ * style and no media. An image shows as its alternative text, and a link opens in a new tab when it goes to `http`,
+ * `https` or `mailto`, and shows as its text otherwise.
  */
-export const renderMarkdown = (markdown: string): DocumentFragment => {
+export const renderMarkdown = (source: string): DocumentFragment => {
 	const fragment =
-		purify.sanitize(marked.parse(markdown, { async: false }), {
+		purify.sanitize(markdown.parse(source, { async: false }), {
 			ALLOWED_TAGS,
 			ALLOWED_ATTR: ['href', 'alt', 'title'],
 			ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,

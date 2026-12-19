@@ -347,6 +347,7 @@
 		"BACK": "チャットに戻る",
 		"CANNOT_SHOW": "このファイルは表示できません",
 		"CLOSE": "閉じる",
+		"CSV_TRUNCATED": "最初の 1,000 行を表示しています。すべて見るにはファイルをダウンロードしてください",
 		"NEXT": "次のファイル",
 		"NEXT_PAGE": "次のページ",
 		"PAGE_POSITION": "{page} / {total} ページ",

@@ -122,6 +122,7 @@
 									[file]="shownFile"
 									[url]="url(shownFile)"
 									(failed)="problem.set($event)"
+									(downloadRequested)="download(shownFile)"
 								/>
 							} @error {
 								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
