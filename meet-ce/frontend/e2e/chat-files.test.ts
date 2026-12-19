@@ -998,6 +998,75 @@ test.describe('Chat files E2E Tests', () => {
 		await expect(viewer(bob.page).locator('.problem-download')).toBeVisible();
 	});
 
+	test('should show at most 1,000 rows of a long CSV with a notice and its download, and the HTML of a Markdown file as text', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+		const rows = Array.from({ length: 1500 }, (_, index) => `row${index + 1},${index + 1}`);
+
+		await sendFiles(
+			alice,
+			[textFile('log.csv', ['name,n', ...rows].join('\n')), textFile('notes.md', '# Heading\n\n<div>raw</div>')],
+			'two files'
+		);
+
+		await fileCard(bob.page, 'log.csv').locator('.file-open').click();
+
+		const table = viewer(bob.page).locator('ov-csv-viewer');
+
+		await expect(table.locator('tbody tr')).toHaveCount(1000);
+		await expect(table.locator('tbody tr').last()).toContainText('row1000');
+		await expect(table.locator('.truncated')).toContainText(
+			'Showing the first 1,000 rows. Download the file to see them all'
+		);
+
+		const [download] = await Promise.all([
+			bob.page.waitForEvent('download'),
+			table.locator('.truncated button').dispatchEvent('click')
+		]);
+
+		expect(download.suggestedFilename()).toBe('log.csv');
+
+		await viewer(bob.page).locator('.close').click();
+		await fileCard(bob.page, 'notes.md').locator('.file-open').click();
+
+		const markdown = viewer(bob.page).locator('ov-markdown-viewer');
+
+		await expect(markdown.locator('h1')).toHaveText('Heading');
+		await expect(markdown).toContainText('<div>raw</div>');
+		await expect(markdown.locator('div')).toHaveCount(1);
+	});
+
+	test('should scroll the table of a wide CSV with the arrow of the keyboard when there is no other file to move to', async ({
+		browser
+	}) => {
+		const room = await createChatRoom();
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER)
+		]);
+		const columns = Array.from({ length: 60 }, (_, index) => `column-number-${index + 1}`);
+
+		await sendFiles(alice, [textFile('sales.csv', `${columns.join(',')}\n${columns.join(',')}`)], 'wide');
+		await fileCard(bob.page, 'sales.csv').locator('.file-open').click();
+
+		const table = viewer(bob.page).locator('ov-csv-viewer');
+
+		await expect(table).toBeFocused();
+		await expect(table.locator('table')).toBeVisible();
+		expect(await table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+		await expect(table).toHaveJSProperty('scrollLeft', 0);
+
+		await bob.page.keyboard.press('ArrowRight');
+
+		await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+		await expect(viewerName(bob.page)).toHaveText('sales.csv');
+	});
+
 	test('should play a video in the message fetching the parts it plays', async ({ browser }) => {
 		const room = await createChatRoom();
 		const [alice, bob] = await Promise.all([

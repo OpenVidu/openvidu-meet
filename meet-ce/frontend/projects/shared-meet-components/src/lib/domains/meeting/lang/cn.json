@@ -347,6 +347,7 @@
 		"BACK": "返回聊天",
 		"CANNOT_SHOW": "无法显示此文件",
 		"CLOSE": "关闭",
+		"CSV_TRUNCATED": "仅显示前 1,000 行。下载文件即可查看全部",
 		"NEXT": "下一个文件",
 		"NEXT_PAGE": "下一页",
 		"PAGE_POSITION": "第 {page} 页，共 {total} 页",

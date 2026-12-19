@@ -16,11 +16,15 @@ import { MeetParticipantModerationAction } from '../request/room-member-request.
 export enum EmbeddedCommandName {
 	/**
 	 * Disconnects the local participant from the current meeting, or takes them out of the waiting
-	 * room while they wait to be admitted.
+	 * room while they wait to be admitted. In a meeting that saves its chat, it first waits up to 5
+	 * seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 */
 	MEETING_LEAVE = 'meetingLeave',
 	/**
-	 * Ends the current meeting for all participants.
+	 * Ends the current meeting for all participants. In a meeting that saves its chat, it first waits
+	 * up to 5 seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @permission meetingEnd
 	 */
 	MEETING_END = 'meetingEnd',
@@ -188,13 +192,18 @@ export enum EmbeddedCommandName {
 	 */
 	CHAT_DELETE_MESSAGE = 'chatDeleteMessage',
 	/**
-	 * Ends the current meeting for all participants.
+	 * Ends the current meeting for all participants. In a meeting that saves its chat, it first waits
+	 * up to 5 seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @permission meetingEnd
 	 * @deprecated Renamed to `meetingEnd` ({@link EmbeddedCommandName.MEETING_END}). Removed in 3.12.0.
 	 */
 	END_MEETING = 'endMeeting',
 	/**
-	 * Disconnects the local participant from the current meeting.
+	 * Disconnects the local participant from the current meeting, or takes them out of the waiting
+	 * room while they wait to be admitted. In a meeting that saves its chat, it first waits up to 5
+	 * seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @deprecated Renamed to `meetingLeave` ({@link EmbeddedCommandName.MEETING_LEAVE}). Removed in 3.12.0.
 	 */
 	LEAVE_ROOM = 'leaveRoom',

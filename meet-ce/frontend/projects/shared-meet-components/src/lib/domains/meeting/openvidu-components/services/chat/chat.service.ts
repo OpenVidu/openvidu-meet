@@ -26,6 +26,7 @@ import {
 	MeetFileLimits,
 	MeetReaction,
 	MeetRoomMemberRole,
+	normalizeFileName,
 	participantRoleOf
 } from '@openvidu-meet/typings';
 import {
@@ -106,6 +107,9 @@ import {
 const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
 /** How far above its estimate of the server's time a browser leaves a date unchanged: the estimate lags by a request's latency. */
 const DATE_TOLERANCE_MS = 5_000;
+/** How long leaving the meeting, or ending it, waits for the participant's messages still being saved. */
+export const LEAVE_SETTLE_MS = 5_000;
+
 /** The bytes the header of a text stream holds, shared by the attributes of a message and the identity of each reader. */
 const MAX_STREAM_HEADER_BYTES = 15_000;
 /** How long the preview of a file may take to be made once the file uploaded, and then to upload, after which it is given up. */
@@ -163,6 +167,7 @@ export class ChatService {
 	private readonly filePreviews = inject(ChatFilePreviewService);
 	private readonly translate = inject(TranslateService);
 	private readonly queue = new ChatSaveQueue(this.saveSocket);
+	private settling?: Promise<void>;
 	private readonly notices = new ChatNotices(
 		inject(NotificationService),
 		inject(AssetsService),
@@ -497,9 +502,13 @@ export class ChatService {
 
 		const replyTo = replyToOf(attributes);
 		const mentions = mentionsOfAttributes(attributes);
-		const files = filesOfAttributes(attributes);
+		const files = filesOfAttributes(attributes)?.map((file) => ({
+			...file,
+			name: normalizeFileName(encodeURIComponent(file.name))
+		}));
+		const blank = normalizeChatText(message) === '';
 
-		if (normalizeChatText(message) === '' && !files) {
+		if (blank && !files) {
 			this.log.w('Discarding a chat message with neither text nor files', sender.identity);
 			return;
 		}
@@ -507,7 +516,7 @@ export class ChatService {
 		const received: ChatMessage = {
 			isLocal: false,
 			participantName: sender.name || sender.identity || 'Unknown',
-			message,
+			message: blank ? '' : message,
 			sentAt: this.bounded(dateOf(attributes[MeetChatStreamAttribute.SEND_DATE], streamDate)),
 			...withChannel(channel),
 			messageId,
@@ -1051,6 +1060,23 @@ export class ChatService {
 				if (attempt === 2) this.log.w('Could not delete the files of a deleted message:', error);
 			}
 		}
+	}
+
+	/**
+	 * Waits for the server to confirm the participant's messages still being saved, for `timeoutMs` at most. A wait
+	 * already in progress is joined.
+	 */
+	settle(timeoutMs: number): Promise<void> {
+		this.settling ??= new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, timeoutMs);
+
+			void this.queue.settled().then(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+		}).finally(() => (this.settling = undefined));
+
+		return this.settling;
 	}
 
 	/** The participant changed the text of the input of a chat: the readers of the chat see them typing while it holds text. */

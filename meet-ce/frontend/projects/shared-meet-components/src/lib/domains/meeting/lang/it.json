@@ -347,6 +347,7 @@
 		"BACK": "Torna alla chat",
 		"CANNOT_SHOW": "Impossibile mostrare questo file",
 		"CLOSE": "Chiudi",
+		"CSV_TRUNCATED": "Vengono mostrate le prime 1.000 righe. Scarica il file per vederle tutte",
 		"NEXT": "File successivo",
 		"NEXT_PAGE": "Pagina successiva",
 		"PAGE_POSITION": "Pagina {page} di {total}",

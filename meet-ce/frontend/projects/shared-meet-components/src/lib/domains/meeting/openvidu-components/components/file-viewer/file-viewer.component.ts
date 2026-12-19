@@ -7,7 +7,7 @@ import { chatFileViewKindOf } from '../../models/chat.model';
 import { TranslatePipe } from '../../pipes/translate.pipe';
 import { ChatFilesService } from '../../services/chat/chat-files.service';
 import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
-import { FileViewerProblem } from './file-renderer';
+import { FileViewerProblem, focusUnlessElsewhere } from './file-renderer';
 import { CsvViewerComponent } from './csv-viewer/csv-viewer.component';
 import { ImageViewerComponent } from './image-viewer/image-viewer.component';
 import { MarkdownViewerComponent } from './markdown-viewer/markdown-viewer.component';
@@ -85,6 +85,15 @@ export class FileViewerComponent implements OnDestroy {
 				if (opener?.isConnected) opener.focus();
 			});
 		});
+
+		effect(() => {
+			this.file();
+			this.problem();
+
+			const root = this.root()?.nativeElement;
+
+			if (root) focusUnlessElsewhere(root);
+		});
 	}
 
 	ngOnDestroy(): void {
@@ -104,10 +113,12 @@ export class FileViewerComponent implements OnDestroy {
 		else this.downloadFailed.set(result === 'failed');
 	}
 
+	/** An arrow with no file in its direction is left to the page, which scrolls the content. */
 	protected onKeydown(event: KeyboardEvent): void {
+		const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : undefined;
+
 		if (event.key === 'Escape') this.viewer.close();
-		else if (event.key === 'ArrowRight') this.viewer.move(1);
-		else if (event.key === 'ArrowLeft') this.viewer.move(-1);
+		else if (step && this.viewer.hasFile(step)) this.viewer.move(step);
 		else return;
 
 		event.preventDefault();

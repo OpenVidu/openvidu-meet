@@ -37,6 +37,7 @@ export class MeetingLiveKitService {
 	private readonly platformService = inject(PlatformService);
 
 	private room: Room | undefined = undefined;
+	private disconnecting?: Promise<void>;
 	private keyProvider: ExternalE2EEKeyProvider | undefined;
 	// Held only so teardown() can terminate it: the Room owns it while it lives, and a Room is
 	// discarded once per meeting.
@@ -280,11 +281,21 @@ export class MeetingLiveKitService {
 	 * This method will check if there's an active connection to a room before attempting to disconnect.
 	 * If the room is connected, it will perform the disconnection and call the optional callback function.
 	 *
+	 * A call made while another is disconnecting joins it: the room is left once and only the first callback runs.
+	 *
 	 * @param callback - Optional function to be executed after a successful disconnection
 	 * @returns A Promise that resolves once the disconnection is complete
 	 */
-	async disconnect(callback?: () => void, shouldHandleClientInitiatedDisconnectEvent = true): Promise<void> {
-		this.shouldHandleClientInitiatedDisconnectEvent = shouldHandleClientInitiatedDisconnectEvent;
+	disconnect(callback?: () => void, shouldHandleClientInitiatedDisconnectEvent = true): Promise<void> {
+		this.disconnecting ??= this.leaveRoom(callback, shouldHandleClientInitiatedDisconnectEvent).finally(
+			() => (this.disconnecting = undefined)
+		);
+
+		return this.disconnecting;
+	}
+
+	private async leaveRoom(callback: (() => void) | undefined, handleClientInitiatedEvent: boolean): Promise<void> {
+		this.shouldHandleClientInitiatedDisconnectEvent = handleClientInitiatedEvent;
 		const room = this.room;
 
 		if (room && this.isConnected()) {

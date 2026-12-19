@@ -1,4 +1,14 @@
-import { DestroyRef, Directive, inject, input, OnInit, output, signal } from '@angular/core';
+import {
+	afterNextRender,
+	DestroyRef,
+	Directive,
+	ElementRef,
+	inject,
+	input,
+	OnInit,
+	output,
+	signal
+} from '@angular/core';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { ChatFilesService, fileReadProblemOf } from '../../services/chat/chat-files.service';
 
@@ -17,6 +27,15 @@ export const MAX_VIEWED_TEXT_BYTES = 2 * 1024 * 1024;
  * instead.
  * @internal
  */
+/** Focuses an element of the viewer unless the participant has moved the focus out of it, to the chat for example. */
+export const focusUnlessElsewhere = (element: HTMLElement): void => {
+	const active = (element.getRootNode() as Document | ShadowRoot).activeElement;
+
+	if (!active || active === element.ownerDocument.body || element.closest('.viewer')?.contains(active)) {
+		element.focus();
+	}
+};
+
 @Directive()
 export abstract class FileRenderer {
 	readonly file = input.required<MeetChatFile>();
@@ -24,6 +43,12 @@ export abstract class FileRenderer {
 	readonly failed = output<FileViewerProblem>();
 
 	protected readonly chatFiles = inject(ChatFilesService);
+
+	constructor() {
+		const host: HTMLElement = inject(ElementRef).nativeElement;
+
+		afterNextRender(() => focusUnlessElsewhere(host));
+	}
 
 	/** What the viewer says of an error that stopped reading the file. */
 	protected problemOf(error: unknown): FileViewerProblem {
@@ -38,7 +63,7 @@ export abstract class FileRenderer {
  * reading at that many bytes whatever the size says, and shows what {@link text} holds.
  * @internal
  */
-@Directive()
+@Directive({ host: { tabindex: '0' } })
 export abstract class TextFileRenderer extends FileRenderer implements OnInit {
 	protected readonly text = signal<string | undefined>(undefined);
 
