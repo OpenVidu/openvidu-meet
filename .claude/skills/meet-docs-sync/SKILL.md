@@ -57,7 +57,7 @@ overwrites the published file and `git` in openvidu.io holds the old one.
   replaces `window.open` so the take stays in one tab.
 - Everyone joining by the anonymous moderator URL is a moderator (shield in the participants panel): plain
   participants join by `access.anonymous.speaker.url`.
-- The advanced room wizard has five steps: Live broadcast sits between Recording and Room Access.
+- The advanced room wizard has four steps (Meeting, Recording, Live broadcast, Room Access); the room name and the auto-deletion are in its header.
 - A mouse left over a toolbar button leaves its tooltip in the shot: park it over empty space.
 - Recordings cannot be seeded through the REST API alone (they need a live meeting), so the recording
   detail clips start from a real recorded meeting.

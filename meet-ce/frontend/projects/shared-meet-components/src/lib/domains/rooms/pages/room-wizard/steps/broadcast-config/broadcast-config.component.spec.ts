@@ -43,4 +43,22 @@ describe('BroadcastConfigComponent (layouts)', () => {
 			'ROOMS.WIZARD.RECORDING_LAYOUT.SINGLE_SPEAKER_TITLE'
 		]);
 	});
+
+	it('lists what gets configured while live broadcast is not allowed, and the choices once it is', async () => {
+		TestBed.inject(RoomWizardStateService).initializeWizard(false);
+		fixture = TestBed.createComponent(BroadcastConfigComponent);
+		await fixture.whenStable();
+
+		const preview = () => fixture.nativeElement.querySelector('#broadcast-off-preview');
+
+		expect(preview()).not.toBeNull();
+		expect(preview().querySelectorAll('.off-preview-item').length).toBe(2);
+		expect(fixture.nativeElement.querySelector('ov-layout-picker')).toBeNull();
+
+		fixture.componentInstance.broadcastForm.controls.broadcastEnabled.setValue(true);
+		await fixture.whenStable();
+
+		expect(preview()).toBeNull();
+		expect(fixture.nativeElement.querySelector('ov-layout-picker')).not.toBeNull();
+	});
 });

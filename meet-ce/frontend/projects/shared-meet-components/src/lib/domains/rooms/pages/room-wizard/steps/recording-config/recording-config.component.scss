@@ -1,78 +1,42 @@
 @use '_design-tokens.scss';
+@use '../wizard-step';
 
 .recording-config-step {
-	@include design-tokens.ov-page-content;
-	@include design-tokens.ov-container;
-
-	justify-content: center;
-
-	.step-header {
-		display: flex;
-		align-items: flex-start;
-		gap: var(--ov-meet-spacing-sm);
-
-		.step-icon {
-			@include design-tokens.ov-icon(xl);
-			color: var(--ov-meet-icon-recordings);
-			margin-top: var(--ov-meet-spacing-xs);
-		}
-
-		.step-title-group {
-			flex: 1;
-
-			.step-title {
-				margin: 0 0 var(--ov-meet-spacing-sm) 0;
-				font-size: var(--ov-meet-font-size-xl);
-				font-weight: var(--ov-meet-font-weight-medium);
-				color: var(--ov-meet-text-primary);
-				line-height: var(--ov-meet-line-height-tight);
-			}
-
-			.step-description {
-				margin: 0;
-				font-size: var(--ov-meet-font-size-md);
-				color: var(--ov-meet-text-secondary);
-				line-height: var(--ov-meet-line-height-normal);
-			}
-		}
-	}
-
-	.step-content {
-		margin-bottom: var(--ov-meet-spacing-md);
-
-		.recording-form {
-			display: flex;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-lg);
-		}
-	}
+	@include wizard-step.step;
 
 	.autostart-unreachable-section {
 		@include design-tokens.ov-warning-panel;
 	}
 
-	@include design-tokens.ov-settings-rows;
-
-	.trigger-field {
-		flex-shrink: 0;
-		width: 240px;
+	.trigger-options {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+		gap: var(--ov-meet-spacing-sm);
 	}
 
-	@include design-tokens.ov-mobile-down {
-		.step-header {
-			flex-direction: column;
-			text-align: center;
-			gap: var(--ov-meet-spacing-sm);
-			margin-bottom: var(--ov-meet-spacing-lg);
+	.trigger-tile {
+		@include design-tokens.ov-choice-card;
+		padding: var(--ov-meet-spacing-md);
 
-			.step-icon {
-				align-self: center;
-				margin-top: 0;
-			}
+		.trigger-icon {
+			@include design-tokens.ov-icon(md);
+			color: var(--ov-meet-text-secondary);
 		}
-	}
 
-	@include design-tokens.ov-tablet-down {
-		padding: var(--ov-meet-spacing-xs);
+		&.selected .trigger-icon {
+			color: var(--ov-meet-color-primary);
+		}
+
+		.trigger-title {
+			font-size: var(--ov-meet-font-size-md);
+			font-weight: var(--ov-meet-font-weight-medium);
+			color: var(--ov-meet-text-primary);
+		}
+
+		.trigger-description {
+			font-size: var(--ov-meet-font-size-sm);
+			color: var(--ov-meet-text-secondary);
+			line-height: var(--ov-meet-line-height-normal);
+		}
 	}
 }

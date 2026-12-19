@@ -1,0 +1,10 @@
+<p class="off-preview-title">{{ 'ROOMS.WIZARD.OFF_PREVIEW_TITLE' | translate }}</p>
+@for (item of items(); track item.icon) {
+	<div class="off-preview-item">
+		<mat-icon class="off-preview-icon">{{ item.icon }}</mat-icon>
+		<span class="off-preview-text">
+			<span class="off-preview-label">{{ item.titleKey | translate }}</span>
+			<span class="off-preview-description">{{ item.descriptionKey | translate }}</span>
+		</span>
+	</div>
+}

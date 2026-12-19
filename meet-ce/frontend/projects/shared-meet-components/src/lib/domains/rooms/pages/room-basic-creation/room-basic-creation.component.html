@@ -12,14 +12,14 @@
 
 	<!-- Form Section -->
 	<main class="page-content">
-		<form [formGroup]="roomDetailsForm" class="room-basic-creation-form" (ngSubmit)="onCreateRoom()">
+		<form [formGroup]="roomSettingsForm" class="room-basic-creation-form" (ngSubmit)="onCreateRoom()">
 			<!-- Room Field -->
 			<mat-form-field appearance="outline" class="form-field">
 				<mat-label>{{ 'ROOMS.BASIC_CREATION.ROOM_NAME' | translate }}</mat-label>
 				<input matInput formControlName="roomName" [placeholder]="'ROOMS.BASIC_CREATION.ROOM_NAME_PLACEHOLDER' | translate" />
 				<mat-icon matSuffix class="ov-settings-icon">label</mat-icon>
 				<mat-hint>{{ 'ROOMS.BASIC_CREATION.ROOM_NAME_HINT' | translate }}</mat-hint>
-				@if (roomDetailsForm.get('roomName')?.hasError('maxlength')) {
+				@if (roomSettingsForm.get('roomName')?.hasError('maxlength')) {
 					<mat-error>{{ 'ROOMS.BASIC_CREATION.ROOM_NAME_MAXLENGTH' | translate }}</mat-error>
 				}
 			</mat-form-field>

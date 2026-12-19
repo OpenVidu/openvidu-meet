@@ -1,63 +1,40 @@
 <nav class="wizard-navigation" [class.loading]="false" [class.compact]="false" id="wizard-navigation">
 	<div class="nav-buttons">
-		<!-- Cancel Button -->
-		@if (config().showCancel) {
+		<!-- Previous Button -->
+		@if (config().showPrevious) {
 			<button
-				mat-stroked-button
-				class="cancel-btn"
-				id="wizard-cancel-btn"
-				(click)="onCancel()"
-				[attr.aria-label]="'ROOMS.WIZARD.CANCEL_ARIA' | translate"
+				mat-button
+				class="prev-btn"
+				id="wizard-previous-btn"
+				(click)="onPrevious()"
+				[attr.aria-label]="'ROOMS.WIZARD.PREVIOUS_ARIA' | translate"
+				[matTooltip]="config().previousLabel || ('ROOMS.WIZARD.PREVIOUS' | translate)"
+				[matTooltipDisabled]="!iconOnly()"
 			>
-				<mat-icon class="leading-icon">close</mat-icon>
-				{{ config().cancelLabel || ('ROOMS.WIZARD.CANCEL' | translate) }}
+				<mat-icon class="leading-icon">chevron_left</mat-icon>
+				<span class="button-label">{{ config().previousLabel || ('ROOMS.WIZARD.PREVIOUS' | translate) }}</span>
 			</button>
 		}
 
-		@if (config().showBack) {
-			<!-- Back Button -->
-			<button
-				mat-stroked-button
-				class="back-btn"
-				id="wizard-back-btn"
-				(click)="onBack()"
-				[attr.aria-label]="'ROOMS.WIZARD.GO_BACK_ARIA' | translate"
-			>
-				<mat-icon class="leading-icon">arrow_back</mat-icon>
-				{{ backButtonText() }}
-			</button>
-		}
-
-		<div class="spacer"></div>
+		<div class="spacer"><ng-content /></div>
 
 		<!-- Navigation Group -->
 		<div class="nav-group">
-			<!-- Previous Button -->
-			@if (config().showPrevious) {
+			@if (config().showSkipAndFinish) {
+				<!-- Save and Finish Button -->
 				<button
 					mat-stroked-button
-					class="prev-btn"
-					id="wizard-previous-btn"
-					(click)="onPrevious()"
-					[attr.aria-label]="'ROOMS.WIZARD.PREVIOUS_ARIA' | translate"
-				>
-					<mat-icon class="leading-icon">chevron_left</mat-icon>
-					{{ config().previousLabel || ('ROOMS.WIZARD.PREVIOUS' | translate) }}
-				</button>
-			}
-
-			@if (config().showSkipAndFinish) {
-				<!-- Skip Wizard Button -->
-				<button
-					mat-raised-button
-					class="finish-btn"
+					class="save-finish-btn"
 					id="wizard-quick-create-btn"
 					[disabled]="config().disableFinish ?? false"
+					[attr.aria-describedby]="disabledReasonId()"
 					(click)="skipAndFinish()"
-					[attr.aria-label]="'ROOMS.WIZARD.SKIP_ARIA' | translate"
+					[attr.aria-label]="'ROOMS.WIZARD.SAVE_AND_FINISH_ARIA' | translate"
 				>
-					<mat-icon>bolt</mat-icon>
-					{{ config().skipAndFinishLabel || ('ROOMS.WIZARD.SKIP_AND_FINISH' | translate) }}
+					<mat-icon class="leading-icon">bolt</mat-icon>
+					<span class="button-label">{{
+						config().skipAndFinishLabel || ('ROOMS.WIZARD.SAVE_AND_FINISH' | translate)
+					}}</span>
 				</button>
 			}
 
@@ -82,6 +59,7 @@
 					class="finish-btn"
 					id="wizard-finish-btn"
 					[disabled]="config().disableFinish ?? false"
+					[attr.aria-describedby]="disabledReasonId()"
 					(click)="onFinish()"
 					[attr.aria-label]="'ROOMS.WIZARD.FINISH_ARIA' | translate"
 				>

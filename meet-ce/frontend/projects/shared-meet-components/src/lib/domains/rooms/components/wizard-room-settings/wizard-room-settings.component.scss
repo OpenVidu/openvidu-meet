@@ -1,0 +1,173 @@
+@use '_design-tokens.scss';
+
+:host {
+	display: block;
+	min-width: 0;
+}
+
+.settings-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-sm);
+	font-size: var(--ov-meet-font-size-xs);
+	color: var(--ov-meet-text-secondary);
+	white-space: nowrap;
+}
+
+.settings-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-xs);
+	box-sizing: border-box;
+	height: 28px;
+	min-width: 0;
+	padding: 0 var(--ov-meet-spacing-sm);
+	border: 1px solid var(--ov-meet-border-color);
+	border-radius: 14px;
+	background: var(--ov-meet-surface-variant);
+	color: var(--ov-meet-text-primary);
+	font: inherit;
+	font-size: var(--ov-meet-font-size-xs);
+	font-weight: var(--ov-meet-font-weight-medium);
+	white-space: nowrap;
+
+	mat-icon {
+		flex-shrink: 0;
+		width: 16px;
+		height: 16px;
+		font-size: 16px;
+		color: var(--ov-meet-text-secondary);
+	}
+
+	&.scheduled {
+		border-color: color-mix(in srgb, var(--ov-meet-color-primary) 40%, transparent);
+		background: color-mix(in srgb, var(--ov-meet-color-primary) 10%, var(--ov-meet-surface-color));
+		color: var(--ov-meet-color-primary);
+
+		mat-icon {
+			color: inherit;
+		}
+	}
+
+	&:not(.readonly) {
+		cursor: pointer;
+
+		&:hover {
+			background: var(--ov-meet-surface-hover);
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--ov-meet-color-primary);
+			outline-offset: 2px;
+		}
+
+		&.expanded {
+			border-color: var(--ov-meet-color-primary);
+		}
+	}
+}
+
+// ─── Panel (popover and bottom sheet) ─────────────────────────────────────────
+
+.settings-popover {
+	box-sizing: border-box;
+	width: 420px;
+	max-width: calc(100vw - 2 * var(--ov-meet-spacing-md));
+	border: 1px solid var(--ov-meet-border-color);
+	border-radius: var(--ov-meet-radius-md);
+	background: var(--ov-meet-surface-color);
+	box-shadow: var(--ov-meet-shadow-lg);
+}
+
+.settings-panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ov-meet-spacing-md);
+	padding: var(--ov-meet-spacing-lg) 20px 20px;
+	color: var(--ov-meet-text-primary);
+
+	.panel-title {
+		margin: 0;
+		font-size: var(--ov-meet-font-size-md);
+		font-weight: var(--ov-meet-font-weight-medium);
+	}
+
+	.panel-description {
+		margin: calc(-1 * var(--ov-meet-spacing-sm)) 0 0;
+		font-size: var(--ov-meet-font-size-xs);
+		color: var(--ov-meet-text-secondary);
+	}
+
+	.panel-error {
+		margin: calc(-1 * var(--ov-meet-spacing-sm)) 0 0;
+		font-size: var(--ov-meet-font-size-xs);
+		color: var(--ov-meet-color-error);
+	}
+
+	.datetime-row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 110px;
+		gap: var(--ov-meet-spacing-sm);
+	}
+
+	.policy-group {
+		display: flex;
+		flex-direction: column;
+		gap: var(--ov-meet-spacing-xs);
+		margin: 0;
+		padding: 0;
+		border: 0;
+
+		legend {
+			padding: 0 0 var(--ov-meet-spacing-xs);
+			font-size: var(--ov-meet-font-size-xs);
+			font-weight: var(--ov-meet-font-weight-semibold);
+			letter-spacing: 0.06em;
+			text-transform: uppercase;
+			color: var(--ov-meet-text-secondary);
+		}
+	}
+
+	.policy-option {
+		@include design-tokens.ov-choice-card;
+		padding-right: calc(var(--ov-meet-spacing-md) + 24px);
+
+		.policy-text {
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+		}
+
+		.policy-title {
+			font-size: var(--ov-meet-font-size-sm);
+			font-weight: var(--ov-meet-font-weight-medium);
+		}
+
+		.policy-description {
+			font-size: var(--ov-meet-font-size-xs);
+			color: var(--ov-meet-text-secondary);
+		}
+	}
+
+	.panel-actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: var(--ov-meet-spacing-xs);
+
+		#wizard-settings-never {
+			color: var(--ov-meet-text-secondary);
+		}
+
+		#wizard-settings-done {
+			min-width: 96px;
+			background: var(--ov-meet-color-primary);
+			color: var(--ov-meet-text-on-primary);
+
+			&:disabled {
+				background: var(--ov-meet-border-color);
+				color: var(--ov-meet-text-disabled);
+			}
+		}
+	}
+}

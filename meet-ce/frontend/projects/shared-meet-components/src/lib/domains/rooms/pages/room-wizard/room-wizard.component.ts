@@ -1,9 +1,25 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import {
+	afterNextRender,
+	Component,
+	computed,
+	DestroyRef,
+	effect,
+	ElementRef,
+	inject,
+	Injector,
+	OnDestroy,
+	OnInit,
+	signal
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute } from '@angular/router';
 import {
 	MeetRoomMemberOptions,
@@ -12,6 +28,8 @@ import {
 	MeetRoomRolesConfig,
 	normalizePermissions
 } from '@openvidu-meet/typings';
+import { map } from 'rxjs/operators';
+import { BreadcrumbComponent, BreadcrumbItem } from '../../../../shared/components/breadcrumb/breadcrumb.component';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
 import { NavigationService } from '../../../../shared/services/navigation.service';
@@ -19,7 +37,9 @@ import { NotificationService } from '../../../../shared/services/notification.se
 import { RoomMemberService } from '../../../room-members/services/room-member.service';
 import { StepIndicatorComponent } from '../../components/step-indicator/step-indicator.component';
 import { WizardNavComponent } from '../../components/wizard-nav/wizard-nav.component';
-import { WizardStep, WizardStepId } from '../../models/wizard.model';
+import { WizardRoomNameComponent } from '../../components/wizard-room-name/wizard-room-name.component';
+import { WizardRoomSettingsComponent } from '../../components/wizard-room-settings/wizard-room-settings.component';
+import { WizardStep, WizardStepId, WizardWarning } from '../../models/wizard.model';
 import { RoomService } from '../../services/room.service';
 import { RoomWizardStateService } from '../../services/wizard-state.service';
 import { RoomBasicCreationComponent } from '../room-basic-creation/room-basic-creation.component';
@@ -27,19 +47,38 @@ import { BroadcastConfigComponent } from './steps/broadcast-config/broadcast-con
 import { MeetingConfigComponent } from './steps/meeting-config/meeting-config.component';
 import { RecordingConfigComponent } from './steps/recording-config/recording-config.component';
 import { RoomAccessComponent } from './steps/room-access/room-access.component';
-import { RoomWizardRoomDetailsComponent } from './steps/room-details/room-details.component';
+
+/** Pixels of page scroll over which the wide header shrinks to one line. */
+const HEADER_COLLAPSE_SCROLL = 80;
+
+/** Where a blocking warning is resolved: the control that gets the focus, and what encloses it to be highlighted. */
+const WARNING_RESOLUTION: Record<WizardWarning, { control: string; highlight: string }> = {
+	TRIGGER_UNREACHABLE: {
+		control: '#recording-trigger-section input:checked',
+		highlight: '#recording-trigger-section'
+	},
+	ADD_DESTINATION: { control: '#broadcast-add-destination-btn', highlight: '#broadcast-destinations-section' },
+	INVALID_FIELDS: {
+		control: 'input.ng-invalid, textarea.ng-invalid, mat-select.ng-invalid',
+		highlight: 'mat-form-field'
+	}
+};
 
 @Component({
 	selector: 'ov-room-wizard',
 	imports: [
 		StepIndicatorComponent,
 		WizardNavComponent,
+		WizardRoomNameComponent,
+		WizardRoomSettingsComponent,
 		MatButtonModule,
 		MatIconModule,
 		MatProgressSpinnerModule,
 		MatSlideToggleModule,
+		MatTooltipModule,
+		BreadcrumbComponent,
+		NgTemplateOutlet,
 		RoomBasicCreationComponent,
-		RoomWizardRoomDetailsComponent,
 		MeetingConfigComponent,
 		RecordingConfigComponent,
 		BroadcastConfigComponent,
@@ -67,19 +106,85 @@ export class RoomWizardComponent implements OnInit, OnDestroy {
 	initialized = this.wizardService.isInitialized;
 	editMode = this.wizardService.editMode;
 	steps = this.wizardService.steps;
-	stepWarnings = this.wizardService.stepsWithAutoStartWarning;
+	stepSummaries = this.wizardService.stepSummaries;
 	currentStep = this.wizardService.currentStep;
 	currentStepIndex = this.wizardService.currentStepIndex;
 	navigationConfig = computed(() => this.wizardService.getNavigationConfig());
+	blockingReason = this.wizardService.blockingReason;
 	protected readonly WizardStepId = WizardStepId;
 
-	private readonly stepContent = viewChild<ElementRef<HTMLElement>>('stepContent');
+	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+	private readonly destroyRef = inject(DestroyRef);
+	private readonly injector = inject(Injector);
+	private readonly breakpointObserver = inject(BreakpointObserver);
+	private readonly matches = (query: string) =>
+		toSignal(this.breakpointObserver.observe(query).pipe(map(({ matches }) => matches)), { requireSync: true });
 
-	// Every step renders in the same scrolling card, so each one would open where the last was left
+	/** From 1200 px the steps are a list beside the content; below, a progress row of the header. */
+	protected readonly wide = this.matches('(min-width: 1200px)');
+	protected readonly phone = this.matches('(max-width: 767.98px)');
+
+	/** The console content area scrolls the page: the header condenses and the action bar casts a shadow with it. */
+	protected readonly scrolled = signal(false);
+	protected readonly collapsed = signal(false);
+	protected readonly contentUnderActions = signal(false);
+	/** Below 1200 px the header does not shrink as the page scrolls, it is as compact as it gets. */
+	protected readonly compact = computed(() => !this.wide());
+
+	protected readonly roomName = computed(() => (this.editMode() ? this.wizardService.roomOptions().roomName : ''));
+	protected readonly breadcrumbItems = computed<BreadcrumbItem[]>(() => {
+		this.translateService.translationsLoaded();
+
+		return [
+			{
+				label: this.translateService.translate('ROOMS.DETAIL.BREADCRUMB_ROOMS'),
+				action: () => this.navigationService.navigateTo('/rooms')
+			},
+			{
+				label: this.editMode()
+					? this.roomName() || this.translateService.translate('ROOMS.WIZARD.TITLE_EDIT')
+					: this.translateService.translate('ROOMS.WIZARD.TITLE_CREATE')
+			}
+		];
+	});
+
+	private get scrollArea(): HTMLElement | null {
+		return this.host.nativeElement.closest('mat-sidenav-content');
+	}
+
+	// Each step would otherwise open where the last was left
 	private readonly scrollToTopOnStepChange = effect(() => {
 		this.currentStepIndex();
-		this.stepContent()?.nativeElement.scrollTo({ top: 0 });
+		this.scrollArea?.scrollTo({ top: 0 });
 	});
+
+	constructor() {
+		afterNextRender(() => {
+			const area = this.scrollArea;
+
+			if (!area) return;
+
+			const update = () => {
+				const collapse = Math.min(area.scrollTop / HEADER_COLLAPSE_SCROLL, 1);
+
+				this.host.nativeElement.style.setProperty('--wizard-collapse', String(collapse));
+				this.scrolled.set(area.scrollTop > 0);
+				this.collapsed.set(collapse === 1);
+				this.contentUnderActions.set(area.scrollTop + area.clientHeight < area.scrollHeight - 1);
+			};
+
+			const resize = new ResizeObserver(update);
+
+			area.addEventListener('scroll', update, { passive: true });
+			resize.observe(area);
+			resize.observe(this.host.nativeElement);
+			this.destroyRef.onDestroy(() => {
+				area.removeEventListener('scroll', update);
+				resize.disconnect();
+			});
+			update();
+		});
+	}
 
 	async ngOnInit() {
 		// Detect edit mode from route
@@ -193,6 +298,39 @@ export class RoomWizardComponent implements OnInit, OnDestroy {
 
 	onStepClick(event: { index: number; step: WizardStep }) {
 		this.wizardService.goToStep(event.index);
+	}
+
+	/** Opens the step that resolves what blocks Save and Finish, and shows where: scrolled to, highlighted and focused. */
+	resolveBlockingReason() {
+		const reason = this.blockingReason();
+
+		if (!reason) return;
+
+		const reveal = () => this.reveal(reason.warning);
+
+		if (this.wizardService.goToStepById(reason.stepId)) {
+			afterNextRender(reveal, { injector: this.injector });
+		} else {
+			reveal();
+		}
+	}
+
+	private reveal(warning: WizardWarning) {
+		const { control, highlight } = WARNING_RESOLUTION[warning];
+		const target = this.host.nativeElement.querySelector<HTMLElement>(control);
+
+		if (!target) return;
+
+		target.focus({ preventScroll: true });
+		target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		(target.closest<HTMLElement>(highlight) ?? target).animate(
+			[
+				{ boxShadow: '0 0 0 3px var(--ov-meet-color-primary)' },
+				{ boxShadow: '0 0 0 3px var(--ov-meet-color-primary)', offset: 0.7 },
+				{ boxShadow: '0 0 0 3px transparent' }
+			],
+			1800
+		);
 	}
 
 	async onCancel() {

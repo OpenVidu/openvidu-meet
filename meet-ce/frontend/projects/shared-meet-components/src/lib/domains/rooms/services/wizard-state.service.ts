@@ -13,9 +13,20 @@ import {
 	MeetRoomOptions,
 	minParticipantsForAutoStart
 } from '@openvidu-meet/typings';
-import { TranslateService } from '../../../shared/services/i18n/translate.service';
+import { TranslateParams, TranslateService } from '../../../shared/services/i18n/translate.service';
 import { deepMerge, DeepPartial } from '../../../shared/utils/object.utils';
-import { E2EE_EXCLUSIVE_FEATURES, E2EEExclusiveFeature, WizardNavigationConfig, WizardStepId } from '../models';
+import {
+	DEFAULT_LAYOUT_OPTIONS,
+	E2EE_EXCLUSIVE_FEATURES,
+	E2EEExclusiveFeature,
+	RECORDING_LAYOUT_OPTIONS,
+	WIZARD_WARNINGS,
+	WizardBlockingReason,
+	WizardNavigationConfig,
+	WizardStepId,
+	WizardStepSummary,
+	WizardWarning
+} from '../models';
 import {
 	AnyWizardStep,
 	BroadcastFormGroup,
@@ -24,13 +35,18 @@ import {
 	MAX_PARTICIPANTS_LIMIT,
 	MIN_DURATION_MINUTES_LIMIT,
 	MIN_PARTICIPANTS_LIMIT,
+	RECORDING_TRIGGER_OPTIONS,
 	RecordingTrigger,
 	RoomAccessPermissionsControls,
-	RoomDetailsFormGroup
+	RoomSettingsFormGroup,
+	RoomSettingsFormValue
 } from '../models/wizard-forms.model';
 
+export const DEFAULT_ROOM_NAME = 'Room';
+export const MAX_ROOM_NAME_LENGTH = 50;
+
 // Default permissions for each role (kept in sync with the backend's room.service defaults)
-const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
+export const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	recordingControl: true,
 	recordingList: true,
 	recordingPlay: true,
@@ -58,7 +74,7 @@ const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	waitingParticipantAdmin: true
 };
 
-const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
+export const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
 	recordingControl: false,
 	recordingList: true,
 	recordingPlay: true,
@@ -104,7 +120,7 @@ const DEFAULT_CONFIG: MeetRoomConfig = {
 };
 
 const DEFAULT_ROOM_OPTIONS: MeetRoomOptions = {
-	roomName: 'Room',
+	roomName: DEFAULT_ROOM_NAME,
 	config: DEFAULT_CONFIG,
 	access: {
 		anonymous: {
@@ -132,6 +148,21 @@ const broadcastDestinationsValidator = (control: AbstractControl): ValidationErr
 	return broadcastEnabled && destinations.length === 0 ? { destinationsRequired: true } : null;
 };
 
+// A room is deleted at least an hour after it is set to, so that the deletion is not in the past by the time it is created
+const autoDeletionAtLeastAnHourAhead = (control: AbstractControl): ValidationErrors | null => {
+	const { autoDeletionDate, autoDeletionHour, autoDeletionMinute } = (control as RoomSettingsFormGroup).getRawValue();
+
+	if (!autoDeletionDate) return null;
+
+	const selected = new Date(autoDeletionDate);
+	selected.setHours(autoDeletionHour, autoDeletionMinute, 0, 0);
+
+	const earliest = new Date();
+	earliest.setMinutes(earliest.getMinutes() + 61, 0, 0);
+
+	return selected.getTime() < earliest.getTime() ? { minFutureDateTime: true } : null;
+};
+
 /**
  * Service to manage the state of the room creation wizard.
  * Handles step navigation, form data management, and room options building.
@@ -140,12 +171,14 @@ const broadcastDestinationsValidator = (control: AbstractControl): ValidationErr
 export class RoomWizardStateService {
 	private formBuilder = inject(FormBuilder);
 	private readonly translateService = inject(TranslateService);
+	public readonly layoutOptions = [...DEFAULT_LAYOUT_OPTIONS, ...inject(RECORDING_LAYOUT_OPTIONS)];
 
 	// Signals for reactive state management
 	private _steps = signal<AnyWizardStep[]>([]);
 	private _currentStepIndex = signal<number>(0);
 	private _isInitialized = signal<boolean>(false);
 	private _editMode = signal<boolean>(false);
+	private _roomSettingsForm?: RoomSettingsFormGroup;
 	private _roomOptions = signal<MeetRoomOptions>(deepMerge({}, DEFAULT_ROOM_OPTIONS));
 	private _pendingMembers = signal<MeetRoomMemberOptions[]>([]);
 	// Which excluded features E2EE turned off, and which features turned E2EE off, to put them back.
@@ -184,16 +217,10 @@ export class RoomWizardStateService {
 	/** Whether {@link recordingAutoStartRequirement} currently holds. */
 	public readonly recordingAutoStartUnreachable = computed(() => this.recordingAutoStartRequirement() !== null);
 
-	/** Step ids to flag in the step indicator while {@link recordingAutoStartUnreachable} holds. */
-	public readonly stepsWithAutoStartWarning = computed<WizardStepId[]>(() =>
-		this.recordingAutoStartUnreachable() ? [WizardStepId.MEETING, WizardStepId.RECORDING] : []
-	);
-
 	/**
-	 * The inline warning text for {@link recordingAutoStartUnreachable}, with the actual required/
-	 * configured participant counts substituted into the translated message's `${required}`/`${limit}`
-	 * placeholders — the translation engine has no interpolation of its own, so this is done by hand.
-	 * Reads {@link TranslateService.translationsLoaded} purely to stay reactive to a language switch.
+	 * The inline warning text for {@link recordingAutoStartUnreachable}, with the required and
+	 * configured participant counts filled in. Reads {@link TranslateService.translationsLoaded}
+	 * purely to stay reactive to a language switch.
 	 */
 	public readonly recordingAutoStartWarningMessage = computed<string | null>(() => {
 		this.translateService.translationsLoaded();
@@ -202,10 +229,74 @@ export class RoomWizardStateService {
 
 		if (!requirement) return null;
 
-		return this.translateService
-			.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_UNREACHABLE_MESSAGE')
-			.replace('${required}', String(requirement.required))
-			.replace('${limit}', String(requirement.limit));
+		return this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_UNREACHABLE_MESSAGE', {
+			required: requirement.required,
+			limit: requirement.limit
+		});
+	});
+
+	/**
+	 * The warning each step has, if any: the unreachable trigger, a missing destination, then any other
+	 * invalid field. Each step writes `roomOptions()` whenever its form changes, after its validity is
+	 * updated, so depending on it makes the reads of `formGroup.invalid` follow every edit.
+	 */
+	private readonly warnings = computed<Partial<Record<WizardStepId, WizardWarning>>>(() => {
+		this._roomOptions();
+
+		const warnings: Partial<Record<WizardStepId, WizardWarning>> = {};
+
+		for (const step of this._steps()) {
+			const warning = this.stepWarning(step);
+
+			if (warning) warnings[step.id] = warning;
+		}
+
+		return warnings;
+	});
+
+	/**
+	 * What blocks Save and Finish and Finish: the warning that takes precedence, the first step having it
+	 * in wizard order. The unreachable trigger is resolved on the Recording step, where its trigger is chosen.
+	 */
+	public readonly blockingReason = computed<WizardBlockingReason | null>(() => {
+		this.translateService.translationsLoaded();
+
+		const warnings = this.warnings();
+
+		for (const warning of WIZARD_WARNINGS) {
+			const step = this._steps().find(({ id }) => warnings[id] === warning);
+
+			if (!step) continue;
+
+			return {
+				warning,
+				stepId: warning === 'TRIGGER_UNREACHABLE' ? WizardStepId.RECORDING : step.id,
+				message: this.text(`BLOCKED.${warning}.MESSAGE`, { step: step.label }),
+				action: this.text(`BLOCKED.${warning}.ACTION`),
+				hint: this.text(`BLOCKED.${warning}.HINT`)
+			};
+		}
+
+		return null;
+	});
+
+	/** What the step overview shows under each step: the reason of its warning, or a summary of its settings. */
+	public readonly stepSummaries = computed<Record<WizardStepId, WizardStepSummary>>(() => {
+		this.translateService.translationsLoaded();
+
+		const options = this._roomOptions();
+		const warnings = this.warnings();
+		const summaries = {} as Record<WizardStepId, WizardStepSummary>;
+
+		for (const { id } of this._steps()) {
+			const warning = warnings[id];
+
+			summaries[id] = warning
+				? { text: this.text(`REASON.${warning}`), warning: true }
+				: { text: this.summaryText(id, options), warning: false };
+		}
+
+		return summaries;
 	});
 
 	/**
@@ -229,82 +320,10 @@ export class RoomWizardStateService {
 		this._roomOptions.set(initialRoomOptions);
 		this._pendingMembers.set([]);
 
+		this._roomSettingsForm = this.buildRoomSettingsForm(editMode, initialRoomOptions);
+
 		// Define wizard steps
 		const baseSteps: AnyWizardStep[] = [
-			{
-				id: WizardStepId.ROOM_DETAILS,
-				label: this.translateService.translate('ROOMS.WIZARD.STEP_ROOM_DETAILS'),
-				isCompleted: editMode, // In edit mode, mark as completed but not editable
-				formGroup: this.formBuilder.group(
-					{
-						roomName: this.formBuilder.nonNullable.control<string | undefined>(
-							{
-								value: initialRoomOptions.roomName,
-								disabled: editMode
-							},
-							editMode ? [] : [Validators.maxLength(50)]
-						),
-						autoDeletionDate: this.formBuilder.nonNullable.control<Date | undefined>({
-							value: initialRoomOptions.autoDeletionDate
-								? new Date(initialRoomOptions.autoDeletionDate)
-								: undefined,
-							disabled: editMode
-						}),
-						autoDeletionHour: this.formBuilder.nonNullable.control(
-							{
-								value: initialRoomOptions.autoDeletionDate
-									? new Date(initialRoomOptions.autoDeletionDate).getHours()
-									: 23,
-								disabled: editMode
-							},
-							editMode ? [] : [Validators.min(0), Validators.max(23)]
-						),
-						autoDeletionMinute: this.formBuilder.nonNullable.control(
-							{
-								value: initialRoomOptions.autoDeletionDate
-									? new Date(initialRoomOptions.autoDeletionDate).getMinutes()
-									: 59,
-								disabled: editMode
-							},
-							editMode ? [] : [Validators.min(0), Validators.max(59)]
-						),
-						autoDeletionPolicyWithMeeting: this.formBuilder.nonNullable.control({
-							value:
-								initialRoomOptions.autoDeletionPolicy?.withMeeting ??
-								MeetRoomDeletionPolicyWithMeeting.WHEN_MEETING_ENDS,
-							disabled: editMode
-						}),
-						autoDeletionPolicyWithRecordings: this.formBuilder.nonNullable.control({
-							value:
-								initialRoomOptions.autoDeletionPolicy?.withRecordings ??
-								MeetRoomDeletionPolicyWithRecordings.CLOSE,
-							disabled: editMode
-						})
-					},
-					{
-						// Apply future date-time validation only if not in edit mode
-						validators: editMode
-							? []
-							: [
-									(control: AbstractControl): ValidationErrors | null => {
-										const formGroup = control as RoomDetailsFormGroup;
-										const { autoDeletionDate, autoDeletionHour, autoDeletionMinute } =
-											formGroup.getRawValue();
-
-										if (!autoDeletionDate) return null;
-
-										const selected = new Date(autoDeletionDate);
-										selected.setHours(autoDeletionHour, autoDeletionMinute, 0, 0);
-
-										const now = new Date();
-										now.setMinutes(now.getMinutes() + 61, 0, 0); // Ensure at least 1 hour in the future
-
-										return selected.getTime() < now.getTime() ? { minFutureDateTime: true } : null;
-									}
-								]
-					}
-				)
-			},
 			{
 				id: WizardStepId.MEETING,
 				label: this.translateService.translate('ROOMS.WIZARD.STEP_MEETING'),
@@ -415,8 +434,71 @@ export class RoomWizardStateService {
 		];
 
 		this._steps.set(baseSteps);
-		this._currentStepIndex.set(editMode ? 1 : 0); // Skip roomDetails step in edit mode
+		this._currentStepIndex.set(0);
 		this._isInitialized.set(true);
+	}
+
+	/** The name and auto-deletion settings of the room, edited in the wizard header and not in a step. */
+	get roomSettingsForm(): RoomSettingsFormGroup {
+		if (!this._roomSettingsForm) throw new Error('The wizard is not initialized');
+
+		return this._roomSettingsForm;
+	}
+
+	private buildRoomSettingsForm(editMode: boolean, options: MeetRoomOptions): RoomSettingsFormGroup {
+		const deletion = options.autoDeletionDate ? new Date(options.autoDeletionDate) : undefined;
+		const form: RoomSettingsFormGroup = this.formBuilder.group(
+			{
+				roomName: this.formBuilder.nonNullable.control<string | undefined>(
+					{ value: options.roomName, disabled: editMode },
+					editMode ? [] : [Validators.maxLength(MAX_ROOM_NAME_LENGTH)]
+				),
+				autoDeletionDate: this.formBuilder.nonNullable.control<Date | undefined>({
+					value: deletion,
+					disabled: editMode
+				}),
+				autoDeletionHour: this.formBuilder.nonNullable.control({
+					value: deletion?.getHours() ?? 23,
+					disabled: editMode
+				}),
+				autoDeletionMinute: this.formBuilder.nonNullable.control({
+					value: deletion?.getMinutes() ?? 59,
+					disabled: editMode
+				}),
+				autoDeletionPolicyWithMeeting: this.formBuilder.nonNullable.control({
+					value:
+						options.autoDeletionPolicy?.withMeeting ?? MeetRoomDeletionPolicyWithMeeting.WHEN_MEETING_ENDS,
+					disabled: editMode
+				}),
+				autoDeletionPolicyWithRecordings: this.formBuilder.nonNullable.control({
+					value: options.autoDeletionPolicy?.withRecordings ?? MeetRoomDeletionPolicyWithRecordings.CLOSE,
+					disabled: editMode
+				})
+			},
+			{ validators: editMode ? [] : [autoDeletionAtLeastAnHourAhead] }
+		);
+
+		form.valueChanges.subscribe((value) => this.syncRoomSettings(value));
+
+		return form;
+	}
+
+	/** Writes the room settings form to the room options, which keep no auto-deletion once there is no date. */
+	private syncRoomSettings(value: Partial<RoomSettingsFormValue>): void {
+		const deletionAt = value.autoDeletionDate ? new Date(value.autoDeletionDate) : undefined;
+
+		deletionAt?.setHours(value.autoDeletionHour ?? 23, value.autoDeletionMinute ?? 59, 0, 0);
+
+		if (!deletionAt && this._roomSettingsForm?.controls.autoDeletionDate.enabled) this.clearAutoDeletion();
+
+		this.updateStepData({
+			roomName: value.roomName,
+			autoDeletionDate: deletionAt?.getTime(),
+			autoDeletionPolicy: deletionAt && {
+				withMeeting: value.autoDeletionPolicyWithMeeting ?? MeetRoomDeletionPolicyWithMeeting.WHEN_MEETING_ENDS,
+				withRecordings: value.autoDeletionPolicyWithRecordings ?? MeetRoomDeletionPolicyWithRecordings.CLOSE
+			}
+		});
 	}
 
 	/**
@@ -441,6 +523,15 @@ export class RoomWizardStateService {
 		const updatedOptions = deepMerge(deepMerge({}, currentOptions), stepData);
 
 		this._roomOptions.set(updatedOptions);
+	}
+
+	/** Removes the auto-deletion settings from the room options, which {@link updateStepData} cannot do. */
+	clearAutoDeletion(): void {
+		this._roomOptions.update((options) => ({
+			...options,
+			autoDeletionDate: undefined,
+			autoDeletionPolicy: undefined
+		}));
 	}
 
 	goToNextStep(): boolean {
@@ -488,22 +579,100 @@ export class RoomWizardStateService {
 		const isLastStep = currentIndex === steps.length - 1;
 
 		const isEditMode = this._editMode();
-		const isSomeStepInvalid = steps.some((step) => step.formGroup.invalid);
 
 		return {
 			showPrevious: !isFirstStep,
 			showNext: !isLastStep,
-			showCancel: isEditMode,
-			showBack: !isEditMode,
 			showFinish: isLastStep,
-			showSkipAndFinish: false, // Skip and finish is not used in this wizard
-			disableFinish: isSomeStepInvalid || this.recordingAutoStartUnreachable(),
+			showSkipAndFinish: !isLastStep,
+			disableFinish: Object.keys(this.warnings()).length > 0,
 			nextLabel: this.translateService.translate('ROOMS.WIZARD.NEXT'),
 			previousLabel: this.translateService.translate('ROOMS.WIZARD.PREVIOUS'),
 			finishLabel: isEditMode
 				? this.translateService.translate('ROOMS.WIZARD.UPDATE_ROOM')
-				: this.translateService.translate('ROOMS.WIZARD.CREATE_ROOM')
+				: this.translateService.translate('ROOMS.WIZARD.CREATE_ROOM'),
+			skipAndFinishLabel: this.translateService.translate('ROOMS.WIZARD.SAVE_AND_FINISH')
 		};
+	}
+
+	private stepWarning(step: AnyWizardStep): WizardWarning | null {
+		const triggerUnreachable =
+			this.recordingAutoStartUnreachable() &&
+			(step.id === WizardStepId.MEETING || step.id === WizardStepId.RECORDING);
+
+		if (triggerUnreachable) return 'TRIGGER_UNREACHABLE';
+
+		if (step.formGroup.hasError('destinationsRequired')) return 'ADD_DESTINATION';
+
+		return step.formGroup.invalid ? 'INVALID_FIELDS' : null;
+	}
+
+	private summaryText(stepId: WizardStepId, options: MeetRoomOptions): string {
+		const { maxParticipants, maxDurationMinutes, recording, broadcast } = options.config ?? {};
+		const { anonymous, lock } = options.access ?? {};
+		let parts: (string | false | undefined)[] = [];
+
+		switch (stepId) {
+			case WizardStepId.MEETING:
+				parts = [
+					maxParticipants == null
+						? this.text('SUMMARY.NO_PARTICIPANT_LIMIT')
+						: this.text('SUMMARY.PARTICIPANT_LIMIT', { count: maxParticipants }),
+					maxDurationMinutes == null
+						? this.text('SUMMARY.NO_TIME_LIMIT')
+						: this.text('SUMMARY.DURATION_LIMIT', { minutes: maxDurationMinutes })
+				];
+				break;
+			case WizardStepId.RECORDING:
+				parts = recording?.enabled
+					? [
+							this.text('SUMMARY.ON'),
+							this.triggerTitle(recording.autoStart ?? 'manual'),
+							this.layoutTitle(recording.layout)
+						]
+					: [this.text('SUMMARY.OFF')];
+				break;
+			case WizardStepId.BROADCAST:
+				parts = broadcast?.enabled
+					? [
+							this.text('SUMMARY.DESTINATIONS', { count: broadcast.destinations?.length ?? 0 }),
+							this.layoutTitle(broadcast.layout)
+						]
+					: [this.text('SUMMARY.OFF')];
+				break;
+
+			case WizardStepId.ROOM_ACCESS: {
+				const moderator = anonymous?.moderator?.enabled;
+				const speaker = anonymous?.speaker?.enabled;
+				const links = moderator
+					? speaker
+						? 'LINKS_BOTH'
+						: 'LINK_MODERATOR'
+					: speaker
+						? 'LINK_SPEAKER'
+						: 'NO_LINKS';
+				parts = [lock?.enabled && this.text('SUMMARY.LOCKED'), this.text(`SUMMARY.${links}`)];
+				break;
+			}
+		}
+
+		return parts.filter(Boolean).join(' · ');
+	}
+
+	private text(key: string, params?: TranslateParams): string {
+		return this.translateService.translate(`ROOMS.WIZARD.${key}`, params);
+	}
+
+	private triggerTitle(trigger: RecordingTrigger): string {
+		const option = RECORDING_TRIGGER_OPTIONS.find(({ value }) => value === trigger);
+
+		return option ? this.translateService.translate(option.titleKey) : trigger;
+	}
+
+	private layoutTitle(layout: string | undefined): string {
+		const option = this.layoutOptions.find(({ value }) => value === layout);
+
+		return option ? this.translateService.translate(option.titleKey) : (layout ?? '');
 	}
 
 	/**

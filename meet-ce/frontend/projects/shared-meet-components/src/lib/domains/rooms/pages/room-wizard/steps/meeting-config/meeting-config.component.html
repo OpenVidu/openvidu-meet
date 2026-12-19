@@ -1,24 +1,24 @@
 <div class="meeting-config-step fade-in">
-	<!-- Header Section -->
 	<header class="step-header">
-		<mat-icon class="ov-room-icon step-icon">video_chat</mat-icon>
 		<div class="step-title-group">
 			<h3 class="step-title">{{ 'ROOMS.WIZARD.MEETING.TITLE' | translate }}</h3>
 			<p class="step-description">{{ 'ROOMS.WIZARD.MEETING.DESCRIPTION' | translate }}</p>
 		</div>
 	</header>
 
-	<!-- Form Section -->
 	<main class="step-content">
-		<form [formGroup]="meetingForm" class="config-form">
-			<!-- ── Configuration ────────────────────────── -->
-			<div class="settings-section">
+		<form [formGroup]="meetingForm" class="step-form">
+			<!-- ── Limits ───────────────────────────────── -->
+			<section class="settings-section" id="meeting-limits-section">
 				<div class="section-header">
 					<mat-icon class="section-icon">tune</mat-icon>
-					<span class="section-label">{{ 'ROOMS.WIZARD.MEETING.CONFIGURATION' | translate }}</span>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.MEETING.LIMITS' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.MEETING.LIMITS_DESC' | translate }}</p>
+					</div>
 				</div>
-				<div class="config-grid">
-					<!-- Participant limit -->
+
+				<div class="settings-group">
 					<div class="feature-row-wrapper">
 						<div class="feature-row field-row" id="room-feature-max-participants">
 							<div class="feature-info">
@@ -33,7 +33,6 @@
 								</div>
 							</div>
 							<mat-form-field appearance="outline" class="limit-field" subscriptSizing="dynamic">
-								<mat-label>{{ 'ROOMS.WIZARD.MEETING.MAX_PARTICIPANTS_LABEL' | translate }}</mat-label>
 								<input
 									matInput
 									type="number"
@@ -42,10 +41,14 @@
 									step="1"
 									formControlName="maxParticipants"
 									[placeholder]="'ROOMS.WIZARD.MEETING.MAX_PARTICIPANTS_PLACEHOLDER' | translate"
+									[attr.aria-label]="'ROOMS.WIZARD.MEETING.MAX_PARTICIPANTS_LABEL' | translate"
 									[attr.aria-describedby]="
 										meetingForm.controls.maxParticipants.invalid ? 'max-participants-error' : null
 									"
 								/>
+								<span matTextSuffix class="limit-unit">{{
+									'ROOMS.WIZARD.MEETING.UNIT_PEOPLE' | translate
+								}}</span>
 							</mat-form-field>
 						</div>
 						@if (meetingForm.controls.maxParticipants.invalid) {
@@ -64,7 +67,7 @@
 					</div>
 
 					@if (autoStartWarningMessage(); as message) {
-						<div class="autostart-unreachable-section fade-in">
+						<div class="autostart-unreachable-section group-note fade-in">
 							<div class="warning-card">
 								<mat-icon class="warning-icon">warning</mat-icon>
 								<div class="warning-content">
@@ -77,7 +80,6 @@
 						</div>
 					}
 
-					<!-- Meeting duration limit -->
 					<div class="feature-row-wrapper">
 						<div class="feature-row field-row" id="room-feature-max-duration">
 							<div class="feature-info">
@@ -92,7 +94,6 @@
 								</div>
 							</div>
 							<mat-form-field appearance="outline" class="limit-field" subscriptSizing="dynamic">
-								<mat-label>{{ 'ROOMS.WIZARD.MEETING.MAX_DURATION_LABEL' | translate }}</mat-label>
 								<input
 									matInput
 									type="number"
@@ -101,10 +102,14 @@
 									step="1"
 									formControlName="maxDurationMinutes"
 									[placeholder]="'ROOMS.WIZARD.MEETING.MAX_DURATION_PLACEHOLDER' | translate"
+									[attr.aria-label]="'ROOMS.WIZARD.MEETING.MAX_DURATION_LABEL' | translate"
 									[attr.aria-describedby]="
 										meetingForm.controls.maxDurationMinutes.invalid ? 'max-duration-error' : null
 									"
 								/>
+								<span matTextSuffix class="limit-unit">{{
+									'ROOMS.WIZARD.MEETING.UNIT_MINUTES' | translate
+								}}</span>
 							</mat-form-field>
 						</div>
 						@if (meetingForm.controls.maxDurationMinutes.invalid) {
@@ -121,8 +126,20 @@
 							</p>
 						}
 					</div>
+				</div>
+			</section>
 
-					<!-- Initial microphone state -->
+			<!-- ── When people join ─────────────────────── -->
+			<section class="settings-section" id="meeting-join-section">
+				<div class="section-header">
+					<mat-icon class="section-icon">login</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.MEETING.JOIN' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.MEETING.JOIN_DESC' | translate }}</p>
+					</div>
+				</div>
+
+				<div class="settings-group">
 					<div class="feature-row" id="room-feature-initial-audio">
 						<div class="feature-info">
 							<mat-icon class="feature-icon">mic</mat-icon>
@@ -139,7 +156,6 @@
 						<mat-slide-toggle formControlName="initialAudioActive" color="primary" class="feature-toggle" />
 					</div>
 
-					<!-- Initial camera state -->
 					<div class="feature-row" id="room-feature-initial-video">
 						<div class="feature-info">
 							<mat-icon class="feature-icon">videocam</mat-icon>
@@ -156,138 +172,20 @@
 						<mat-slide-toggle formControlName="initialVideoActive" color="primary" class="feature-toggle" />
 					</div>
 				</div>
-			</div>
+			</section>
 
 			<!-- ── Features ─────────────────────────────── -->
-			<div class="settings-section">
+			<section class="settings-section" id="meeting-features-section">
 				<div class="section-header">
-					<mat-icon class="section-icon">auto_awesome</mat-icon>
-					<span class="section-label">{{ 'ROOMS.WIZARD.MEETING.FEATURES' | translate }}</span>
+					<mat-icon class="section-icon">apps</mat-icon>
+					<div class="section-text">
+						<h4 class="section-title">{{ 'ROOMS.WIZARD.MEETING.FEATURES' | translate }}</h4>
+						<p class="section-description">{{ 'ROOMS.WIZARD.MEETING.FEATURES_DESC' | translate }}</p>
+					</div>
 				</div>
-				<div class="config-grid">
-					<!-- End-to-End Encryption -->
-					<div class="feature-row-wrapper">
-						<div class="feature-row" id="room-feature-e2ee">
-							<div class="feature-info">
-								<mat-icon class="feature-icon">lock</mat-icon>
-								<div class="feature-text">
-									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.E2EE' | translate }}</span>
-									<span class="feature-description">{{
-										'ROOMS.WIZARD.MEETING.E2EE_DESC' | translate
-									}}</span>
-								</div>
-							</div>
-							<mat-slide-toggle
-								[checked]="e2eeEnabled"
-								(change)="onE2EEToggleChange($event)"
-								color="primary"
-								class="feature-toggle"
-							/>
-						</div>
-						@if (e2eeEnabled) {
-							<div class="e2ee-info-section fade-in">
-								<div class="warning-card">
-									<mat-icon class="warning-icon">warning</mat-icon>
-									<div class="warning-content">
-										<p class="warning-title">
-											{{ 'ROOMS.WIZARD.MEETING.RESTRICTIONS' | translate }}
-										</p>
-										<ul class="restrictions-list">
-											<li>
-												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_ALL_PARTICIPANTS' | translate
-												}}<span class="restriction-detail">{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_INCORRECT_KEY' | translate
-												}}</span>
-											</li>
-											<li id="e2ee-restriction-features">
-												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_PREFIX' | translate
-												}}<b>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_BOLD' | translate
-												}}</b
-												>{{
-													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_SUFFIX' | translate
-												}}
-											</li>
-										</ul>
-									</div>
-								</div>
-							</div>
-						}
-					</div>
 
-					<!-- Captions -->
-					<div class="feature-row-wrapper">
-						<div class="feature-row" id="room-feature-captions">
-							<div class="feature-info">
-								<mat-icon class="feature-icon">closed_caption</mat-icon>
-								<div class="feature-text">
-									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.CAPTIONS' | translate }}</span>
-									<span class="feature-description">{{
-										'ROOMS.WIZARD.MEETING.CAPTIONS_DESC' | translate
-									}}</span>
-								</div>
-							</div>
-							<mat-slide-toggle
-								[checked]="captionsEnabled"
-								[disabled]="e2eeEnabled"
-								(change)="onCaptionsToggleChange($event)"
-								color="primary"
-								class="feature-toggle"
-							/>
-						</div>
-						@if (e2eeEnabled) {
-							<div class="e2ee-info-section fade-in" id="captions-e2ee-warning">
-								<div class="warning-card">
-									<mat-icon class="warning-icon">warning</mat-icon>
-									<div class="warning-content">
-										<p class="warning-text">
-											{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_PREFIX' | translate
-											}}<b>{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_BOLD' | translate }}</b
-											>{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_SUFFIX' | translate }}
-										</p>
-									</div>
-								</div>
-							</div>
-						}
-					</div>
-
-					<!-- Raise hand -->
-					<div class="feature-row" id="room-feature-hand">
-						<div class="feature-info">
-							<mat-icon class="feature-icon">front_hand</mat-icon>
-							<div class="feature-text">
-								<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.HAND' | translate }}</span>
-								<span class="feature-description">{{
-									'ROOMS.WIZARD.MEETING.HAND_DESC' | translate
-								}}</span>
-							</div>
-						</div>
-						<mat-slide-toggle
-							[checked]="raiseHandEnabled"
-							(change)="onRaiseHandToggleChange($event)"
-							color="primary"
-							class="feature-toggle"
-						/>
-					</div>
-
-					<!-- Reactions -->
-					<div class="feature-row" id="room-feature-reactions">
-						<div class="feature-info">
-							<mat-icon class="feature-icon">add_reaction</mat-icon>
-							<div class="feature-text">
-								<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.REACTIONS' | translate }}</span>
-								<span class="feature-description">{{
-									'ROOMS.WIZARD.MEETING.REACTIONS_DESC' | translate
-								}}</span>
-							</div>
-						</div>
-						<mat-slide-toggle
-							[checked]="reactionsEnabled"
-							(change)="onReactionsToggleChange($event)"
-							color="primary"
-							class="feature-toggle"
-						/>
-					</div>
+				<div class="settings-group">
+					<p class="group-label">{{ 'ROOMS.WIZARD.MEETING.GROUP_COMMUNICATION' | translate }}</p>
 
 					<!-- Chat, and saving it -->
 					<div class="feature-row-wrapper">
@@ -362,7 +260,79 @@
 						</div>
 					</div>
 
-					<!-- Virtual Backgrounds -->
+					<div class="feature-row" id="room-feature-hand">
+						<div class="feature-info">
+							<mat-icon class="feature-icon">front_hand</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.HAND' | translate }}</span>
+								<span class="feature-description">{{
+									'ROOMS.WIZARD.MEETING.HAND_DESC' | translate
+								}}</span>
+							</div>
+						</div>
+						<mat-slide-toggle
+							[checked]="raiseHandEnabled"
+							(change)="onRaiseHandToggleChange($event)"
+							color="primary"
+							class="feature-toggle"
+						/>
+					</div>
+
+					<div class="feature-row" id="room-feature-reactions">
+						<div class="feature-info">
+							<mat-icon class="feature-icon">add_reaction</mat-icon>
+							<div class="feature-text">
+								<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.REACTIONS' | translate }}</span>
+								<span class="feature-description">{{
+									'ROOMS.WIZARD.MEETING.REACTIONS_DESC' | translate
+								}}</span>
+							</div>
+						</div>
+						<mat-slide-toggle
+							[checked]="reactionsEnabled"
+							(change)="onReactionsToggleChange($event)"
+							color="primary"
+							class="feature-toggle"
+						/>
+					</div>
+
+					<p class="group-label">{{ 'ROOMS.WIZARD.MEETING.GROUP_MEDIA' | translate }}</p>
+
+					<div class="feature-row-wrapper">
+						<div class="feature-row" id="room-feature-captions">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">closed_caption</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.CAPTIONS' | translate }}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.CAPTIONS_DESC' | translate
+									}}</span>
+								</div>
+							</div>
+							<mat-slide-toggle
+								[checked]="captionsEnabled"
+								[disabled]="e2eeEnabled"
+								(change)="onCaptionsToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
+						</div>
+						@if (e2eeEnabled) {
+							<div class="e2ee-info-section group-note fade-in" id="captions-e2ee-warning">
+								<div class="warning-card">
+									<mat-icon class="warning-icon">warning</mat-icon>
+									<div class="warning-content">
+										<p class="warning-text">
+											{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_PREFIX' | translate
+											}}<b>{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_BOLD' | translate }}</b
+											>{{ 'ROOMS.WIZARD.MEETING.CAPTIONS_E2EE_WARNING_SUFFIX' | translate }}
+										</p>
+									</div>
+								</div>
+							</div>
+						}
+					</div>
+
 					<div class="feature-row" id="room-feature-virtual-background">
 						<div class="feature-info">
 							<mat-icon class="feature-icon material-symbols-outlined">background_replace</mat-icon>
@@ -382,8 +352,59 @@
 							class="feature-toggle"
 						/>
 					</div>
+
+					<p class="group-label">{{ 'ROOMS.WIZARD.MEETING.GROUP_SECURITY' | translate }}</p>
+
+					<div class="feature-row-wrapper">
+						<div class="feature-row" id="room-feature-e2ee">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">lock</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.E2EE' | translate }}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.E2EE_DESC' | translate
+									}}</span>
+								</div>
+							</div>
+							<mat-slide-toggle
+								[checked]="e2eeEnabled"
+								(change)="onE2EEToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
+						</div>
+						@if (e2eeEnabled) {
+							<div class="e2ee-info-section group-note fade-in">
+								<div class="warning-card">
+									<mat-icon class="warning-icon">warning</mat-icon>
+									<div class="warning-content">
+										<p class="warning-title">
+											{{ 'ROOMS.WIZARD.MEETING.RESTRICTIONS' | translate }}
+										</p>
+										<ul class="restrictions-list">
+											<li>
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_ALL_PARTICIPANTS' | translate
+												}}<span class="restriction-detail">{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_INCORRECT_KEY' | translate
+												}}</span>
+											</li>
+											<li id="e2ee-restriction-features">
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_PREFIX' | translate
+												}}<b>{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_BOLD' | translate
+												}}</b
+												>{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_SUFFIX' | translate
+												}}
+											</li>
+										</ul>
+									</div>
+								</div>
+							</div>
+						}
+					</div>
 				</div>
-			</div>
+			</section>
 		</form>
 	</main>
 </div>

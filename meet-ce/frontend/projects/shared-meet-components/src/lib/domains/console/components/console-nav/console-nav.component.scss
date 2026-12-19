@@ -62,9 +62,13 @@ mat-sidenav {
 // Move the content down so that it won't be hidden by the toolbar
 mat-sidenav-content {
 	@extend %ov-sidenav-content;
+	box-sizing: border-box;
 
-	&:has(.ov-page-container) {
-		box-sizing: border-box;
+	// The room wizard draws its own sticky header and action bar edge to edge
+	.page-content:has(ov-room-wizard) {
+		max-width: none;
+		height: auto;
+		padding: 0;
 	}
 }
 
@@ -88,8 +92,21 @@ mat-sidenav-content {
 	margin: 0 !important;
 }
 
+:host {
+	--ov-console-footer-height: 64px;
+}
+
 .version {
 	@extend %ov-nav-version;
+	box-sizing: border-box;
+	height: calc(var(--ov-console-footer-height) - 1px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+
+	p {
+		margin: 0;
+	}
 }
 
 .separator {
