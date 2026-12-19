@@ -217,6 +217,10 @@
           "LABEL": "Borrar mensajes ajenos",
           "DESCRIPTION": "Permite borrar los mensajes del chat de otros participantes. Requiere \"Leer\" y \"Escribir\""
         },
+        "fileShare": {
+          "LABEL": "Compartir archivos",
+          "DESCRIPTION": "Permite adjuntar archivos a los mensajes del chat. Necesita \"Leer\" y \"Escribir\""
+        },
         "accessBypassLock": {
           "LABEL": "Entrar en una sala bloqueada",
           "DESCRIPTION": "Permite entrar en una sala bloqueada sin esperar a ser admitido"

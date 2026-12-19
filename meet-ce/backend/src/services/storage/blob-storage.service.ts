@@ -1,11 +1,19 @@
 import { once } from 'events';
 import { inject, injectable } from 'inversify';
 import type { Readable } from 'stream';
-import { errorRecordingNotFound, errorRecordingRangeNotSatisfiable } from '../../models/error.model.js';
+import type { MeetFile } from '../../models/file.model.js';
+import {
+	errorFileRangeNotSatisfiable,
+	errorRecordingNotFound,
+	errorRecordingRangeNotSatisfiable
+} from '../../models/error.model.js';
 import { withKeyPrefix } from '../../utils/storage-key.utils.js';
 import { LoggerService } from '../logger.service.js';
-import type { StorageKeyBuilder, StorageProvider } from './storage.interface.js';
+import type { PutObjectOptions, StorageKeyBuilder, StorageProvider } from './storage.interface.js';
 import { STORAGE_TYPES } from './storage.interface.js';
+
+/** A stored file as a stream, with its size and the range it covers. */
+export type StoredMedia = { fileSize: number | undefined; fileStream: Readable; start?: number; end?: number };
 
 /**
  * Service responsible for managing binary files (blobs) in object storage.
@@ -14,9 +22,6 @@ import { STORAGE_TYPES } from './storage.interface.js';
  * This service focuses exclusively on blob operations, delegating metadata
  * management to the appropriate repositories.
  */
-/** A stored file as a stream, with its size and the range it covers. */
-export type StoredMedia = { fileSize: number | undefined; fileStream: Readable; start?: number; end?: number };
-
 @injectable()
 export class BlobStorageService {
 	constructor(
@@ -102,23 +107,64 @@ export class BlobStorageService {
 	): Promise<StoredMedia> {
 		try {
 			const fileSize = size || (await this.getRecordingFileSize(storageKey, recordingId));
-			const adjustedRange = this.validateAndAdjustRange(range, fileSize, recordingId);
-			const fileStream = await this.storageProvider.getObjectAsStream(storageKey, adjustedRange);
-
-			// A provider may only ask for the file when its stream is first read: a file missing from the
-			// storage has to fail here, before the response starts.
-			await once(fileStream, 'readable');
-
-			return {
-				fileSize,
-				fileStream,
-				start: adjustedRange?.start,
-				end: adjustedRange?.end
-			};
+			return await this.openMedia(storageKey, fileSize, `recording '${recordingId}'`, range, () =>
+				errorRecordingRangeNotSatisfiable(recordingId, fileSize)
+			);
 		} catch (error) {
 			this.logger.warn(`Error getting '${storageKey}' of recording '${recordingId}':`, error);
 			throw error;
 		}
+	}
+
+	/**
+	 * Stores the content of a file shared in the chat, read from `body` until its end.
+	 *
+	 * @param options.signal - Aborts the upload, which then rejects and leaves no object behind
+	 */
+	async putFile(roomId: string, fileId: string, body: Readable, options: PutObjectOptions): Promise<void> {
+		const key = this.keyBuilder.buildFileKey(roomId, fileId);
+		this.logger.debug(`Storing file '${fileId}' of room '${roomId}': ${key}`);
+		await this.storageProvider.putObject(key, body, options);
+	}
+
+	/**
+	 * Retrieves a file shared in the chat as a stream, once its first bytes have arrived.
+	 *
+	 * @param file - The file and its size in bytes, which the storage is not asked for
+	 * @param range - Optional range specification for partial content
+	 */
+	async getFileMedia(
+		{ roomId, fileId, sizeBytes }: Pick<MeetFile, 'roomId' | 'fileId' | 'sizeBytes'>,
+		range?: { start: number; end: number }
+	): Promise<StoredMedia> {
+		const key = this.keyBuilder.buildFileKey(roomId, fileId);
+
+		try {
+			return await this.openMedia(key, sizeBytes, `file '${fileId}'`, range, () =>
+				errorFileRangeNotSatisfiable(fileId, sizeBytes)
+			);
+		} catch (error) {
+			this.logger.warn(`Error getting file '${fileId}' of room '${roomId}':`, error);
+			throw error;
+		}
+	}
+
+	/**
+	 * Deletes the content of files shared in the chat; one that is not there is not an error.
+	 */
+	async deleteFiles(files: Pick<MeetFile, 'roomId' | 'fileId'>[]): Promise<void> {
+		if (files.length === 0) return;
+
+		await this.storageProvider.deleteObjects(
+			files.map(({ roomId, fileId }) => this.keyBuilder.buildFileKey(roomId, fileId))
+		);
+	}
+
+	/**
+	 * Deletes the content of every file shared in the chats of a room.
+	 */
+	async deleteRoomFiles(roomId: string): Promise<void> {
+		await this.storageProvider.deleteObjectsWithPrefix(this.keyBuilder.buildRoomFilesPrefix(roomId));
 	}
 
 	/**
@@ -188,17 +234,43 @@ export class BlobStorageService {
 	}
 
 	/**
+	 * Opens the stream of a stored file of known size, once its first bytes have arrived.
+	 *
+	 * @param what - What the file is, for logs
+	 * @param rangeNotSatisfiable - The error of a range that starts beyond the end of the file
+	 */
+	protected async openMedia(
+		storageKey: string,
+		fileSize: number,
+		what: string,
+		range: { start: number; end: number } | undefined,
+		rangeNotSatisfiable: () => Error
+	): Promise<StoredMedia> {
+		const adjustedRange = this.validateAndAdjustRange(range, fileSize, what, rangeNotSatisfiable);
+		const fileStream = await this.storageProvider.getObjectAsStream(storageKey, adjustedRange);
+
+		// A provider may only ask for the file when its stream is first read: a file missing from the
+		// storage has to fail here, before the response starts.
+		await once(fileStream, 'readable');
+
+		return {
+			fileSize,
+			fileStream,
+			start: adjustedRange?.start,
+			end: adjustedRange?.end
+		};
+	}
+
+	/**
 	 * Validates and adjusts the requested range against the actual file size.
 	 *
-	 * @param range - The requested range
-	 * @param fileSize - The actual file size
-	 * @param recordingId - The recording identifier
 	 * @returns The validated and adjusted range, or undefined if no range was requested
 	 */
 	protected validateAndAdjustRange(
 		range: { start: number; end: number } | undefined,
 		fileSize: number,
-		recordingId: string
+		what: string,
+		rangeNotSatisfiable: () => Error
 	): { start: number; end: number } | undefined {
 		if (!range) return undefined;
 
@@ -206,14 +278,14 @@ export class BlobStorageService {
 
 		// Validate input values
 		if (isNaN(start) || isNaN(originalEnd) || start < 0) {
-			this.logger.warn(`Invalid range values for recording '${recordingId}': start=${start}, end=${originalEnd}`);
+			this.logger.warn(`Invalid range values for ${what}: start=${start}, end=${originalEnd}`);
 			return undefined;
 		}
 
 		// Check if start is beyond file size
 		if (start >= fileSize) {
-			this.logger.warn(`Invalid range: start=${start} exceeds fileSize=${fileSize} for recording ${recordingId}`);
-			throw errorRecordingRangeNotSatisfiable(recordingId, fileSize);
+			this.logger.warn(`Invalid range: start=${start} exceeds fileSize=${fileSize} for ${what}`);
+			throw rangeNotSatisfiable();
 		}
 
 		// Adjust end to not exceed file bounds
@@ -221,15 +293,11 @@ export class BlobStorageService {
 
 		// Validate final range
 		if (start > adjustedEnd) {
-			this.logger.warn(
-				`Invalid range after adjustment: start=${start}, end=${adjustedEnd} for recording ${recordingId}`
-			);
+			this.logger.warn(`Invalid range after adjustment: start=${start}, end=${adjustedEnd} for ${what}`);
 			return undefined;
 		}
 
-		this.logger.debug(
-			`Valid range for recording ${recordingId}: start=${start}, end=${adjustedEnd}, fileSize=${fileSize}`
-		);
+		this.logger.debug(`Valid range for ${what}: start=${start}, end=${adjustedEnd}, fileSize=${fileSize}`);
 		return { start, end: adjustedEnd };
 	}
 }

@@ -13,7 +13,7 @@ Surfaces: the meeting's chat panel and its toolbar button, the room config field
 REST operation `chatSendMessage` (`meet-ce/backend/openapi/meetings/`) and embedded command `chatSendMessage`, the
 embedded commands `chatReactToMessage`, `chatEditMessage` and `chatDeleteMessage`, the webhooks and embedded events
 `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated` and `chatMessageDeleted`; the internal `chatListMessages` serves a room's saved history to
-the meeting interface. Documented in openvidu.io
+the meeting interface. The files a message carries, and what they add to its webhooks, events and history, belong to `chat-files`. Documented in openvidu.io
 `docs/meet/features/meetings/chat.md`, `docs/meet/features/meetings/configuration.md`, `docs/meet/features/rooms/access.md`,
 `docs/meet/features/rooms/management.md`, `docs/meet/features/meetings/e2e-encryption.md` and, for filtering the webhooks by `channel`, `docs/meet/embedded/reference/webhooks.md`.
 
@@ -125,7 +125,7 @@ When a participant's `chatRead` or `chatWrite` changes during the meeting, throu
 
 ### Requirement: Sending messages
 
-A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, counted as UTF-16 code units in the browser and the server alike (👍 counts 2), consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent. From 450 characters the input SHALL show the characters used as "N / 500", in red at 500.
+A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, counted as UTF-16 code units in the browser and the server alike (👍 counts 2), consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent unless it carries files (`chat-files`). From 450 characters the input SHALL show the characters used as "N / 500", in red at 500.
 
 #### Scenario: Enter sends
 
@@ -351,7 +351,7 @@ In a room with end-to-end encryption enabled, a sent message SHALL reach, throug
 
 ### Requirement: Saving the room's chat
 
-While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with its date (`One date per message`), under the settings the room had when each began. A message that is empty, only whitespace or over 500 characters SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
+While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with its date (`One date per message`), under the settings the room had when each began. A message over 500 characters, or one that is empty or only whitespace and carries no files (`chat-files`), SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
 
 #### Scenario: Message stored
 
@@ -902,7 +902,7 @@ With `chat.history` `all_meetings`, the chat panel SHALL show above the messages
 
 ### Requirement: The chat panel says whether messages are saved
 
-Above the messages, the chat panel SHALL say "Messages in this room will be saved" in a meeting of a room that saves its chat, whatever its `chat.history`, and "Messages are removed when the meeting ends" in a meeting of a room that does not. An encrypted meeting SHALL show the notice of `Chat in encrypted meetings` instead.
+Above the messages, the chat panel SHALL say "Messages in this room will be saved" in a meeting of a room that saves its chat, whatever its `chat.history`, and "Messages are removed when the meeting ends" in a meeting of a room that does not, or "Messages and files are removed when the meeting ends" where `config.file.enabled` is `true` (`chat-files`). An encrypted meeting SHALL show the notice of `Chat in encrypted meetings` instead.
 
 #### Scenario: Room that saves its chat
 
@@ -913,9 +913,15 @@ Above the messages, the chat panel SHALL say "Messages in this room will be save
 
 #### Scenario: Room that does not save its chat
 
-- **GIVEN** a meeting of a room with `config.chat.persist` false
+- **GIVEN** a meeting of a room with `config.chat.persist` and `config.file.enabled` false
 - **WHEN** a participant opens the chat panel
 - **THEN** the panel says "Messages are removed when the meeting ends"
+
+#### Scenario: Room with files that does not save its chat
+
+- **GIVEN** a meeting of a room with `config.chat.persist` false and `config.file.enabled` true
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "Messages and files are removed when the meeting ends"
 
 ### Requirement: Loading earlier messages is shown
 
@@ -1609,7 +1615,7 @@ A participant's client SHALL take a saving connection for lost when, 5 seconds a
 
 ### Requirement: Actions on a message
 
-Each message of the chat panel SHALL offer its actions in a bar shown while the pointer is over it, with a button that opens a menu. A long press on a touch screen SHALL open the same bar and menu, and a message with the keyboard focus SHALL offer a button that opens the menu. The bar and the menu SHALL offer Reply while the participant holds `chatWrite`, never on a system message (`Replying to a message`). The menu SHALL offer Copy on every message, which copies its text, Edit on the messages of their own the chat shows sent with their current identity (a user's or identified guest's of any meeting, an anonymous participant's only from their current join) while they hold `chatWrite` (`Editing one's own message`), and Delete on their own messages sent with their current identity while they hold `chatWrite`, and on any other while they also hold `chatAdmin`, never on a system message (`Deleting a message`); the meeting's notices and deleted messages SHALL offer none. The bar SHALL offer the reactions only to a participant holding `chatWrite`, and never on a system message.
+Each message of the chat panel SHALL offer its actions in a bar shown while the pointer is over it, with a button that opens a menu. A long press on a touch screen SHALL open the same bar and menu, and a message with the keyboard focus SHALL offer a button that opens the menu. The bar and the menu SHALL offer Reply while the participant holds `chatWrite`, never on a system message (`Replying to a message`). The menu SHALL offer Copy on every message with text, which copies it, Edit on the messages of their own the chat shows sent with their current identity (a user's or identified guest's of any meeting, an anonymous participant's only from their current join) while they hold `chatWrite` (`Editing one's own message`), and Delete on their own messages sent with their current identity while they hold `chatWrite`, and on any other while they also hold `chatAdmin`, never on a system message (`Deleting a message`); the meeting's notices and deleted messages SHALL offer none. A message with no action to offer SHALL show neither bar nor menu. The bar SHALL offer the reactions only to a participant holding `chatWrite`, and never on a system message.
 
 #### Scenario: Pointer over another participant's message
 
@@ -1665,6 +1671,18 @@ Each message of the chat panel SHALL offer its actions in a bar shown while the 
 - **GIVEN** a participant holding `chatWrite` with the chat panel open
 - **WHEN** they move the keyboard focus to a message and use the button it offers
 - **THEN** the message's menu opens and its actions can be chosen with the keyboard
+
+#### Scenario: Message with only files, read-only participant
+
+- **GIVEN** a participant holding `chatRead` but not `chatWrite`
+- **WHEN** they move the pointer over a message with files and no text
+- **THEN** no action bar is shown
+
+#### Scenario: Message with only files
+
+- **GIVEN** a participant holding `chatRead` and `chatWrite` whose chat shows a message of their own with files and no text
+- **WHEN** they open its menu
+- **THEN** it offers Reply, Edit and Delete, and not Copy
 
 ### Requirement: Reacting to a message
 

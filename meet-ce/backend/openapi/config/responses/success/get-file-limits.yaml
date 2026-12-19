@@ -1,0 +1,5 @@
+description: Successfully retrieved the file limits
+content:
+    application/json:
+        schema:
+            $ref: '../../schemas/file-limits.yaml'

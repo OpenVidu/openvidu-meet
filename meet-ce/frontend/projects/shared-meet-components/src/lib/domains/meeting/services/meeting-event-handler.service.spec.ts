@@ -19,6 +19,7 @@ import {
 	MeetRecordingInfo,
 	MeetRecordingStatus,
 	MeetRecordingUpdatedPayload,
+	MeetChatFile,
 	MeetChatMessageMention,
 	MeetParticipantType,
 	MeetRoomMemberRole,
@@ -82,6 +83,11 @@ class LoggerServiceStub {
 interface MediaMutedHandler {
 	handleParticipantMediaMuted(payload: MeetParticipantMediaMutedPayload): Promise<void>;
 }
+
+const FILES: MeetChatFile[] = [
+	{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 },
+	{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 }
+];
 
 describe('MeetingEventHandlerService', () => {
 	let service: MeetingEventHandlerService;
@@ -682,6 +688,18 @@ describe('MeetingEventHandlerService', () => {
 			expect(chatEvents()).toEqual([jasmine.objectContaining({ mentions })]);
 		});
 
+		it('names the files the message carries, in order', async () => {
+			await arrive({ messageId: 'id-1', message: '', identity: 'bob', files: FILES });
+
+			expect(chatEvents()).toEqual([jasmine.objectContaining({ text: '', files: FILES })]);
+		});
+
+		it('names no files for a message that carries none', async () => {
+			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
+
+			expect(chatEvents()[0]).not.toEqual(jasmine.objectContaining({ files: jasmine.anything() }));
+		});
+
 		it('names no mentions for a message that mentions nobody', async () => {
 			await arrive({ messageId: 'id-1', message: 'hello', identity: 'bob' });
 
@@ -903,6 +921,12 @@ describe('MeetingEventHandlerService', () => {
 			expect(without).not.toEqual(jasmine.objectContaining({ mentions: jasmine.anything() }));
 		});
 
+		it('carries the files of the message that was edited', async () => {
+			await update(edited({ files: FILES }));
+
+			expect(updateEvents()).toEqual([jasmine.objectContaining({ files: FILES })]);
+		});
+
 		it('tells the host the message even when its sender is no longer in the meeting', async () => {
 			await update(edited({ identity: 'gone', participantName: 'Gone', type: MeetParticipantType.ANONYMOUS }));
 
@@ -1009,6 +1033,12 @@ describe('MeetingEventHandlerService', () => {
 					deletedBy
 				}
 			]);
+		});
+
+		it('carries no files for a message deleted with them', async () => {
+			await remove(deletion({ files: FILES }));
+
+			expect(deleteEvents()[0]).not.toEqual(jasmine.objectContaining({ files: jasmine.anything() }));
 		});
 
 		it('names no reply for a deleted reply', async () => {

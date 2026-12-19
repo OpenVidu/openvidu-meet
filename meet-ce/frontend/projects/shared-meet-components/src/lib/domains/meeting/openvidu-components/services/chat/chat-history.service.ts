@@ -122,7 +122,17 @@ export class ChatHistoryService {
 					])
 			),
 			messages: items.map(
-				({ participant, messageId, text, sendDate, meetingId, meetingStartDate, replyTo, mentions }) => ({
+				({
+					participant,
+					messageId,
+					text,
+					sendDate,
+					meetingId,
+					meetingStartDate,
+					replyTo,
+					mentions,
+					files
+				}) => ({
 					isLocal:
 						participant.participantIdentity === myIdentity ||
 						sent.has(messageKey(participant.participantIdentity, messageId)),
@@ -136,6 +146,7 @@ export class ChatHistoryService {
 					...(participant.formerMember && { formerMember: true }),
 					...(replyTo && { replyTo }),
 					...(mentions && mentions.length > 0 && { mentions }),
+					...(files && files.length > 0 && { files }),
 					...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
 				})
 			),

@@ -604,6 +604,7 @@ describe('RoomWizardStateService.initializeWizard (the room it proposes)', () =>
 			recording: { enabled: true, layout: MeetRecordingLayout.GRID },
 			broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
 			chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
+			file: { enabled: true },
 			virtualBackground: { enabled: true },
 			e2ee: { enabled: false },
 			captions: { enabled: true },

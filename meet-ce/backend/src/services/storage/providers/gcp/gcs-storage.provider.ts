@@ -1,7 +1,7 @@
 import { inject, injectable } from 'inversify';
 import type { Readable } from 'stream';
 import { LoggerService } from '../../../logger.service.js';
-import type { StorageProvider } from '../../storage.interface.js';
+import type { PutObjectOptions, StorageProvider } from '../../storage.interface.js';
 import { GCSService } from './gcs.service.js';
 
 /**
@@ -16,6 +16,19 @@ export class GCSStorageProvider implements StorageProvider {
 
 	getKeyPrefix(): string {
 		return this.gcsService.getKeyPrefix();
+	}
+
+	/**
+	 * Writes an object to GCS Storage from a stream.
+	 */
+	async putObject(key: string, body: Readable, options: PutObjectOptions): Promise<void> {
+		try {
+			this.logger.debug(`Putting object to GCS Storage: ${key}`);
+			await this.gcsService.putObject(key, body, options);
+		} catch (error) {
+			this.logger.debug(`Error putting object to GCS Storage ${key}`, error);
+			throw error;
+		}
 	}
 
 	/**

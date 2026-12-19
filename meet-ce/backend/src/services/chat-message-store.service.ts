@@ -1,15 +1,23 @@
 import type {
 	MeetChatChannel,
+	MeetChatFile,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo,
 	MeetChatSaveRequest
 } from '@openvidu-meet/typings';
-import { isChatMessageIdOf, isSenderlessChatMessageId, MEET_CHAT_CHANNELS } from '@openvidu-meet/typings';
+import {
+	isChatMessageIdOf,
+	isSenderlessChatMessageId,
+	MEET_CHAT_CHANNELS,
+	MEET_CHAT_MAX_FILES
+} from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
+import { toChatFile } from '../models/file.model.js';
 import type { ChatMessageToSave } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { FileRepository } from '../repositories/file.repository.js';
 import { ChatAccessService } from './chat-access.service.js';
 import { LoggerService } from './logger.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
@@ -76,6 +84,12 @@ export const validDate = (value: unknown): number | undefined =>
 export const validChannel = (value: unknown): MeetChatChannel | undefined =>
 	value === undefined ? 'all' : MEET_CHAT_CHANNELS.find((channel) => channel === value);
 
+/** The ids of the files a client sent, without duplicates; none when it sent anything but a list of up to the limit. */
+const validFileIds = (fileIds: unknown): string[] =>
+	Array.isArray(fileIds) && fileIds.length <= MEET_CHAT_MAX_FILES && fileIds.every((id) => typeof id === 'string')
+		? [...new Set(fileIds)]
+		: [];
+
 interface QueuedMessage {
 	message: ChatMessageToSave;
 	confirm: (confirmed: boolean) => void;
@@ -94,7 +108,8 @@ export class ChatMessageStoreService {
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
 		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService,
-		@inject(ChatAccessService) protected chatAccess: ChatAccessService
+		@inject(ChatAccessService) protected chatAccess: ChatAccessService,
+		@inject(FileRepository) protected fileRepository: FileRepository
 	) {}
 
 	/**
@@ -106,7 +121,9 @@ export class ChatMessageStoreService {
 	 * entries of `mentions`, the whole list when it is over the limit, and a `sendDate` that is not an integer
 	 * (the server's time dates the message then). One for a chat that does not exist is confirmed without being stored,
 	 * and so is one for the moderators chat whose sender LiveKit lists without the right to write there; while LiveKit
-	 * cannot say, it stays unconfirmed.
+	 * cannot say, it stays unconfirmed. The files it lists are the ones this server recorded as sent in that very
+	 * message by its sender, whatever the client says of them; a message without text is stored only when one is
+	 * found, and once it is stored they are kept for as long as it is.
 	 *
 	 * @param meeting - The meeting the participant is in
 	 * @param participant - The sender, as the server authenticated them
@@ -115,7 +132,7 @@ export class ChatMessageStoreService {
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
 		participant: MeetChatMessage['participant'],
-		{ messageId, channel: requestedChannel, text, replyTo, mentions, sendDate }: MeetChatSaveRequest
+		{ messageId, channel: requestedChannel, text, fileIds, replyTo, mentions, sendDate }: MeetChatSaveRequest
 	): Promise<boolean> {
 		if (!isChatMessageIdOf(messageId, participant.participantIdentity!)) {
 			this.logger.debug(
@@ -126,16 +143,35 @@ export class ChatMessageStoreService {
 
 		const channel = validChannel(requestedChannel);
 
-		if (!channel || !text.trim() || text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH) return true;
+		const sentFileIds = validFileIds(fileIds);
+
+		if (
+			!channel ||
+			(!text.trim() && sentFileIds.length === 0) ||
+			text.length > INTERNAL_CONFIG.CHAT_MESSAGE_MAX_LENGTH
+		) {
+			return true;
+		}
 
 		const verdict = await this.chatAccess.canWrite(roomId, participant.participantIdentity!, channel);
 
 		if (verdict !== 'allowed') return verdict === 'refused';
 
+		let files: MeetChatFile[];
+
+		try {
+			files = await this.findFiles({ roomId, meetingId, messageId, channel }, participant, sentFileIds);
+		} catch (error) {
+			this.logger.error(`Error reading the files of chat message '${messageId}' of room '${roomId}':`, error);
+			return false;
+		}
+
+		if (!text.trim() && files.length === 0) return true;
+
 		const reply = validReplyTo(replyTo);
 		const mentioned = validMentions(mentions);
 
-		return new Promise<boolean>((resolve) => {
+		const confirmed = await new Promise<boolean>((resolve) => {
 			this.queue.push({
 				message: {
 					roomId,
@@ -146,6 +182,7 @@ export class ChatMessageStoreService {
 					text,
 					participant,
 					sendDate: validDate(sendDate),
+					...(files.length > 0 && { files }),
 					...(reply && { replyTo: reply }),
 					...(mentioned.length > 0 && { mentions: mentioned })
 				},
@@ -153,6 +190,47 @@ export class ChatMessageStoreService {
 			});
 			void this.flush();
 		});
+
+		return confirmed && (await this.keep(roomId, participant.participantIdentity!, messageId, files));
+	}
+
+	/**
+	 * The files recorded as sent in the message by its sender, in the order the client listed them.
+	 */
+	protected async findFiles(
+		message: { roomId: string; meetingId: string; messageId: string; channel: MeetChatChannel },
+		{ participantIdentity }: MeetChatMessage['participant'],
+		fileIds: string[]
+	): Promise<MeetChatFile[]> {
+		if (fileIds.length === 0) return [];
+
+		const recorded = await this.fileRepository.findSentOfMessage({ ...message, sender: participantIdentity });
+		const byId = new Map(recorded.map((file) => [file.fileId, toChatFile(file)]));
+
+		return fileIds.flatMap((fileId) => byId.get(fileId) ?? []);
+	}
+
+	/**
+	 * Marks as kept the files the stored message lists, which a repeat of the message does again. A message stored
+	 * earlier lists the files it was stored with, whatever this repeat lists.
+	 *
+	 * @returns Whether it did
+	 */
+	protected async keep(roomId: string, sender: string, messageId: string, files: MeetChatFile[]): Promise<boolean> {
+		if (files.length === 0) return true;
+
+		try {
+			const listed = await Promise.all(
+				files.map(async ({ fileId }) =>
+					(await this.chatMessageRepository.messageHasFile(roomId, sender, messageId, fileId)) ? [fileId] : []
+				)
+			);
+			await this.fileRepository.markKept(listed.flat());
+			return true;
+		} catch (error) {
+			this.logger.error(`Error keeping the files of chat message '${messageId}':`, error);
+			return false;
+		}
 	}
 
 	/**

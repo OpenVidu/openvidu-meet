@@ -1,5 +1,13 @@
-import { MeetReaction, type MeetChatMessageMention } from '@openvidu-meet/typings';
 import {
+	MEET_CHAT_MAX_FILES,
+	MeetReaction,
+	type MeetChatFile,
+	type MeetChatMessageMention
+} from '@openvidu-meet/typings';
+import {
+	chatFileKindOf,
+	chatFilesFrom,
+	filesSummaryOf,
 	highlightMentions,
 	isChatMention,
 	isChatMentionList,
@@ -385,5 +393,90 @@ describe('isOnlyEmoji', () => {
 		expect(isOnlyEmoji('™')).toBeFalse();
 		expect(isOnlyEmoji('')).toBeFalse();
 		expect(isOnlyEmoji('   ')).toBeFalse();
+	});
+});
+
+describe('files of a chat message', () => {
+	const file = (name: string, mimeType = 'application/octet-stream', fileId = `id-${name}`): MeetChatFile => ({
+		fileId,
+		name,
+		mimeType,
+		sizeBytes: 1024
+	});
+
+	describe('chatFilesFrom', () => {
+		it('keeps the well-formed files in their order', () => {
+			expect(chatFilesFrom([file('a.pdf'), file('b.png')])).toEqual([file('a.pdf'), file('b.png')]);
+		});
+
+		it('drops what is not a file, and gives nothing when none is left or it is not a list', () => {
+			expect(
+				chatFilesFrom([file('a.pdf'), { fileId: 'x' }, null, 'a.pdf', { ...file('c.pdf'), sizeBytes: -1 }])
+			).toEqual([file('a.pdf')]);
+			expect(chatFilesFrom([{ name: 'a.pdf' }])).toBeUndefined();
+			expect(chatFilesFrom([])).toBeUndefined();
+			expect(chatFilesFrom('a.pdf')).toBeUndefined();
+			expect(chatFilesFrom(undefined)).toBeUndefined();
+		});
+
+		it('keeps the first ones when there are more than a message may carry', () => {
+			const many = Array.from({ length: MEET_CHAT_MAX_FILES + 3 }, (_, i) => file(`f${i}.pdf`));
+
+			expect(chatFilesFrom(many)).toEqual(many.slice(0, MEET_CHAT_MAX_FILES));
+		});
+	});
+
+	describe('chatFileKindOf', () => {
+		it('names the types of document by their extension, whatever its case', () => {
+			expect(chatFileKindOf(file('contract.docx'))).toEqual({
+				chip: 'DOCX',
+				tone: 'word',
+				label: { text: 'Word' }
+			});
+			expect(chatFileKindOf(file('PLAN.PDF'))).toEqual({ chip: 'PDF', tone: 'pdf', label: { text: 'PDF' } });
+			expect(chatFileKindOf(file('budget.xlsx')).label).toEqual({ text: 'Excel' });
+			expect(chatFileKindOf(file('deck.pptx')).label).toEqual({ text: 'PowerPoint' });
+		});
+
+		it('falls back to the start of the type for images, video and audio', () => {
+			expect(chatFileKindOf(file('panel.png', 'image/png'))).toEqual({
+				chip: 'PNG',
+				tone: 'media',
+				label: { key: 'PANEL.CHAT.FILE_KIND_IMAGE' }
+			});
+			expect(chatFileKindOf(file('demo.mov', 'video/quicktime')).label).toEqual({
+				key: 'PANEL.CHAT.FILE_KIND_VIDEO'
+			});
+			expect(chatFileKindOf(file('voice.m4a', 'audio/mp4')).label).toEqual({ key: 'PANEL.CHAT.FILE_KIND_AUDIO' });
+		});
+
+		it('calls any other file just a file, with a chip of at most four letters', () => {
+			expect(chatFileKindOf(file('data.parquet'))).toEqual({
+				chip: 'PARQ',
+				tone: 'plain',
+				label: { key: 'PANEL.CHAT.FILE_KIND_FILE' }
+			});
+			expect(chatFileKindOf(file('README')).chip).toBe('FILE');
+		});
+	});
+
+	describe('filesSummaryOf', () => {
+		const translate = (key: string, params: Record<string, string | number>) =>
+			`${key} ${params['name']} ${params['count']}`;
+
+		it('is the name of the only file', () => {
+			expect(filesSummaryOf([file('slides.pdf')], translate)).toBe('slides.pdf');
+		});
+
+		it('is the name of the first file and how many more there are', () => {
+			expect(filesSummaryOf([file('slides.pdf'), file('panel.png'), file('notes.md')], translate)).toBe(
+				'PANEL.CHAT.FILES_SUMMARY slides.pdf 2'
+			);
+		});
+
+		it('is empty without files', () => {
+			expect(filesSummaryOf(undefined, translate)).toBe('');
+			expect(filesSummaryOf([], translate)).toBe('');
+		});
 	});
 });

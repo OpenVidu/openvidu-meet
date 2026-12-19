@@ -1,0 +1,7 @@
+name: fileId
+in: path
+required: true
+description: The unique identifier of the file, as the message that carries it lists it.
+schema:
+    type: string
+example: '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10'

@@ -29,6 +29,7 @@ const roomV6ToV7 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollec
 const roomV8ToV9 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 8, 9))!;
 const roomV9ToV10 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 9, 10))!;
 const roomV13ToV14 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 13, 14))!;
+const roomV14ToV15 = roomMigrations.get(generateSchemaMigrationName(meetRoomCollectionName, 14, 15))!;
 const roomMemberV1ToV2 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 1, 2))!;
 const roomMemberV2ToV3 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 2, 3))!;
 const roomMemberV3ToV4 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 3, 4))!;
@@ -36,6 +37,7 @@ const roomMemberV4ToV5 = roomMemberMigrations.get(generateSchemaMigrationName(me
 const roomMemberV5ToV6 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 5, 6))!;
 const roomMemberV6ToV7 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 6, 7))!;
 const roomMemberV7ToV8 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 7, 8))!;
+const roomMemberV8ToV9 = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 8, 9))!;
 
 // A permission set as stored right before keys were added: every current key but those, granted.
 const currentPermissionsWithout = (...missingKeys: string[]) => {
@@ -378,6 +380,44 @@ describe('Room member migration v7 → v8', () => {
 		const migrated = roomMemberV7ToV8(roomMember('moderator'));
 
 		expect(migrated.effectivePermissions.chatAdmin).toBe(true);
+		expect(migrated.customPermissions).toStrictEqual({ chatWrite: false });
+	});
+});
+
+describe('Room migration v14 → v15', () => {
+	const v14Permissions = (overrides: Record<string, boolean> = {}) => ({
+		...currentPermissionsWithout('fileShare'),
+		...overrides
+	});
+
+	it('should turn files off in the room and grant fileShare to both roles, whatever else they deny', () => {
+		const migrated = roomV14ToV15({
+			...roomDocument(v14Permissions(), v14Permissions({ chatWrite: false, participantKick: false })),
+			config: { chat: { enabled: true } }
+		} as unknown as MeetRoomDocument);
+
+		expect(migrated.config.file).toEqual({ enabled: false });
+		expect(Object.keys(migrated.roles.moderator.permissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+		expect(migrated.roles.moderator.permissions.fileShare).toBe(true);
+		expect(migrated.roles.speaker.permissions.fileShare).toBe(true);
+		expect(migrated.roles.speaker.permissions.chatWrite).toBe(false);
+	});
+});
+
+describe('Room member migration v8 → v9', () => {
+	const roomMember = (baseRole: string) =>
+		({
+			memberId: 'member-123',
+			baseRole,
+			customPermissions: { chatWrite: false },
+			effectivePermissions: currentPermissionsWithout('fileShare')
+		}) as unknown as MeetRoomMemberDocument;
+
+	it.each(['moderator', 'speaker'])('should grant fileShare to a %s and leave the overlay alone', (baseRole) => {
+		const migrated = roomMemberV8ToV9(roomMember(baseRole));
+
+		expect(Object.keys(migrated.effectivePermissions).sort()).toEqual([...MEET_PERMISSION_KEYS].sort());
+		expect(migrated.effectivePermissions.fileShare).toBe(true);
 		expect(migrated.customPermissions).toStrictEqual({ chatWrite: false });
 	});
 });

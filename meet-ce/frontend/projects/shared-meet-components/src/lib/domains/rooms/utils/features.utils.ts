@@ -17,6 +17,7 @@ export class FeatureCalculator {
 		features.showStartStopRecording = roomConfig.recording.enabled;
 		features.showBroadcastControls = roomConfig.broadcast.enabled;
 		features.showChat = roomConfig.chat.enabled;
+		features.showFileSharing = roomConfig.chat.enabled && roomConfig.file.enabled && !roomConfig.e2ee.enabled;
 		features.showBackgrounds = roomConfig.virtualBackground.enabled;
 		const captionsStatus = this.computeCaptionsStatus(roomConfig.captions, captionsGlobalEnabled);
 		features.showCaptionsControls = captionsStatus !== 'HIDDEN';
@@ -46,6 +47,9 @@ export class FeatureCalculator {
 
 		// The input is writable only when the chat is visible AND the member may write.
 		features.showChatInput = features.showChat && permissions.chatWrite;
+
+		// Files travel in a message: sharing them needs the permission and the chat input.
+		features.showFileSharing = features.showFileSharing && features.showChatInput && permissions.fileShare;
 
 		// Reactions
 		if (features.showReactions) {

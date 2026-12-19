@@ -109,7 +109,7 @@ export class ChatMessageActionsComponent {
 		const deletedTextKey = this.chatService.deletionTextKeyOf(this.message());
 		const text = deletedTextKey
 			? this.translate.translate(deletedTextKey)
-			: this.chatService.textOf(this.message());
+			: this.chatService.summaryOf(this.message());
 
 		return system ? text : `${participantName}: ${text}`;
 	});
@@ -118,6 +118,7 @@ export class ChatMessageActionsComponent {
 	readonly canReact = computed(() => this.chatService.canReactTo(this.message()));
 	readonly canReply = computed(() => this.chatService.canReplyTo(this.message()));
 	readonly canEdit = computed(() => this.chatService.canEdit(this.message()));
+	readonly canCopy = computed(() => this.chatService.textOf(this.message()) !== '');
 	/** Whether the bar stays on view whatever the pointer does. */
 	readonly shown = computed(() => this.pressed() || this.pickerOpen() || this.menuOpen() || this.keyboardFocus());
 

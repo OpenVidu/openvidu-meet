@@ -50,7 +50,13 @@ describe('syncDependentPermissions', () => {
 		const disabled = Object.entries(form.controls)
 			.filter(([, control]) => control.disabled)
 			.map(([key]) => key);
-		expect(disabled.sort()).toEqual(['broadcastEdit', 'chatAdmin', 'chatWrite', 'mediaChangeVirtualBackground']);
+		expect(disabled.sort()).toEqual([
+			'broadcastEdit',
+			'chatAdmin',
+			'chatWrite',
+			'fileShare',
+			'mediaChangeVirtualBackground'
+		]);
 	});
 
 	it('should disable a toggle that depends on several permissions while any of them is off, keeping its value', () => {

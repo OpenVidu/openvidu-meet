@@ -667,7 +667,7 @@ test.describe('Chat E2E Tests', () => {
 			return [first, second] as const;
 		};
 
-		test('should say in the panel of a room that does not save its chat that messages are removed when the meeting ends, and in the one of a room that does that they will be saved', async ({
+		test('should say in the panel of a room that does not save its chat that messages and files are removed when the meeting ends, and in the one of a room that does that they will be saved', async ({
 			browser
 		}) => {
 			const unsaved = await createUnsavedRoom();
@@ -677,7 +677,7 @@ test.describe('Chat E2E Tests', () => {
 			await Promise.all([toggleChatPanel(saving.page), toggleChatPanel(notSaving.page)]);
 
 			await expect(notSaving.page.locator('#chat-container .storage-notice')).toContainText(
-				'Messages are removed when the meeting ends'
+				'Messages and files are removed when the meeting ends'
 			);
 			await expect(saving.page.locator('#chat-container .storage-notice')).toContainText(
 				'Messages in this room will be saved'

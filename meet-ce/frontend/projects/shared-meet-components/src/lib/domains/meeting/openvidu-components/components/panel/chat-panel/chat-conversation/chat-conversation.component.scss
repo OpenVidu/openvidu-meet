@@ -6,6 +6,7 @@ $accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-tex
 $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
 
 :host {
+	position: relative;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
@@ -624,6 +625,13 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	color: $accent-text;
 }
 
+#attach-btn {
+	--mat-icon-button-state-layer-size: 36px;
+	flex-shrink: 0;
+	margin: 4px 0;
+	color: var(--ov-text-secondary-color);
+}
+
 // A phone has the emoji of its own keyboard: no button where the main pointer is coarse and the screen's shorter side is under 600px.
 @media (hover: none) and (pointer: coarse) and (max-width: 599px),
 	(hover: none) and (pointer: coarse) and (max-height: 599px) {
@@ -654,6 +662,80 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	border-radius: 50%;
 	background-color: var(--ov-accent-action-color);
 	color: var(--ov-text-on-accent-color);
+}
+
+.message-files {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-width: 100%;
+}
+
+.files-hint,
+.files-notice,
+.send-error {
+	margin: 8px 4px 0;
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.files-hint {
+	color: var(--ov-text-secondary-color);
+}
+
+.files-status {
+	margin-right: 4px;
+	color: var(--ov-text-surface-color);
+	font-weight: 500;
+}
+
+.files-notice {
+	color: $warn-text;
+}
+
+.send-error {
+	color: $error-text;
+}
+
+.drop-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	margin: 8px;
+	border: 2px dashed var(--ov-accent-action-color);
+	border-radius: var(--ov-surface-radius);
+	background-color: color-mix(in srgb, var(--ov-accent-action-color) 14%, var(--ov-surface-color));
+	color: var(--ov-text-surface-color);
+	font-size: 15px;
+	text-align: center;
+	pointer-events: none;
+}
+
+.drop-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 48px;
+	height: 48px;
+	border-radius: 50%;
+	background-color: color-mix(in srgb, var(--ov-accent-action-color) 24%, var(--ov-surface-color));
+	color: $accent-text;
+
+	mat-icon {
+		width: 26px;
+		height: 26px;
+		font-size: 26px;
+	}
+}
+
+.drop-limits {
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
 }
 
 .send-hint {

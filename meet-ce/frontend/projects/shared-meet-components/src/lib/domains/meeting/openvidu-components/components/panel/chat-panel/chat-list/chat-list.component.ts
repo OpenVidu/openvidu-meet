@@ -73,7 +73,7 @@ export class ChatListComponent {
 
 		if (deletionKey) return this.translate.translate(deletionKey);
 
-		const text = this.chatService.textOf(message).split('\n')[0];
+		const text = this.chatService.summaryOf(message).split('\n')[0];
 
 		if (message.system) return text;
 

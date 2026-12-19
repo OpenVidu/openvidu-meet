@@ -1,0 +1,146 @@
+@use '../file-chip' as file;
+
+$divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
+$success-text: color-mix(in srgb, var(--ov-success-color) 55%, var(--ov-text-surface-color));
+$error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
+$accent-text: color-mix(in srgb, var(--ov-accent-action-color) 60%, var(--ov-text-surface-color));
+
+:host {
+	display: block;
+}
+
+.attachments {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0 0 6px;
+	padding: 0;
+	list-style: none;
+}
+
+.attachment {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 4px 6px 8px;
+	border: 1px solid $divider-color;
+	border-radius: var(--ov-surface-radius);
+	background-color: var(--ov-surface-color);
+	color: var(--ov-text-surface-color);
+
+	&[data-status='failed'],
+	&[data-status='refused'] {
+		border-color: color-mix(in srgb, var(--ov-error-color) 40%, var(--ov-surface-color));
+		background-color: color-mix(in srgb, var(--ov-error-color) 10%, var(--ov-surface-color));
+	}
+
+	@include file.tones;
+}
+
+.file-chip {
+	@include file.chip(36px);
+}
+
+.attachment-info {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.attachment-name {
+	overflow: hidden;
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 18px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.upload-bar {
+	display: block;
+	height: 4px;
+	border-radius: 2px;
+	background-color: $divider-color;
+	overflow: hidden;
+
+	span {
+		display: block;
+		height: 4px;
+		background-color: var(--ov-accent-action-color);
+	}
+}
+
+.attachment-status {
+	display: flex;
+	align-items: flex-start;
+	gap: 5px;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+
+	mat-icon {
+		flex-shrink: 0;
+		width: 14px;
+		height: 14px;
+		margin-top: 1px;
+		font-size: 14px;
+	}
+}
+
+.attachment[data-status='uploaded'] .attachment-status {
+	color: $success-text;
+}
+
+.attachment[data-status='failed'] .attachment-status,
+.attachment[data-status='refused'] .attachment-status {
+	color: $error-text;
+}
+
+.attachment-retry,
+.attachment-remove {
+	flex-shrink: 0;
+	border: 0;
+	background-color: transparent;
+	color: var(--ov-text-surface-color);
+	font-family: inherit;
+	cursor: pointer;
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+}
+
+.attachment-retry {
+	height: 32px;
+	padding: 0 10px;
+	border-radius: 16px;
+	color: $accent-text;
+	font-size: 13px;
+	font-weight: 500;
+
+	&:hover {
+		background-color: color-mix(in srgb, var(--ov-accent-action-color) 14%, transparent);
+	}
+}
+
+.attachment-remove {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border-radius: 50%;
+
+	&:hover {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	mat-icon {
+		width: 18px;
+		height: 18px;
+		font-size: 18px;
+	}
+}

@@ -1,4 +1,4 @@
-import type { MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
+import type { MeetChatFile, MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
 import { MEET_CHAT_CHANNELS, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
@@ -78,6 +78,16 @@ const MeetChatMessageMentionSchema = new Schema<MeetChatMessageMention>(
 	{ _id: false }
 );
 
+const MeetChatFileSchema = new Schema<MeetChatFile>(
+	{
+		fileId: { type: String, required: true },
+		name: { type: String, required: true },
+		mimeType: { type: String, required: true },
+		sizeBytes: { type: Number, required: true }
+	},
+	{ _id: false }
+);
+
 /**
  * Mongoose schema for MeetChatMessage entity.
  * Defines the structure and validation rules for saved chat message documents in MongoDB.
@@ -149,6 +159,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 		},
 		mentions: {
 			type: [MeetChatMessageMentionSchema],
+			default: undefined
+		},
+		files: {
+			type: [MeetChatFileSchema],
 			default: undefined
 		},
 		meetingStartDate: {

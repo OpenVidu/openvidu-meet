@@ -116,7 +116,7 @@ describe('MemberFormComponent (chat permissions)', () => {
 		await fixture.whenStable();
 	});
 
-	it('groups chatRead, chatWrite and chatAdmin under the Chat group, chatAdmin off for a speaker', () => {
+	it('groups chatRead, chatWrite, chatAdmin and fileShare under the Chat group, chatAdmin off for a speaker', () => {
 		const group = Array.from(element().querySelectorAll('.permission-group')).find((candidate) =>
 			candidate.querySelector('.permission-group-label')?.textContent?.includes('GROUPS.CHAT')
 		);
@@ -124,7 +124,8 @@ describe('MemberFormComponent (chat permissions)', () => {
 		expect(Array.from(group!.querySelectorAll('.permission-row')).map((row) => row.id)).toEqual([
 			'member-permission-chatRead',
 			'member-permission-chatWrite',
-			'member-permission-chatAdmin'
+			'member-permission-chatAdmin',
+			'member-permission-fileShare'
 		]);
 		expect(toggle('chatAdmin').getAttribute('aria-checked')).toBe('false');
 	});
@@ -145,6 +146,25 @@ describe('MemberFormComponent (chat permissions)', () => {
 		await settle();
 
 		expect(toggle('chatAdmin').disabled).toBeTrue();
+	});
+
+	it('disables fileShare while chatWrite is off, keeping its value, and while chatRead is off', async () => {
+		fixture.componentInstance.form.controls.role.setValue(MeetRoomMemberRole.MODERATOR);
+		await settle();
+		expect(toggle('fileShare').disabled).toBeFalse();
+
+		toggle('chatWrite').click();
+		await settle();
+
+		expect(toggle('fileShare').disabled).toBeTrue();
+		expect(toggle('fileShare').getAttribute('aria-checked')).toBe('true');
+
+		toggle('chatWrite').click();
+		toggle('chatRead').click();
+		await settle();
+
+		expect(toggle('fileShare').disabled).toBeTrue();
+		expect(toggle('fileShare').getAttribute('aria-checked')).toBe('true');
 	});
 });
 

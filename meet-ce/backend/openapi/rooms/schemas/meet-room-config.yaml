@@ -2,7 +2,7 @@ MeetRoomConfig:
     type: object
     description: >
         Config of a room. A config update merges with the stored config, so an omitted top-level field keeps
-        its current value. The nested objects (`chat`, `recording`, `broadcast`, `virtualBackground`, `e2ee`,
+        its current value. The nested objects (`chat`, `file`, `recording`, `broadcast`, `virtualBackground`, `e2ee`,
         `captions`, `raiseHand`, `reactions`) merge field by field too, but each one requires its own
         `enabled` whenever it is sent at all: a request that carries `recording` without `recording.enabled` is
         rejected with a `422`.
@@ -56,6 +56,9 @@ MeetRoomConfig:
         chat:
             $ref: '#/MeetChatConfig'
             description: Config for the chat feature in the room.
+        file:
+            $ref: '#/MeetFileConfig'
+            description: Config for sharing files in the chat of the room.
         recording:
             $ref: '#/MeetRecordingConfig'
             description: Config for recording the room.
@@ -287,6 +290,21 @@ MeetCaptionsConfig:
                 If true, the room will have live captions enabled.<br/>
                 This allows participants to see real-time captions of the all participants' speech during the meeting.<br/>
                 **Live captions are stored as disabled while E2EE is enabled**: the captions assistant only receives encrypted audio.
+MeetFileConfig:
+    type: object
+    required:
+        - enabled
+    properties:
+        enabled:
+            type: boolean
+            default: true
+            example: true
+            description: >
+                If true, participants holding `fileShare` can share files in the chat of the room's meetings. It has
+                no effect while `chat.enabled` is false or end-to-end encryption is on, and **it is not changed by
+                either**: an encrypted room keeps its value and offers no files. While it is false the server
+                rejects new files, and the files already shared stay downloadable (`fileDownload`) as long as their
+                message can be seen. Rooms created before 3.11.0 have it `false`.
 MeetReactionsConfig:
     type: object
     required:

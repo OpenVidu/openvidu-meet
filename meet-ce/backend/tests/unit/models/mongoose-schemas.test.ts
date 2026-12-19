@@ -9,6 +9,7 @@ import {
 import type { Schema } from 'mongoose';
 import { MeetApiKeyModel } from '../../../src/models/mongoose-schemas/api-key.schema.js';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
+import { MeetFileModel } from '../../../src/models/mongoose-schemas/file.schema.js';
 import { MeetGlobalConfigModel } from '../../../src/models/mongoose-schemas/global-config.schema.js';
 import { MeetRecordingModel } from '../../../src/models/mongoose-schemas/recording.schema.js';
 import { MeetRoomMemberModel } from '../../../src/models/mongoose-schemas/room-member.schema.js';
@@ -78,6 +79,8 @@ const roomPaths = {
 	'config.virtualBackground.enabled': 'Boolean required',
 	'config.e2ee': 'Embedded required',
 	'config.e2ee.enabled': 'Boolean required',
+	'config.file': 'Embedded required',
+	'config.file.enabled': 'Boolean required',
 	'config.captions': 'Embedded required',
 	'config.captions.enabled': 'Boolean required',
 	'config.raiseHand': 'Embedded required',
@@ -230,7 +233,30 @@ const chatMessagePaths = {
 	'mentions.participantIdentity': 'String',
 	'mentions.participantName': 'String',
 	'reactionEntries.participantIdentity': 'String required',
-	'reactionEntries.participantName': 'String'
+	'reactionEntries.participantName': 'String',
+	files: 'Array',
+	'files.fileId': 'String required',
+	'files.name': 'String required',
+	'files.mimeType': 'String required',
+	'files.sizeBytes': 'Number required'
+};
+
+const filePaths = {
+	_id: 'ObjectId',
+	schemaVersion: 'Number required',
+	fileId: 'String required',
+	roomId: 'String required',
+	meetingId: 'String required',
+	'participant.participantIdentity': 'String required',
+	'participant.participantName': 'String required',
+	name: 'String required',
+	mimeType: 'String required',
+	sizeBytes: 'Number required',
+	uploadDate: 'Number',
+	messageId: 'String',
+	channel: 'String',
+	kept: 'Boolean required',
+	deleting: 'Boolean'
 };
 
 const schemas: [string, { schema: Schema; modelName: string }, Record<string, string>, unknown[]][] = [
@@ -304,6 +330,17 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 			[{ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true }],
 			[{ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
 			[{ roomId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
+			[{ schemaVersion: 1 }, {}]
+		]
+	],
+	[
+		'MeetFile',
+		MeetFileModel,
+		filePaths,
+		[
+			[{ fileId: 1 }, { unique: true }],
+			[{ roomId: 1, meetingId: 1, messageId: 1 }, {}],
+			[{ kept: 1, _id: 1 }, { partialFilterExpression: { kept: false } }],
 			[{ schemaVersion: 1 }, {}]
 		]
 	],

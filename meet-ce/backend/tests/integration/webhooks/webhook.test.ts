@@ -101,6 +101,7 @@ describe('Webhook Integration Tests', () => {
 		},
 		captions: { enabled: true },
 		raiseHand: { enabled: true },
+		file: { enabled: true },
 		reactions: { enabled: true },
 		initialAudioActive: true,
 		initialVideoActive: true

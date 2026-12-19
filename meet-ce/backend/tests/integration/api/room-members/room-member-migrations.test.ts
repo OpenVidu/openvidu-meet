@@ -75,6 +75,7 @@ const expectedCurrentEffectivePermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: false,
+	fileShare: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -84,6 +85,7 @@ const buildLegacyRoomMemberV6 = (roomId: string, memberId: string, baseRole: Mee
 		accessBypassLock: _bypass,
 		waitingParticipantAdmin: _admin,
 		chatAdmin: _chatAdmin,
+		fileShare: _fileShare,
 		...effectivePermissions
 	} = expectedCurrentEffectivePermissions;
 
@@ -104,12 +106,27 @@ const buildLegacyRoomMemberV6 = (roomId: string, memberId: string, baseRole: Mee
 
 // v7 is what the builds before the chat administration store: the current shape without `chatAdmin`.
 const buildLegacyRoomMemberV7 = (roomId: string, memberId: string, baseRole: MeetRoomMemberRole) => {
-	const { chatAdmin: _chatAdmin, ...effectivePermissions } = expectedCurrentEffectivePermissions;
+	const {
+		chatAdmin: _chatAdmin,
+		fileShare: _fileShare,
+		...effectivePermissions
+	} = expectedCurrentEffectivePermissions;
 
 	return {
 		...buildLegacyRoomMemberV6(roomId, memberId, baseRole),
 		schemaVersion: 7,
 		effectivePermissions: { ...effectivePermissions, accessBypassLock: false, waitingParticipantAdmin: false }
+	};
+};
+
+// v8 is what the builds before file sharing store: the current shape without `fileShare`.
+const buildLegacyRoomMemberV8 = (roomId: string, memberId: string, baseRole: MeetRoomMemberRole) => {
+	const { fileShare: _fileShare, ...effectivePermissions } = expectedCurrentEffectivePermissions;
+
+	return {
+		...buildLegacyRoomMemberV7(roomId, memberId, baseRole),
+		schemaVersion: 8,
+		effectivePermissions
 	};
 };
 
@@ -132,7 +149,10 @@ describe('Room Member Schema Migrations', () => {
 			const memberV1 = buildLegacyRoomMemberV1('room-v1', 'member-v1') as unknown as MeetRoomMemberDocument;
 			const migratedMember = transform!(memberV1);
 
-			expect(migratedMember.effectivePermissions).toEqual(expectedCurrentEffectivePermissions);
+			expect(migratedMember.effectivePermissions).toEqual({
+				...expectedCurrentEffectivePermissions,
+				fileShare: false
+			});
 			expect(migratedMember.customPermissions).toEqual(expectedCurrentCustomPermissions);
 		});
 
@@ -192,6 +212,20 @@ describe('Room Member Schema Migrations', () => {
 			expect(speaker.effectivePermissions.chatAdmin).toBe(false);
 		});
 
+		it('should transform room member schema from v8 to v9 granting fileShare to every member', () => {
+			const transform = roomMemberMigrations.get(generateSchemaMigrationName(meetRoomMemberCollectionName, 8, 9));
+			expect(transform).toBeDefined();
+
+			for (const baseRole of [MeetRoomMemberRole.MODERATOR, MeetRoomMemberRole.SPEAKER]) {
+				const migrated = transform!(
+					buildLegacyRoomMemberV8('room-v8', `${baseRole}-v8`, baseRole) as unknown as MeetRoomMemberDocument
+				);
+
+				expect(migrated.effectivePermissions.fileShare).toBe(true);
+				expect(migrated.customPermissions).toEqual({ chatWrite: false });
+			}
+		});
+
 		it('should leave an absent customPermissions untouched', () => {
 			const migrationName = generateSchemaMigrationName(meetRoomMemberCollectionName, 1, 2);
 			const transform = roomMemberMigrations.get(migrationName);
@@ -201,7 +235,10 @@ describe('Room Member Schema Migrations', () => {
 
 			const migratedMember = transform!(memberV1);
 			expect(migratedMember.customPermissions).toBeUndefined();
-			expect(migratedMember.effectivePermissions).toEqual(expectedCurrentEffectivePermissions);
+			expect(migratedMember.effectivePermissions).toEqual({
+				...expectedCurrentEffectivePermissions,
+				fileShare: false
+			});
 		});
 	});
 
@@ -292,6 +329,23 @@ describe('Room Member Schema Migrations', () => {
 				customPermissions: { chatWrite: false }
 			});
 			expect(speaker).toMatchObject({
+				schemaVersion: INTERNAL_CONFIG.ROOM_MEMBER_SCHEMA_VERSION,
+				effectivePermissions: expectedCurrentEffectivePermissions,
+				customPermissions: { chatWrite: false }
+			});
+		});
+
+		it('should migrate a legacy room member document from v8 to the current version, granting fileShare', async () => {
+			const roomId = `legacy-member-room-v8-${Date.now()}`;
+			const memberId = `legacy-speaker-v8-${Date.now()}`;
+			testRoomIds.push(roomId);
+
+			await MeetRoomMemberModel.collection.insertOne(
+				buildLegacyRoomMemberV8(roomId, memberId, MeetRoomMemberRole.SPEAKER)
+			);
+			await migrationService.runMigrations();
+
+			expect(await MeetRoomMemberModel.collection.findOne({ roomId, memberId })).toMatchObject({
 				schemaVersion: INTERNAL_CONFIG.ROOM_MEMBER_SCHEMA_VERSION,
 				effectivePermissions: expectedCurrentEffectivePermissions,
 				customPermissions: { chatWrite: false }

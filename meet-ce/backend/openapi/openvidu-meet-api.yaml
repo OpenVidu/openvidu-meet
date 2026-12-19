@@ -29,6 +29,8 @@ paths:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1access'
     /rooms/{roomId}/status:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1status'
+    /rooms/{roomId}/files/{fileId}:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1files~1{fileId}'
     /rooms/{roomId}/members:
         $ref: './room-members/room-members.yaml#/~1rooms~1{roomId}~1members'
     /rooms/{roomId}/members/{memberId}:
@@ -103,6 +105,8 @@ components:
             $ref: ./rooms/schemas/meet-permissions.yaml
         MeetMeetingInfo:
             $ref: ./meetings/schemas/meet-meeting-info.yaml
+        MeetChatFile:
+            $ref: ./meetings/schemas/meet-chat-file.yaml
         MeetChatMessage:
             $ref: ./meetings/schemas/meet-chat-message.yaml
         MeetParticipantInfo:

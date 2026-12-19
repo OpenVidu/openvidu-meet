@@ -124,3 +124,25 @@
                 $ref: '../shared/responses/errors/too-many-requests.yaml'
             '500':
                 $ref: '../shared/responses/errors/internal-server.yaml'
+
+/config/files:
+    get:
+        operationId: configGetFiles
+        summary: Get file limits
+        description: >
+            Retrieves the limits of the files shared in the chat, set by the environment variables
+            MEET_FILE_MAX_SIZE_MB and MEET_FILE_ALLOWED_TYPES, which the meeting names in its message input before a file
+            is uploaded. The server checks every upload again whatever the client did.
+
+
+            Like the captions config, it takes no credential.
+        tags:
+            - Internal API - Global Config
+        security: []
+        responses:
+            '200':
+                $ref: './responses/success/get-file-limits.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'

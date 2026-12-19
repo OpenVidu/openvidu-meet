@@ -217,6 +217,10 @@
           "LABEL": "Eliminare messaggi altrui",
           "DESCRIPTION": "Consenti di eliminare i messaggi della chat degli altri partecipanti. Richiede \"Leggere\" e \"Scrivere\""
         },
+        "fileShare": {
+          "LABEL": "Condividere file",
+          "DESCRIPTION": "Consente di allegare file ai messaggi della chat. Richiede \"Lettura\" e \"Scrittura\""
+        },
         "accessBypassLock": {
           "LABEL": "Partecipare a una stanza bloccata",
           "DESCRIPTION": "Consenti di partecipare a una stanza bloccata senza attendere l'ammissione"

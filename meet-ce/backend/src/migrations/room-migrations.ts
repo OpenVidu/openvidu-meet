@@ -25,6 +25,7 @@ const roomMigrationV10ToV11Name = generateSchemaMigrationName(meetRoomCollection
 const roomMigrationV11ToV12Name = generateSchemaMigrationName(meetRoomCollectionName, 11, 12);
 const roomMigrationV12ToV13Name = generateSchemaMigrationName(meetRoomCollectionName, 12, 13);
 const roomMigrationV13ToV14Name = generateSchemaMigrationName(meetRoomCollectionName, 13, 14);
+const roomMigrationV14ToV15Name = generateSchemaMigrationName(meetRoomCollectionName, 14, 15);
 
 const roomMigrationV1ToV2Transform: SchemaTransform<MeetRoomDocument> = (room) => {
 	room.config.captions = { enabled: true };
@@ -220,6 +221,16 @@ const roomMigrationV13ToV14Transform: SchemaTransform<MeetRoomDocument> = (room)
 	return room;
 };
 
+// v15 adds file sharing: off in the rooms that existed, and its `fileShare` permission, completed by the same
+// normalization as the previous steps and then granted to both roles, so that turning the room's files on is enough.
+const roomMigrationV14ToV15Transform: SchemaTransform<MeetRoomDocument> = (room) => {
+	room.config.file = { enabled: false };
+	normalizeRolePermissionsTransform(room);
+	room.roles.moderator.permissions.fileShare = true;
+	room.roles.speaker.permissions.fileShare = true;
+	return room;
+};
+
 /**
  * Schema migrations for MeetRoom.
  * Key format: schema_{collection}_v{from}_to_v{to}
@@ -237,5 +248,6 @@ export const roomMigrations: SchemaMigrationMap<MeetRoomDocument> = new Map([
 	[roomMigrationV10ToV11Name, roomMigrationV10ToV11Transform],
 	[roomMigrationV11ToV12Name, roomMigrationV11ToV12Transform],
 	[roomMigrationV12ToV13Name, roomMigrationV12ToV13Transform],
-	[roomMigrationV13ToV14Name, roomMigrationV13ToV14Transform]
+	[roomMigrationV13ToV14Name, roomMigrationV13ToV14Transform],
+	[roomMigrationV14ToV15Name, roomMigrationV14ToV15Transform]
 ]);

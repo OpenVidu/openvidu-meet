@@ -188,6 +188,9 @@ const startServer = (app: Express) => {
 		logEnvVars();
 	});
 
+	// A file of the largest size takes longer to upload than Node's default of 5 minutes to receive a request
+	server.requestTimeout = INTERNAL_CONFIG.SERVER_REQUEST_TIMEOUT_MS;
+
 	server.on('error', (error: Error) => {
 		console.error('Server failed to start:', error);
 		process.exit(1);

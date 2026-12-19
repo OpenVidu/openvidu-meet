@@ -1,6 +1,7 @@
 import { MeetUserRole } from '@openvidu-meet/typings';
 import bodyParser from 'body-parser';
 import { Router } from 'express';
+import * as fileCtrl from '../controllers/file.controller.js';
 import * as roomMemberCtrl from '../controllers/room-member.controller.js';
 import * as roomCtrl from '../controllers/room.controller.js';
 import {
@@ -39,8 +40,10 @@ import {
 	applyRoomListAccessFilters,
 	authorizeRoomAccess,
 	authorizeRoomManagement,
-	validateBulkDeleteRoomManagement
+	validateBulkDeleteRoomManagement,
+	withRoomPermission
 } from '../middlewares/room.middleware.js';
+import { validateSendChatFilesReq } from '../middlewares/request-validators/meeting-validator.middleware.js';
 
 export const roomRouter: Router = Router();
 roomRouter.use(bodyParser.urlencoded({ extended: true }));
@@ -191,6 +194,16 @@ roomRouter.delete(
 	roomMemberCtrl.deleteRoomMember
 );
 
+// Only a participant in the meeting who reads the chat a file was sent to downloads it, so only the room member
+// token they joined with is accepted.
+roomRouter.get(
+	'/:roomId/files/:fileId',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	withRoomPermission('chatRead'),
+	fileCtrl.downloadFile
+);
+
 // Internal room routes
 export const internalRoomRouter: Router = Router();
 internalRoomRouter.use(bodyParser.urlencoded({ extended: true }));
@@ -225,4 +238,51 @@ internalRoomRouter.post(
 	tokenIssuanceLimiter,
 	withValidRoomId,
 	roomMemberCtrl.refreshRoomMemberToken
+);
+
+// The files of a chat. Sharing needs `fileShare` with the chat's write permissions; discarding what was uploaded
+// needs only a place in the meeting, which the service checks, so a participant who loses a permission can still
+// delete their files. Every route takes only the room member token the participant joined with.
+const shareFiles = [withRoomPermission('chatRead'), withRoomPermission('chatWrite'), withRoomPermission('fileShare')];
+internalRoomRouter.post(
+	'/:roomId/files',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	...shareFiles,
+	fileCtrl.uploadFile
+);
+internalRoomRouter.post(
+	'/:roomId/files/send',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	validateSendChatFilesReq,
+	...shareFiles,
+	fileCtrl.sendFiles
+);
+internalRoomRouter.delete(
+	'/:roomId/files/messages/:messageId',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	withRoomPermission('chatRead'),
+	withRoomPermission('chatWrite'),
+	fileCtrl.deleteMessageFiles
+);
+internalRoomRouter.delete(
+	'/:roomId/files/:fileId',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	authorizeRoomAccess,
+	fileCtrl.discardFile
+);
+internalRoomRouter.delete(
+	'/:roomId/files',
+	apiLimiter,
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	authorizeRoomAccess,
+	fileCtrl.discardFiles
 );

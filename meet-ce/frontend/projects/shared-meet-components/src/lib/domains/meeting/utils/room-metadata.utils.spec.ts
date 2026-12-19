@@ -3,6 +3,7 @@ import {
 	hasReachedMeetingEnd,
 	parseMeetingChatHistory,
 	parseMeetingEndDate,
+	parseMeetingFilesEnabled,
 	parseMeetingSavesChat,
 	parseMeetingStartDate
 } from './room-metadata.utils';
@@ -139,5 +140,21 @@ describe('parseMeetingChatHistory', () => {
 		);
 		expect(parseMeetingChatHistory(undefined)).toBe(MeetChatHistory.CURRENT_MEETING);
 		expect(parseMeetingChatHistory('not json at all')).toBe(MeetChatHistory.CURRENT_MEETING);
+	});
+});
+
+describe('parseMeetingFilesEnabled', () => {
+	const metadataOf = (config: unknown): string =>
+		JSON.stringify({ createdBy: 'openvidu-meet', roomOptions: { config } });
+
+	it('reads whether the room the meeting started with shares files', () => {
+		expect(parseMeetingFilesEnabled(metadataOf({ file: { enabled: true } }))).toBeTrue();
+		expect(parseMeetingFilesEnabled(metadataOf({ file: { enabled: false } }))).toBeFalse();
+	});
+
+	it('is false for a meeting that carries no such setting or no room config', () => {
+		expect(parseMeetingFilesEnabled(metadataOf({ chat: { enabled: true } }))).toBeFalse();
+		expect(parseMeetingFilesEnabled(undefined)).toBeFalse();
+		expect(parseMeetingFilesEnabled('not json at all')).toBeFalse();
 	});
 });

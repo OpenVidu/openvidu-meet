@@ -24,13 +24,18 @@ import { TokenService } from '../../../src/services/token.service.js';
 
 /**
  * The service under test: `dependencies` are its first constructor arguments, the ones a test does not
- * give are empty objects and the realtime channel is `webSocket`.
+ * give are empty objects, the realtime channel is `webSocket` and the files are `fileService`.
  */
-const buildWebhookService = (dependencies: unknown[], webSocket: unknown = { recheck: () => {} }) =>
+const buildWebhookService = (
+	dependencies: unknown[],
+	webSocket: unknown = { recheck: () => {} },
+	fileService: unknown = { settleMeeting: async () => {}, deleteOfRoom: async () => {} }
+) =>
 	new LivekitWebhookService(
 		...([
 			...Array.from({ length: 18 }, (_, index) => dependencies[index] ?? {}),
-			webSocket
+			webSocket,
+			fileService
 		] as unknown as ConstructorParameters<typeof LivekitWebhookService>)
 	);
 
@@ -236,6 +241,15 @@ const buildMeetingService = ({
 	const record = (name: string) => async (roomId: string) => {
 		cleanups.push(`${name}(${roomId})`);
 	};
+	const fileCalls: string[] = [];
+	const fileService = {
+		settleMeeting: async (roomId: string, meetingId: string) => {
+			fileCalls.push(`settleMeeting(${roomId},${meetingId})`);
+		},
+		deleteOfRoom: async (roomId: string) => {
+			fileCalls.push(`deleteOfRoom(${roomId})`);
+		}
+	};
 	const meetingDurationLimit = reasonsFromRedis
 		? new MeetingDurationLimitService(
 				...([
@@ -248,32 +262,37 @@ const buildMeetingService = ({
 				] as unknown as ConstructorParameters<typeof MeetingDurationLimitService>)
 			)
 		: new FakeMeetingDurationLimitService();
-	const service = buildWebhookService([
-		{
-			reactivateAutoRecording: async () => {},
-			releaseRecordingLockIfNoEgress: record('releaseRecordingLockIfNoEgress'),
-			deleteAllRoomRecordings: record('deleteAllRoomRecordings')
-		},
-		{},
-		livekitService,
-		new FakeRoomService(roomRepository),
-		roomRepository,
-		webhookDispatcherService,
-		{},
-		{ cleanupParticipantNames: record('cleanupParticipantNames') },
-		{ removeRoomFromAllUsers: record('removeRoomFromAllUsers') },
-		{ deleteAllByRoomId: record('deleteAllByRoomId') },
-		{ cleanupState: record('cleanupState') },
-		{},
-		redis,
-		logger,
-		{ cleanupRoom: record('cleanupRoom') },
-		meetingDurationLimit,
-		{ closeRoom: record('endWaits') },
-		{ deleteAllByRoomId: record('deleteChatMessages') }
-	]);
+	const service = buildWebhookService(
+		[
+			{
+				reactivateAutoRecording: async () => {},
+				releaseRecordingLockIfNoEgress: record('releaseRecordingLockIfNoEgress'),
+				deleteAllRoomRecordings: record('deleteAllRoomRecordings')
+			},
+			{},
+			livekitService,
+			new FakeRoomService(roomRepository),
+			roomRepository,
+			webhookDispatcherService,
+			{},
+			{ cleanupParticipantNames: record('cleanupParticipantNames') },
+			{ removeRoomFromAllUsers: record('removeRoomFromAllUsers') },
+			{ deleteAllByRoomId: record('deleteAllByRoomId') },
+			{ cleanupState: record('cleanupState') },
+			{},
+			redis,
+			logger,
+			{ cleanupRoom: record('cleanupRoom') },
+			meetingDurationLimit,
+			{ closeRoom: record('endWaits') },
+			{ deleteAllByRoomId: record('deleteChatMessages') }
+		],
+		{ recheck: () => {} },
+		fileService
+	);
 
 	return {
+		fileCalls,
 		service,
 		roomRepository,
 		livekitService,
@@ -625,6 +644,23 @@ describe('LivekitWebhookService.handleRoomFinished', () => {
 		expect(cleanups).toContain('deleteAllByRoomId(room-1)');
 		expect(cleanups).toContain('deleteChatMessages(room-1)');
 		expect(cleanups).toContain('endWaits(room-1)');
+	});
+
+	it('settles the files of the meeting that ended', async () => {
+		const { service, fileCalls } = buildFinishedService();
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
+
+		expect(fileCalls).toEqual(['settleMeeting(room-1,sid-1)']);
+	});
+
+	it('deletes the files of a room the end deleted, and settles none', async () => {
+		const { service, roomRepository, fileCalls } = buildFinishedService();
+		roomRepository.meetingEndAction = MeetingEndAction.DELETE;
+
+		await service.handleRoomFinished({ name: 'room-1', sid: 'sid-1' });
+
+		expect(fileCalls).toEqual(['deleteOfRoom(room-1)']);
 	});
 
 	it('ends the waits of a room the end closed', async () => {

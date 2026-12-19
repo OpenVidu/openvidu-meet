@@ -12,6 +12,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 ### Upgrade notes
 
 - **Media server:** Meet 3.11.0 needs the OpenVidu media server of its OpenVidu release, which restricts the data each participant publishes and receives. With another LiveKit server, system messages and waiting list notices reach every participant of the meeting.
+- **Chat files:** Chat messages with files carry an empty `text` when the sender wrote none, so an application that shows only `text` can receive an empty message.
 
 ### Added
 
@@ -25,6 +26,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Chat replies:** Chat messages of the history, the API and the `chatMessageReceived` webhook and embedded event carry `replyTo` (the `messageId` and `participantIdentity` of the message they answer), and the `chatSendMessage` command of the [embedded API][3.11-embedded] accepts `replyTo` with the `messageId` of the message to answer. The `chatSendMessage` REST operation sends no replies.
 - **Chat mentions:** Chat messages of the history, the API and the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events carry `mentions` (`{ type: 'meeting' }` or `{ type: 'participant', participantIdentity, participantName }`), and the `chatSendMessage` and `chatEditMessage` commands of the [embedded API][3.11-embedded] mention a participant with `@participantIdentity` in the text and `@meeting` the whole meeting. The `chatSendMessage` REST operation sends no mentions.
 - **Moderators chat:** Chat messages, events and webhooks carry `channel`, `all` or `moderators`, and the `chatSendMessage` command and REST operation take it (`all` by default). The four chat webhooks also carry the moderators' messages, so an application that shows the chat to everyone has to filter by `channel` first. See the [embedded API][3.11-embedded].
+- **Chat files:** Chat messages carry `files` (`fileId`, `name`, `mimeType`, `sizeBytes`) in the history, the `chatMessageReceived` and `chatMessageUpdated` webhooks and the embedded events, and the new `fileDownload` REST operation (`GET /api/v1/rooms/{roomId}/files/{fileId}`, room member token) serves a file to those who read its chat. The new `config.file.enabled` room setting, `true` in new rooms and `false` in rooms that existed before the upgrade, and the `fileShare` permission, on for both roles, let participants share them. See the [Room configuration schema][3.11-room-config] and the [REST API reference][3.11-file-download].
 
 #### UI
 
@@ -38,6 +40,11 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Moderators chat:** Every room with chat has a second chat that only moderators read and write, with the `chatRead` and `chatWrite` permissions and no setting of its own. A moderator's chat panel opens on a list of the two chats with their last message and unread count, the moderators one labelled "Moderators only"; moderators who are promoted or demoted gain or lose it during the meeting.
 - **Typing notice:** The chat panel shows who is typing in each chat, above the input and, for moderators, in the list of the two chats, only to the participants who can read that chat.
 - **System messages:** Messages sent through the API show in the chat as a centred notice without a sender name, and raise a "Notice" notification with a preview while the chat panel is closed.
+- **Chat files:** Participants with `fileShare` attach files to a chat message with a button, by pasting or by dropping them, and the message is sent once they have uploaded; a file that failed offers Retry and Remove and holds the message back, and one that is refused (too large, not allowed, empty) says why and stays out. Each file of a message shows as a card with a download button, and in the moderators chat they stay among the moderators. Deleting a message deletes its files. The room wizard gains a "Share files" toggle, unavailable while end-to-end encryption is on, which offers no files yet.
+
+#### Deployment
+
+- **Chat files:** Added `MEET_FILE_MAX_SIZE_MB` (50 by default) and `MEET_FILE_ALLOWED_TYPES` (a list of extensions) to set the size and the types of the files shared in the chat. Files are stored with the recordings, and a reverse proxy needs a request body limit of at least the size. Meet does not start when either value is invalid.
 
 ### Improved
 
@@ -66,6 +73,7 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 - **Meeting webhooks:** A room used again right after its meeting ended, or a meeting end reported before its start, could miss `meetingStarted` and `meetingEnded` and leave the room `active_meeting` after its meeting ended; both webhooks are now sent once for each meeting and the room leaves `active_meeting` when its meeting ends.
 - **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own.
 - **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
+- **Recordings:** With S3, deleting a recording answers an error when the storage refuses to delete its file, where before it answered that the recording was deleted and left the file there.
 
 #### UI
 
@@ -308,6 +316,7 @@ registered on both receives it twice.
 [3.11-room-config]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/schemas/MeetRoomConfig
 [3.11-chat-send]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/chatSendMessage
 [3.11-embedded]: https://openvidu.io/3.11/meet/embedded/reference/webcomponent.html
+[3.11-file-download]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/fileDownload
 [3.10-participant-list]: https://openvidu.io/3.10/meet/embedded/reference/api.html#/operations/participantList
 [3.10-participant-role-changed]: https://openvidu.io/3.10/meet/embedded/reference/api.html#/webhooks/participantRoleChangedWebhook
 [3.9-api]: https://openvidu.io/3.9/meet/embedded/reference/api.html

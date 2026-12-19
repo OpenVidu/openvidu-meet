@@ -191,6 +191,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.chatAdmin.DESCRIPTION',
 				icon: 'admin_panel_settings',
 				dependsOn: ['chatRead', 'chatWrite']
+			},
+			{
+				key: 'fileShare',
+				label: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.fileShare.LABEL',
+				description: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.fileShare.DESCRIPTION',
+				icon: 'attach_file',
+				dependsOn: ['chatRead', 'chatWrite']
 			}
 		]
 	},

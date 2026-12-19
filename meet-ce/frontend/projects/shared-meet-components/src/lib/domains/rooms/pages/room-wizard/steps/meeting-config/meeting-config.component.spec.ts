@@ -253,3 +253,118 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 		});
 	});
 });
+
+/**
+ * The Meeting step's "Share files" switch is bound to `config.file.enabled`. It is disabled, keeping its value,
+ * while chat is off and while end-to-end encryption is on, which says why.
+ */
+describe('MeetingConfigComponent (sharing files)', () => {
+	let wizardService: RoomWizardStateService;
+	let fixture: ComponentFixture<MeetingConfigComponent>;
+
+	const element = (): HTMLElement => fixture.nativeElement;
+
+	const settle = async (): Promise<void> => {
+		await fixture.whenStable();
+		fixture.detectChanges();
+		await fixture.whenStable();
+	};
+
+	const render = async (editMode = false, existingData?: MeetRoomOptions): Promise<void> => {
+		wizardService.initializeWizard(editMode, existingData);
+		fixture = TestBed.createComponent(MeetingConfigComponent);
+		await settle();
+	};
+
+	const toggle = (row: string): HTMLButtonElement => element().querySelector(`#${row} button[role="switch"]`)!;
+
+	const filesSwitch = () => toggle('room-feature-files');
+
+	const press = async (row: string): Promise<void> => {
+		toggle(row).click();
+		await settle();
+	};
+
+	const savedFiles = () => wizardService.roomOptions().config?.file?.enabled;
+
+	const expectFiles = (checked: boolean, enabled: boolean) => {
+		expect(filesSwitch().getAttribute('aria-checked')).withContext('on').toBe(String(checked));
+		expect(filesSwitch().disabled).withContext('disabled').toBe(!enabled);
+		expect(savedFiles()).withContext('saved').toBe(checked);
+	};
+
+	const warning = () => element().querySelector('#files-e2ee-warning');
+
+	beforeEach(() => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{
+					provide: TranslateService,
+					useValue: { translationsLoaded: () => true, translate: (key: string) => key }
+				}
+			]
+		});
+		wizardService = TestBed.inject(RoomWizardStateService);
+	});
+
+	it('starts on in a new room, with no warning', async () => {
+		await render();
+
+		expectFiles(true, true);
+		expect(warning()).toBeNull();
+	});
+
+	it('saves what the user chooses', async () => {
+		await render();
+
+		await press('room-feature-files');
+		expectFiles(false, true);
+
+		await press('room-feature-files');
+		expectFiles(true, true);
+	});
+
+	it('is disabled and keeps its value while chat is off, and available again when chat is on', async () => {
+		await render();
+		await press('room-feature-chat');
+
+		expectFiles(true, false);
+
+		await press('room-feature-chat');
+
+		expectFiles(true, true);
+	});
+
+	it('is disabled with its warning while encryption is on, and on and available afterwards', async () => {
+		await render();
+		await press('room-feature-e2ee');
+
+		expectFiles(true, false);
+		expect(warning()!.textContent).toContain('ROOMS.WIZARD.MEETING.FILES_E2EE_WARNING');
+
+		await press('room-feature-e2ee');
+
+		expectFiles(true, true);
+		expect(warning()).toBeNull();
+	});
+
+	it('keeps a value turned off through encryption going on and off', async () => {
+		await render();
+		await press('room-feature-files');
+		await press('room-feature-e2ee');
+		await press('room-feature-e2ee');
+
+		expectFiles(false, true);
+	});
+
+	it('shows the value of an edited room', async () => {
+		await render(true, {
+			roomName: 'Existing room',
+			config: { chat: { enabled: true }, file: { enabled: false } }
+		});
+
+		expectFiles(false, true);
+	});
+});
