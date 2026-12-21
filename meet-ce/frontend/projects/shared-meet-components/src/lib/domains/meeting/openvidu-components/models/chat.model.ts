@@ -489,6 +489,45 @@ export const chatFileKindOf = ({ name, mimeType }: Pick<MeetChatFile, 'name' | '
 	};
 };
 
+/** What the viewer shows a file as. */
+export type ChatFileViewKind = 'image' | 'pdf' | 'markdown' | 'text' | 'csv';
+
+const VIEW_KIND_OF_EXTENSION: Record<string, ChatFileViewKind> = {
+	png: 'image',
+	jpg: 'image',
+	jpeg: 'image',
+	gif: 'image',
+	webp: 'image',
+	pdf: 'pdf',
+	md: 'markdown',
+	txt: 'text',
+	csv: 'csv'
+};
+
+/**
+ * What the viewer shows a file as, by its extension; `undefined` for the types it does not show.
+ * @internal
+ */
+export const chatFileViewKindOf = ({ name }: Pick<MeetChatFile, 'name'>): ChatFileViewKind | undefined =>
+	VIEW_KIND_OF_EXTENSION[fileExtensionOf(name)];
+
+/**
+ * Whether a file has a preview made when it is attached: the images and the PDF the viewer shows.
+ * @internal
+ */
+export const hasChatFilePreview = (file: Pick<MeetChatFile, 'name'>): boolean => {
+	const kind = chatFileViewKindOf(file);
+
+	return kind === 'image' || kind === 'pdf';
+};
+
+/**
+ * The player a file of a message has, by the start of its type; `undefined` when it has none.
+ * @internal
+ */
+export const chatFilePlayerOf = ({ mimeType }: Pick<MeetChatFile, 'mimeType'>): 'video' | 'audio' | undefined =>
+	mimeType.startsWith('video/') ? 'video' : mimeType.startsWith('audio/') ? 'audio' : undefined;
+
 /**
  * What stands for a message with no text where its text does: the name of its first file and how many more it has;
  * empty when it has no file.

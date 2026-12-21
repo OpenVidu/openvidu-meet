@@ -1,0 +1,42 @@
+:host {
+	display: block;
+	max-width: 100%;
+}
+
+.file-preview {
+	display: block;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: var(--ov-surface-radius);
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+	cursor: pointer;
+	overflow: hidden;
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	img {
+		display: block;
+		max-width: 100%;
+		max-height: 240px;
+		object-fit: contain;
+	}
+}
+
+.file-player {
+	display: block;
+	max-width: 100%;
+	border-radius: var(--ov-surface-radius);
+}
+
+video.file-player {
+	width: 280px;
+	max-height: 240px;
+	background-color: #000;
+}
+
+audio.file-player {
+	width: 280px;
+}

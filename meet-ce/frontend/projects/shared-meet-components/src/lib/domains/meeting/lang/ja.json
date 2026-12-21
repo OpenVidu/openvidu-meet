@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "{name} をアップロード中",
 			"MODERATORS_NOT_SAVED_FILES": "このチャットを読めるのはモデレーターだけです。メッセージとファイルは会議の終了時に削除されます",
 			"NOT_SAVED_FILES": "メッセージとファイルは会議の終了時に削除されます",
+			"OPEN": "開く",
+			"OPEN_FILE": "{name} を開く",
 			"SEND_FAILED": "送信できませんでした。もう一度お試しください"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "ライブ配信を開始・停止できるのはモデレーターのみです。",
 			"NO_TRACKS": "ライブ配信を開始するには音声か映像を共有してください。"
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "チャットに戻る",
+		"CANNOT_SHOW": "このファイルは表示できません",
+		"CLOSE": "閉じる",
+		"NEXT": "次のファイル",
+		"NEXT_PAGE": "次のページ",
+		"PAGE_POSITION": "{page} / {total} ページ",
+		"POSITION": "{index} / {total}",
+		"PREVIOUS": "前のファイル",
+		"PREVIOUS_PAGE": "前のページ",
+		"TOO_LARGE": "このファイルは大きすぎて表示できません",
+		"ZOOM_FIT": "画面に合わせる",
+		"ZOOM_IN": "拡大",
+		"ZOOM_OUT": "縮小"
 	},
 	"ERRORS": {
 		"SESSION": "会議への接続にエラーが発生しました",

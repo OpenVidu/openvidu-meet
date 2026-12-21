@@ -1,0 +1,145 @@
+@if (file(); as file) {
+	<section
+		class="viewer"
+		role="dialog"
+		tabindex="-1"
+		#root
+		[attr.aria-label]="file.name"
+		(keydown)="onKeydown($event)"
+	>
+		<header class="viewer-bar">
+			<button
+				type="button"
+				class="bar-button back"
+				[attr.aria-label]="'FILE_VIEWER.BACK' | translate"
+				(click)="viewer.close()"
+			>
+				<mat-icon class="material-symbols-outlined">arrow_back</mat-icon>
+			</button>
+			<span class="viewer-name">{{ file.name }}</span>
+			@if (downloadFailed()) {
+				<span class="viewer-note" role="status">{{ 'PANEL.CHAT.FILE_DOWNLOAD_FAILED' | translate }}</span>
+			}
+			@if (position().total > 1) {
+				<button
+					type="button"
+					class="bar-button"
+					[disabled]="position().index === 1"
+					[attr.aria-label]="'FILE_VIEWER.PREVIOUS' | translate"
+					[matTooltip]="'FILE_VIEWER.PREVIOUS' | translate"
+					(click)="viewer.move(-1)"
+				>
+					<mat-icon class="material-symbols-outlined">chevron_left</mat-icon>
+				</button>
+				<span class="viewer-position" role="status">
+					{{ 'FILE_VIEWER.POSITION' | translate: position() }}
+				</span>
+				<button
+					type="button"
+					class="bar-button"
+					[disabled]="position().index === position().total"
+					[attr.aria-label]="'FILE_VIEWER.NEXT' | translate"
+					[matTooltip]="'FILE_VIEWER.NEXT' | translate"
+					(click)="viewer.move(1)"
+				>
+					<mat-icon class="material-symbols-outlined">chevron_right</mat-icon>
+				</button>
+			}
+			<button
+				type="button"
+				class="bar-button"
+				[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file.name }"
+				[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"
+				(click)="download(file)"
+			>
+				<mat-icon class="material-symbols-outlined">download</mat-icon>
+			</button>
+			<button
+				type="button"
+				class="bar-button close"
+				[attr.aria-label]="'FILE_VIEWER.CLOSE' | translate"
+				[matTooltip]="'FILE_VIEWER.CLOSE' | translate"
+				(click)="viewer.close()"
+			>
+				<mat-icon class="material-symbols-outlined">close</mat-icon>
+			</button>
+		</header>
+		<div class="viewer-body">
+			@if (problem(); as problem) {
+				<ng-container *ngTemplateOutlet="problemPanel; context: { $implicit: problemKeys[problem] }" />
+			} @else {
+				@for (shownFile of shown(); track shownFile.fileId) {
+					@switch (kind()) {
+						@case ('image') {
+							@defer (on immediate) {
+								<ov-image-viewer
+									[file]="shownFile"
+									[url]="url(shownFile)"
+									(failed)="problem.set($event)"
+								/>
+							} @error {
+								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+							}
+						}
+						@case ('pdf') {
+							@defer (on immediate) {
+								<ov-pdf-viewer
+									[file]="shownFile"
+									[url]="url(shownFile)"
+									(failed)="problem.set($event)"
+								/>
+							} @error {
+								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+							}
+						}
+						@case ('markdown') {
+							@defer (on immediate) {
+								<ov-markdown-viewer
+									[file]="shownFile"
+									[url]="url(shownFile)"
+									(failed)="problem.set($event)"
+								/>
+							} @error {
+								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+							}
+						}
+						@case ('text') {
+							@defer (on immediate) {
+								<ov-text-viewer
+									[file]="shownFile"
+									[url]="url(shownFile)"
+									(failed)="problem.set($event)"
+								/>
+							} @error {
+								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+							}
+						}
+						@case ('csv') {
+							@defer (on immediate) {
+								<ov-csv-viewer
+									[file]="shownFile"
+									[url]="url(shownFile)"
+									(failed)="problem.set($event)"
+								/>
+							} @error {
+								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+							}
+						}
+					}
+				}
+			}
+		</div>
+		<ng-template #problemPanel let-key>
+			<div class="viewer-problem" role="status">
+				<mat-icon class="material-symbols-outlined">error</mat-icon>
+				<p>{{ key | translate }}</p>
+				@if (key !== problemKeys.unavailable) {
+					<button type="button" class="problem-download" (click)="download(file)">
+						<mat-icon class="material-symbols-outlined">download</mat-icon>
+						{{ 'PANEL.CHAT.DOWNLOAD' | translate }}
+					</button>
+				}
+			</div>
+		</ng-template>
+	</section>
+}

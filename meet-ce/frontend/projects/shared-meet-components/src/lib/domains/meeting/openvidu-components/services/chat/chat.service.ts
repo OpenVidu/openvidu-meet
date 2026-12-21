@@ -30,6 +30,7 @@ import {
 	ChatSender,
 	fileExtensionOf,
 	filesSummaryOf,
+	hasChatFilePreview,
 	isChatTextValid,
 	mentionsFrom,
 	normalizeChatText,
@@ -58,6 +59,7 @@ import { RoomMemberContextService } from '../../../../room-members/services/room
 import { MeetingContextService } from '../../../services/meeting-context.service';
 import { ChatSaveWebSocketService } from '../../../services/websocket.service';
 import { ChatChannelState, DraftFile, DraftFileReason, keyOf, MessageDeletion, messageKey } from './chat-channel-state';
+import { ChatFilePreviewService } from './chat-file-preview.service';
 import { ChatFilesService } from './chat-files.service';
 import { ChatHistoryService, HISTORY_PAGE_SIZE } from './chat-history.service';
 import { ChatNotices } from './chat-notices';
@@ -95,6 +97,8 @@ const SAVE_ATTEMPTS_BEFORE_WARNING = 3;
 const DATE_TOLERANCE_MS = 5_000;
 /** The bytes the header of a text stream holds, shared by the attributes of a message and the identity of each reader. */
 const MAX_STREAM_HEADER_BYTES = 15_000;
+/** How long the preview of a file may take to be made once the file uploaded, and then to upload, after which it is given up. */
+const PREVIEW_WAIT_MS = 10_000;
 /** The newest unconfirmed messages a participant who starts reading the chat gets from their sender. */
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
 
@@ -145,6 +149,7 @@ export class ChatService {
 	private readonly saveSocket = inject(ChatSaveWebSocketService);
 	private readonly roomMemberContext = inject(RoomMemberContextService);
 	private readonly chatFiles = inject(ChatFilesService);
+	private readonly filePreviews = inject(ChatFilePreviewService);
 	private readonly translate = inject(TranslateService);
 	private readonly queue = new ChatSaveQueue(this.saveSocket);
 	private readonly notices = new ChatNotices(
@@ -747,7 +752,12 @@ export class ChatService {
 
 		if (state?.sending() || state?.fileOf(id)?.status !== 'failed') return;
 
-		state.updateFile(id, { status: 'uploading', loaded: 0, reason: undefined });
+		state.updateFile(id, {
+			status: 'uploading',
+			preview: hasChatFilePreview(state.fileOf(id)!.file) ? 'making' : 'none',
+			loaded: 0,
+			reason: undefined
+		});
 		this.upload(state, id);
 	}
 
@@ -758,7 +768,9 @@ export class ChatService {
 			id: crypto.randomUUID(),
 			file,
 			loaded: 0,
-			...(reason ? { status: 'refused', reason } : { status: 'uploading' })
+			...(reason
+				? { status: 'refused', preview: 'none', reason }
+				: { status: 'uploading', preview: hasChatFilePreview(file) ? 'making' : 'none' })
 		};
 	}
 
@@ -790,21 +802,69 @@ export class ChatService {
 		void this.runUpload(state, state.fileOf(id)!, abort).finally(() => this.uploads.delete(id));
 	}
 
-	private async runUpload(state: ChatChannelState, { id, file }: DraftFile, abort: AbortController): Promise<void> {
+	private async runUpload(
+		state: ChatChannelState,
+		{ id, file, preview }: DraftFile,
+		abort: AbortController
+	): Promise<void> {
+		const made = preview === 'making' ? this.filePreviews.make(file, abort.signal) : undefined;
+		let uploaded: MeetChatFile;
+
 		try {
 			await this.discardLeftovers();
 
 			if (abort.signal.aborted) return;
 
-			const uploaded = await this.chatFiles.upload(
-				file,
-				(loaded) => state.updateFile(id, { loaded }),
-				abort.signal
-			);
+			uploaded = await this.chatFiles.upload(file, (loaded) => state.updateFile(id, { loaded }), abort.signal);
 
 			state.updateFile(id, { status: 'uploaded', uploaded, loaded: file.size });
 		} catch (error) {
-			if (!abort.signal.aborted) state.updateFile(id, this.failureOf(error, file));
+			if (!abort.signal.aborted) state.updateFile(id, { ...this.failureOf(error, file), preview: 'none' });
+
+			return;
+		}
+
+		if (made) await this.uploadPreview(state, id, uploaded.fileId, made, abort.signal);
+	}
+
+	/**
+	 * Uploads the preview of an uploaded file once it is made. A preview not ready {@link PREVIEW_WAIT_MS} after its file
+	 * uploaded, whose upload takes longer than that or fails, is given up: the file goes without one.
+	 */
+	private async uploadPreview(
+		state: ChatChannelState,
+		id: string,
+		fileId: string,
+		made: Promise<Blob | undefined>,
+		signal: AbortSignal
+	): Promise<void> {
+		const preview = await new Promise<Blob | undefined>((resolve) => {
+			const timer = setTimeout(resolve, PREVIEW_WAIT_MS);
+
+			void made.finally(() => clearTimeout(timer)).then(resolve);
+		});
+
+		if (!preview || signal.aborted) {
+			state.updateFile(id, { preview: 'none' });
+			return;
+		}
+
+		state.updateFile(id, { preview: 'uploading' });
+
+		const tooLong = new AbortController();
+		const timer = setTimeout(() => tooLong.abort(), PREVIEW_WAIT_MS);
+
+		try {
+			await this.chatFiles.uploadPreview(fileId, preview, AbortSignal.any([signal, tooLong.signal]));
+
+			state.updateFile(id, { preview: 'done' });
+		} catch (error) {
+			if (!signal.aborted) {
+				this.log.w('Could not upload the preview of a file:', error);
+				state.updateFile(id, { preview: 'none' });
+			}
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

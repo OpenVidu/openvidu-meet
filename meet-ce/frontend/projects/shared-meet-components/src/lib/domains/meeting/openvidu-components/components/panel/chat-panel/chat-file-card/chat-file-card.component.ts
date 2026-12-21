@@ -1,15 +1,16 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
-import { chatFileKindOf } from '../../../../models/chat.model';
+import { chatFileKindOf, chatFileViewKindOf } from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { ChatFilesService } from '../../../../services/chat/chat-files.service';
 
 /**
- * A file of a chat message: its type, name and size, and the button that downloads it.
+ * A file of a chat message: its type, name and size, and the buttons that open it, when the viewer shows its type, and
+ * download it.
  * @internal
  */
 @Component({
@@ -22,6 +23,8 @@ export class ChatFileCardComponent {
 	readonly file = input.required<MeetChatFile>();
 	/** Whether the focus may reach the download button: only the message the list's tab stop is on. */
 	readonly tabbable = input(true);
+	/** The participant asked to open the file in the viewer. */
+	readonly opened = output<void>();
 
 	/** What the last download said: the file is no longer there, or the request failed. */
 	readonly problem = signal<'unavailable' | 'failed' | undefined>(undefined);
@@ -30,6 +33,7 @@ export class ChatFileCardComponent {
 	private readonly translate = inject(TranslateService);
 
 	readonly kind = computed(() => chatFileKindOf(this.file()));
+	readonly canOpen = computed(() => chatFileViewKindOf(this.file()) !== undefined);
 	/** What the card says of the file under its name: its type and its size. */
 	readonly details = computed(() => {
 		this.translate.translationsLoaded();

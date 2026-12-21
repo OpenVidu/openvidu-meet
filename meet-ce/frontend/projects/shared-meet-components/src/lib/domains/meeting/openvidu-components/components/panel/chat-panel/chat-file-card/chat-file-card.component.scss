@@ -54,7 +54,7 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	line-height: 16px;
 }
 
-.file-download {
+.file-action {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;

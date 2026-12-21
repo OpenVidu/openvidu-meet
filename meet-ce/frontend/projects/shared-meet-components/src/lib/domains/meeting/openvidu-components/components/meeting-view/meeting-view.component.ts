@@ -78,6 +78,7 @@ import { TemplateRegistryService } from '../../services/template/template-regist
 import { MeetingTranslateService } from '../../services/translate/meeting-translate.service';
 import { ViewportService } from '../../services/viewport/viewport.service';
 import { VirtualBackgroundService } from '../../services/virtual-background/virtual-background.service';
+import { FileViewerComponent } from '../file-viewer/file-viewer.component';
 import { LandscapeWarningComponent } from '../landscape-warning/landscape-warning.component';
 import { SmartLayoutComponent } from '../layout/smart-layout/smart-layout.component';
 import { MeetingMediaSetupComponent } from '../meeting-media-setup/meeting-media-setup.component';
@@ -113,6 +114,7 @@ import { ToolbarComponent } from '../toolbar/toolbar.component';
 		BackgroundEffectsPanelComponent,
 		SettingsPanelComponent,
 		ChatPanelComponent,
+		FileViewerComponent,
 		ActivitiesPanelComponent,
 		ParticipantsPanelComponent,
 		ParticipantPanelItemComponent,

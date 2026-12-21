@@ -1,0 +1,295 @@
+import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MeetChatFile } from '@openvidu-meet/typings';
+import { TranslateService } from '../../../../../shared/services/i18n/translate.service';
+import { ChatMessage } from '../../models/chat.model';
+import { ChatFilesService, FileDownloadResult } from '../../services/chat/chat-files.service';
+import { ChatService } from '../../services/chat/chat.service';
+import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
+import { PdfjsService } from '../../services/file-viewer/pdfjs.service';
+import { FileViewerComponent } from './file-viewer.component';
+
+const MB = 1024 * 1024;
+const file = (name: string, sizeBytes = 100): MeetChatFile => ({
+	fileId: `id-${name}`,
+	name,
+	mimeType: 'application/octet-stream',
+	sizeBytes
+});
+
+describe('FileViewerComponent', () => {
+	let fixture: ComponentFixture<FileViewerComponent>;
+	let viewer: FileViewerService;
+	let download: jasmine.Spy<(file: MeetChatFile) => Promise<FileDownloadResult>>;
+	let pdfjs: jasmine.SpyObj<PdfjsService>;
+	let fetchSpy: jasmine.Spy;
+	let opener: HTMLButtonElement;
+	let shown: ReturnType<typeof signal<ChatMessage[]>>;
+
+	const element = <T extends HTMLElement = HTMLElement>(selector: string) =>
+		fixture.nativeElement.querySelector(selector) as T | null;
+	const text = (selector: string) => element(selector)?.textContent?.trim();
+	const press = (key: string, target: HTMLElement = element('.viewer')!) =>
+		target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+	const flush = async () => {
+		for (let round = 0; round < 3; round++) {
+			fixture.detectChanges();
+
+			for (let i = 0; i < 30; i++) await Promise.resolve();
+		}
+
+		await fixture.whenStable();
+		fixture.detectChanges();
+	};
+
+	const open = async (files: MeetChatFile[], index = 0) => {
+		const message = { messageId: 'm1', identity: 'alice', message: '', files } as ChatMessage;
+
+		shown.set([message]);
+		viewer.open(message, index);
+		await flush();
+	};
+
+	beforeEach(() => {
+		download = jasmine.createSpy('download').and.resolveTo('saved');
+		pdfjs = jasmine.createSpyObj<PdfjsService>('PdfjsService', ['open']);
+		fetchSpy = spyOn(window, 'fetch').and.callFake(async () => new Response('# Notes'));
+		shown = signal<ChatMessage[]>([]);
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				{
+					provide: ChatService,
+					useValue: {
+						readableChannels: signal(['all']),
+						stateOf: () => ({ messages: shown }),
+						isDeleted: () => false
+					}
+				},
+				{
+					provide: ChatFilesService,
+					useValue: {
+						fileUrl: (fileId: string) => `/files/${fileId}`,
+						download,
+						isAvailable: async () => true
+					}
+				},
+				{ provide: PdfjsService, useValue: pdfjs },
+				{
+					provide: TranslateService,
+					useValue: {
+						translate: (key: string, params?: Record<string, unknown>) =>
+							params ? `${key} ${Object.values(params).join(' ')}` : key,
+						translationsLoaded: signal(0),
+						locale: 'en'
+					}
+				}
+			]
+		});
+		viewer = TestBed.inject(FileViewerService);
+		// The viewer takes whatever has the focus when it opens, as the button of the chat does.
+		opener = document.createElement('button');
+		document.body.append(opener);
+		opener.focus();
+		fixture = TestBed.createComponent(FileViewerComponent);
+		fixture.detectChanges();
+	});
+
+	afterEach(() => opener.remove());
+
+	it('shows nothing while no file is open', () => {
+		expect(element('.viewer')).toBeNull();
+	});
+
+	describe('moving between the files of a message', () => {
+		const message = [file('slides.pdf'), file('panel.png'), file('notes.md')];
+
+		it('shows the name of the file and its place among the files of the message', async () => {
+			await open(message, 1);
+
+			expect(text('.viewer-name')).toBe('panel.png');
+			expect(text('.viewer-position')).toBe('FILE_VIEWER.POSITION 2 3');
+		});
+
+		it('shows the next file with the right arrow of the keyboard and the one before with the left', async () => {
+			await open(message, 1);
+
+			press('ArrowRight');
+			await flush();
+
+			expect(text('.viewer-name')).toBe('notes.md');
+			expect(text('.viewer-position')).toBe('FILE_VIEWER.POSITION 3 3');
+
+			press('ArrowLeft');
+			press('ArrowLeft');
+			await flush();
+
+			expect(text('.viewer-name')).toBe('slides.pdf');
+			expect(text('.viewer-position')).toBe('FILE_VIEWER.POSITION 1 3');
+		});
+
+		it('moves with the arrows on screen, which stop at the ends', async () => {
+			await open(message, 0);
+
+			const previous = element<HTMLButtonElement>('[aria-label="FILE_VIEWER.PREVIOUS"]')!;
+			const next = element<HTMLButtonElement>('[aria-label="FILE_VIEWER.NEXT"]')!;
+
+			expect(previous.disabled).toBeTrue();
+
+			next.click();
+			next.click();
+			await flush();
+
+			expect(text('.viewer-name')).toBe('notes.md');
+			expect(next.disabled).toBeTrue();
+		});
+
+		it('shows no arrows and no place for a message with one file', async () => {
+			await open([file('slides.pdf')]);
+
+			expect(element('.viewer-position')).toBeNull();
+			expect(element('[aria-label="FILE_VIEWER.NEXT"]')).toBeNull();
+		});
+	});
+
+	describe('closing', () => {
+		it('closes with its button and with Escape', async () => {
+			await open([file('notes.md')]);
+			element('.close')!.click();
+			await flush();
+
+			expect(element('.viewer')).toBeNull();
+
+			await open([file('notes.md')]);
+			press('Escape');
+			await flush();
+
+			expect(element('.viewer')).toBeNull();
+		});
+
+		it('has an arrow that goes back to the chat, for the phone, which closes it too', async () => {
+			await open([file('notes.md')]);
+
+			element('.back')!.click();
+			await flush();
+
+			expect(element('.viewer')).toBeNull();
+		});
+
+		it('gives the focus back to what had it when it opened', async () => {
+			await open([file('notes.md')]);
+
+			expect(document.activeElement).toBe(element('.viewer'));
+
+			viewer.close();
+			await flush();
+
+			expect(document.activeElement).toBe(opener);
+		});
+
+		it('closes when the participant leaves the meeting, which takes the viewer away', async () => {
+			await open([file('notes.md')]);
+
+			fixture.destroy();
+
+			expect(viewer.file()).toBeUndefined();
+		});
+	});
+
+	describe('downloading', () => {
+		it('downloads the file on show', async () => {
+			await open([file('notes.md')]);
+			element('[aria-label="PANEL.CHAT.DOWNLOAD_FILE notes.md"]')!.click();
+			await flush();
+
+			expect(download).toHaveBeenCalledOnceWith(file('notes.md'));
+			expect(element('.viewer-note')).toBeNull();
+		});
+
+		it('says the download failed', async () => {
+			download.and.resolveTo('failed');
+			await open([file('notes.md')]);
+			element('[aria-label="PANEL.CHAT.DOWNLOAD_FILE notes.md"]')!.click();
+			await flush();
+
+			expect(text('.viewer-note')).toBe('PANEL.CHAT.FILE_DOWNLOAD_FAILED');
+		});
+	});
+
+	describe('what it cannot show', () => {
+		it('says a text file of 3 MB is too large to show and offers its download', async () => {
+			await open([file('log.txt', 3 * MB)]);
+
+			expect(text('.viewer-problem p')).toBe('FILE_VIEWER.TOO_LARGE');
+			expect(element('.problem-download')).not.toBeNull();
+			expect(fetchSpy).not.toHaveBeenCalled();
+
+			element('.problem-download')!.click();
+			await flush();
+
+			expect(download).toHaveBeenCalledOnceWith(file('log.txt', 3 * MB));
+		});
+
+		it('says it cannot show a PDF that needs a password and offers its download', async () => {
+			pdfjs.open.and.rejectWith(Object.assign(new Error('No password given'), { name: 'PasswordException' }));
+			await open([file('secret.pdf')]);
+
+			expect(text('.viewer-problem p')).toBe('FILE_VIEWER.CANNOT_SHOW');
+			expect(element('.problem-download')).not.toBeNull();
+		});
+
+		it('says the file is no longer available, without a download, when the server does not have it', async () => {
+			fetchSpy.and.resolveTo(new Response(null, { status: 404 }));
+			await open([file('notes.md')]);
+
+			expect(text('.viewer-problem p')).toBe('PANEL.CHAT.FILE_UNAVAILABLE');
+			expect(element('.problem-download')).toBeNull();
+		});
+
+		it('says the file is no longer available when the download finds it gone', async () => {
+			download.and.resolveTo('unavailable');
+			await open([file('notes.md')]);
+			element('[aria-label="PANEL.CHAT.DOWNLOAD_FILE notes.md"]')!.click();
+			await flush();
+
+			expect(text('.viewer-problem p')).toBe('PANEL.CHAT.FILE_UNAVAILABLE');
+		});
+
+		it('forgets what happened to a file when the next one is shown', async () => {
+			await open([file('log.txt', 3 * MB), file('notes.md')]);
+
+			expect(element('.viewer-problem')).not.toBeNull();
+
+			press('ArrowRight');
+			await flush();
+
+			expect(element('.viewer-problem')).toBeNull();
+			expect(element('ov-markdown-viewer')).not.toBeNull();
+		});
+	});
+
+	it('shows each type of file with the renderer of its type', async () => {
+		pdfjs.open.and.resolveTo({
+			numPages: 1,
+			loadingTask: { destroy: async () => {} },
+			getPage: () => new Promise(() => {})
+		} as never);
+		await open([file('plan.pdf'), file('panel.png'), file('notes.md'), file('log.txt'), file('sales.csv')]);
+
+		const shown = async () => {
+			await flush();
+
+			return ['pdf', 'image', 'markdown', 'text', 'csv'].find((kind) => element(`ov-${kind}-viewer`));
+		};
+
+		const kinds = [await shown()];
+
+		for (let i = 0; i < 4; i++) {
+			press('ArrowRight');
+			kinds.push(await shown());
+		}
+
+		expect(kinds).toEqual(['pdf', 'image', 'markdown', 'text', 'csv']);
+	});
+});

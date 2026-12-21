@@ -5,7 +5,7 @@ import { TranslateService } from '../../../../../../../shared/services/i18n/tran
 import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
 import { chatFileKindOf } from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
-import { DraftFile } from '../../../../services/chat/chat-channel-state';
+import { DraftFile, isDraftFileBusy } from '../../../../services/chat/chat-channel-state';
 
 /** A file of the message being written, as a row shows it. */
 interface AttachmentRow {
@@ -14,6 +14,8 @@ interface AttachmentRow {
 	tone: string;
 	/** How much of the file the server has received, in whole percent. */
 	percent: number;
+	/** Whether the file or its preview is still on its way, which keeps the message from going. */
+	busy: boolean;
 	/** What the row says under the name. */
 	status: string;
 }
@@ -44,21 +46,24 @@ export class ChatAttachmentsComponent {
 		return this.files().map((file) => {
 			const { chip, tone } = chatFileKindOf({ name: file.file.name, mimeType: file.file.type });
 
+			const busy = isDraftFileBusy(file);
+
 			return {
 				file,
 				chip,
 				tone,
 				percent: file.file.size > 0 ? Math.floor((file.loaded / file.file.size) * 100) : 0,
-				status: this.statusOf(file)
+				busy,
+				status: this.statusOf(file, busy)
 			};
 		});
 	});
 
-	private statusOf({ status, file, loaded, reason }: DraftFile): string {
+	private statusOf({ status, file, loaded, reason }: DraftFile, busy: boolean): string {
 		const locale = this.translate.locale;
 		const size = formatFileSize(file.size, locale);
 
-		if (status === 'uploading') {
+		if (busy) {
 			return this.translate.translate('PANEL.CHAT.FILE_UPLOADING', {
 				loaded: formatFileSize(loaded, locale),
 				total: size

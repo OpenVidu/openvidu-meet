@@ -3,6 +3,7 @@ import { MeetChatHistory } from '@openvidu-meet/typings';
 import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
+import { errorFileNotFound } from '../../../src/models/error.model.js';
 import type { MeetFile } from '../../../src/models/file.model.js';
 import { FileService } from '../../../src/services/file.service.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
@@ -10,6 +11,18 @@ import type { LoggerService } from '../../../src/services/logger.service.js';
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x41)]);
 const MEGABYTE = 1024 * 1024;
+
+const pngOf = (width: number, height: number) => {
+	const size = Buffer.alloc(8);
+	size.writeUInt32BE(width);
+	size.writeUInt32BE(height, 4);
+	return Buffer.concat([
+		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]),
+		Buffer.from('IHDR'),
+		size,
+		Buffer.alloc(100)
+	]);
+};
 
 const metadataOf = (config: object) => JSON.stringify({ roomOptions: { config } });
 const SHARING = metadataOf({
@@ -68,7 +81,13 @@ describe('FileService', () => {
 	let chatMessageRepository: { messageHasFile: jest.Mock<(...args: unknown[]) => Promise<boolean>> };
 	let roomRepository: { findByRoomId: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
 	let blobStorage: Record<
-		'putFile' | 'getFileMedia' | 'deleteFiles' | 'deleteRoomFiles',
+		| 'putFile'
+		| 'getFileMedia'
+		| 'deleteFiles'
+		| 'deleteRoomFiles'
+		| 'putFilePreview'
+		| 'getFilePreviewMedia'
+		| 'deleteFilePreview',
 		jest.Mock<(...args: unknown[]) => Promise<unknown>>
 	>;
 	let livekitService: Record<
@@ -117,10 +136,15 @@ describe('FileService', () => {
 			findByRoomId: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({ roomId: 'room-1' })
 		};
 		blobStorage = Object.fromEntries(
-			['putFile', 'getFileMedia', 'deleteFiles', 'deleteRoomFiles'].map((name) => [
-				name,
-				jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(undefined)
-			])
+			[
+				'putFile',
+				'getFileMedia',
+				'deleteFiles',
+				'deleteRoomFiles',
+				'putFilePreview',
+				'getFilePreviewMedia',
+				'deleteFilePreview'
+			].map((name) => [name, jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(undefined)])
 		) as typeof blobStorage;
 		livekitService = {
 			findRoomOrUnavailable: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -607,6 +631,229 @@ describe('FileService', () => {
 			await expect(service.download('room-1', 'bob', 'file-1', reader)).rejects.toMatchObject({
 				statusCode: 503
 			});
+		});
+	});
+
+	describe('uploadPreview', () => {
+		const uploaded = (fields: Partial<MeetFile> = {}) =>
+			file({ messageId: undefined, channel: undefined, uploadDate: 1, mimeType: 'image/png', ...fields });
+		const preview = (
+			overrides: Partial<Parameters<FileService['uploadPreview']>[0]> = {},
+			content = pngOf(480, 270)
+		) =>
+			service.uploadPreview({
+				roomId: 'room-1',
+				participantIdentity: 'alice',
+				fileId: 'file-1',
+				contentLength: content.length,
+				body: Readable.from([content]),
+				...overrides
+			});
+
+		beforeEach(() => {
+			fileRepository.findByFileId.mockResolvedValue(uploaded());
+		});
+
+		it('stores the preview under the type its own header shows and reads the record again afterwards', async () => {
+			const content = pngOf(640, 360);
+
+			await preview({}, content);
+
+			expect(blobStorage.putFilePreview).toHaveBeenCalledWith('room-1', 'file-1', content, 'image/png');
+			expect(fileRepository.findByFileId).toHaveBeenCalledTimes(2);
+			expect(fileRepository.findByFileId.mock.invocationCallOrder[1]).toBeGreaterThan(
+				blobStorage.putFilePreview.mock.invocationCallOrder[0]
+			);
+			expect(blobStorage.deleteFilePreview).not.toHaveBeenCalled();
+		});
+
+		it('takes the preview of a PDF', async () => {
+			fileRepository.findByFileId.mockResolvedValue(uploaded({ mimeType: 'application/pdf' }));
+
+			await expect(preview()).resolves.toBeUndefined();
+		});
+
+		it.each([
+			[
+				'the participant is not in the meeting',
+				() => livekitService.findParticipant.mockResolvedValue(undefined),
+				403
+			],
+			[
+				'the meeting shares no files',
+				() => inMeeting(metadataOf({ chat: { enabled: true }, file: { enabled: false } })),
+				403
+			],
+			[
+				"the file is another participant's",
+				() =>
+					fileRepository.findByFileId.mockResolvedValue(
+						uploaded({ participant: { participantIdentity: 'bob', participantName: 'Bob' } })
+					),
+				403
+			],
+			[
+				'the file is of another meeting',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ meetingId: 'RM_before' })),
+				403
+			],
+			['the file does not exist', () => fileRepository.findByFileId.mockResolvedValue(null), 404],
+			[
+				'the file is of another room',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ roomId: 'room-2' })),
+				404
+			],
+			[
+				'the file is being deleted',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ deleting: true })),
+				404
+			],
+			[
+				'the message of the file was sent',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ messageId: 'alice:m1' })),
+				409
+			],
+			[
+				'the file is not uploaded yet',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ uploadDate: undefined })),
+				409
+			],
+			[
+				'the file is a document',
+				() =>
+					fileRepository.findByFileId.mockResolvedValue(
+						uploaded({
+							mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+						})
+					),
+				415
+			],
+			[
+				'the file is a video',
+				() => fileRepository.findByFileId.mockResolvedValue(uploaded({ mimeType: 'video/mp4' })),
+				415
+			]
+		])('answers %s with %s, reads no body and stores nothing', async (_case, arrange, status) => {
+			arrange();
+			const body = Readable.from([pngOf(10, 10)]);
+
+			await expect(preview({ body })).rejects.toMatchObject({ statusCode: status });
+
+			expect(body.readableDidRead).toBe(false);
+			expect(blobStorage.putFilePreview).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['without a length', { contentLength: undefined }, 411],
+			['over 512 KB', { contentLength: 512 * 1024 + 1 }, 413]
+		])('answers a preview %s with %s before it looks the file up', async (_case, overrides, status) => {
+			await expect(preview(overrides as never)).rejects.toMatchObject({ statusCode: status });
+
+			expect(fileRepository.findByFileId).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a ZIP', Buffer.from('PK\x03\x04 and the rest of an archive that is not an image at all')],
+			['a PDF', PDF],
+			['a body of no bytes', Buffer.alloc(0)],
+			['an image over 640 pixels wide', pngOf(641, 100)],
+			['an image over 640 pixels high', pngOf(100, 641)],
+			['an image with no area', pngOf(0, 100)]
+		])('answers 415 for %s and stores nothing', async (_case, content) => {
+			await expect(preview({}, content)).rejects.toMatchObject({ statusCode: 415 });
+
+			expect(blobStorage.putFilePreview).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'gone',
+				() => fileRepository.findByFileId.mockResolvedValueOnce(uploaded()).mockResolvedValueOnce(null),
+				404
+			],
+			[
+				'being deleted',
+				() =>
+					fileRepository.findByFileId
+						.mockResolvedValueOnce(uploaded())
+						.mockResolvedValueOnce(uploaded({ deleting: true })),
+				404
+			],
+			[
+				'sent',
+				() =>
+					fileRepository.findByFileId
+						.mockResolvedValueOnce(uploaded())
+						.mockResolvedValueOnce(uploaded({ messageId: 'alice:m1', channel: 'all' })),
+				409
+			]
+		])(
+			'deletes the preview it stored and answers %s when its file turns out %s',
+			async (_case, arrange, status) => {
+				arrange();
+
+				await expect(preview()).rejects.toMatchObject({ statusCode: status });
+
+				expect(blobStorage.putFilePreview).toHaveBeenCalledTimes(1);
+				expect(blobStorage.deleteFilePreview).toHaveBeenCalledWith({ roomId: 'room-1', fileId: 'file-1' });
+			}
+		);
+
+		it('answers 503 and leaves the preview it had when the storage fails', async () => {
+			blobStorage.putFilePreview.mockRejectedValue(unavailable);
+
+			await expect(preview()).rejects.toMatchObject({ statusCode: 503 });
+
+			expect(blobStorage.deleteFilePreview).not.toHaveBeenCalled();
+		});
+
+		it('answers the refusal, not the failure to delete the preview, when that deletion fails', async () => {
+			fileRepository.findByFileId.mockResolvedValueOnce(uploaded()).mockResolvedValueOnce(null);
+			blobStorage.deleteFilePreview.mockRejectedValue(unavailable);
+
+			await expect(preview()).rejects.toMatchObject({ statusCode: 404 });
+		});
+	});
+
+	describe('downloadPreview', () => {
+		it('opens the preview of a sent file for a participant who reads its chat', async () => {
+			fileRepository.findByFileId.mockResolvedValue(file());
+			const media = { fileSize: 10, fileStream: Readable.from([]), contentType: 'image/webp' };
+			blobStorage.getFilePreviewMedia.mockResolvedValue(media);
+
+			await expect(service.downloadPreview('room-1', 'bob', 'file-1', reader)).resolves.toBe(media);
+			expect(blobStorage.getFilePreviewMedia).toHaveBeenCalledWith(file());
+		});
+
+		it.each([
+			['does not exist', () => fileRepository.findByFileId.mockResolvedValue(null)],
+			['is not sent', () => fileRepository.findByFileId.mockResolvedValue(file({ messageId: undefined }))],
+			['is being deleted', () => fileRepository.findByFileId.mockResolvedValue(file({ deleting: true }))]
+		])('answers 404 for the preview of a file that %s', async (_case, arrange) => {
+			arrange();
+
+			await expect(service.downloadPreview('room-1', 'bob', 'file-1', reader)).rejects.toMatchObject({
+				statusCode: 404
+			});
+			expect(blobStorage.getFilePreviewMedia).not.toHaveBeenCalled();
+		});
+
+		it('answers 403 to a speaker for the preview of a file of the moderators chat', async () => {
+			fileRepository.findByFileId.mockResolvedValue(file({ channel: 'moderators' }));
+
+			await expect(service.downloadPreview('room-1', 'bob', 'file-1', reader)).rejects.toMatchObject({
+				statusCode: 403
+			});
+		});
+
+		it('answers 404 without a 503 when the file has no preview', async () => {
+			fileRepository.findByFileId.mockResolvedValue(file());
+			blobStorage.getFilePreviewMedia.mockRejectedValue(errorFileNotFound('file-1'));
+
+			await expect(service.downloadPreview('room-1', 'bob', 'file-1', reader)).rejects.toMatchObject({
+				statusCode: 404
+			});
+			expect(logger.error).not.toHaveBeenCalled();
 		});
 	});
 

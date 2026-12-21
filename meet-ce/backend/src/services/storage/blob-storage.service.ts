@@ -1,8 +1,9 @@
 import { once } from 'events';
 import { inject, injectable } from 'inversify';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 import type { MeetFile } from '../../models/file.model.js';
 import {
+	errorFileNotFound,
 	errorFileRangeNotSatisfiable,
 	errorRecordingNotFound,
 	errorRecordingRangeNotSatisfiable
@@ -150,13 +151,66 @@ export class BlobStorageService {
 	}
 
 	/**
-	 * Deletes the content of files shared in the chat; one that is not there is not an error.
+	 * Stores the preview of a file shared in the chat, replacing the one it had.
+	 */
+	async putFilePreview(roomId: string, fileId: string, content: Buffer, contentType: string): Promise<void> {
+		const key = this.buildFilePreviewKey(roomId, fileId);
+		this.logger.debug(`Storing the preview of file '${fileId}' of room '${roomId}': ${key}`);
+		await this.storageProvider.putObject(key, Readable.from(content), {
+			contentLength: content.length,
+			contentType
+		});
+	}
+
+	/**
+	 * Retrieves the preview of a file shared in the chat as a stream, once its first bytes have arrived, with the
+	 * content type it was stored with.
+	 *
+	 * @throws 404 when the file has no preview
+	 */
+	async getFilePreviewMedia({
+		roomId,
+		fileId
+	}: Pick<MeetFile, 'roomId' | 'fileId'>): Promise<StoredMedia & { contentType: string | undefined }> {
+		const key = this.buildFilePreviewKey(roomId, fileId);
+		const headers = await this.storageProvider.findObjectHeaders(key);
+
+		if (!headers?.contentLength) throw errorFileNotFound(fileId);
+
+		try {
+			const media = await this.openMedia(
+				key,
+				headers.contentLength,
+				`preview of file '${fileId}'`,
+				undefined,
+				() => errorFileNotFound(fileId)
+			);
+			return { ...media, contentType: headers.contentType };
+		} catch (error) {
+			if (await this.storageProvider.findObjectHeaders(key)) throw error;
+
+			throw errorFileNotFound(fileId);
+		}
+	}
+
+	/**
+	 * Deletes the preview of a file shared in the chat; one that is not there is not an error.
+	 */
+	async deleteFilePreview({ roomId, fileId }: Pick<MeetFile, 'roomId' | 'fileId'>): Promise<void> {
+		await this.storageProvider.deleteObject(this.buildFilePreviewKey(roomId, fileId));
+	}
+
+	/**
+	 * Deletes the content of files shared in the chat and their previews; one that is not there is not an error.
 	 */
 	async deleteFiles(files: Pick<MeetFile, 'roomId' | 'fileId'>[]): Promise<void> {
 		if (files.length === 0) return;
 
 		await this.storageProvider.deleteObjects(
-			files.map(({ roomId, fileId }) => this.keyBuilder.buildFileKey(roomId, fileId))
+			files.flatMap(({ roomId, fileId }) => [
+				this.keyBuilder.buildFileKey(roomId, fileId),
+				this.buildFilePreviewKey(roomId, fileId)
+			])
 		);
 	}
 
@@ -214,6 +268,11 @@ export class BlobStorageService {
 	// ==========================================
 	// PRIVATE HELPER METHODS
 	// ==========================================
+
+	/** The preview of a file lives next to its content. */
+	private buildFilePreviewKey(roomId: string, fileId: string): string {
+		return `${this.keyBuilder.buildFileKey(roomId, fileId)}.preview`;
+	}
 
 	/**
 	 * Gets the file size of a recording media file.

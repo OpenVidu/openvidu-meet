@@ -190,6 +190,8 @@
 			"FILE_UPLOADING_NAME": "正在上传 {name}",
 			"MODERATORS_NOT_SAVED_FILES": "只有主持人可以阅读此聊天。会议结束时，消息和文件将被删除",
 			"NOT_SAVED_FILES": "会议结束时，消息和文件将被删除",
+			"OPEN": "打开",
+			"OPEN_FILE": "打开 {name}",
 			"SEND_FAILED": "发送失败，请重试"
 		},
 		"ACTIVITIES": {
@@ -324,6 +326,21 @@
 			"MODERATORS_ONLY": "只有主持人可以开始或停止直播。",
 			"NO_TRACKS": "分享音频或视频后即可开始直播。"
 		}
+	},
+	"FILE_VIEWER": {
+		"BACK": "返回聊天",
+		"CANNOT_SHOW": "无法显示此文件",
+		"CLOSE": "关闭",
+		"NEXT": "下一个文件",
+		"NEXT_PAGE": "下一页",
+		"PAGE_POSITION": "第 {page} 页，共 {total} 页",
+		"POSITION": "第 {index} 个，共 {total} 个",
+		"PREVIOUS": "上一个文件",
+		"PREVIOUS_PAGE": "上一页",
+		"TOO_LARGE": "此文件太大，无法显示",
+		"ZOOM_FIT": "适应屏幕",
+		"ZOOM_IN": "放大",
+		"ZOOM_OUT": "缩小"
 	},
 	"ERRORS": {
 		"SESSION": "连接会议时出错",

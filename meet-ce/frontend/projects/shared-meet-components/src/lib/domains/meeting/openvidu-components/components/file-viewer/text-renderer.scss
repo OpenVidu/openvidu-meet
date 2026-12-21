@@ -1,0 +1,17 @@
+:host {
+	display: block;
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	padding: 16px;
+	color: var(--ov-text-surface-color);
+}
+
+.text {
+	margin: 0;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 13px;
+	line-height: 20px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

@@ -88,6 +88,20 @@ export class S3StorageProvider implements StorageProvider {
 	}
 
 	/**
+	 * Retrieves metadata headers for an object, undefined when it does not exist.
+	 */
+	async findObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string } | undefined> {
+		try {
+			this.logger.debug(`Looking for object headers in S3: ${key}`);
+			const data = await this.s3Service.findObjectHeaders(key);
+			return data && { contentLength: data.ContentLength, contentType: data.ContentType };
+		} catch (error) {
+			this.logger.debug(`Error fetching object headers from S3 ${key}`, error);
+			throw error;
+		}
+	}
+
+	/**
 	 * Retrieves an object from S3 as a readable stream.
 	 */
 	async getObjectAsStream(key: string, range?: { start: number; end: number }): Promise<Readable> {

@@ -16,6 +16,7 @@ import { TranslateService } from '../../../../../../../shared/services/i18n/tran
 import { SidenavMode } from '../../../../models/layout/layout.model';
 import { ChatMessage } from '../../../../models/chat.model';
 import { DraftFile } from '../../../../services/chat/chat-channel-state';
+import { ChatFilesService } from '../../../../services/chat/chat-files.service';
 import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
 import { MeetingThemeService } from '../../../../services/theme/meeting-theme.service';
 import { MeetingThemeMode } from '../../../../models/theme.model';
@@ -3424,6 +3425,7 @@ describe('ChatConversationComponent', () => {
 			id: `draft-${name}`,
 			file: new File([new Uint8Array(2048)], name),
 			status,
+			preview: 'none',
 			loaded: status === 'uploaded' ? 2048 : 0,
 			...extra
 		});
@@ -3940,18 +3942,39 @@ describe('ChatConversationComponent', () => {
 				{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 },
 				{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 }
 			];
-			const cards = () => [...fixture.nativeElement.querySelectorAll('ov-chat-file-card')] as HTMLElement[];
+			const fileViews = () => [...fixture.nativeElement.querySelectorAll('ov-chat-file')] as HTMLElement[];
 			const bubbles = () => [...fixture.nativeElement.querySelectorAll('.chat-message')] as HTMLElement[];
 
-			it('shows a card for each file under its text', async () => {
+			beforeEach(() => {
+				TestBed.overrideProvider(ChatFilesService, {
+					useValue: { previewUrl: () => 'about:blank', fileUrl: () => 'about:blank' }
+				});
+			});
+
+			it('shows each file under its text as its type shows, an image or a PDF by its preview', async () => {
 				messages.set([message('here they are', { messageId: 'a1', identity: 'alice', files })]);
 				await open();
 
-				expect(cards().map((card) => card.querySelector('.file-name')!.textContent)).toEqual([
+				expect(fileViews().map((view) => view.querySelector('img')!.getAttribute('alt'))).toEqual([
 					'slides.pdf',
 					'panel.png'
 				]);
 				expect(bubbles().length).toBe(1);
+			});
+
+			it('shows the card of a file that has no preview', async () => {
+				messages.set([
+					message('', {
+						messageId: 'a1',
+						identity: 'alice',
+						files: [
+							{ fileId: 'f9', name: 'contract.docx', mimeType: 'application/msword', sizeBytes: 2048 }
+						]
+					})
+				]);
+				await open();
+
+				expect(fileViews()[0].querySelector('.file-name')!.textContent).toBe('contract.docx');
 			});
 
 			it('shows no bubble for a message without text', async () => {
@@ -3959,7 +3982,7 @@ describe('ChatConversationComponent', () => {
 				await open();
 
 				expect(bubbles().length).toBe(0);
-				expect(cards().length).toBe(2);
+				expect(fileViews().length).toBe(2);
 			});
 
 			it('shows no card for a message that was deleted', async () => {
@@ -3967,7 +3990,7 @@ describe('ChatConversationComponent', () => {
 				deletions.set({ a1: 'author' });
 				await open();
 
-				expect(cards().length).toBe(0);
+				expect(fileViews().length).toBe(0);
 				expect(element('.deleted-message')).not.toBeNull();
 			});
 
