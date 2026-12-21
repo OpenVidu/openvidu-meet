@@ -1,0 +1,79 @@
+<div class="filters" role="group" [attr.aria-label]="'PANEL.CHAT.FILES_FILTERS' | translate">
+	@for (filter of filters; track filter.key) {
+		<button
+			type="button"
+			class="filter"
+			[attr.aria-pressed]="list.type() === filter.type"
+			(click)="list.filterBy(filter.type)"
+		>
+			{{ filter.key | translate }}
+		</button>
+	}
+</div>
+
+<div class="files-scroll" #scroll (scroll)="onScroll()">
+	@if (rows().length > 0) {
+		<ul class="files">
+			@for (row of rows(); track row.entry.file.fileId) {
+				@let file = row.entry.file;
+				<li class="file-item" [attr.data-tone]="row.kind.tone">
+					<button
+						type="button"
+						class="file-main"
+						[disabled]="!row.canOpen"
+						[attr.aria-label]="
+							row.canOpen ? ('PANEL.CHAT.OPEN_FILE' | translate: { name: file.name }) : null
+						"
+						(click)="open(row.entry)"
+					>
+						<span class="file-chip" aria-hidden="true">{{ row.kind.chip }}</span>
+						<span class="file-info">
+							<span class="file-name">{{ file.name }}</span>
+							<span class="file-details">{{ row.details }}</span>
+							@if (problems().get(file.fileId); as issue) {
+								<span class="file-problem" role="status">{{ problemKeys[issue] | translate }}</span>
+							}
+						</span>
+					</button>
+					@if (problems().get(file.fileId) !== 'undecryptable') {
+						<button
+							type="button"
+							class="file-download"
+							[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file.name }"
+							[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"
+							(click)="download(row.entry)"
+						>
+							<mat-icon class="material-symbols-outlined">download</mat-icon>
+						</button>
+					}
+				</li>
+			}
+		</ul>
+	} @else if (!list.loading() && !list.failed()) {
+		<div class="empty-state">
+			<mat-icon class="material-symbols-outlined">folder_open</mat-icon>
+			<p class="empty-title">
+				{{ (list.type() ? 'PANEL.CHAT.FILES_EMPTY_TYPE' : 'PANEL.CHAT.FILES_EMPTY') | translate }}
+			</p>
+		</div>
+	}
+	@if (list.loading()) {
+		<p class="files-status" role="status">
+			<mat-spinner [diameter]="16" />
+			{{ 'PANEL.CHAT.FILES_LOADING' | translate }}
+		</p>
+	}
+	@if (list.failed()) {
+		<p class="files-status files-failed" role="status">
+			{{ 'PANEL.CHAT.FILES_LOAD_FAILED' | translate }}
+			<button type="button" class="files-retry" (click)="list.retry()">
+				{{ 'PANEL.CHAT.FILE_RETRY' | translate }}
+			</button>
+		</p>
+	}
+</div>
+
+<p class="files-foot">
+	<mat-icon>{{ savesChat() ? 'history' : 'schedule' }}</mat-icon>
+	{{ (savesChat() ? 'PANEL.CHAT.FILES_KEPT' : 'PANEL.CHAT.FILES_DELETED_AT_END') | translate }}
+</p>

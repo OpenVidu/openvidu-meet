@@ -1,5 +1,6 @@
 import type {
 	MeetChatChannel,
+	MeetChatFileType,
 	MeetMeetingExtraField,
 	MeetParticipantHandOptions,
 	MeetParticipantModerationAction,
@@ -11,6 +12,7 @@ import type { Request, Response } from 'express';
 import { container } from '../config/dependency-injector.config.js';
 import { addHttpResponseMetadata } from '../helpers/field-filter.helper.js';
 import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
+import type { PaginatedResult } from '../models/database.model.js';
 import { errorInsufficientPermissions } from '../models/error.model.js';
 import { ChatHistoryService } from '../services/chat-history.service.js';
 import { ChatSystemMessageService } from '../services/chat-system-message.service.js';
@@ -220,45 +222,66 @@ export const sendChatSystemMessage = async (req: Request, res: Response) => {
 	}
 };
 
-export const listChatMessages = async (req: Request, res: Response) => {
+type ChatPageQuery = { channel: MeetChatChannel; maxItems: number; nextPageToken?: string };
+
+/**
+ * Answers a page of the stored chat to a participant who reads that chat: the one `read` returns for the query
+ * the validator parsed and the identity the token carries.
+ */
+const respondWithChatPage = async <TQuery extends ChatPageQuery>(
+	req: Request,
+	res: Response,
+	reading: string,
+	read: (participantIdentity: string, query: TQuery) => Promise<PaginatedResult<unknown>>
+) => {
 	const logger = container.get(LoggerService);
 	const { roomId } = req.params as Record<string, string>;
-	const {
-		channel,
-		maxItems,
-		nextPageToken: pageToken
-	} = res.locals.validatedQuery as {
-		channel: MeetChatChannel;
-		maxItems: number;
-		nextPageToken?: string;
-	};
+	const query = res.locals.validatedQuery as TQuery;
 	const session = container.get(RequestSessionService);
 	const participantIdentity = session.getParticipantIdentity();
 
 	if (!participantIdentity) {
 		logger.warn(
-			`Could not resolve the participant identity from the token when reading the chat of room '${roomId}'`
+			`Could not resolve the participant identity from the token when reading the ${reading} of room '${roomId}'`
 		);
 		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
 	}
 
-	const { read } = chatAccessOf(channel, {
+	const { read: mayRead } = chatAccessOf(query.channel, {
 		badge: session.getRoomMemberBadge(),
 		permissions: session.getRoomMemberPermissions()
 	});
 
-	if (!read) {
+	if (!mayRead) {
 		return rejectRequestFromMeetError(res, errorInsufficientPermissions());
 	}
 
 	try {
-		const { items, isTruncated, nextPageToken } = await container
-			.get(ChatHistoryService)
-			.listMessages(roomId, participantIdentity, channel, { maxItems, nextPageToken: pageToken });
-		res.status(200).json({ items, pagination: { isTruncated, nextPageToken, maxItems } });
+		const { items, isTruncated, nextPageToken } = await read(participantIdentity, query);
+		res.status(200).json({ items, pagination: { isTruncated, nextPageToken, maxItems: query.maxItems } });
 	} catch (error) {
-		handleError(res, error, `reading the chat of room '${roomId}' for participant '${participantIdentity}'`);
+		handleError(res, error, `reading the ${reading} of room '${roomId}' for participant '${participantIdentity}'`);
 	}
+};
+
+export const listChatMessages = (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+
+	return respondWithChatPage<ChatPageQuery>(req, res, 'chat', (participantIdentity, { channel, ...page }) =>
+		container.get(ChatHistoryService).listMessages(roomId, participantIdentity, channel, page)
+	);
+};
+
+export const listChatFiles = (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+
+	return respondWithChatPage<ChatPageQuery & { type?: MeetChatFileType }>(
+		req,
+		res,
+		'files of the chat',
+		(participantIdentity, { channel, ...page }) =>
+			container.get(ChatHistoryService).listFiles(roomId, participantIdentity, channel, page)
+	);
 };
 
 export const kickParticipantFromMeeting = async (req: Request, res: Response) => {

@@ -1,0 +1,13 @@
+name: type
+in: query
+required: false
+description: >
+    Only the files of this type: `documents` (PDF, Markdown, text, CSV and the Office and OpenDocument files),
+    `images` (PNG, JPEG, GIF and WebP) or `multimedia` (video and audio). Absent, every file is listed, the ones of
+    no type included. Any other value is answered with `422`.
+schema:
+    type: string
+    enum:
+        - documents
+        - images
+        - multimedia

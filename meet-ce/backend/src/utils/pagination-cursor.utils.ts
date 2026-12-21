@@ -10,9 +10,13 @@ const isJsonPrimitive = (value: unknown): value is string | number | boolean | n
  * Encodes where a page ended (the sort field value and the _id of its last document) into the
  * opaque token the next request sends back as nextPageToken.
  */
-export const encodePaginationCursor = (document: { _id: unknown }, sortField: string): string => {
+export const encodePaginationCursor = (document: { _id: unknown }, sortField: string, itemIndex?: number): string => {
 	const fieldValue = (document as Record<string, unknown>)[sortField];
-	const cursor: PaginationCursor = { fieldValue: fieldValue ?? null, id: String(document._id) };
+	const cursor: PaginationCursor = {
+		fieldValue: fieldValue ?? null,
+		id: String(document._id),
+		...(itemIndex !== undefined && { itemIndex })
+	};
 	return Buffer.from(JSON.stringify(cursor)).toString('base64');
 };
 
@@ -36,10 +40,16 @@ export const decodePaginationCursor = (token: string): PaginationCursor => {
 	}
 
 	const { fieldValue, id } = parsed;
+	const itemIndex = 'itemIndex' in parsed ? parsed.itemIndex : undefined;
 
-	if (!isJsonPrimitive(fieldValue) || typeof id !== 'string' || !OBJECT_ID_PATTERN.test(id)) {
+	if (
+		!isJsonPrimitive(fieldValue) ||
+		typeof id !== 'string' ||
+		!OBJECT_ID_PATTERN.test(id) ||
+		(itemIndex !== undefined && !(Number.isInteger(itemIndex) && (itemIndex as number) >= 0))
+	) {
 		throw errorInvalidPaginationToken();
 	}
 
-	return { fieldValue, id };
+	return { fieldValue, id, ...(itemIndex !== undefined && { itemIndex: itemIndex as number }) };
 };

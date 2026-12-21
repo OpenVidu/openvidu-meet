@@ -170,20 +170,43 @@ export const MAX_FILES = MEET_CHAT_MAX_FILES;
 /** The files of the messages of the open chat, by name, in the order they are shown. */
 export const shownFileNames = (page: Page) => page.locator('#chat-container ov-chat-file-card .file-name');
 
-/**
- * Presses the download button of a card and gives what the browser saved, with the name it saved it under.
- */
-export const downloadFromCard = async (page: Page, name: string): Promise<{ filename: string; content: Buffer }> => {
-	const [download] = await Promise.all([
-		page.waitForEvent('download'),
-		fileCard(page, name).locator('.file-download').click()
-	]);
+const savedBy = async (page: Page, press: () => Promise<void>): Promise<{ filename: string; content: Buffer }> => {
+	const [download] = await Promise.all([page.waitForEvent('download'), press()]);
 	const chunks: Buffer[] = [];
 
 	for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
 
 	return { filename: download.suggestedFilename(), content: Buffer.concat(chunks) };
 };
+
+/**
+ * Presses the download button of a card and gives what the browser saved, with the name it saved it under.
+ */
+export const downloadFromCard = (page: Page, name: string): Promise<{ filename: string; content: Buffer }> =>
+	savedBy(page, () => fileCard(page, name).locator('.file-download').click());
+
+/** The list of the shared files of the open chat. */
+export const fileList = (page: Page) => page.locator('#chat-container ov-chat-file-list');
+
+/** The files of the list, by name, in the order they are shown. */
+export const listedNames = (page: Page) => fileList(page).locator('.file-name');
+
+/** The item of the list that holds this file. */
+export const listedFile = (page: Page, name: string) => fileList(page).locator('.file-item').filter({ hasText: name });
+
+/** The filter of the list that has this label. */
+export const listFilter = (page: Page, label: string) =>
+	fileList(page).getByRole('button', { name: label, exact: true });
+
+/** Opens the list of the shared files of the open chat from its header. */
+export const openFileList = async (page: Page): Promise<void> => {
+	await page.locator('#chat-container .panel-files-button').click();
+	await expect(fileList(page)).toBeVisible();
+};
+
+/** Presses the download button of an item of the list and gives what the browser saved. */
+export const downloadFromList = (page: Page, name: string): Promise<{ filename: string; content: Buffer }> =>
+	savedBy(page, () => listedFile(page, name).locator('.file-download').click());
 
 const roomFilesUrl = (roomId: string, path = '') =>
 	`${MEET_BASE_URL}/internal-api/v1/rooms/${encodeURIComponent(roomId)}/files${path}`;

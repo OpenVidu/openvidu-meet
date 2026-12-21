@@ -1,4 +1,10 @@
-import type { MeetChatChannel, MeetChatHistoryMessage, MeetChatMessage } from '@openvidu-meet/typings';
+import type {
+	MeetChatChannel,
+	MeetChatFileEntry,
+	MeetChatFileType,
+	MeetChatHistoryMessage,
+	MeetChatMessage
+} from '@openvidu-meet/typings';
 import { MeetChatHistory, MeetParticipantType, MeetUserRole } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
@@ -44,6 +50,47 @@ export class ChatHistoryService {
 		channel: MeetChatChannel,
 		page: { maxItems: number; nextPageToken?: string }
 	): Promise<PaginatedResult<MeetChatHistoryMessage>> {
+		const messages = await this.readHistory(roomId, participantIdentity, channel, (meetingId) =>
+			meetingId
+				? this.chatMessageRepository.findByMeeting(roomId, meetingId, channel, page)
+				: this.chatMessageRepository.findByRoom(roomId, channel, page)
+		);
+
+		return { ...messages, items: await this.markFormerMembers(roomId, messages.items) };
+	}
+
+	/**
+	 * Returns a page of the files of the saved messages of a chat that {@link listMessages} shows, newest message first
+	 * and the files of a message in the order it lists them, with the same checks and the same empty page.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param participantIdentity - The identity of the participant who reads the files
+	 * @param channel - The chat whose files are read
+	 * @param page - The type of the files, the page size and the token of the page to continue from
+	 * @throws The errors of {@link listMessages}
+	 */
+	listFiles(
+		roomId: string,
+		participantIdentity: string,
+		channel: MeetChatChannel,
+		{ type, ...page }: { type?: MeetChatFileType; maxItems: number; nextPageToken?: string }
+	): Promise<PaginatedResult<MeetChatFileEntry>> {
+		return this.readHistory(roomId, participantIdentity, channel, (meetingId) =>
+			this.chatMessageRepository.findFiles({ roomId, channel, meetingId }, { type, ...page })
+		);
+	}
+
+	/**
+	 * Runs a read of the stored chat, given the id of the meeting in progress with `current_meeting` and none with
+	 * `all_meetings`. Nothing is read, and the result is empty, when the meeting does not save its chat or
+	 * `chat.history` is `none`.
+	 */
+	private async readHistory<T>(
+		roomId: string,
+		participantIdentity: string,
+		channel: MeetChatChannel,
+		read: (meetingId?: string) => Promise<PaginatedResult<T>>
+	): Promise<PaginatedResult<T>> {
 		if (!(await this.meetingService.isInMeeting(roomId, participantIdentity))) {
 			throw errorChatReaderNotInMeeting(participantIdentity, roomId);
 		}
@@ -60,12 +107,7 @@ export class ChatHistoryService {
 			return { items: [], isTruncated: false };
 		}
 
-		const messages =
-			history === MeetChatHistory.ALL_MEETINGS
-				? await this.chatMessageRepository.findByRoom(roomId, channel, page)
-				: await this.chatMessageRepository.findByMeeting(roomId, meetingRoom.sid, channel, page);
-
-		return { ...messages, items: await this.markFormerMembers(roomId, messages.items) };
+		return read(history === MeetChatHistory.ALL_MEETINGS ? undefined : meetingRoom.sid);
 	}
 
 	/**

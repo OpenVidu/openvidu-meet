@@ -31,8 +31,21 @@ describe('pagination cursor', () => {
 		expect(decodePaginationCursor(encode({ fieldValue, id }))).toEqual({ fieldValue, id });
 	});
 
+	it('round-trips the position inside the last document of a page', () => {
+		const document = { _id: new Types.ObjectId(), storedDate: 5 };
+
+		expect(decodePaginationCursor(encodePaginationCursor(document, 'storedDate', 0))).toEqual({
+			fieldValue: 5,
+			id: document._id.toString(),
+			itemIndex: 0
+		});
+	});
+
 	it.each([
 		['garbage', 'x'],
+		['a position that is not a number', encode({ fieldValue: 1, id: new Types.ObjectId(), itemIndex: '1' })],
+		['a position that is negative', encode({ fieldValue: 1, id: new Types.ObjectId(), itemIndex: -1 })],
+		['a position that is not whole', encode({ fieldValue: 1, id: new Types.ObjectId(), itemIndex: 0.5 })],
 		['an empty object', encode({})],
 		['a truncated token', 'eyJ9'],
 		['a null payload', encode(null)],

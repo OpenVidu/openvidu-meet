@@ -17,6 +17,7 @@ import {
 	openChatOf,
 	openModeratorsChat,
 	replyingBanner,
+	sendChatMessage,
 	toggleChatPanel,
 	trackRoomMemberToken,
 	waitForChatStored
@@ -29,13 +30,19 @@ import {
 	dragAwayFromChat,
 	dragOverChat,
 	downloadFromCard,
+	downloadFromList,
 	draftFile,
 	draftFiles,
 	dropOverlay,
 	expectDraftFile,
 	fileCard,
+	fileList,
 	filesLimitNotice,
+	listedFile,
+	listedNames,
+	listFilter,
 	MAX_FILES,
+	openFileList,
 	removeDraftFile,
 	requestFile,
 	retryDraftFile,
@@ -820,6 +827,139 @@ test.describe('Chat files E2E Tests', () => {
 		});
 	});
 
+	test('should list the files shared in the chat, filter them, open and download them from the list and keep it up to date', async ({
+		browser
+	}) => {
+		test.setTimeout(240_000);
+
+		const room = await createChatRoom();
+		const [alice, bob, ana] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER),
+			join(browser, room.roomId, 'ana', MODERATOR)
+		]);
+		const contract: TestFile = { name: 'contrato.docx', size: 312 * 1024 };
+		const texts = Array.from({ length: 24 }, (_, index) => `message-${index + 1}`);
+		const roadmap = ['hoja-de-ruta.pdf', 'entrevistas.zip', 'contrato.docx', 'notas.md', 'boceto.png', 'demo.webm'];
+
+		await test.step('Alice shares six files and the chat moves on by 24 messages', async () => {
+			await sendFiles(
+				alice,
+				[
+					pdfOf('hoja-de-ruta.pdf', 3),
+					{ name: 'entrevistas.zip', startsAs: 'docx' },
+					contract,
+					textFile('notas.md', '# Notes'),
+					{ name: 'boceto.png', head: pngOf(300, 200), size: 0 },
+					videoFile('demo.webm')
+				],
+				'the roadmap'
+			);
+
+			for (const text of texts.slice(0, 12)) await sendChatMessage(bob.page, text);
+
+			for (const text of texts.slice(12)) await sendChatMessage(ana.page, text);
+
+			await waitForChatStored(room.roomId, alice.roomMemberToken, ['the roadmap', ...texts]);
+		});
+
+		const carol = await join(browser, room.roomId, 'carol', SPEAKER);
+
+		await test.step('Carol opens the list and finds the files of a message her chat has not loaded', async () => {
+			await expect(carol.page.locator('#chat-container .chat-message p')).toHaveCount(20);
+			await expect(fileCard(carol.page, 'hoja-de-ruta.pdf')).toHaveCount(0);
+
+			await openFileList(carol.page);
+
+			await expect(carol.page.locator('#chat-container .panel-title')).toHaveText('Shared files');
+			await expect(listedNames(carol.page)).toHaveText(roadmap);
+			await expect(listedFile(carol.page, 'contrato.docx').locator('.file-chip')).toHaveText('DOCX');
+			await expect(listedFile(carol.page, 'contrato.docx').locator('.file-details')).toHaveText(
+				/^alice · \d{2}:\d{2} · 312 KB$/
+			);
+			await expect(fileList(carol.page).locator('.files-foot')).toContainText('Kept while their message is kept');
+		});
+
+		await test.step('The filters show each type, and a file of no type only under All', async () => {
+			await listFilter(carol.page, 'Documents').click();
+			await expect(listedNames(carol.page)).toHaveText(['hoja-de-ruta.pdf', 'contrato.docx', 'notas.md']);
+
+			await listFilter(carol.page, 'Images').click();
+			await expect(listedNames(carol.page)).toHaveText(['boceto.png']);
+
+			await listFilter(carol.page, 'Multimedia').click();
+			await expect(listedNames(carol.page)).toHaveText(['demo.webm']);
+
+			await listFilter(carol.page, 'All').click();
+			await expect(listedNames(carol.page)).toHaveText(roadmap);
+		});
+
+		await test.step('A PDF opens in the viewer alone and closing it shows the list again', async () => {
+			await listedFile(carol.page, 'hoja-de-ruta.pdf').locator('.file-main').click();
+
+			await expect(viewerName(carol.page)).toHaveText('hoja-de-ruta.pdf');
+			await expect(carol.page.locator('ov-file-viewer .viewer-position')).toHaveCount(0);
+			await expect(carol.page.locator('ov-file-viewer [aria-label="Next file"]')).toHaveCount(0);
+			await expect(viewer(alice.page)).toHaveCount(0);
+
+			await carol.page.locator('ov-file-viewer .viewer').focus();
+			await carol.page.keyboard.press('Escape');
+
+			await expect(viewer(carol.page)).toHaveCount(0);
+			await expect(listedNames(carol.page)).toHaveText(roadmap);
+		});
+
+		await test.step('A document the viewer cannot show opens nothing, and its button downloads it', async () => {
+			await expect(listedFile(carol.page, 'contrato.docx').locator('.file-main')).toBeDisabled();
+
+			const { filename, content } = await downloadFromList(carol.page, 'contrato.docx');
+
+			expect(filename).toBe('contrato.docx');
+			expect(content.equals(contentOf(contract))).toBe(true);
+			await expect(viewer(carol.page)).toHaveCount(0);
+		});
+
+		await test.step('A file sent while the list is open appears at its top', async () => {
+			await sendFiles(bob, [{ name: 'panel.png', head: pngOf(300, 200), size: 0 }], 'a new file');
+
+			await expect(listedNames(carol.page)).toHaveText(['panel.png', ...roadmap]);
+		});
+
+		await test.step('The message not loaded is deleted while its file is open: the viewer closes and its files leave', async () => {
+			await listedFile(carol.page, 'hoja-de-ruta.pdf').locator('.file-main').click();
+			await expect(viewerName(carol.page)).toHaveText('hoja-de-ruta.pdf');
+
+			await deleteFromMenu(alice.page, 'the roadmap');
+			await confirmDeletion(alice.page);
+
+			await expect(viewer(carol.page)).toHaveCount(0);
+			await expect(listedNames(carol.page)).toHaveText(['panel.png']);
+		});
+
+		await test.step('The moderators chat has its own list, and the chat with everyone does not hold it', async () => {
+			await openModeratorsChat(ana.page);
+			await sendFiles(ana, [textFile('secreto.md', '# Secret')], 'for the moderators');
+			await openFileList(ana.page);
+
+			await expect(listedNames(ana.page)).toHaveText(['secreto.md']);
+			await expect(ana.page.locator('#chat-container .chat-subtitle')).toHaveText('Moderators only');
+
+			await ana.page.locator('#chat-container .panel-back-button').click();
+			await openChatOf(ana.page, 'all');
+			await openFileList(ana.page);
+
+			await expect(listedNames(ana.page)).toHaveText(['panel.png']);
+		});
+
+		await test.step('A message deleted while the list is open takes its file out', async () => {
+			await deleteFromMenu(bob.page, 'a new file');
+			await confirmDeletion(bob.page);
+
+			await expect(listedNames(carol.page)).toHaveCount(0);
+			await expect(fileList(carol.page).locator('.empty-title')).toHaveText('No files have been shared');
+		});
+	});
+
 	test('should take the whole screen of a phone and go back to the chat with its arrow', async ({ browser }) => {
 		const room = await createChatRoom();
 		const PHONE = { width: 390, height: 844 };
@@ -982,6 +1122,24 @@ test.describe('Chat files E2E Tests', () => {
 
 				await expect(dave.page.locator('#chat-container .chat-message')).toHaveCount(0);
 				await expect(shownFileNames(dave.page)).toHaveCount(0);
+			});
+
+			await test.step('Bob finds both files in the list and saves the document decrypted from it', async () => {
+				await openFileList(bob.page);
+
+				await expect(listedNames(bob.page)).toHaveText(['panel.png', 'contract.docx']);
+				await expect(fileList(bob.page).locator('.files-foot')).toContainText('Deleted when the meeting ends');
+
+				const { filename, content } = await downloadFromList(bob.page, 'contract.docx');
+
+				expect(filename).toBe('contract.docx');
+				expect(content.equals(contentOf(contract))).toBe(true);
+			});
+
+			await test.step('Carol, who has another key, has no file in her list either', async () => {
+				await openFileList(carol.page);
+
+				await expect(fileList(carol.page).locator('.empty-title')).toHaveText('No files have been shared');
 			});
 		});
 

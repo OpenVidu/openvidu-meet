@@ -195,7 +195,20 @@
 			"OPEN": "Abrir",
 			"OPEN_FILE": "Abrir {name}",
 			"PLAY_FILE": "Reproduzir {name}",
-			"SEND_FAILED": "Não foi possível enviar. Tente novamente"
+			"SEND_FAILED": "Não foi possível enviar. Tente novamente",
+			"FILES": "Arquivos compartilhados",
+			"BACK_TO_CHAT": "Voltar ao chat",
+			"FILES_FILTERS": "Filtrar arquivos por tipo",
+			"FILES_FILTER_ALL": "Todos",
+			"FILES_FILTER_DOCUMENTS": "Documentos",
+			"FILES_FILTER_IMAGES": "Imagens",
+			"FILES_FILTER_MULTIMEDIA": "Multimídia",
+			"FILES_EMPTY": "Nenhum arquivo foi compartilhado",
+			"FILES_EMPTY_TYPE": "Não há arquivos deste tipo",
+			"FILES_LOADING": "Carregando arquivos",
+			"FILES_LOAD_FAILED": "Não foi possível carregar os arquivos",
+			"FILES_KEPT": "Mantidos enquanto a mensagem for mantida",
+			"FILES_DELETED_AT_END": "Excluídos quando a reunião termina"
 		},
 		"ACTIVITIES": {
 			"TITLE": "Atividades"
