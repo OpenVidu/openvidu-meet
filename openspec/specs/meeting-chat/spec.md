@@ -489,12 +489,12 @@ The chat panel SHALL show the last 20 messages of the history `chat.history` all
 
 ### Requirement: Senders and their labels
 
-The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant whose room member token opened the saving connection. It SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
+The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant whose room member token opened the saving connection. It SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser tab. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
 
 #### Scenario: Anonymous participant reloads
 
 - **GIVEN** an anonymous participant who sent `hello` in a meeting of a room that saves its chat with `chat.history` `current_meeting`
-- **WHEN** they reload the page and enter the same meeting again in the same browser
+- **WHEN** they reload the page and enter the same meeting again in the same browser tab
 - **THEN** their chat panel shows `hello` labelled as their own
 
 #### Scenario: Anonymous participant joins again from another browser
@@ -546,6 +546,12 @@ The server SHALL store each message with the sender it authenticated, whatever t
 - **GIVEN** a participant `mallory` in a meeting of a room that saves its chat
 - **WHEN** a modified client of hers sends a message claiming it was sent by `alice`
 - **THEN** the history holds the message with `mallory` as its sender
+
+#### Scenario: Two people in two tabs of one browser
+
+- **GIVEN** a meeting of a room that saves its chat, where anonymous `dave` sent `hello` from one tab and anonymous `erin` joined from another tab of the same browser
+- **WHEN** `erin` opens the chat
+- **THEN** `hello` is labelled as `dave`'s, not as her own
 
 ### Requirement: Unconfirmed messages are sent again
 
