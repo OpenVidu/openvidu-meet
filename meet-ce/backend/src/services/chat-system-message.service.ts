@@ -1,23 +1,26 @@
-import type { MeetChatChannel, MeetChatMessage } from '@openvidu-meet/typings';
+import type { MeetChatChannel, MeetChatMessage, MeetRecordingInfo } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
+import type { Room } from 'livekit-server-sdk';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
-import { errorChatDisabled, errorNoActiveMeeting } from '../models/error.model.js';
+import { errorChatDisabled, errorNoActiveMeeting, errorRoomNotFound } from '../models/error.model.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { RoomRepository } from '../repositories/room.repository.js';
+import { getPublicUrlOrPath } from '../utils/url.utils.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
-import { RoomService } from './room.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
 /**
- * Sends the system messages an integrator posts to the chat of a meeting through the REST API.
+ * Sends system messages to the chat of a meeting: the ones an integrator posts through the REST API and the notice of
+ * a finished recording.
  */
 @injectable()
 export class ChatSystemMessageService {
 	constructor(
 		@inject(LoggerService) protected logger: LoggerService,
-		@inject(RoomService) protected roomService: RoomService,
+		@inject(RoomRepository) protected roomRepository: RoomRepository,
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
 		@inject(FrontendEventService) protected frontendEventService: FrontendEventService,
@@ -37,24 +40,76 @@ export class ChatSystemMessageService {
 	 * disabled, a 503 when the media server refuses the connection and a 500 when a saving meeting cannot store it
 	 */
 	async send(roomId: string, text: string, channel: MeetChatChannel = 'all'): Promise<MeetChatMessage> {
-		const { config } = await this.roomService.getMeetRoom(roomId, ['config']);
-		const meeting = await this.livekitService.findRoomOrUnavailable(roomId);
+		const room = await this.roomRepository.findByRoomId(roomId, ['config']);
 
-		if (!meeting || !MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(meeting.metadata)) {
+		if (!room) {
+			throw errorRoomNotFound(roomId);
+		}
+
+		const meeting = await this.findMeetMeeting(roomId);
+
+		if (!meeting) {
 			throw errorNoActiveMeeting(roomId);
 		}
 
-		if (!config.chat.enabled) {
+		if (!room.config.chat.enabled) {
 			throw errorChatDisabled(roomId);
 		}
 
+		return this.deliver(roomId, meeting, text, channel);
+	}
+
+	/**
+	 * Sends the notice of a finished recording, with the link to its view page, to the chat with everyone of the
+	 * meeting running in its room. Nothing is sent when the room has no meeting of Meet, the meeting running started
+	 * after the recording (its own meeting has ended) or its chat is disabled.
+	 *
+	 * @param recording - The recording that finished
+	 * @throws When the media server cannot be asked or a saving meeting cannot store it
+	 */
+	async announceRecording({ roomId, recordingId, startDate }: MeetRecordingInfo): Promise<void> {
+		const room = await this.roomRepository.findByRoomId(roomId, ['config']);
+
+		if (!room?.config.chat.enabled) return;
+
+		const meeting = await this.findMeetMeeting(roomId);
+
+		if (!meeting || (startDate !== undefined && startDate < this.meetingStartOf(meeting))) return;
+
+		await this.deliver(
+			roomId,
+			meeting,
+			`Recording finished: ${getPublicUrlOrPath(`/recording/${recordingId}`)}`,
+			'all'
+		);
+	}
+
+	protected meetingStartOf(meeting: Room): number {
+		return (
+			MeetRoomHelper.extractMeetingStartDateFromMetadata(meeting.metadata) ?? Number(meeting.creationTime) * 1000
+		);
+	}
+
+	protected async findMeetMeeting(roomId: string): Promise<Room | undefined> {
+		const meeting = await this.livekitService.findRoomOrUnavailable(roomId);
+		return meeting && MeetRoomHelper.checkIfMeetingBelogsToOpenViduMeet(meeting.metadata) ? meeting : undefined;
+	}
+
+	/**
+	 * Stores the message, before it is delivered, when the meeting saves its chat, sending its webhook then, and sends
+	 * it once to the topic of its chat.
+	 */
+	protected async deliver(
+		roomId: string,
+		meeting: Room,
+		text: string,
+		channel: MeetChatChannel
+	): Promise<MeetChatMessage> {
 		const message: Omit<MeetChatMessage, 'sendDate'> = {
 			messageId: randomUUID(),
 			roomId,
 			meetingId: meeting.sid,
-			meetingStartDate:
-				MeetRoomHelper.extractMeetingStartDateFromMetadata(meeting.metadata) ??
-				Number(meeting.creationTime) * 1000,
+			meetingStartDate: this.meetingStartOf(meeting),
 			channel,
 			text,
 			participant: { type: 'system' }

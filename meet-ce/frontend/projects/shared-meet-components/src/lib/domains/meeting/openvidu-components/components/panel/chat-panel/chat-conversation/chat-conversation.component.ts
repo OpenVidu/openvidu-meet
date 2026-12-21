@@ -31,9 +31,14 @@ import {
 	textHoldsMention,
 	typingNoticeOf
 } from '../../../../models/chat.model';
+import { recordingIdOfLink } from '../../../../models/recording.model';
 import { LinkifyPipe } from '../../../../pipes/linkify.pipe';
+import { RecordingLinksPipe } from '../../../../pipes/recording-links.pipe';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
+import { NavigationService } from '../../../../../../../shared/services/navigation.service';
+import { RuntimeConfigService } from '../../../../../../../shared/services/runtime-config.service';
+import { MeetingContextService } from '../../../../../services/meeting-context.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { formatFileSize, formatShortDate, formatTimeOfDay } from '../../../../../../../shared/utils/format.utils';
 import { RoomMemberUiUtils } from '../../../../../../room-members/utils/ui';
@@ -109,6 +114,7 @@ const AT_END_TOLERANCE_PX = 4;
 		MatTooltipModule,
 		TranslatePipe,
 		LinkifyPipe,
+		RecordingLinksPipe,
 		DatePipe,
 		ParticipantAvatarComponent,
 		ChatMessageActionsComponent,
@@ -478,6 +484,12 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	private readonly translate = inject(TranslateService);
 	private readonly assets = inject(AssetsService);
 	private readonly document = inject(DOCUMENT);
+	private readonly navigation = inject(NavigationService);
+	private readonly meetingContext = inject(MeetingContextService);
+	protected readonly recordingPageUrl = new URL(
+		inject(RuntimeConfigService).resolveUrl('/recording/'),
+		this.document.baseURI
+	).href;
 
 	/**
 	 * Whether the panel covers the meeting, where the send hint is left out.
@@ -648,6 +660,20 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 */
 	avatarColor({ identity }: ChatMessage): string {
 		return this.avatarColors().get(identity) ?? FORMER_PARTICIPANT_AVATAR_COLOR;
+	}
+
+	/**
+	 * Opens a link to a recording view page of this deployment as View recordings does, carrying the participant's
+	 * access to the room into the new tab.
+	 */
+	protected openRecordingLink(event: MouseEvent): void {
+		const href = (event.target as HTMLElement).closest('a')?.getAttribute('href');
+		const recordingId = href && recordingIdOfLink(href, this.recordingPageUrl);
+
+		if (!recordingId) return;
+
+		event.preventDefault();
+		this.navigation.openInNewTab(`/recording/${recordingId}`, { secret: this.meetingContext.roomSecret() });
 	}
 
 	/**

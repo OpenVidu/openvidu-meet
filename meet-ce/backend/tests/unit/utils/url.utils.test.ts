@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { MEET_ENV } from '../../../src/environment.js';
 import { requestContextStorage } from '../../../src/utils/request-context.utils.js';
-import { addBaseUrlToPath, extractPathFromUrl, getBaseUrl, stripBasePath } from '../../../src/utils/url.utils.js';
+import {
+	addBaseUrlToPath,
+	extractPathFromUrl,
+	getBaseUrl,
+	getPublicUrlOrPath,
+	stripBasePath
+} from '../../../src/utils/url.utils.js';
 
 const original = { baseUrl: MEET_ENV.BASE_URL, basePath: MEET_ENV.BASE_PATH, port: MEET_ENV.SERVER_PORT };
 
@@ -48,6 +54,33 @@ describe('getBaseUrl', () => {
 
 		expect(addBaseUrlToPath('/room/r-1')).toBe('https://example.com/meet/room/r-1');
 		expect(addBaseUrlToPath('room/r-1')).toBe('https://example.com/meet/room/r-1');
+	});
+});
+
+describe('getPublicUrlOrPath', () => {
+	it('joins the path to MEET_BASE_URL when it is set', () => {
+		configure('https://example.com:443', '/meet');
+
+		expect(getPublicUrlOrPath('/recording/r-1')).toBe('https://example.com/meet/recording/r-1');
+	});
+
+	it('joins the path to the origin of the request when MEET_BASE_URL is unset', () => {
+		configure('', '/meet');
+
+		const url = requestContextStorage.run({ requestId: 'r-1', origin: 'https://meet.local' }, () =>
+			getPublicUrlOrPath('/recording/r-1')
+		);
+
+		expect(url).toBe('https://meet.local/meet/recording/r-1');
+	});
+
+	it.each([
+		['/meet', '/meet/recording/r-1'],
+		['/', '/recording/r-1']
+	])('gives the path after base path %s outside a request when MEET_BASE_URL is unset', (basePath, expected) => {
+		configure('', basePath);
+
+		expect(getPublicUrlOrPath('/recording/r-1')).toBe(expected);
 	});
 });
 

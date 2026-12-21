@@ -81,7 +81,10 @@
 					(focused)="focusedMessage.set(data)"
 				>
 					<div class="system-message">
-						<p [innerHTML]="data.message | linkify"></p>
+						<p
+							[innerHTML]="data.message | linkify | recordingLinks: recordingPageUrl"
+							(click)="openRecordingLink($event)"
+						></p>
 						<span class="message-time">{{ data.sentAt | date: 'HH:mm' }}</span>
 					</div>
 				</ov-chat-message-actions>

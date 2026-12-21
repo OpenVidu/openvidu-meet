@@ -43,7 +43,7 @@ export enum MeetSignalType {
 	MEET_WAITING_PARTICIPANT_LIST_UPDATED = 'meet.waitingAdmins.listUpdated',
 	/** Emitted to the participants holding `waitingParticipantAdmin` when a wait changes after the knock */
 	MEET_WAITING_PARTICIPANT_STATUS_CHANGED = 'meet.waitingAdmins.statusChanged',
-	/** Emitted to the participants holding `chatRead` with a system message sent through the REST API */
+	/** Emitted to the participants holding `chatRead` with a system message: one sent through the REST API or the notice of a finished recording */
 	MEET_CHAT_SYSTEM_MESSAGE = 'chat.all.system',
 	/** Emitted to the participants who read the moderators chat with a system message sent to it through the REST API */
 	MEET_CHAT_MODERATORS_SYSTEM_MESSAGE = 'chat.moderators.system'

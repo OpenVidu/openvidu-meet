@@ -1,15 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { MeetRecordingStatus, MeetRoom } from '@openvidu-meet/typings';
+import { jwtDecode } from 'jwt-decode';
+import type { ClaimGrants } from 'livekit-server-sdk';
 import {
 	expectErrorResponse,
 	expectValidRecordingLocationHeader,
 	expectValidRecordingWithFields,
 	expectValidStopRecordingResponse
 } from '../../../helpers/assertion-helpers.js';
-import { disconnectFakeParticipants } from '../../../helpers/livekit-cli-helpers.js';
+import { disconnectFakeParticipants, joinFakeParticipant } from '../../../helpers/livekit-cli-helpers.js';
 import {
 	deleteAllRecordings,
 	deleteAllRooms,
+	generateRoomMemberToken,
+	listChatMessages,
 	startRecording,
 	startRecordingAndWaitUntilActive,
 	startTestServer,
@@ -17,8 +21,8 @@ import {
 	stopRecording
 } from '../../../helpers/request-helpers.js';
 
-import { setupMultiRoomTestContext } from '../../../helpers/test-scenarios.js';
-import { waitForRecordingStatus } from '../../../helpers/wait-helpers.js';
+import { setupMultiRoomTestContext, setupSingleRoom } from '../../../helpers/test-scenarios.js';
+import { pollUntil, waitForRecordingStatus } from '../../../helpers/wait-helpers.js';
 import { TestContext } from '../../../interfaces/scenarios.js';
 
 describe('Recording API Tests', () => {
@@ -146,6 +150,38 @@ describe('Recording API Tests', () => {
 			expect(response.status).toBe(202);
 			expectValidRecordingLocationHeader(response);
 			expectValidRecordingWithFields(response.body, ['recordingId', 'status']);
+		});
+	});
+
+	describe('Recording notice in the chat', () => {
+		it('should leave the notice with the link of the recording once in the history of a saving chat', async () => {
+			const { room, speakerSecret } = await setupSingleRoom(false, 'TEST_ROOM', {
+				chat: { enabled: true, persist: true }
+			});
+			const token = await generateRoomMemberToken(room.roomId, {
+				secret: speakerSecret,
+				joinMeeting: true,
+				participantName: 'Reader'
+			});
+			const { sub, metadata } = jwtDecode<ClaimGrants>(token.replace(/^Bearer\s+/i, ''));
+			await joinFakeParticipant(room.roomId, sub!, metadata);
+			const { body } = await startRecordingAndWaitUntilActive(room.roomId);
+
+			await stopRecording(body.recordingId);
+			await waitForRecordingStatus(body.recordingId, MeetRecordingStatus.COMPLETE);
+
+			const notices = async () =>
+				(await listChatMessages(room.roomId, token)).body.items.filter(
+					(item: { participant: { type: string } }) => item.participant.type === 'system'
+				);
+			await pollUntil(async () => (await notices()).length > 0, {
+				errorMessage: 'The recording notice did not reach the chat history'
+			});
+
+			const [notice, ...others] = await notices();
+			expect(others).toHaveLength(0);
+			expect(notice).toMatchObject({ channel: 'all', participant: { type: 'system' } });
+			expect(notice.text).toMatch(new RegExp(`^Recording finished: .*/recording/${body.recordingId}$`));
 		});
 	});
 });
