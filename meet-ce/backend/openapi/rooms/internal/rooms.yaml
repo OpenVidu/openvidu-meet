@@ -38,7 +38,7 @@
             the body), its extension must be one of the `allowedTypes` and the start of its content must match the
             extension (`415`, also for an empty file and for a `Content-Type` other than `application/octet-stream`),
             and the participant may hold at most 10 files uploaded and
-            not sent (`409`). The type recorded is the one the extension names, never the one the client sent.
+            not sent, also when many uploads arrive at once (`409`). The type recorded is the one the extension names, never the one the client sent.
 
             In an end-to-end encrypted meeting the body is the file encrypted by the participant's browser, which the
             server cannot read: it ignores `X-File-Name`, checks neither the extension nor the content, accepts a
@@ -48,7 +48,8 @@
 
             Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
             room whose `config.chat.enabled` and `config.file.enabled` are on, with end-to-end encryption or without
-            it (`403` otherwise). A storage that does not answer is answered with `503`. A client that cuts the upload
+            it (`403` otherwise). A storage that does not answer, or a count of the participant's unsent files that cannot be
+            made within about 2 seconds because other uploads of theirs hold it, is answered with `503`. A client that cuts the upload
             leaves nothing behind.
         tags:
             - Internal API - Meetings

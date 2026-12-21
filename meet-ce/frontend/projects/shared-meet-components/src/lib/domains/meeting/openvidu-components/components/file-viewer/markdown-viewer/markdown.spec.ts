@@ -22,7 +22,7 @@ describe('renderMarkdown', () => {
 		expect(html.querySelector('del')!.textContent).toBe('gone');
 	});
 
-	it('shows the heading of a document with a script, and the script runs nothing', () => {
+	it('shows the heading of a document with a script, and the script shows as text and runs nothing', () => {
 		const ran = jasmine.createSpy('ran');
 
 		(window as unknown as Record<string, unknown>)['markdownScriptRan'] = ran;
@@ -32,33 +32,49 @@ describe('renderMarkdown', () => {
 		);
 
 		expect(html.querySelector('h1')!.textContent).toBe('Heading');
-		expect(html.querySelector('script')).toBeNull();
-		expect(html.innerHTML).not.toContain('onerror');
+		expect(html.querySelector('script, img')).toBeNull();
+		expect(html.textContent).toContain('<script>window.markdownScriptRan()</script>');
 		expect(ran).not.toHaveBeenCalled();
 	});
 
 	it('shows the alternative text of an image from another site and keeps its address out of the page', () => {
-		const html = render(
-			'![logo](https://example.com/logo.png)\n\n<img src="https://example.com/t.png" alt="tracker">'
-		);
+		const html = render('![logo](https://example.com/logo.png)');
 
 		expect(html.textContent).toContain('logo');
-		expect(html.textContent).toContain('tracker');
 		expect(html.querySelector('img')).toBeNull();
 		expect(html.innerHTML).not.toContain('example.com');
 	});
 
-	it('shows the text of an element with a style, and neither its style nor a style element reach the page', () => {
+	it('shows an element with a style and a style element as text, and neither reaches the page', () => {
 		const html = render(
 			'<div style="background:url(https://example.com/t.png)">styled text</div>\n\n<style>body { display: none }</style>\n\nafter'
 		);
 
-		expect(html.textContent).toContain('styled text');
+		expect(html.textContent).toContain('<div style="background:url(https://example.com/t.png)">');
+		expect(html.textContent).toContain('<style>body { display: none }</style>');
 		expect(html.textContent).toContain('after');
-		expect(html.textContent).not.toContain('display: none');
-		expect(html.querySelector('style')).toBeNull();
-		expect(html.innerHTML).not.toContain('style=');
-		expect(html.innerHTML).not.toContain('example.com');
+		expect(html.querySelector('div, style')).toBeNull();
+	});
+
+	it('shows the HTML of the document as text, inline or in a block', () => {
+		const html = render(
+			'<b>kept</b> and <iframe src="https://example.com"></iframe>\n\n<form><input value=x></form>'
+		);
+
+		expect(html.querySelector('b, iframe, form, input')).toBeNull();
+		expect(html.textContent).toContain('<b>kept</b>');
+		expect(html.textContent).toContain('<iframe src="https://example.com"></iframe>');
+		expect(html.textContent).toContain('<form><input value=x></form>');
+	});
+
+	it('renders a document of 100,000 divs in under a second', () => {
+		const markdown = '<div>'.repeat(100_000);
+		const start = performance.now();
+		const html = render(markdown);
+
+		expect(performance.now() - start).toBeLessThan(1000);
+		expect(html.querySelector('div')).toBeNull();
+		expect(html.textContent).toContain('<div><div><div>');
 	});
 
 	it('opens the links to http, https and mailto in a new tab that does not know the meeting', () => {
@@ -86,14 +102,5 @@ describe('renderMarkdown', () => {
 		expect(html.textContent).toContain('file');
 		expect(html.textContent).toContain('here');
 		expect(html.textContent).toContain('data');
-	});
-
-	it('keeps the text of the elements it does not show', () => {
-		const html = render(
-			'<iframe src="https://example.com"></iframe><form><input value=x><button>go</button></form><b>kept</b>'
-		);
-
-		expect(html.querySelector('iframe, form, input, button')).toBeNull();
-		expect(html.textContent).toContain('kept');
 	});
 });

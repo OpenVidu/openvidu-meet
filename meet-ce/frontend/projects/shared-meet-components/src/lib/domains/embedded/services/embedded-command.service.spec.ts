@@ -89,6 +89,7 @@ describe('EmbeddedCommandService', () => {
 	let chatService: {
 		sendMessage: jasmine.Spy;
 		sendFiles: jasmine.Spy;
+		settle: jasmine.Spy;
 		refusalOfFiles: jasmine.Spy;
 		canAttachTo: (channel: MeetChatChannel) => boolean;
 		react: jasmine.Spy;
@@ -196,6 +197,7 @@ describe('EmbeddedCommandService', () => {
 		chatService = {
 			sendMessage: jasmine.createSpy('sendMessage').and.callFake(async () => sentMessage),
 			sendFiles: jasmine.createSpy('sendFiles').and.callFake(async () => sentMessage),
+			settle: jasmine.createSpy('settle').and.resolveTo(),
 			refusalOfFiles: jasmine.createSpy('refusalOfFiles').and.resolveTo(undefined),
 			canAttachTo: (channel) => chatService.canSendTo(channel) && sharesFiles,
 			react: jasmine.createSpy('react').and.resolveTo(),
@@ -385,6 +387,7 @@ describe('EmbeddedCommandService', () => {
 
 				expect(waitingParticipant.leave).toHaveBeenCalledTimes(1);
 				expect(liveKitService.disconnect).not.toHaveBeenCalled();
+				expect(chatService.settle).not.toHaveBeenCalled();
 			});
 
 			it('rejects the meeting commands, even with their permission', async () => {
@@ -502,6 +505,42 @@ describe('EmbeddedCommandService', () => {
 
 		it('runs meetingEnd while the session is active (covers reconnecting)', async () => {
 			await service.meetingEnd();
+
+			expect(moderationService.endMeeting).toHaveBeenCalledOnceWith(ROOM_ID);
+		});
+
+		it('waits up to 5 seconds for the messages being saved before meetingLeave disconnects', async () => {
+			let confirmed!: () => void;
+
+			chatService.settle.and.returnValue(new Promise<void>((resolve) => (confirmed = resolve)));
+
+			const left = service.meetingLeave();
+
+			await Promise.resolve();
+
+			expect(chatService.settle).toHaveBeenCalledOnceWith(5_000);
+			expect(liveKitService.disconnect).not.toHaveBeenCalled();
+
+			confirmed();
+			await left;
+
+			expect(liveKitService.disconnect).toHaveBeenCalledTimes(1);
+		});
+
+		it('waits up to 5 seconds for the messages being saved before meetingEnd ends the meeting', async () => {
+			let confirmed!: () => void;
+
+			chatService.settle.and.returnValue(new Promise<void>((resolve) => (confirmed = resolve)));
+
+			const ended = service.meetingEnd();
+
+			await Promise.resolve();
+
+			expect(chatService.settle).toHaveBeenCalledOnceWith(5_000);
+			expect(moderationService.endMeeting).not.toHaveBeenCalled();
+
+			confirmed();
+			await ended;
 
 			expect(moderationService.endMeeting).toHaveBeenCalledOnceWith(ROOM_ID);
 		});
@@ -816,6 +855,15 @@ describe('EmbeddedCommandService', () => {
 					await service.chatSendMessage({ files: ['plan.pdf'] } as unknown as { files: File[] }),
 					INVALID_PARAMETERS
 				);
+				expect(chatService.refusalOfFiles).not.toHaveBeenCalled();
+			});
+
+			it('rejects a list with a gap, before anything uploads', async () => {
+				const gap = [plan];
+
+				gap[2] = plan;
+
+				expectNothingSent(await service.chatSendMessage({ files: gap }), INVALID_PARAMETERS);
 				expect(chatService.refusalOfFiles).not.toHaveBeenCalled();
 			});
 

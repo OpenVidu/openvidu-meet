@@ -18,6 +18,15 @@
 				}
 			</tbody>
 		</table>
+		@if (table.truncated) {
+			<p class="truncated" role="status">
+				{{ 'FILE_VIEWER.CSV_TRUNCATED' | translate }}
+				<button type="button" class="truncated-download" (click)="downloadRequested.emit()">
+					<mat-icon class="material-symbols-outlined">download</mat-icon>
+					{{ 'PANEL.CHAT.DOWNLOAD' | translate }}
+				</button>
+			</p>
+		}
 	} @else {
 		<pre class="text">{{ text() }}</pre>
 	}

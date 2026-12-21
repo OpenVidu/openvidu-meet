@@ -361,8 +361,8 @@ const MAX_FILE_NAME_BYTES = 255;
 const utf8Length = (value: string): number => new TextEncoder().encode(value).length;
 
 /**
- * The name a client sent, percent-decoded, without control characters or the folder it came from, and shortened to
- * 255 bytes keeping its extension.
+ * The name a client sent, percent-decoded, without control characters, the characters that change the direction of
+ * text or the folder it came from, and shortened to 255 bytes keeping its extension.
  * @internal
  */
 export const normalizeFileName = (encodedName: string): string => {
@@ -376,7 +376,7 @@ export const normalizeFileName = (encodedName: string): string => {
 
 	const name = decoded
 		// eslint-disable-next-line no-control-regex
-		.replace(/[\u0000-\u001f\u007f]/g, '')
+		.replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
 		.split(/[\\/]/)
 		.pop()!
 		.trim();
@@ -385,13 +385,13 @@ export const normalizeFileName = (encodedName: string): string => {
 
 	const dot = name.lastIndexOf('.');
 	const extension = dot > 0 ? name.slice(dot) : '';
-	let stem = dot > 0 ? name.slice(0, dot) : name;
+	const stem = Array.from(dot > 0 ? name.slice(0, dot) : name);
 
-	while (utf8Length(stem + extension) > MAX_FILE_NAME_BYTES) {
-		stem = stem.slice(0, -1);
+	while (utf8Length(stem.join('') + extension) > MAX_FILE_NAME_BYTES) {
+		stem.pop();
 	}
 
-	return stem + extension;
+	return stem.join('') + extension;
 };
 
 /**

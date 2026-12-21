@@ -129,3 +129,26 @@ describe('ToolbarComponent when the connection is lost', () => {
 		expect(closePanel).not.toHaveBeenCalled();
 	});
 });
+
+describe('ToolbarComponent leave button', () => {
+	it('waits up to 5 seconds for the messages being saved before it disconnects', async () => {
+		let confirmed!: () => void;
+		const disconnect = jasmine.createSpy('disconnect').and.resolveTo();
+		const settle = jasmine
+			.createSpy('settle')
+			.and.returnValue(new Promise<void>((resolve) => (confirmed = resolve)));
+		const toolbar = { chatService: { settle }, meetingLiveKitService: { disconnect } };
+
+		const leaving = ToolbarComponent.prototype.disconnect.call(toolbar);
+
+		await Promise.resolve();
+
+		expect(settle).toHaveBeenCalledOnceWith(5_000);
+		expect(disconnect).not.toHaveBeenCalled();
+
+		confirmed();
+		await leaving;
+
+		expect(disconnect).toHaveBeenCalledTimes(1);
+	});
+});

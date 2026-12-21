@@ -117,4 +117,16 @@ export class MeetLock {
 
 		return `${RedisLockPrefix.BASE}${RedisLockName.HAND}_${roomId}_${participantIdentity}`;
 	}
+
+	static getChatFilesLock(roomId: string, participantIdentity: string): string {
+		if (!roomId) {
+			throw new Error('roomId must be a non-empty string');
+		}
+
+		if (!participantIdentity) {
+			throw new Error('participantIdentity must be a non-empty string');
+		}
+
+		return `${RedisLockPrefix.BASE}${RedisLockName.CHAT_FILES}_${roomId}_${participantIdentity}`;
+	}
 }

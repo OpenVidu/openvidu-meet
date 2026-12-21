@@ -347,6 +347,7 @@
 		"BACK": "Zurück zum Chat",
 		"CANNOT_SHOW": "Diese Datei kann nicht angezeigt werden",
 		"CLOSE": "Schließen",
+		"CSV_TRUNCATED": "Die ersten 1.000 Zeilen werden angezeigt. Lade die Datei herunter, um alle zu sehen",
 		"NEXT": "Nächste Datei",
 		"NEXT_PAGE": "Nächste Seite",
 		"PAGE_POSITION": "Seite {page} von {total}",

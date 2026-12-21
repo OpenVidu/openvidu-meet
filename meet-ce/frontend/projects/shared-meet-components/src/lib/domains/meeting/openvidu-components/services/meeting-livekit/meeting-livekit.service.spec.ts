@@ -239,6 +239,19 @@ describe('MeetingLiveKitService', () => {
 			expect(livekitSdkService.disconnectRoom).toHaveBeenCalledOnceWith(room as unknown as Room);
 			expect(callback).toHaveBeenCalledTimes(1);
 		});
+
+		it('is joined by a call made while it disconnects, which leaves the room and runs the callback once', async () => {
+			service.init();
+			room.emitConnectionState(ConnectionState.Connected);
+			const callback = jasmine.createSpy('callback');
+			const again = jasmine.createSpy('again');
+
+			await Promise.all([service.disconnect(callback), service.disconnect(again)]);
+
+			expect(livekitSdkService.disconnectRoom).toHaveBeenCalledTimes(1);
+			expect(callback).toHaveBeenCalledTimes(1);
+			expect(again).not.toHaveBeenCalled();
+		});
 	});
 
 	// The Room's lifecycle belongs to this service alone: releasing it from outside with

@@ -284,12 +284,12 @@ export class ChatFilesService {
 
 	/** The URL that serves the content of a file, which a media element, an `<img>` or pdf.js can use as it is. */
 	fileUrl(fileId: string): string {
-		return this.urlOf(`${HttpService.API_PATH_PREFIX}/rooms/${this.roomId()}/files/${fileId}`);
+		return this.urlOf(`${HttpService.API_PATH_PREFIX}/rooms/${this.roomId()}/files/${encodeURIComponent(fileId)}`);
 	}
 
 	/** The URL that serves the preview of an image or a PDF, which answers `404` when the file has none. */
 	previewUrl(fileId: string): string {
-		return this.urlOf(this.path(`/${fileId}/preview`));
+		return this.urlOf(this.path(`/${encodeURIComponent(fileId)}/preview`));
 	}
 
 	private async saveDecrypted(file: MeetChatFile): Promise<FileDownloadResult> {

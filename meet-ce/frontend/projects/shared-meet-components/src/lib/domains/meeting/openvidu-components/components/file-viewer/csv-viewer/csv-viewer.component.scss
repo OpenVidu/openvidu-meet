@@ -20,3 +20,27 @@ th {
 	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
 	font-weight: 600;
 }
+
+.truncated {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 12px 0 0;
+	font-size: 13px;
+}
+
+.truncated-download {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 12px;
+	border: 1px solid $line;
+	border-radius: 16px;
+	background-color: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+}

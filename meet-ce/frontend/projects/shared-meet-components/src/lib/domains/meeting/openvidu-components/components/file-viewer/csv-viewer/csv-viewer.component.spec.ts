@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { TextFileRenderer } from '../file-renderer';
 import { ChatFilesService } from '../../../services/chat/chat-files.service';
 import { CsvViewerComponent } from './csv-viewer.component';
@@ -31,7 +32,14 @@ describe('CsvViewerComponent', () => {
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
 		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
 		TestBed.configureTestingModule({
-			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+			providers: [
+				provideZonelessChangeDetection(),
+				{ provide: ChatFilesService, useValue: chatFiles },
+				{
+					provide: TranslateService,
+					useValue: { translate: (key: string) => key, translationsLoaded: signal(0), locale: 'en' }
+				}
+			]
 		});
 	});
 
@@ -56,6 +64,34 @@ describe('CsvViewerComponent', () => {
 
 		expect(fixture.nativeElement.querySelector('td img, td b')).toBeNull();
 		expect(cells('tbody td')).toEqual(['<img src=x onerror=alert(1)>', '<b>bold</b>']);
+	});
+
+	it('shows the header and the first 1,000 rows of a longer file, with a notice and its download', async () => {
+		const rows = Array.from({ length: 1001 }, (_, index) => `row${index + 1},${index + 1}`);
+
+		await render(['name,n', ...rows].join('\n'));
+
+		const requested = jasmine.createSpy('requested');
+
+		fixture.componentInstance.downloadRequested.subscribe(requested);
+
+		expect(cells('thead th')).toEqual(['name', 'n']);
+		expect(fixture.nativeElement.querySelectorAll('tbody tr').length).toBe(1000);
+		expect(cells('tbody tr:last-child td')).toEqual(['row1000', '1000']);
+		expect(fixture.nativeElement.querySelector('.truncated').textContent).toContain('FILE_VIEWER.CSV_TRUNCATED');
+
+		fixture.nativeElement.querySelector('.truncated button').click();
+
+		expect(requested).toHaveBeenCalledTimes(1);
+	});
+
+	it('says nothing when the file has exactly 1,000 rows after its header', async () => {
+		const rows = Array.from({ length: 1000 }, (_, index) => `row${index + 1},${index + 1}`);
+
+		await render(['name,n', ...rows].join('\n'));
+
+		expect(fixture.nativeElement.querySelectorAll('tbody tr').length).toBe(1000);
+		expect(fixture.nativeElement.querySelector('.truncated')).toBeNull();
 	});
 
 	it('shows the table of an encrypted CSV file, decrypted', async () => {

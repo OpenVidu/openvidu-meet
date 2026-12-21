@@ -56,6 +56,13 @@ describe('MarkdownViewerComponent', () => {
 		expect(link.target).toBe('_blank');
 	});
 
+	it('says it cannot show a Markdown file nested deeper than the renderer can follow', async () => {
+		await render('> '.repeat(5000) + 'text');
+
+		expect(problems).toEqual(['unreadable']);
+		expect(fixture.nativeElement.textContent).toBe('');
+	});
+
 	it('says a Markdown file of more than 2 MB is too large without reading it', async () => {
 		await render('# big', 3 * 1024 * 1024);
 
