@@ -61,6 +61,12 @@
 		}
 	}
 
+	.panel-button > .mention-mark {
+		z-index: 1;
+		top: -2px;
+		right: -2px;
+	}
+
 	.active-btn,
 	::ng-deep .active-btn {
 		background-color: var(--ov-accent-action-color) !important;

@@ -26,12 +26,11 @@ $divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-su
 }
 
 .panel-header-container:has(.panel-back-button) {
-	padding: 0 16px 0 4px;
+	padding: 0 6px;
 	gap: 4px;
 }
 
 .panel-header-container:has(.chat-icon) {
-	padding: 0 6px;
 	gap: 10px;
 }
 

@@ -105,6 +105,22 @@ describe('ChatFileComponent', () => {
 			);
 		});
 
+		it('shows the PDF icon, the name and the size under the preview of a PDF', async () => {
+			await render(plan);
+
+			const footer = element('.file-preview .preview-footer')!;
+
+			expect(footer.querySelector('.file-chip')!.textContent).toBe('PDF');
+			expect(footer.querySelector('.footer-name')!.textContent).toBe('plan.pdf');
+			expect(footer.querySelector('.footer-size')!.textContent).toBe('312 KB');
+		});
+
+		it('shows the preview of an image alone', async () => {
+			await render(panel);
+
+			expect(element('.preview-footer')).toBeNull();
+		});
+
 		it('opens the viewer at the file when its preview is selected, among the files of its message', async () => {
 			await render(panel, [plan, panel]);
 

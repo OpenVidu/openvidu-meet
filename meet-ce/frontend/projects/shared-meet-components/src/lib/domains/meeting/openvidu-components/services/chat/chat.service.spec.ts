@@ -2665,8 +2665,9 @@ describe('ChatService', () => {
 				});
 
 				describe('replying from the notice', () => {
-					it('sends the text as a reply to that message, closes the mark and the notice and adds nothing to the unread count', async () => {
+					it('sends the text as a reply to that message, closes the mark and the notice and counts that message as read', async () => {
 						arrives([me]);
+						expect(service.unreadMessages()).toBe(1);
 						const unread = arrivedLive;
 						const mentioned = notificationService.showNotification.calls.mostRecent().returnValue;
 
@@ -2687,6 +2688,7 @@ describe('ChatService', () => {
 						expect(notificationService.dismissNotification).toHaveBeenCalledWith(mentioned);
 						expect(chatMessages().at(-1)!.isLocal).toBeTrue();
 						expect(arrivedLive).toBe(unread + 1);
+						expect(service.unreadMessages()).toBe(0);
 					});
 
 					it('sends nothing when chatWrite was revoked after the notice was shown, and still closes the mark', async () => {

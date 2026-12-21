@@ -5,7 +5,7 @@ import {
 	type MeetPermissionKey,
 	type MeetRoomOptions
 } from '@openvidu-meet/typings';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import {
 	confirmDeletion,
 	chatInput,
@@ -74,6 +74,7 @@ import {
 	viewer,
 	viewerName
 } from './helpers/chat-previews.helper';
+import { enableCaptions, mockCaptionsBackend } from './helpers/captions.helper';
 import { clickJoinMeeting, openMeeting, reopenPrejoin } from './helpers/meeting-navigation.helper';
 import { toggleParticipantsPanel } from './helpers/panels.helper';
 import {
@@ -116,11 +117,13 @@ test.describe('Chat files E2E Tests', () => {
 		name: string,
 		role: MeetRoomMemberRole,
 		customPermissions?: Partial<Record<MeetPermissionKey, boolean>>,
-		encryption?: { key: string; inUrl?: boolean }
+		encryption?: { key: string; inUrl?: boolean },
+		beforeOpening?: (page: Page) => Promise<void>
 	) => {
 		const member = await createRoomMember(roomId, { name, baseRole: role, customPermissions });
 		const page = await browser.newPage();
 		pages.push(page);
+		await beforeOpening?.(page);
 		const roomMemberToken = trackRoomMemberToken(page);
 		const accessUrl = new URL(member.accessUrl);
 
@@ -189,6 +192,7 @@ test.describe('Chat files E2E Tests', () => {
 				.not.toBe('0');
 			await expect(draftFile(alice.page, 'panel.png')).toBeVisible();
 			await expect(alice.page.locator('#chat-files-hint')).toContainText('Up to 10 files of 50 MB');
+			await expect(alice.page.locator('#chat-files-hint')).not.toContainText('Types:');
 		});
 
 		await test.step('Pressing Enter while one of them uploads sends nothing', async () => {
@@ -695,6 +699,9 @@ test.describe('Chat files E2E Tests', () => {
 			join(browser, room.roomId, 'bob', SPEAKER)
 		]);
 		const reached: string[] = [];
+		const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+		const remoteTile = (page: Page) => page.locator('.remote-participant').first();
+		let columnWidth = 0;
 		const notes = [
 			'# Release notes',
 			'<script>window.__pwned = 1</script>',
@@ -727,6 +734,10 @@ test.describe('Chat files E2E Tests', () => {
 			for (const reader of [alice, bob]) {
 				await expectPreviewDrawn(reader.page, 'panel.png');
 				await expectPreviewDrawn(reader.page, 'slides.pdf');
+				await expect(filePreview(reader.page, 'slides.pdf').locator('.preview-footer')).toHaveText(
+					/^PDF\s*slides\.pdf\s*\d+(\.\d)? (B|KB)$/
+				);
+				await expect(filePreview(reader.page, 'panel.png').locator('.preview-footer')).toHaveCount(0);
 				await expect(fileCard(reader.page, 'notes.md').locator('.file-open')).toBeVisible();
 			}
 
@@ -752,6 +763,29 @@ test.describe('Chat files E2E Tests', () => {
 				'looking at it'
 			]);
 			await expect(bob.page.locator('.local_participant').first()).toBeVisible();
+		});
+
+		await test.step('The videos of the meeting stay in a column on its left, which the viewer does not cover', async () => {
+			const viewerBox = () => boxOf(bob.page.locator('ov-file-viewer .viewer'));
+
+			const leftOfViewer = async (tile: Locator) => {
+				const { x, width } = await boxOf(tile);
+
+				return x + width <= (await viewerBox()).x + 1;
+			};
+
+			const ownTile = bob.page.locator('.local_participant').first();
+
+			await expect.poll(() => leftOfViewer(remoteTile(bob.page))).toBe(true);
+			await expect.poll(() => leftOfViewer(ownTile)).toBe(true);
+			await expect(ownTile).not.toHaveClass(/OV_floating/);
+			await expect(ownTile.locator('#float-btn')).toHaveCount(0);
+
+			const remote = await boxOf(remoteTile(bob.page));
+
+			expect(remote.width).toBeGreaterThan(100);
+			expect((await viewerBox()).width).toBeGreaterThanOrEqual(480);
+			columnWidth = (await viewerBox()).x - remote.x;
 		});
 
 		await test.step('Zooming grows the image', async () => {
@@ -814,6 +848,11 @@ test.describe('Chat files E2E Tests', () => {
 			await bob.page.keyboard.press('Escape');
 
 			await expect(viewer(bob.page)).toHaveCount(0);
+		});
+
+		await test.step('The videos take the whole area again and the own video floats where it was', async () => {
+			await expect.poll(async () => (await boxOf(remoteTile(bob.page))).width).toBeGreaterThan(columnWidth * 2);
+			await expect(bob.page.locator('.local_participant').first()).toHaveClass(/OV_floating/);
 		});
 
 		await test.step('A message that is deleted takes the viewer with it', async () => {
@@ -898,6 +937,13 @@ test.describe('Chat files E2E Tests', () => {
 			await listedFile(carol.page, 'hoja-de-ruta.pdf').locator('.file-main').click();
 
 			await expect(viewerName(carol.page)).toHaveText('hoja-de-ruta.pdf');
+			await expect
+				.poll(async () => {
+					const tile = (await carol.page.locator('.remote-participant').first().boundingBox())!;
+
+					return tile.x + tile.width <= (await viewer(carol.page).boundingBox())!.x + 1;
+				})
+				.toBe(true);
 			await expect(carol.page.locator('ov-file-viewer .viewer-position')).toHaveCount(0);
 			await expect(carol.page.locator('ov-file-viewer [aria-label="Next file"]')).toHaveCount(0);
 			await expect(viewer(alice.page)).toHaveCount(0);
@@ -980,6 +1026,47 @@ test.describe('Chat files E2E Tests', () => {
 
 		await expect(viewer(bob.page)).toHaveCount(0);
 		await expect(bob.page.locator('#chat-container')).toBeVisible();
+	});
+
+	test('should show the captions band under the viewer and the column, and cover the videos where the area is too narrow', async ({
+		browser
+	}) => {
+		test.setTimeout(120_000);
+
+		const room = await createChatRoom({ config: { captions: { enabled: true } } });
+		const [alice, bob] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER, undefined, undefined, mockCaptionsBackend)
+		]);
+		const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+		const remoteTile = bob.page.locator('.remote-participant').first();
+
+		await sendFiles(alice, [pdfOf('plan.pdf', 3)], 'the plan');
+		await enableCaptions(bob.page);
+
+		await test.step('The band runs under the column and the viewer, which do not cover it', async () => {
+			await filePreview(bob.page, 'plan.pdf').click();
+			await expect(viewer(bob.page)).toBeVisible();
+			await expect
+				.poll(async () => (await boxOf(remoteTile)).x + (await boxOf(remoteTile)).width)
+				.toBeLessThanOrEqual((await boxOf(viewer(bob.page))).x + 1);
+
+			const band = await boxOf(bob.page.locator('.captions-container'));
+			const shown = await boxOf(viewer(bob.page));
+			const tile = await boxOf(remoteTile);
+
+			expect(band.x).toBeLessThanOrEqual(tile.x + 1);
+			expect(band.x + band.width).toBeGreaterThanOrEqual(shown.x + shown.width - 1);
+			expect(shown.y + shown.height).toBeLessThanOrEqual(band.y + 1);
+			expect(tile.y + tile.height).toBeLessThanOrEqual(band.y + 1);
+		});
+
+		await test.step('Where the area leaves the viewer under 480 px beside the column, it covers the videos', async () => {
+			await bob.page.setViewportSize({ width: 900, height: 700 });
+
+			await expect.poll(async () => (await boxOf(viewer(bob.page))).x).toBe(0);
+			await expect(remoteTile).toBeAttached();
+		});
 	});
 
 	test('should say a Markdown file nested deeper than the viewer can follow cannot be shown and offer its download', async ({

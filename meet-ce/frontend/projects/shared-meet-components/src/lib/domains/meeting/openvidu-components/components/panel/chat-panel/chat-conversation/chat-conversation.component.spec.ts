@@ -3671,7 +3671,8 @@ describe('ChatConversationComponent', () => {
 				host().dispatchEvent(dragEvent('dragenter', transferOf(slides)));
 				await render();
 
-				expect(overlay().textContent).toContain('PANEL.CHAT.DROP_LIMITS 10 50 MB pdf, png');
+				expect(overlay().textContent).toContain('PANEL.CHAT.FILES_LIMITS_HINT 10 50 MB');
+				expect(overlay().textContent).not.toContain('pdf');
 			});
 
 			it('attaches the files dropped to the chat that is open, and the overlay goes', async () => {
@@ -3744,9 +3745,8 @@ describe('ChatConversationComponent', () => {
 				filesIn().set([draft('slides.pdf', 'uploaded')]);
 				await render();
 
-				expect(element('#chat-files-hint').textContent).toContain(
-					'PANEL.CHAT.FILES_LIMITS_HINT 10 50 MB pdf, png'
-				);
+				expect(element('#chat-files-hint').textContent).toContain('PANEL.CHAT.FILES_LIMITS_HINT 10 50 MB');
+				expect(element('#chat-files-hint').textContent).not.toContain('pdf');
 			});
 
 			it('says why a file is refused and offers only Remove, and Retry as well for one that failed', async () => {

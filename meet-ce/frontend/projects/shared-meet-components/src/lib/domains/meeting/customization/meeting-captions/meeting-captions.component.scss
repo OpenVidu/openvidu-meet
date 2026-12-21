@@ -1,5 +1,5 @@
 // The caption font, line height and padding, and the band height derived from them
-// (--ov-footer-height), are set by meeting-custom-layout, which sizes the video grid with the same height.
+// (--ov-footer-height), are set by the meeting view, which sizes the video grid and the file viewer with the same height.
 
 .captions-container {
 	pointer-events: none;
@@ -7,6 +7,15 @@
 	width: 100%;
 	height: var(--ov-footer-height);
 	padding: calc(var(--ov-captions-padding) + var(--ov-captions-breathing-room) / 2) var(--ov-captions-padding);
+}
+
+// Beside the file viewer the layout is a narrow column: the band runs under it and the viewer, over the whole area.
+:host-context(.viewer-beside) .captions-container {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	width: auto;
 }
 
 // A column of fixed width and three lines tall. Text fills it from the top, so a sentence keeps its place

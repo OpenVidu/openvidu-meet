@@ -2023,13 +2023,14 @@ export class ChatService {
 		}
 	}
 
-	/** Answers the message of a mention notice in its chat: the mark goes, the unread count stays. */
+	/** Answers the message of a mention notice in its chat: the mark goes and the message counts as read. */
 	private async replyFromMentionNotice(message: ChatMessage, text: string): Promise<void> {
 		const channel = channelOf(message);
 
 		this.typing.cancel(channel);
 		this.notices.dismissMention();
 		this.stateOf(channel)?.clearUnreadMentions();
+		this.stateOf(channel)?.markRead(message);
 
 		if (this.canSendTo(channel)) {
 			await this.sendMessage(

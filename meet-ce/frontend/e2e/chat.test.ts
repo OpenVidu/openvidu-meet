@@ -3820,7 +3820,7 @@ test.describe('Chat E2E Tests', () => {
 				await expect(mentionMark(sara.page)).toHaveCount(0);
 			});
 
-			test('should reply from the notice to that message, closing it and the mark and leaving the unread count', async ({
+			test('should reply from the notice to that message, closing it and the mark and counting that message as read', async ({
 				browser
 			}) => {
 				const { ana, luis, sara } = await joinWithSaraAway(browser);
@@ -3841,7 +3841,7 @@ test.describe('Chat E2E Tests', () => {
 
 				await expect(mentionNotice(sara.page)).toHaveCount(0);
 				await expect(mentionMark(sara.page)).toHaveCount(0);
-				await expectUnreadChatMessages(sara.page, 3);
+				await expectUnreadChatMessages(sara.page, 2);
 			});
 
 			test('should offer no field to reply to a participant who cannot write in the chat', async ({

@@ -338,8 +338,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		return (
 			limits && {
 				max: MEET_CHAT_MAX_FILES,
-				size: formatFileSize(limits.maxSizeBytes, this.translate.locale),
-				types: limits.allowedTypes.join(', ')
+				size: formatFileSize(limits.maxSizeBytes, this.translate.locale)
 			}
 		);
 	});

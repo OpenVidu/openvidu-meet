@@ -1,4 +1,10 @@
-import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
+import {
+	Component,
+	CUSTOM_ELEMENTS_SCHEMA,
+	provideZonelessChangeDetection,
+	signal,
+	WritableSignal
+} from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { EMPTY } from 'rxjs';
@@ -9,6 +15,28 @@ import { ChatService } from '../../services/chat/chat.service';
 import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { PdfjsService } from '../../services/file-viewer/pdfjs.service';
 import { FileViewerComponent } from './file-viewer.component';
+
+/** The stage of the meeting with the stylesheet of the meeting view, around the viewer, the videos and the captions. */
+@Component({
+	selector: 'ov-stage-host',
+	imports: [FileViewerComponent],
+	schemas: [CUSTOM_ELEMENTS_SCHEMA],
+	styleUrl: '../meeting-view/meeting-view.component.scss',
+	template: `
+		<div id="meeting-stage" style="width: 1000px; height: 600px" [class.viewer-beside]="beside()">
+			<div id="layout-container"></div>
+			@if (captions()) {
+				<ov-meeting-captions></ov-meeting-captions>
+			}
+			<div id="band" style="height: var(--ov-footer-height)"></div>
+			<ov-file-viewer />
+		</div>
+	`
+})
+class StageHostComponent {
+	readonly beside = signal(false);
+	readonly captions = signal(false);
+}
 
 const MB = 1024 * 1024;
 const file = (name: string, sizeBytes = 100): MeetChatFile => ({
@@ -410,5 +438,49 @@ describe('FileViewerComponent', () => {
 		}
 
 		expect(kinds).toEqual(['pdf', 'image', 'markdown', 'text', 'csv']);
+	});
+
+	describe('beside the videos', () => {
+		let stage: ComponentFixture<StageHostComponent>;
+
+		const box = (selector: string) =>
+			stage.nativeElement.querySelector(selector).getBoundingClientRect() as DOMRect;
+
+		const place = async (beside: boolean, captions: boolean) => {
+			stage.componentInstance.beside.set(beside);
+			stage.componentInstance.captions.set(captions);
+			stage.nativeElement
+				.querySelector('#meeting-stage')
+				.style.setProperty('--ov-viewer-column-width', beside ? '200px' : '');
+			stage.detectChanges();
+			await stage.whenStable();
+		};
+
+		beforeEach(async () => {
+			stage = TestBed.createComponent(StageHostComponent);
+			await place(false, false);
+		});
+
+		it('takes the area from the column of videos to the toolbar, and the whole area where it covers them', async () => {
+			expect(box('ov-file-viewer').left).toBe(box('#meeting-stage').left);
+
+			await place(true, false);
+
+			expect(box('ov-file-viewer').left).toBe(box('#meeting-stage').left + 200);
+			expect(box('#meeting-stage').bottom - box('ov-file-viewer').bottom).toBe(70);
+		});
+
+		it('gives up the height of the captions band, so the band shows under the viewer and the column', async () => {
+			await place(true, true);
+
+			expect(box('#meeting-stage').bottom - box('ov-file-viewer').bottom).toBe(70 + box('#band').height);
+			expect(box('#band').height).toBeGreaterThan(0);
+		});
+
+		it('leaves the captions to the viewer where it covers the videos', async () => {
+			await place(false, true);
+
+			expect(box('#meeting-stage').bottom - box('ov-file-viewer').bottom).toBe(70);
+		});
 	});
 });

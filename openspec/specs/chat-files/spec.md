@@ -295,7 +295,7 @@ Attached files SHALL be sent in the message, with or without text and in the ord
 
 ### Requirement: How files show in a message
 
-Each file of a message SHALL show by its type: an image or a PDF with a preview SHALL show its preview, a video or an audio its player, and any other file a card with its name, its type and its size and a button to download it. The card of a file the viewer can show SHALL also have Open. Where the text of a message stands for it (the list of chats, the quote of a reply, "Replying to"), a message without text SHALL show the name of its first file and how many more it has, as "slides.pdf and 2 more". Editing a message SHALL change its text alone, and a message with only files can be given one; an edit SHALL NOT leave it blank (`meeting-chat`).
+Each file of a message SHALL show by its type: an image with a preview SHALL show its preview, a PDF with a preview its preview over a footer with the PDF icon, its name and its size, a video or an audio its player, and any other file a card with its name, its type and its size and a button to download it. The card of a file the viewer can show SHALL also have Open. Where the text of a message stands for it (the list of chats, the quote of a reply, "Replying to"), a message without text SHALL show the name of its first file and how many more it has, as "slides.pdf and 2 more". Editing a message SHALL change its text alone, and a message with only files can be given one; an edit SHALL NOT leave it blank (`meeting-chat`).
 
 #### Scenario: Card of a document
 
@@ -306,6 +306,11 @@ Each file of a message SHALL show by its type: an image or a PDF with a preview 
 
 - **WHEN** a participant opens a chat that shows a message with `panel.png` and its preview
 - **THEN** the message shows the preview of `panel.png` instead of its card
+
+#### Scenario: PDF with its preview
+
+- **WHEN** a participant opens a chat that shows a message with `plan.pdf` of 2.4 MB and its preview
+- **THEN** the message shows the preview of the first page of `plan.pdf` over a footer with the PDF icon, `plan.pdf` and 2.4 MB
 
 #### Scenario: PDF shared before previews existed
 
@@ -557,7 +562,7 @@ A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, si
 
 ### Requirement: File limits of the deployment
 
-`MEET_FILE_MAX_SIZE_MB` SHALL set the largest size of a file in MB, 50 by default, and `MEET_FILE_ALLOWED_TYPES` the accepted extensions, separated by commas, by default `pdf,md,txt,csv,docx,xlsx,pptx,odt,ods,odp,zip,png,jpg,jpeg,gif,webp,mp4,webm,mov,mp3,m4a,ogg,wav`. The input SHALL name the limits in force. Meet SHALL refuse to start, naming the variable, when the first is not a whole number above 0 or the second is empty or holds something that is not an extension.
+`MEET_FILE_MAX_SIZE_MB` SHALL set the largest size of a file in MB, 50 by default, and `MEET_FILE_ALLOWED_TYPES` the accepted extensions, separated by commas, by default `pdf,md,txt,csv,docx,xlsx,pptx,odt,ods,odp,zip,png,jpg,jpeg,gif,webp,mp4,webm,mov,mp3,m4a,ogg,wav`. The input SHALL name the number of files and the size allowed, never the list of extensions. Meet SHALL refuse to start, naming the variable, when the first is not a whole number above 0 or the second is empty or holds something that is not an extension.
 
 #### Scenario: Smaller limit
 
@@ -570,6 +575,12 @@ A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, si
 - **GIVEN** `MEET_FILE_ALLOWED_TYPES=PDF`
 - **WHEN** a participant attaches `plan.pdf` and `panel.png`
 - **THEN** `plan.pdf` is accepted and `panel.png` is refused by its type
+
+#### Scenario: Limits named by the input
+
+- **GIVEN** a deployment with the default limits
+- **WHEN** a participant who can share files attaches `plan.pdf`
+- **THEN** under the input it says "Up to 10 files of 50 MB" and names no extension
 
 #### Scenario: Invalid size
 
@@ -692,12 +703,36 @@ A video or an audio of a message SHALL play inside the message, fetching only th
 
 ### Requirement: File viewer
 
-Images, PDF, Markdown, text and CSV SHALL open in a viewer over the video of the meeting, for the participant who opens it alone, while the meeting goes on. Opened from a message, it SHALL move between the files of that message, with arrows and the keyboard, showing "2 of 5"; an arrow key with no file in its direction SHALL scroll the content instead. Opened from the list of shared files, it SHALL show that file alone and return to the list when closed. It SHALL close with its button or Escape. On a phone it SHALL take the whole screen, and its arrow SHALL go back to the chat, or to the list when opened from it.
+Images, PDF, Markdown, text and CSV SHALL open in a viewer in the area of the meeting video, for the participant who opens it alone, while the meeting goes on: the viewer SHALL take that area next to the side panel and the videos of the meeting SHALL move to a column on its left, where they are still seen, until it closes, where the meeting is wider than 790 px, as the side panels (`meeting-layout`), and the area next to the side panel leaves the viewer at least 480 px beside the column; otherwise the viewer SHALL cover the videos. While the column shows, the participant's own floating video SHALL be one more video of the column and float again where it was when the viewer closes, and live captions SHALL show under the viewer and the column together. Opened from a message, it SHALL move between the files of that message, with arrows and the keyboard, showing "2 of 5"; an arrow key with no file in its direction SHALL scroll the content instead. Opened from the list of shared files, it SHALL show that file alone and return to the list when closed. It SHALL close with its button or Escape. On a phone it SHALL take the whole screen, and its arrow SHALL go back to the chat, or to the list when opened from it.
 
 #### Scenario: PDF opened during the meeting
 
 - **WHEN** `bob` opens `plan.pdf` from a message
-- **THEN** the viewer shows `plan.pdf` over the video, and `bob` still hears the meeting and can write in the chat
+- **THEN** the viewer shows `plan.pdf`, the videos of the meeting move to a column on its left, and `bob` still sees and hears the meeting and can write in the chat
+
+#### Scenario: Own video while a file is open
+
+- **GIVEN** `bob`, whose own video floats over the meeting
+- **WHEN** he opens `plan.pdf`
+- **THEN** his own video is one more video of the column, and floats again where it was when he closes the viewer
+
+#### Scenario: Captions while a file is open
+
+- **GIVEN** `bob` with live captions on
+- **WHEN** he opens `plan.pdf`
+- **THEN** the captions show in a band under the viewer and the column together
+
+#### Scenario: Area too narrow for the column
+
+- **GIVEN** `bob` in a meeting 900 px wide with the chat panel open
+- **WHEN** he opens `plan.pdf`
+- **THEN** the viewer covers the videos of the meeting, and he still hears the meeting
+
+#### Scenario: Viewer closed
+
+- **GIVEN** `bob` with `plan.pdf` open in the viewer
+- **WHEN** he closes it
+- **THEN** the videos of the meeting take the whole area again
 
 #### Scenario: Nobody else sees it
 
@@ -925,7 +960,7 @@ While the room has `config.file.enabled` `true`, the header of each chat SHALL o
 #### Scenario: Opening a file the viewer shows
 
 - **WHEN** a participant selects `hoja-de-ruta.pdf` in the list
-- **THEN** the viewer shows `hoja-de-ruta.pdf` over the video of the meeting
+- **THEN** the viewer shows `hoja-de-ruta.pdf`, with the videos of the meeting in a column on its left
 
 #### Scenario: A file the viewer does not show
 
