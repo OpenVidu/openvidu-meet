@@ -58,6 +58,9 @@ export class ToolbarPanelButtonsComponent {
 		return count;
 	});
 
+	/** Whether the button that folds the panels on a phone turns its count into the mention colour. */
+	readonly mentionedFolded = computed(() => this.showChatPanelButton() && this.hasUnreadMention());
+
 	isAnyPanelOpened = computed(() => {
 		return this.isActivitiesOpened() || this.isParticipantsOpened() || this.isChatOpened();
 	});
