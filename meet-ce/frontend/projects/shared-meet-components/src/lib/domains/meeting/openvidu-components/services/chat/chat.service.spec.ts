@@ -7465,6 +7465,25 @@ describe('ChatService', () => {
 				expect(chatFiles.upload).toHaveBeenCalledTimes(1);
 			});
 
+			it('refuses a program renamed to report.pdf when sending files without the input, discarding the others', async () => {
+				await expectAsync(service.sendFiles('all', '', [valid('slides.pdf'), program()])).toBeRejectedWith(
+					jasmine.objectContaining({ reason: { kind: 'content' } })
+				);
+
+				expect(chatFiles.upload).toHaveBeenCalledTimes(1);
+				expect(chatFiles.discard.calls.allArgs()).toEqual([['id-slides.pdf']]);
+				expect(chatFiles.send).not.toHaveBeenCalled();
+				expect(sendText).not.toHaveBeenCalled();
+			});
+
+			it('sends the files without the input with the name, type and size of the sender', async () => {
+				const sent = await service.sendFiles('all', 'here', [valid('slides.pdf', 3000)]);
+
+				expect(sent?.files).toEqual([
+					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 3000 }
+				]);
+			});
+
 			it('keeps a file that fails to upload as a failure to retry', async () => {
 				chatFiles.upload.and.rejectWith(new HttpErrorResponse({ status: 503 }));
 				await service.attachFiles('all', [valid('slides.pdf')]);
@@ -8257,6 +8276,156 @@ describe('ChatService', () => {
 				expect(chatFiles.send).not.toHaveBeenCalled();
 				expect(sendText).not.toHaveBeenCalled();
 				expect(statusesOf()).toEqual(['uploaded']);
+			});
+		});
+
+		describe('sending files without the input', () => {
+			const sendFiles = (files: File[], text = '') => service.sendFiles('all', text, files);
+
+			it('fails and discards what it uploaded when the chat is no longer shown once the files upload', async () => {
+				expect(service.stateOf('moderators')).toBeUndefined();
+
+				await expectAsync(service.sendFiles('moderators', '', [pdf('slides.pdf')])).toBeRejected();
+
+				expect(chatFiles.send).not.toHaveBeenCalled();
+				expect(chatFiles.discard).toHaveBeenCalledOnceWith('id-slides.pdf');
+			});
+
+			it('uploads the files one after the other and sends them in that order as one message', async () => {
+				holdUploads();
+				const sending = sendFiles([pdf('slides.pdf'), pdf('panel.png')], 'the plan');
+				await settle();
+
+				expect(uploadsAwaiting.map(({ file }) => file.name)).toEqual(['slides.pdf']);
+
+				uploadsAwaiting[0].done.next(asFile(uploadsAwaiting[0].file));
+				await settle();
+
+				expect(uploadsAwaiting.map(({ file }) => file.name)).toEqual(['slides.pdf', 'panel.png']);
+
+				uploadsAwaiting[1].done.next(asFile(uploadsAwaiting[1].file));
+				const sent = await sending;
+
+				expect(chatFiles.send).toHaveBeenCalledOnceWith(
+					jasmine.objectContaining({ channel: 'all', fileIds: ['id-slides.pdf', 'id-panel.png'] })
+				);
+				expect(sent?.files?.map(({ name }) => name)).toEqual(['slides.pdf', 'panel.png']);
+				expect(sent?.message).toBe('the plan');
+				expect(chatMessages()).toEqual([jasmine.objectContaining({ message: 'the plan', isLocal: true })]);
+			});
+
+			it('sends a message with only files', async () => {
+				const sent = await sendFiles([pdf('slides.pdf')]);
+
+				expect(sendText).toHaveBeenCalledOnceWith('', jasmine.anything());
+				expect(sent?.message).toBe('');
+				expect(sent?.files?.length).toBe(1);
+			});
+
+			it('uploads the preview of each file after it and before sending', async () => {
+				const preview = new Blob(['preview']);
+				const order: string[] = [];
+
+				filePreviews.make.and.resolveTo(preview);
+				chatFiles.upload.and.callFake(async (file) => {
+					order.push(`upload ${file.name}`);
+
+					return asFile(file);
+				});
+				chatFiles.uploadPreview.and.callFake(async ({ fileId }) => void order.push(`preview ${fileId}`));
+				chatFiles.send.and.callFake(async ({ fileIds }) => {
+					order.push('send');
+
+					return fileIds.map((fileId) => ({
+						fileId,
+						name: fileId,
+						mimeType: 'application/pdf',
+						sizeBytes: 1
+					}));
+				});
+
+				await sendFiles([pdf('slides.pdf'), pdf('photo.png')]);
+
+				expect(order).toEqual([
+					'upload slides.pdf',
+					'preview id-slides.pdf',
+					'upload photo.png',
+					'preview id-photo.png',
+					'send'
+				]);
+			});
+
+			it('sends the file without a preview that fails to upload', async () => {
+				filePreviews.make.and.resolveTo(new Blob(['preview']));
+				chatFiles.uploadPreview.and.rejectWith(new HttpErrorResponse({ status: 503 }));
+
+				const sent = await sendFiles([pdf('slides.pdf')]);
+
+				expect(sent?.files?.length).toBe(1);
+				expect(chatFiles.discard).not.toHaveBeenCalled();
+			});
+
+			it('leaves the draft of the chat as it was', async () => {
+				await service.attachFiles('all', [pdf('notes.pdf')]);
+				await settle();
+				service.stateOf('all')!.draft = 'see you';
+
+				await sendFiles([pdf('slides.pdf')]);
+
+				expect(service.stateOf('all')!.draft).toBe('see you');
+				expect(filesOf().map(({ file }) => file.name)).toEqual(['notes.pdf']);
+				expect(chatFiles.send).toHaveBeenCalledOnceWith(
+					jasmine.objectContaining({ fileIds: ['id-slides.pdf'] })
+				);
+			});
+
+			it('discards what it uploaded and sends nothing when an upload fails', async () => {
+				const failure = new HttpErrorResponse({ status: 503 });
+				chatFiles.upload.and.callFake(async (file) => {
+					if (file.name === 'panel.png') throw failure;
+
+					return asFile(file);
+				});
+
+				await expectAsync(sendFiles([pdf('slides.pdf'), pdf('panel.png')])).toBeRejectedWith(failure);
+
+				expect(chatFiles.discard.calls.allArgs()).toEqual([['id-slides.pdf']]);
+				expect(chatFiles.send).not.toHaveBeenCalled();
+				expect(sendText).not.toHaveBeenCalled();
+				expect(chatMessages()).toEqual([]);
+			});
+
+			it('discards every file it uploaded and sends nothing when the server refuses the message', async () => {
+				const failure = new HttpErrorResponse({ status: 503 });
+				chatFiles.send.and.rejectWith(failure);
+
+				await expectAsync(sendFiles([pdf('slides.pdf'), pdf('panel.png')])).toBeRejectedWith(failure);
+
+				expect(chatFiles.discard.calls.allArgs()).toEqual([['id-slides.pdf'], ['id-panel.png']]);
+				expect(sendText).not.toHaveBeenCalled();
+				expect(chatMessages()).toEqual([]);
+			});
+
+			it('names the reason of the first file the limits refuse, uploading nothing', async () => {
+				const refusalOf = (...files: File[]) => service.refusalOfFiles(files);
+
+				expect(await refusalOf(pdf('slides.pdf'))).toBeUndefined();
+				expect(await refusalOf(pdf('slides.pdf'), pdf('installer.exe'), pdf('empty.pdf', 0))).toEqual({
+					kind: 'type'
+				});
+				expect(await refusalOf(pdf('empty.pdf', 0))).toEqual({ kind: 'empty' });
+				expect(await refusalOf(pdf('demo.mov', 180 * 1024 * 1024))).toEqual({
+					kind: 'too-large',
+					sizeBytes: 180 * 1024 * 1024,
+					limitBytes: LIMITS.maxSizeBytes
+				});
+				expect(chatFiles.upload).not.toHaveBeenCalled();
+			});
+
+			it('rejects when the limits cannot be read', async () => {
+				chatFiles.limits.and.rejectWith(new Error('offline'));
+
+				await expectAsync(service.refusalOfFiles([pdf()])).toBeRejected();
 			});
 		});
 

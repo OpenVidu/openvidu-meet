@@ -12,6 +12,7 @@ import { MeetBroadcastStatus, MeetParticipantModerationAction, MeetReaction } fr
 import {
 	BroadcastStateService,
 	ChatService,
+	FileRefusedError,
 	LocalMediaService,
 	MeetingPhaseService,
 	ParticipantService,
@@ -87,6 +88,9 @@ describe('EmbeddedCommandService', () => {
 	let shownMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
 	let chatService: {
 		sendMessage: jasmine.Spy;
+		sendFiles: jasmine.Spy;
+		refusalOfFiles: jasmine.Spy;
+		canAttachTo: (channel: MeetChatChannel) => boolean;
 		react: jasmine.Spy;
 		edit: jasmine.Spy;
 		delete: jasmine.Spy;
@@ -107,6 +111,8 @@ describe('EmbeddedCommandService', () => {
 	>;
 	/** Whether the local participant is a moderator, who reads and writes the moderators chat. */
 	let isModerator: boolean;
+	/** Whether the room shares files with the participant, as the meeting UI says. */
+	let sharesFiles: boolean;
 	let moderatorsMessages: ReturnType<typeof signal<ShownMessageStub[]>>;
 	let recordingStatus: ReturnType<typeof signal<RecordingStateInfo>>;
 	let setRecordingStarting: jasmine.Spy;
@@ -189,6 +195,9 @@ describe('EmbeddedCommandService', () => {
 		]);
 		chatService = {
 			sendMessage: jasmine.createSpy('sendMessage').and.callFake(async () => sentMessage),
+			sendFiles: jasmine.createSpy('sendFiles').and.callFake(async () => sentMessage),
+			refusalOfFiles: jasmine.createSpy('refusalOfFiles').and.resolveTo(undefined),
+			canAttachTo: (channel) => chatService.canSendTo(channel) && sharesFiles,
 			react: jasmine.createSpy('react').and.resolveTo(),
 			edit: jasmine.createSpy('edit').and.resolveTo(),
 			delete: jasmine.createSpy('delete').and.resolveTo(),
@@ -206,6 +215,7 @@ describe('EmbeddedCommandService', () => {
 		};
 		remoteParticipants = signal([]);
 		isModerator = false;
+		sharesFiles = true;
 		moderatorsMessages = signal<ShownMessageStub[]>([
 			{ messageId: 'mod1', identity: 'bob', channel: 'moderators' },
 			{ messageId: 'mod2', identity: 'alice', channel: 'moderators' }
@@ -738,6 +748,157 @@ describe('EmbeddedCommandService', () => {
 				expect(result).toEqual(failedWith(PERMISSION_DENIED));
 				expect(chatService.sendMessage).not.toHaveBeenCalled();
 				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			});
+		});
+
+		describe('chatSendMessage with files', () => {
+			const plan = new File(['plan'], 'plan.pdf', { type: 'application/pdf' });
+			const planFile = { fileId: 'f1', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 4 };
+
+			const expectNothingSent = (result: unknown, code: EmbeddedCommandErrorCode) => {
+				expect(result).toEqual(failedWith(code));
+				expect(chatService.sendFiles).not.toHaveBeenCalled();
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledOnceWith(jasmine.stringContaining('chatSendMessage() called'));
+			};
+
+			it('sends the text and the files in one message and resolves with it, files included', async () => {
+				chatService.sendFiles.and.resolveTo({ ...sentMessage, files: [planFile] });
+
+				const result = await service.chatSendMessage({ text: ' the plan ', files: [plan] });
+
+				expect(hasPermission).toHaveBeenCalledWith('fileShare');
+				expect(chatService.sendFiles).toHaveBeenCalledOnceWith('all', 'the plan', [plan], undefined, []);
+				expect(chatService.sendMessage).not.toHaveBeenCalled();
+				expect(result.success && result.data).toEqual(jasmine.objectContaining({ files: [planFile] }));
+			});
+
+			it('sends only files, with an empty text', async () => {
+				await service.chatSendMessage({ files: [plan] });
+
+				expect(chatService.sendFiles).toHaveBeenCalledOnceWith('all', '', [plan], undefined, []);
+			});
+
+			it('sends a reply with files', async () => {
+				await service.chatSendMessage({ files: [plan], replyTo: { messageId: 'm2' } });
+
+				expect(chatService.sendFiles).toHaveBeenCalledOnceWith(
+					'all',
+					'',
+					[plan],
+					{ messageId: 'm2', participantIdentity: 'bob' },
+					[]
+				);
+			});
+
+			it('sends to the chat of the moderators', async () => {
+				isModerator = true;
+
+				await service.chatSendMessage({ files: [plan], channel: 'moderators' });
+
+				expect(chatService.sendFiles).toHaveBeenCalledOnceWith('moderators', '', [plan], undefined, []);
+			});
+
+			it('sends the files of ten and no more', async () => {
+				const ten = Array.from({ length: 10 }, (_, i) => new File(['x'], `f${i}.pdf`));
+
+				await service.chatSendMessage({ files: ten });
+
+				expect(chatService.sendFiles).toHaveBeenCalledTimes(1);
+
+				logger.warn.calls.reset();
+				chatService.sendFiles.calls.reset();
+				expectNothingSent(await service.chatSendMessage({ files: [...ten, plan] }), INVALID_PARAMETERS);
+			});
+
+			it('rejects an entry that is not a File, before anything uploads', async () => {
+				expectNothingSent(
+					await service.chatSendMessage({ files: ['plan.pdf'] } as unknown as { files: File[] }),
+					INVALID_PARAMETERS
+				);
+				expect(chatService.refusalOfFiles).not.toHaveBeenCalled();
+			});
+
+			it('rejects files that are not a list', async () => {
+				expectNothingSent(
+					await service.chatSendMessage({ text: 'hello', files: plan } as unknown as { files: File[] }),
+					INVALID_PARAMETERS
+				);
+			});
+
+			it('rejects a file the limits refuse, before anything uploads', async () => {
+				chatService.refusalOfFiles.and.resolveTo({ kind: 'too-large', sizeBytes: 180, limitBytes: 50 });
+
+				expectNothingSent(
+					await service.chatSendMessage({ text: 'both', files: [plan, new File(['x'], 'demo.mov')] }),
+					INVALID_PARAMETERS
+				);
+				expect(chatService.refusalOfFiles).toHaveBeenCalledOnceWith([plan, jasmine.any(File)]);
+			});
+
+			it('rejects it as failed, before anything uploads, when the limits cannot be read', async () => {
+				chatService.refusalOfFiles.and.rejectWith(new Error('offline'));
+
+				expectNothingSent(await service.chatSendMessage({ files: [plan] }), FAILED);
+			});
+
+			it('rejects it as permission denied without fileShare', async () => {
+				hasPermission.and.callFake((permission: string) => permission !== 'fileShare');
+
+				expectNothingSent(await service.chatSendMessage({ text: 'here', files: [plan] }), PERMISSION_DENIED);
+			});
+
+			it('rejects it as not available when the room shares no files', async () => {
+				sharesFiles = false;
+
+				expectNothingSent(await service.chatSendMessage({ files: [plan] }), NOT_AVAILABLE);
+			});
+
+			it('still sends a text without files in a room that shares none', async () => {
+				sharesFiles = false;
+
+				const result = await service.chatSendMessage({ text: 'hello', files: [] });
+
+				expect(result.success).toBeTrue();
+				expect(chatService.sendMessage).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a blank text with an empty list of files', async () => {
+				expectNothingSent(await service.chatSendMessage({ text: '  ', files: [] }), INVALID_PARAMETERS);
+			});
+
+			[
+				[
+					'a file the server finds does not match its type',
+					new HttpErrorResponse({ status: 415 }),
+					INVALID_PARAMETERS
+				],
+				['a file the server finds too large', new HttpErrorResponse({ status: 413 }), INVALID_PARAMETERS],
+				[
+					'a program renamed to report.pdf in an encrypted meeting',
+					new FileRefusedError({ kind: 'content' }),
+					INVALID_PARAMETERS
+				],
+				[
+					'a participant without fileShare for the server',
+					new HttpErrorResponse({ status: 403 }),
+					PERMISSION_DENIED
+				],
+				['more than 10 unsent files', new HttpErrorResponse({ status: 409 }), FAILED],
+				['a storage that does not answer', new HttpErrorResponse({ status: 503 }), FAILED],
+				['a lost connection', new HttpErrorResponse({ status: 0 }), FAILED],
+				['a send that fails', new Error('The message cannot be sent any more'), FAILED]
+			].forEach(([when, error, code]) => {
+				it(`rejects it as ${code} with a warning, sending nothing, on ${when}`, async () => {
+					chatService.sendFiles.and.rejectWith(error);
+
+					const result = await service.chatSendMessage({ files: [plan] });
+
+					expect(result).toEqual(failedWith(code as EmbeddedCommandErrorCode));
+					expect(logger.warn).toHaveBeenCalledOnceWith(
+						jasmine.stringContaining('chatSendMessage() could not send its files')
+					);
+				});
 			});
 		});
 

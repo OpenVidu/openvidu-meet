@@ -81,6 +81,7 @@ import {
 	participantSendReactionCommand,
 	participantReactionSentLocator,
 	participantUpdateRoleCommand,
+	pdfFile,
 	recordingStartCommand,
 	recordingEventLocator,
 	recordingStopCommand,
@@ -662,6 +663,118 @@ for (const integration of INTEGRATIONS) {
 				});
 
 				await observerContext.close();
+			});
+		});
+
+		test.describe('CHAT_SEND_MESSAGE Command with files', () => {
+			const joinParticipant = async (
+				browser: Browser,
+				room: string,
+				options: Parameters<typeof openMeeting>[2]
+			): Promise<{ page: Page; context: BrowserContext }> => {
+				const context = await browser.newContext();
+				const participantPage = await context.newPage();
+				await openMeeting(participantPage, room, options);
+				await expectEvent(participantPage, EmbeddedEventName.MEETING_JOINED);
+				return { page: participantPage, context };
+			};
+
+			const fileNamesIn = (page: Page, text: string) =>
+				chatPanelRow(page, 'webcomponent', text).locator('ov-chat-file-card .file-name');
+
+			test('should send the text and the file in one message, and tell the host with its files', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await openChatPanel(reader.page, 'webcomponent');
+
+				await chatSendMessageCommand(page, 'the plan', '', '', [pdfFile('plan.pdf')]);
+
+				await expect(chatPanelRow(reader.page, 'webcomponent', 'the plan')).toBeVisible({ timeout: 15_000 });
+				await expect(fileNamesIn(reader.page, 'the plan')).toHaveText(['plan.pdf']);
+				const received = chatMessageReceivedLocator(page, 'the plan');
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				expect(JSON.parse((await received.textContent()) ?? '{}').files).toEqual([
+					expect.objectContaining({ name: 'plan.pdf', fileId: expect.any(String) })
+				]);
+
+				await reader.context.close();
+			});
+
+			test('should send only files as one message without text, in the order given', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await openChatPanel(reader.page, 'webcomponent');
+
+				await chatSendMessageCommand(page, '', '', '', [pdfFile('slides.pdf'), pdfFile('notes.pdf')]);
+
+				const names = meetLocator(reader.page, 'webcomponent', 'ov-chat-file-card .file-name');
+				await expect(names).toHaveText(['slides.pdf', 'notes.pdf'], { timeout: 15_000 });
+				await expect(
+					meetLocator(reader.page, 'webcomponent', 'ov-chat-message-actions').filter({
+						has: reader.page.locator('ov-chat-file-card')
+					})
+				).toHaveCount(1);
+				const received = eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED).filter({
+					hasText: '"slides.pdf"'
+				});
+				await expect(received).toHaveCount(1, { timeout: 15_000 });
+				const message = JSON.parse((await received.textContent()) ?? '{}');
+				expect(message.text).toBe('');
+				expect(message.files.map(({ name }: { name: string }) => name)).toEqual(['slides.pdf', 'notes.pdf']);
+
+				await reader.context.close();
+			});
+
+			test('should send the files to the moderators chat, which the speakers do not receive', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const moderator = await joinParticipant(browser, roomId, { role: 'moderator', name: 'Moderator' });
+				const speaker = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Speaker' });
+				await openChatPanel(moderator.page, 'webcomponent', 'moderators');
+
+				await chatSendMessageCommand(page, '', '', 'moderators', [pdfFile('plan.pdf')]);
+
+				await expect(meetLocator(moderator.page, 'webcomponent', 'ov-chat-file-card .file-name')).toHaveText(
+					['plan.pdf'],
+					{ timeout: 15_000 }
+				);
+				await expect(
+					eventLocator(speaker.page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED).filter({ hasText: 'plan.pdf' })
+				).toHaveCount(0);
+
+				await moderator.context.close();
+				await speaker.context.close();
+			});
+
+			test('should leave the text and the files of the chat input as they were', async ({ page, browser }) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
+				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
+				await openChatPanel(reader.page, 'webcomponent');
+				await openChatPanel(page, integration);
+				await meetLocator(page, integration, '#chat-input').fill('see you');
+				await meetLocator(page, integration, '#attach-input').setInputFiles(pdfFile('notes.pdf'));
+				const draft = meetLocator(page, integration, 'ov-chat-attachments .attachment');
+				await expect(draft).toHaveAttribute('data-status', 'uploaded', { timeout: 15_000 });
+
+				await chatSendMessageCommand(page, '', '', '', [pdfFile('plan.pdf')]);
+
+				await expect(meetLocator(reader.page, 'webcomponent', 'ov-chat-file-card .file-name')).toHaveText(
+					['plan.pdf'],
+					{ timeout: 15_000 }
+				);
+				await expect(meetLocator(page, integration, '#chat-input')).toHaveValue('see you');
+				await expect(draft).toHaveCount(1);
+				await expect(draft).toContainText('notes.pdf');
+
+				await reader.context.close();
 			});
 		});
 
