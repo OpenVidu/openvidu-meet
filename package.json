@@ -3,7 +3,7 @@
 	"version": "3.11.0-dev",
 	"private": true,
 	"description": "OpenVidu Meet Monorepo",
-	"packageManager": "pnpm@11.29.0",
+	"packageManager": "pnpm@11.29.1",
 	"scripts": {
 		"build": "pnpm run build:typings && pnpm run build:backend && pnpm run build:shared-components && pnpm run build:frontend && pnpm run build:webcomponent",
 		"build:pro": "pnpm run build:typings && pnpm run build:backend && pnpm run build:webcomponent && pnpm run build:pro-typings && pnpm run build:pro-backend && pnpm run build:pro-frontend",
@@ -41,7 +41,7 @@
 		"test:unit-webcomponent": "pnpm --filter @openvidu-meet/webcomponent run test:unit"
 	},
 	"devDependencies": {
-		"@fission-ai/openspec": "1.15.0",
+		"@fission-ai/openspec": "1.17.0",
 		"concurrently": "10.1.0",
 		"identity-obj-proxy": "3.0.0",
 		"nodemon": "3.1.14",
