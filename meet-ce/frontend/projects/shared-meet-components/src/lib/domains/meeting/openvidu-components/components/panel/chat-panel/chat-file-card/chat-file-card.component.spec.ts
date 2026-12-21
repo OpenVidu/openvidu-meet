@@ -130,4 +130,27 @@ describe('ChatFileCardComponent', () => {
 
 		expect(element('.file-problem')).toBeNull();
 	});
+
+	it('says the file could not be decrypted, and takes its download away, when the download finds that', async () => {
+		download.and.resolveTo('undecryptable');
+		await render();
+
+		element('.file-download')!.click();
+		await fixture.whenStable();
+		fixture.detectChanges();
+
+		expect(element('.file-problem')!.textContent).toContain('PANEL.CHAT.FILE_UNDECRYPTABLE');
+		expect(element('.file-download')).toBeNull();
+	});
+
+	it('says what stopped reading the file before it showed, as when it could not be decrypted', async () => {
+		fixture = TestBed.createComponent(ChatFileCardComponent);
+		fixture.componentRef.setInput('file', contract);
+		fixture.componentRef.setInput('readProblem', 'undecryptable');
+		fixture.detectChanges();
+		await fixture.whenStable();
+
+		expect(element('.file-problem')!.textContent).toContain('PANEL.CHAT.FILE_UNDECRYPTABLE');
+		expect(element('.file-download')).toBeNull();
+	});
 });

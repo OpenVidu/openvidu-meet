@@ -17,7 +17,7 @@ export class FeatureCalculator {
 		features.showStartStopRecording = roomConfig.recording.enabled;
 		features.showBroadcastControls = roomConfig.broadcast.enabled;
 		features.showChat = roomConfig.chat.enabled;
-		features.showFileSharing = roomConfig.chat.enabled && roomConfig.file.enabled && !roomConfig.e2ee.enabled;
+		features.showFileSharing = roomConfig.chat.enabled && roomConfig.file.enabled;
 		features.showBackgrounds = roomConfig.virtualBackground.enabled;
 		const captionsStatus = this.computeCaptionsStatus(roomConfig.captions, captionsGlobalEnabled);
 		features.showCaptionsControls = captionsStatus !== 'HIDDEN';

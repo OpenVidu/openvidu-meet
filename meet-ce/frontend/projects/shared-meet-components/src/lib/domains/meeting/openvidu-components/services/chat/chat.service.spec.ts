@@ -170,6 +170,7 @@ describe('ChatService', () => {
 	let sendText: jasmine.Spy;
 	let sharesFiles: WritableSignal<boolean>;
 	let chatFiles: jasmine.SpyObj<ChatFilesService>;
+	let filesEncrypted: WritableSignal<boolean>;
 	let filePreviews: jasmine.SpyObj<ChatFilePreviewService>;
 	let getRequest: jasmine.Spy;
 	/** A remote participant as the media server's metadata describes them; `canReadChat` also gives `chatWrite`. */
@@ -290,6 +291,8 @@ describe('ChatService', () => {
 			'download',
 			'uploadPreview'
 		]);
+		filesEncrypted = signal(false);
+		Object.assign(chatFiles, { encrypted: filesEncrypted });
 		filePreviews = jasmine.createSpyObj<ChatFilePreviewService>('ChatFilePreviewService', ['make']);
 		filePreviews.make.and.resolveTo(undefined);
 		chatFiles.uploadPreview.and.resolveTo();
@@ -7308,6 +7311,152 @@ describe('ChatService', () => {
 			});
 		});
 
+		describe('in an encrypted meeting', () => {
+			const SIGNATURES: Record<string, number[]> = {
+				pdf: [0x25, 0x50, 0x44, 0x46, 0x2d],
+				png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+			};
+
+			const valid = (name: string, size = 2048) => {
+				const signature = SIGNATURES[name.split('.').pop()!];
+
+				return new File([new Uint8Array(signature), new Uint8Array(size - signature.length)], name);
+			};
+
+			const untilHeadsRead = async (
+				until: () => boolean = () => statusesOf().every((status) => status !== 'uploading')
+			) => {
+				for (let i = 0; i < 500 && !until(); i++) await new Promise((resolve) => setTimeout(resolve));
+
+				await settle();
+			};
+
+			const program = () => new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03])], 'report.pdf');
+
+			beforeEach(() => {
+				filesEncrypted.set(true);
+				chatFiles.upload.and.callFake(async (file) => ({
+					...asFile(file),
+					name: file.name,
+					mimeType: 'application/pdf',
+					sizeBytes: file.size
+				}));
+				chatFiles.send.and.callFake(async ({ fileIds }) =>
+					fileIds.map((fileId) => ({
+						fileId,
+						name: fileId,
+						mimeType: 'application/octet-stream',
+						sizeBytes: 9999
+					}))
+				);
+			});
+
+			it('attaches and uploads files, the attach button available as in any meeting', async () => {
+				expect(service.canAttachTo('all')).toBeTrue();
+
+				await service.attachFiles('all', [valid('slides.pdf')]);
+				await untilHeadsRead();
+
+				expect(statusesOf()).toEqual(['uploaded']);
+			});
+
+			it('sends two files carrying the name, type and size of the sender, with the fileId of the server', async () => {
+				await service.attachFiles('all', [valid('slides.pdf', 3000), valid('plan.pdf', 4000)]);
+				await untilHeadsRead();
+
+				const sent = await service.sendDraft('here', undefined, undefined, 'all');
+				const carried = [
+					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 3000 },
+					{ fileId: 'id-plan.pdf', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 4000 }
+				];
+
+				expect(chatFiles.send).toHaveBeenCalledOnceWith(
+					jasmine.objectContaining({ fileIds: ['id-slides.pdf', 'id-plan.pdf'] })
+				);
+				expect(sendText).toHaveBeenCalledOnceWith(
+					'here',
+					jasmine.objectContaining({
+						attributes: jasmine.objectContaining({ 'meet.files': JSON.stringify(carried) })
+					})
+				);
+				expect(sent?.files).toEqual(carried);
+			});
+
+			it('refuses in the browser a program renamed to report.pdf and uploads nothing', async () => {
+				await service.attachFiles('all', [program(), valid('slides.pdf')]);
+				await untilHeadsRead();
+
+				expect(filesOf()[0]).toEqual(
+					jasmine.objectContaining({ status: 'refused', reason: { kind: 'content' } })
+				);
+				expect(statusesOf()[1]).toBe('uploaded');
+				expect(chatFiles.upload).toHaveBeenCalledTimes(1);
+			});
+
+			it('refuses a type that is not allowed and a file over the limit as it does without encryption', async () => {
+				await service.attachFiles('all', [pdf('installer.exe'), pdf('demo.mov', 180 * 1024 * 1024)]);
+				await untilHeadsRead();
+
+				expect(filesOf()[0].reason).toEqual({ kind: 'type' });
+				expect(filesOf()[1].reason).toEqual({
+					kind: 'too-large',
+					sizeBytes: 180 * 1024 * 1024,
+					limitBytes: LIMITS.maxSizeBytes
+				});
+				expect(chatFiles.upload).not.toHaveBeenCalled();
+			});
+
+			it('uploads nothing while the limits cannot be read and offers to retry, which checks the file once they can', async () => {
+				chatFiles.limits.and.rejectWith(new Error('offline'));
+				await service.attachFiles('all', [valid('slides.pdf'), program()]);
+				await untilHeadsRead();
+
+				expect(statusesOf()).toEqual(['failed', 'failed']);
+				expect(filesOf()[0].reason).toEqual({ kind: 'failed' });
+				expect(chatFiles.upload).not.toHaveBeenCalled();
+
+				chatFiles.limits.and.resolveTo(LIMITS);
+				filesOf().forEach(({ id }) => service.retryFile('all', id));
+				await untilHeadsRead();
+
+				expect(statusesOf()).toEqual(['uploaded', 'refused']);
+				expect(filesOf()[1].reason).toEqual({ kind: 'content' });
+				expect(chatFiles.upload).toHaveBeenCalledTimes(1);
+			});
+
+			it('keeps a file that fails to upload as a failure to retry', async () => {
+				chatFiles.upload.and.rejectWith(new HttpErrorResponse({ status: 503 }));
+				await service.attachFiles('all', [valid('slides.pdf')]);
+				await untilHeadsRead();
+
+				expect(filesOf()[0]).toEqual(
+					jasmine.objectContaining({ status: 'failed', reason: { kind: 'failed' } })
+				);
+			});
+
+			it('never reports more bytes than the file holds while the encrypted one uploads', async () => {
+				holdUploads();
+				await service.attachFiles('all', [valid('slides.pdf', 1000)]);
+				await untilHeadsRead(() => uploadsAwaiting.length === 1);
+
+				uploadsAwaiting[0].progress(1048);
+
+				expect(filesOf()[0].loaded).toBe(1000);
+			});
+
+			it('uploads the preview of an image with the file it belongs to', async () => {
+				filePreviews.make.and.resolveTo(new Blob(['preview']));
+				await service.attachFiles('all', [valid('photo.png')]);
+				await untilHeadsRead(() => chatFiles.uploadPreview.calls.any());
+
+				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
+					jasmine.objectContaining({ fileId: 'id-photo.png', name: 'photo.png' }),
+					jasmine.any(Blob),
+					jasmine.any(AbortSignal)
+				);
+			});
+		});
+
 		describe('previews of images and PDF', () => {
 			const preview = new Blob(['preview'], { type: 'image/webp' });
 			const previewsOf = (channel: MeetChatChannel = 'all') => filesOf(channel).map((file) => file.preview);
@@ -7341,7 +7490,7 @@ describe('ChatService', () => {
 				await settle();
 
 				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
-					'id-photo.png',
+					jasmine.objectContaining({ fileId: 'id-photo.png' }),
 					preview,
 					jasmine.any(AbortSignal)
 				);
@@ -7361,7 +7510,7 @@ describe('ChatService', () => {
 				await settle();
 
 				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
-					'id-slides.pdf',
+					jasmine.objectContaining({ fileId: 'id-slides.pdf' }),
 					preview,
 					jasmine.any(AbortSignal)
 				);
@@ -7533,7 +7682,7 @@ describe('ChatService', () => {
 
 				expect(filePreviews.make).toHaveBeenCalledTimes(2);
 				expect(chatFiles.uploadPreview).toHaveBeenCalledOnceWith(
-					'id-photo.png',
+					jasmine.objectContaining({ fileId: 'id-photo.png' }),
 					preview,
 					jasmine.any(AbortSignal)
 				);

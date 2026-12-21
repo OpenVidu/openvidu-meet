@@ -1,6 +1,7 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { PdfjsService } from '../../../services/file-viewer/pdfjs.service';
 import { FileViewerProblem } from '../file-renderer';
 import { PdfViewerComponent } from './pdf-viewer.component';
@@ -14,6 +15,8 @@ interface Annotation {
 describe('PdfViewerComponent', () => {
 	let fixture: ComponentFixture<PdfViewerComponent>;
 	let pdfjs: jasmine.SpyObj<PdfjsService>;
+	let filesEncrypted: WritableSignal<boolean>;
+	let pdfRange: jasmine.Spy;
 	let init: jasmine.Spy;
 	let problems: FileViewerProblem[];
 	let destroy: jasmine.Spy;
@@ -75,11 +78,16 @@ describe('PdfViewerComponent', () => {
 	beforeEach(() => {
 		problems = [];
 		pdfjs = jasmine.createSpyObj<PdfjsService>('PdfjsService', ['open']);
+		filesEncrypted = signal(false);
+		pdfRange = jasmine
+			.createSpy('pdfRange')
+			.and.callFake((_file, onError) => ({ length: 40, read: async () => new Uint8Array(), onError }));
 		init = spyOn(PdfViewerComponent.prototype, 'ngOnInit').and.callThrough();
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: PdfjsService, useValue: pdfjs },
+				{ provide: ChatFilesService, useValue: { encrypted: filesEncrypted, pdfRange } },
 				{
 					provide: TranslateService,
 					useValue: {
@@ -214,5 +222,61 @@ describe('PdfViewerComponent', () => {
 		}
 
 		expect(emissions.every((emit) => !emit.calls.any())).toBeTrue();
+	});
+
+	describe('in an encrypted meeting', () => {
+		beforeEach(() => filesEncrypted.set(true));
+
+		it('opens the PDF from a range source that decrypts the chunks it needs, not from its URL', async () => {
+			pdfjs.open.and.resolveTo(document_(2));
+			await render();
+
+			const [source] = pdfjs.open.calls.mostRecent().args;
+
+			expect(source).toEqual({ range: jasmine.objectContaining({ length: 40 }) });
+			expect(pdfRange).toHaveBeenCalledOnceWith(
+				jasmine.objectContaining({ fileId: 'f1' }),
+				jasmine.any(Function)
+			);
+			expect(pagesDrawn).toEqual([1]);
+		});
+
+		describe('when a read stops', () => {
+			beforeEach(() => {
+				pdfjs.open.and.returnValue(new Promise(() => {}));
+				fixture = TestBed.createComponent(PdfViewerComponent);
+				fixture.componentRef.setInput('file', {
+					fileId: 'f1',
+					name: 'plan.pdf',
+					mimeType: 'application/pdf',
+					sizeBytes: 40
+				});
+				fixture.componentRef.setInput('url', '/files/f1');
+				fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));
+				fixture.detectChanges();
+			});
+
+			it('says it could not be decrypted when a read finds that, once, and stops reading', () => {
+				const onError = pdfRange.calls.mostRecent().args[1];
+
+				onError(new FileReadError('undecryptable'));
+				onError(new FileReadError('undecryptable'));
+
+				expect(problems).toEqual(['undecryptable']);
+				expect(pdfjs.open.calls.mostRecent().args[1]!.aborted).toBeTrue();
+			});
+
+			it('says the file is no longer available when a read finds it gone', () => {
+				pdfRange.calls.mostRecent().args[1](new FileReadError('unavailable'));
+
+				expect(problems).toEqual(['unavailable']);
+			});
+
+			it('says it cannot show the PDF when a read fails otherwise', () => {
+				pdfRange.calls.mostRecent().args[1](new TypeError('Failed to fetch'));
+
+				expect(problems).toEqual(['unreadable']);
+			});
+		});
 	});
 });

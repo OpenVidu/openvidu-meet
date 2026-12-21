@@ -262,7 +262,7 @@ Keys typed in the chat input SHALL go to the message and SHALL NOT trigger the m
 
 ### Requirement: Chat in encrypted meetings
 
-In a room with end-to-end encryption enabled, participants' chat messages SHALL be encrypted with the meeting's encryption key, the server SHALL store none of them, and the panel SHALL say "End-to-end encrypted. Only people in this meeting can read these messages. They are not saved when it ends". A participant whose key differs SHALL NOT receive the others' messages nor they theirs. System messages come from the server unencrypted and reach every participant holding `chatRead`, whatever their key (`Who receives a system message and how it shows`). Encryption itself is defined in `meeting-media`.
+In a room with end-to-end encryption enabled, participants' chat messages SHALL be encrypted with the meeting's encryption key, the server SHALL store none of them, the files they carry SHALL be encrypted too and stored only until the meeting ends (`chat-files`), and the panel SHALL say "End-to-end encrypted. Only people in this meeting can read these messages and files. They are not saved when it ends". A participant whose key differs SHALL NOT receive the others' messages nor they theirs. System messages come from the server unencrypted and reach every participant holding `chatRead`, whatever their key (`Who receives a system message and how it shows`). Encryption itself is defined in `meeting-media`.
 
 When a participant with a different key joins, the chat panel of each participant SHALL add, after the messages shown, a chat notice, once per participant during the meeting and with its time, reading "Someone joined with a different encryption key. You won't receive their messages and they won't see yours", naming no one. A participant who joins while someone has a different key SHALL get one such notice. The notice SHALL raise no new-message notice, sound or unread count.
 
@@ -297,6 +297,12 @@ When a participant with a different key joins, the chat panel of each participan
 - **GIVEN** an encrypted room whose participants exchanged messages
 - **WHEN** a new participant joins with the same key and opens the chat panel
 - **THEN** the panel shows no earlier messages and the end-to-end encryption notice
+
+#### Scenario: Encryption notice
+
+- **GIVEN** an encrypted room
+- **WHEN** a participant opens the chat panel
+- **THEN** it says "End-to-end encrypted. Only people in this meeting can read these messages and files. They are not saved when it ends"
 
 ### Requirement: Chat in the room wizard
 
@@ -3407,7 +3413,7 @@ In an encrypted meeting, where the media server cannot tell the two chats apart,
 
 ### Requirement: What the moderators chat says about itself
 
-Above its messages, the moderators chat SHALL say "Only moderators read this chat. Messages will be saved" in a room that saves its chat, "Only moderators read this chat. It is deleted when the meeting ends" in one that does not, and "End-to-end encrypted. Only the moderators of this meeting can read these messages. They are not saved when it ends" in an encrypted one. With no message it SHALL say "No messages yet" and "Only the moderators of this meeting write here".
+Above its messages, the moderators chat SHALL say "Only moderators read this chat. Messages will be saved" in a room that saves its chat, "Only moderators read this chat. It is deleted when the meeting ends" in one that does not, and "End-to-end encrypted. Only the moderators of this meeting can read these messages and files. They are not saved when it ends" in an encrypted one. With no message it SHALL say "No messages yet" and "Only the moderators of this meeting write here".
 
 #### Scenario: Room that saves its chat
 
@@ -3425,7 +3431,7 @@ Above its messages, the moderators chat SHALL say "Only moderators read this cha
 
 - **GIVEN** a meeting of an encrypted room
 - **WHEN** a moderator opens the moderators chat
-- **THEN** it says that it is end-to-end encrypted, that only the moderators of the meeting can read it and that it is not saved
+- **THEN** it says "End-to-end encrypted. Only the moderators of this meeting can read these messages and files. They are not saved when it ends"
 
 ### Requirement: Who is typing in a chat
 

@@ -7,16 +7,73 @@
 			[attr.aria-label]="'PANEL.CHAT.OPEN_FILE' | translate: { name: file().name }"
 			(click)="open()"
 		>
-			<img [src]="previewUrl()" [alt]="file().name" (error)="fail()" />
+			<img [attr.src]="previewUrl()" [alt]="file().name" (error)="fail()" />
 		</button>
 	}
 	@case ('video') {
-		<video class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></video>
+		@if (encrypted()) {
+			<div class="encrypted-player">
+				<video
+					class="file-player"
+					preload="none"
+					autoplay
+					[attr.controls]="fileUrl() ? '' : null"
+					[attr.src]="fileUrl()"
+					(error)="fail()"
+				></video>
+				<ng-container *ngTemplateOutlet="gate" />
+			</div>
+		} @else {
+			<video class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></video>
+		}
 	}
 	@case ('audio') {
-		<audio class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></audio>
+		@if (encrypted()) {
+			<div class="encrypted-player audio">
+				<audio
+					class="file-player"
+					preload="none"
+					autoplay
+					[attr.controls]="fileUrl() ? '' : null"
+					[attr.src]="fileUrl()"
+					(error)="fail()"
+				></audio>
+				<ng-container *ngTemplateOutlet="gate" />
+			</div>
+		} @else {
+			<audio class="file-player" controls preload="metadata" [src]="fileUrl()" (error)="fail()"></audio>
+		}
 	}
 	@default {
-		<ov-chat-file-card [file]="file()" [tabbable]="tabbable()" (opened)="open()" />
+		<ov-chat-file-card [file]="file()" [readProblem]="problem()" [tabbable]="tabbable()" (opened)="open()" />
 	}
 }
+
+<ng-template #gate>
+	@if (!fileUrl()) {
+		<div class="player-gate">
+			<button
+				type="button"
+				class="file-play"
+				[disabled]="downloaded() !== undefined"
+				[attr.tabindex]="tabbable() ? null : -1"
+				[attr.aria-label]="'PANEL.CHAT.PLAY_FILE' | translate: { name: file().name }"
+				(click)="play()"
+			>
+				<mat-icon class="material-symbols-outlined">play_arrow</mat-icon>
+			</button>
+			@if (downloaded() !== undefined) {
+				<span
+					class="file-progress"
+					role="progressbar"
+					aria-valuemin="0"
+					aria-valuemax="100"
+					[attr.aria-valuenow]="percent()"
+					[attr.aria-label]="'PANEL.CHAT.FILE_DOWNLOADING_NAME' | translate: { name: file().name }"
+				>
+					<span [style.width.%]="percent()"></span>
+				</span>
+			}
+		</div>
+	}
+</ng-template>

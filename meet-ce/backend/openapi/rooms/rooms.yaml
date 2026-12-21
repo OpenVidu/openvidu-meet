@@ -437,6 +437,10 @@
             `config.chat.history` `all_meetings`, and answers `404` otherwise. A file not sent in a message, one
             that was deleted and one of another room answer `404`.
 
+            A file of an end-to-end encrypted meeting is served as it is stored, encrypted: as
+            `application/octet-stream` and under its `fileId` as the name, since the server knows neither its name
+            nor its type. Only the participants who hold the meeting's encryption key can read it.
+
             Authenticate it with a room member token: an API key or a user access token is answered with `401`.
         tags:
             - OpenVidu Meet - Rooms

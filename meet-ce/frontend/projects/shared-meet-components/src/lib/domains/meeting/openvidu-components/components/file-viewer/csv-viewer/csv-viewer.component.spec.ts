@@ -1,11 +1,13 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TextFileRenderer } from '../file-renderer';
+import { ChatFilesService } from '../../../services/chat/chat-files.service';
 import { CsvViewerComponent } from './csv-viewer.component';
 
 describe('CsvViewerComponent', () => {
 	let fixture: ComponentFixture<CsvViewerComponent>;
 	let init: jasmine.Spy;
+	let chatFiles: { encrypted: ReturnType<typeof signal<boolean>>; decryptedBlob: jasmine.Spy };
 
 	const render = async (csv: string) => {
 		spyOn(window, 'fetch').and.resolveTo(new Response(csv));
@@ -27,7 +29,10 @@ describe('CsvViewerComponent', () => {
 
 	beforeEach(() => {
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
-		TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
+		TestBed.configureTestingModule({
+			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+		});
 	});
 
 	it('shows a table whose header is the first row of the file', async () => {
@@ -51,5 +56,14 @@ describe('CsvViewerComponent', () => {
 
 		expect(fixture.nativeElement.querySelector('td img, td b')).toBeNull();
 		expect(cells('tbody td')).toEqual(['<img src=x onerror=alert(1)>', '<b>bold</b>']);
+	});
+
+	it('shows the table of an encrypted CSV file, decrypted', async () => {
+		chatFiles.encrypted.set(true);
+		chatFiles.decryptedBlob.and.resolveTo(new Blob(['region,total\nnorth,10']));
+		await render('x');
+
+		expect(cells('th')).toEqual(['region', 'total']);
+		expect(cells('td')).toEqual(['north', '10']);
 	});
 });
