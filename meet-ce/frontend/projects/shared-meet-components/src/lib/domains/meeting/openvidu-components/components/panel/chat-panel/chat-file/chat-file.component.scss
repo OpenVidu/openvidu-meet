@@ -1,3 +1,5 @@
+@use '../file-chip' as file;
+
 :host {
 	display: block;
 	max-width: 100%;
@@ -23,6 +25,47 @@
 		max-height: 240px;
 		object-fit: contain;
 	}
+
+	&.pdf {
+		width: 240px;
+		text-align: left;
+
+		img {
+			width: 100%;
+		}
+	}
+}
+
+.preview-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-top: 1px solid color-mix(in srgb, var(--ov-text-surface-color) 12%, transparent);
+	color: var(--ov-text-surface-color);
+
+	@include file.tones;
+
+	.file-chip {
+		@include file.chip(28px);
+		font-size: 10px;
+	}
+}
+
+.footer-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 13px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.footer-size {
+	flex-shrink: 0;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
 }
 
 .file-player {

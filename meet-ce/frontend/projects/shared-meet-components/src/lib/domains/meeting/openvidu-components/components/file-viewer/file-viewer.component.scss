@@ -1,13 +1,14 @@
 $divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-surface-color));
 
-// Over the video of the meeting, leaving the side panel that is open and the toolbar free.
+// Over the video of the meeting, leaving the side panel that is open and the toolbar free; beside the videos, which
+// the meeting then keeps in a column on its left, and over the captions band, if any.
 :host {
 	position: absolute;
 	z-index: 3;
 	top: var(--ov-viewer-top, 0);
 	right: var(--ov-open-side-panel-width, 0);
-	bottom: var(--ov-toolbar-height, 70px);
-	left: 0;
+	bottom: var(--ov-viewer-bottom, var(--ov-toolbar-height, 70px));
+	left: var(--ov-viewer-column-width, 0px);
 	pointer-events: none;
 }
 

@@ -3,11 +3,19 @@
 		<button
 			type="button"
 			class="file-preview"
+			[class.pdf]="isPdf()"
 			[attr.tabindex]="tabbable() ? null : -1"
 			[attr.aria-label]="'PANEL.CHAT.OPEN_FILE' | translate: { name: file().name }"
 			(click)="open()"
 		>
 			<img [attr.src]="previewUrl()" [alt]="file().name" (error)="fail()" />
+			@if (isPdf()) {
+				<span class="preview-footer" [attr.data-tone]="kind().tone">
+					<span class="file-chip" aria-hidden="true">{{ kind().chip }}</span>
+					<span class="footer-name">{{ file().name }}</span>
+					<span class="footer-size">{{ size() }}</span>
+				</span>
+			}
 		</button>
 	}
 	@case ('video') {

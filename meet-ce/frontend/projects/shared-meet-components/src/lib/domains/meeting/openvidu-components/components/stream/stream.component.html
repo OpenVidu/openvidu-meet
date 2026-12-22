@@ -158,7 +158,7 @@
 							}
 						</button>
 					}
-					@if (stream.participant.isLocal && stream.isCameraStream) {
+					@if (stream.participant.isLocal && stream.isCameraStream && !fileViewer.besideVideos()) {
 						<button
 							mat-icon-button
 							id="float-btn"

@@ -3,7 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { MeetChatChannel, MeetChatFile } from '@openvidu-meet/typings';
 import { ChatMessage } from '../../models/chat.model';
+import { SidenavMode } from '../../models/layout/layout.model';
 import { ChatService } from '../chat/chat.service';
+import { PanelService } from '../panel/panel.service';
 import { FileViewerService } from './file-viewer.service';
 
 const file = (name: string): MeetChatFile => ({
@@ -174,6 +176,54 @@ describe('FileViewerService', () => {
 			flush();
 
 			expect(service.file()).toBeUndefined();
+		});
+	});
+
+	describe('beside the videos', () => {
+		it('leaves the videos in a column, a fifth of the area within 180 and 280 px, while a file is open', () => {
+			service.areaWidth.set(1000);
+
+			expect(service.besideVideos()).toBeFalse();
+
+			service.open(message, 0);
+
+			expect(service.besideVideos()).toBeTrue();
+			expect(service.columnWidth()).toBe(200);
+
+			service.areaWidth.set(700);
+
+			expect(service.columnWidth()).toBe(180);
+
+			service.areaWidth.set(1800);
+
+			expect(service.columnWidth()).toBe(280);
+		});
+
+		it('covers the videos where the viewer would get under 480 px beside the column', () => {
+			service.open(message, 0);
+			service.areaWidth.set(659);
+
+			expect(service.besideVideos()).toBeFalse();
+
+			service.areaWidth.set(660);
+
+			expect(service.besideVideos()).toBeTrue();
+		});
+
+		it('covers the videos where the side panel covers the meeting', () => {
+			service.open(message, 0);
+			service.areaWidth.set(1000);
+			TestBed.inject(PanelService).sidenavMode.set(SidenavMode.OVER);
+
+			expect(service.besideVideos()).toBeFalse();
+		});
+
+		it('gives the videos the whole area back when the viewer closes', () => {
+			service.open(message, 0);
+			service.areaWidth.set(1000);
+			service.close();
+
+			expect(service.besideVideos()).toBeFalse();
 		});
 	});
 });

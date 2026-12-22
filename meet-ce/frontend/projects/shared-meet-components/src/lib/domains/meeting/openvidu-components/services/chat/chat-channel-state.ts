@@ -361,6 +361,11 @@ export class ChatChannelState {
 		this.arrivedWhileClosed.update((arrived) => [...arrived, message]);
 	}
 
+	markRead(message: ChatMessage): void {
+		const key = keyOf(message);
+		this.arrivedWhileClosed.update((arrived) => arrived.filter((unread) => keyOf(unread) !== key));
+	}
+
 	clearUnread(): void {
 		this.arrivedWhileClosed.set([]);
 	}

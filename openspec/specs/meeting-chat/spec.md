@@ -2759,7 +2759,7 @@ A message that mentions a participant, by name or the whole meeting, SHALL show 
 
 ### Requirement: Mention notice
 
-While the chat panel is closed, a new message that mentions the participant SHALL raise, instead of the new-message notice, a notice reading "<sender> mentioned you" with its text and, only while they hold `chatWrite`, a field to reply; using it opens the chat, and sending from the field replies to that message and closes it. The chat button SHALL show a mention mark beside the unread count until the chat opens, they reply from the notice or no unread mention is left; the count stays.
+While the chat panel is closed, a new message that mentions the participant SHALL raise, instead of the new-message notice, a notice reading "<sender> mentioned you" with its text and, only while they hold `chatWrite`, a field to reply; using it opens the chat, and sending from the field replies to that message and closes it. The chat button SHALL show a mention mark beside the unread count until the chat opens, they reply from the notice or no unread mention is left. Replying from the notice SHALL count the message it replies to as read, taking one from the unread count; the other unread messages stay counted.
 
 #### Scenario: Mentioned with the chat closed
 
@@ -2779,7 +2779,7 @@ While the chat panel is closed, a new message that mentions the participant SHAL
 - **GIVEN** `sara` with the chat panel closed, an unread count of 3 and a mention notice from `ana`
 - **WHEN** she types `on it` in the notice's field and sends it
 - **THEN** every participant holding `chatRead` sees `on it` from `sara` as a reply to `ana`'s message
-- **AND** the notice closes, the mention mark goes away and the unread count stays at 3
+- **AND** the notice closes, the mention mark goes away and the unread count goes down to 2
 
 #### Scenario: Read-only participant mentioned
 

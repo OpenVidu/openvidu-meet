@@ -2,8 +2,11 @@
 	.panel-button {
 		border-radius: var(--ov-toolbar-buttons-radius);
 		color: var(--ov-text-primary-color);
+	}
 
-		// Custom badge styles for participants and chat buttons
+	// Custom badge styles for participants and chat buttons, and for the button that folds them on a phone
+	.panel-button,
+	.fab-menu-trigger {
 		::ng-deep .mat-badge-content {
 			background-color: var(--ov-accent-action-color) !important;
 			color: var(--ov-text-primary-color) !important;
@@ -61,6 +64,12 @@
 		}
 	}
 
+	.panel-button > .mention-mark {
+		z-index: 1;
+		top: -2px;
+		right: -2px;
+	}
+
 	.active-btn,
 	::ng-deep .active-btn {
 		background-color: var(--ov-accent-action-color) !important;
@@ -73,21 +82,32 @@
 		align-items: center;
 	}
 
-	.fab-menu-trigger:has(.rotated) {
+	.fab-menu-trigger .rotated {
 		transform: rotate(180deg);
 	}
 	// FAB-style trigger button
 	.fab-menu-trigger {
 		background-color: var(--ov-primary-action-color);
 		color: var(--ov-text-primary-color);
-		transition: all 0.2s ease-in-out;
 		height: 36px;
 		width: 36px;
 		padding: 8px 0;
-		transition: transform 0.3s ease;
 
-		mat-icon {
+		> mat-icon {
 			font-size: 20px;
+			transition: transform 0.3s ease;
+		}
+
+		// The toolbar clips what sticks out of the button, so the count sits inside its corner; it takes the colour of
+		// the mention mark while an unread message mentions the participant.
+		::ng-deep .mat-badge-content {
+			inset: 0 auto auto 0 !important;
+			margin: 0 !important;
+		}
+
+		&.mentioned ::ng-deep .mat-badge-content {
+			background-color: var(--ov-warn-color) !important;
+			color: var(--ov-text-on-accent-color) !important;
 		}
 	}
 }

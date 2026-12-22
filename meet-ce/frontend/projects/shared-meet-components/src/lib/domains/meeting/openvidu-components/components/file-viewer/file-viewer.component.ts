@@ -23,8 +23,9 @@ const PROBLEM_KEYS: Record<FileViewerProblem, string> = {
 };
 
 /**
- * The viewer of the files of the chat, over the video of the meeting and for the participant who opened it alone. Each
- * renderer is loaded the first time a file of its type is shown.
+ * The viewer of the files of the chat, in the area of the video of the meeting (beside the column the videos are left in,
+ * or over them) and for the participant who opened it alone. Each renderer is loaded the first time a file of its type is
+ * shown.
  * @internal
  */
 @Component({

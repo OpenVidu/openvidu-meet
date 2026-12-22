@@ -2,7 +2,15 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MeetChatFile } from '@openvidu-meet/typings';
-import { ChatMessage, chatFilePlayerOf, hasChatFilePreview } from '../../../../models/chat.model';
+import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
+import { formatFileSize } from '../../../../../../../shared/utils/format.utils';
+import {
+	ChatMessage,
+	chatFileKindOf,
+	chatFilePlayerOf,
+	chatFileViewKindOf,
+	hasChatFilePreview
+} from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { ChatFilesService, fileReadProblemOf } from '../../../../services/chat/chat-files.service';
 import { FileViewerService } from '../../../../services/file-viewer/file-viewer.service';
@@ -29,6 +37,7 @@ export class ChatFileComponent {
 
 	private readonly chatFiles = inject(ChatFilesService);
 	private readonly viewer = inject(FileViewerService);
+	private readonly translate = inject(TranslateService);
 	private readonly objectUrl = objectUrls();
 
 	protected readonly encrypted = this.chatFiles.encrypted;
@@ -48,6 +57,14 @@ export class ChatFileComponent {
 		if (this.failed()) return 'card';
 
 		return hasChatFilePreview(this.file()) ? 'preview' : (chatFilePlayerOf(this.file()) ?? 'card');
+	});
+	/** The preview of a PDF has a footer under the page, with its type, name and size, as the card has. */
+	protected readonly isPdf = computed(() => chatFileViewKindOf(this.file()) === 'pdf');
+	protected readonly kind = computed(() => chatFileKindOf(this.file()));
+	protected readonly size = computed(() => {
+		this.translate.translationsLoaded();
+
+		return formatFileSize(this.file().sizeBytes, this.translate.locale);
 	});
 	readonly previewUrl = computed(() =>
 		this.encrypted() ? this.decryptedPreview() : this.chatFiles.previewUrl(this.file().fileId)
