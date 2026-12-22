@@ -66,6 +66,11 @@ interface VideoGrant {
 	canSubscribeMetrics?: boolean;
 	/** allow participant to manage an agent session via RemoteSession */
 	canManageAgentSession?: boolean;
+	/**
+	 * sensitivity classes of data the participant may receive, named without the `SC_` prefix,
+	 * e.g. `['call_input']`. LiveKit Cloud only.
+	 */
+	canReceiveSensitiveData?: string[];
 	/** destination room which this participant can forward to */
 	destinationRoom?: string;
 }
