@@ -59,7 +59,7 @@
 		"clean": "rm -rf node_modules dist public test-results"
 	},
 	"dependencies": {
-		"@aws-sdk/client-s3": "3.1193.0",
+		"@aws-sdk/client-s3": "3.1194.0",
 		"@azure/identity": "4.14.1",
 		"@azure/storage-blob": "12.34.0",
 		"@google-cloud/storage": "8.4.0",
