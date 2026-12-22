@@ -1,6 +1,6 @@
 ---
 name: dependency-updater
-description: Bumps dependencies of the workspace (security fixes, patch and minor updates, a named upgrade) with a lockfile CI accepts and the same versions in meet-pro, and adapts the code to them (shipped migrations, breaking changes, deprecated APIs) until it builds and the unit suites pass. Use for a dependency audit, to take Dependabot updates or to fix a vulnerable transitive package. Give it the packages or the goal.
+description: Bumps dependencies of the workspace (security fixes, patch and minor updates, a named upgrade) with a lockfile CI accepts and the same versions in meet-pro, and adapts the code to them (shipped migrations, breaking changes, deprecated APIs) until it builds and the unit suites pass. Use for a dependency audit, to take an update that the central dependency automation left out, or to fix a vulnerable transitive package. Give it the packages or the goal.
 model: sonnet
 effort: high
 ---

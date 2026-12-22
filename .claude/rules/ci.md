@@ -30,8 +30,9 @@ paths:
   since the last green nightly, so a backend change that breaks an e2e suite shows up there. On a pull request or a push, recordings run on S3 only, unless the change
   touches `meet-ce/backend/src/services/storage/` or the pull request carries the `ci:storage` label
   (read when a run starts, so add it before pushing): GCS and ABS share one bucket each, which every
-  recordings job empties first. The nightly and dispatched runs use S3, GCS and ABS. Dependabot groups all
-  action bumps in one PR.
+  recordings job empties first. The nightly and dispatched runs use S3, GCS and ABS. The central
+  dependency automation of OpenVidu puts all the updates of a run, actions included, in one PR
+  (`.github/openvidu-renovate.json5`).
 - CI always runs the whole suites it selects. `./meet.sh affected` (`scripts/dev/affected-tests.mjs`)
   narrows the same selection to the tests worth running locally, from the map of areas in
   `scripts/dev/test-areas.mjs`; `Static checks` fails when a spec file, an integration folder or an
