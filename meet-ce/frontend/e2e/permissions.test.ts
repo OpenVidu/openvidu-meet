@@ -27,6 +27,7 @@ import {
 } from './helpers/chat.helper';
 import {
 	applyBackgroundEffect,
+	capCameraFrameRate,
 	expectBackgroundsButtonAvailable,
 	expectCameraButtonAvailable,
 	expectMicButtonAvailable,
@@ -768,6 +769,8 @@ test.describe('Permissions E2E Tests', () => {
 			test(`revoking ${revoked} live removes the applied background effect and closes its panel`, async ({
 				page
 			}) => {
+				await capCameraFrameRate(page);
+
 				// A room of its own: a guest lingering from an earlier test would add a second camera tile.
 				const backgroundRoom = await createRoom();
 				createdRoomIds.push(backgroundRoom.roomId);
