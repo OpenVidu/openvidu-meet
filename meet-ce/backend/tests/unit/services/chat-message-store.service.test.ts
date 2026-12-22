@@ -29,9 +29,7 @@ describe('ChatMessageStoreService', () => {
 	let chatMessageRepository: {
 		save: jest.Mock<(message: unknown) => Promise<MeetChatMessage | undefined>>;
 		saveMany: jest.Mock<(messages: Array<{ messageId: string }>) => Promise<SaveManyResult>>;
-		messageHasFile: jest.Mock<
-			(roomId: string, sender: string, messageId: string, fileId: string) => Promise<boolean>
-		>;
+		fileIdsOfMessage: jest.Mock<(roomId: string, sender: string, messageId: string) => Promise<string[]>>;
 	};
 	let webhookDispatcher: { sendChatMessageReceivedWebhooks: jest.Mock<(messages: MeetChatMessage[]) => void> };
 	const webhooksSent = () =>
@@ -51,7 +49,12 @@ describe('ChatMessageStoreService', () => {
 				inserted: messages.map(stored),
 				failedIndexes: new Set<number>()
 			})),
-			messageHasFile: jest.fn(async () => true)
+			fileIdsOfMessage: jest.fn(async () => {
+				const { files } = (chatMessageRepository.save.mock.calls.at(-1)?.[0] ?? {}) as {
+					files?: { fileId: string }[];
+				};
+				return files?.map(({ fileId }) => fileId) ?? [];
+			})
 		};
 		webhookDispatcher = { sendChatMessageReceivedWebhooks: jest.fn() };
 		livekitService = { findParticipant: jest.fn(async () => listedAs('moderator')) };
@@ -469,14 +472,23 @@ describe('ChatMessageStoreService', () => {
 		it('keeps only the files the message stored earlier lists when the message is sent again with others', async () => {
 			fileRepository.findSentOfMessage.mockResolvedValue([record('file-a'), record('file-b')]);
 			chatMessageRepository.save.mockResolvedValueOnce(undefined);
-			chatMessageRepository.messageHasFile.mockImplementation(
-				async (_room, _sender, _message, fileId) => fileId === 'file-a'
-			);
+			chatMessageRepository.fileIdsOfMessage.mockResolvedValue(['file-a']);
 
 			await expect(storeFiles(['file-a', 'file-b'])).resolves.toBe(true);
 
-			expect(chatMessageRepository.messageHasFile).toHaveBeenCalledWith('room-1', 'alice', MESSAGE_ID, 'file-b');
 			expect(fileRepository.markKept).toHaveBeenCalledWith(['file-a']);
+		});
+
+		it('reads what the stored message lists once, however many files the message has', async () => {
+			fileRepository.findSentOfMessage.mockResolvedValue(
+				Array.from({ length: 10 }, (_, index) => record(`file-${index}`))
+			);
+
+			await storeFiles(Array.from({ length: 10 }, (_, index) => `file-${index}`));
+
+			expect(chatMessageRepository.fileIdsOfMessage).toHaveBeenCalledTimes(1);
+			expect(chatMessageRepository.fileIdsOfMessage).toHaveBeenCalledWith('room-1', 'alice', MESSAGE_ID);
+			expect(fileRepository.markKept).toHaveBeenCalledTimes(1);
 		});
 
 		it('keeps the files again when the message is sent again', async () => {

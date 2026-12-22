@@ -568,12 +568,9 @@ export class FileService {
 	protected async isListedInStoredMessage({ roomId, participant, messageId, fileId }: MeetFile): Promise<boolean> {
 		return (
 			messageId !== undefined &&
-			(await this.chatMessageRepository.messageHasFile(
-				roomId,
-				participant.participantIdentity,
-				messageId,
-				fileId
-			))
+			(
+				await this.chatMessageRepository.fileIdsOfMessage(roomId, participant.participantIdentity, messageId)
+			).includes(fileId)
 		);
 	}
 

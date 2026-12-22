@@ -84,7 +84,7 @@ describe('FileService', () => {
 		(typeof FILE_REPOSITORY_METHODS)[number],
 		jest.Mock<(...args: unknown[]) => Promise<unknown>>
 	>;
-	let chatMessageRepository: { messageHasFile: jest.Mock<(...args: unknown[]) => Promise<boolean>> };
+	let chatMessageRepository: { fileIdsOfMessage: jest.Mock<(...args: unknown[]) => Promise<string[]>> };
 	let roomRepository: { findByRoomId: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
 	let blobStorage: Record<
 		| 'putFile'
@@ -137,7 +137,7 @@ describe('FileService', () => {
 		fileRepository.markUploaded.mockResolvedValue(true);
 		fileRepository.findUnkeptPage.mockResolvedValue({ files: [], next: undefined });
 		chatMessageRepository = {
-			messageHasFile: jest.fn<(...args: unknown[]) => Promise<boolean>>().mockResolvedValue(false)
+			fileIdsOfMessage: jest.fn<(...args: unknown[]) => Promise<string[]>>().mockResolvedValue([])
 		};
 		roomRepository = {
 			findByRoomId: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({ roomId: 'room-1' })
@@ -1092,7 +1092,7 @@ describe('FileService', () => {
 			const orphan = file({ fileId: 'orphan', meetingId: 'RM_before' });
 			page(file({ fileId: 'listed', meetingId: 'RM_before' }), orphan);
 			livekitService.findRoom.mockResolvedValue(undefined);
-			chatMessageRepository.messageHasFile.mockImplementation(async (...args) => args[3] === 'listed');
+			chatMessageRepository.fileIdsOfMessage.mockResolvedValue(['listed']);
 			fileRepository.markDeletingUnkept.mockResolvedValue([orphan]);
 
 			await service.cleanUp();
