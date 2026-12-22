@@ -405,15 +405,17 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * @returns Whether the stored message of the sender lists the file, read from the primary
+	 * @returns The ids of the files the stored message of the sender lists, none when it is not stored, read from the
+	 * primary
 	 */
-	async messageHasFile(roomId: string, sender: string, messageId: string, fileId: string): Promise<boolean> {
-		const found = await this.model
-			.exists({ roomId, 'participant.participantIdentity': sender, messageId, 'files.fileId': fileId })
+	async fileIdsOfMessage(roomId: string, sender: string, messageId: string): Promise<string[]> {
+		const message = await this.model
+			.findOne({ roomId, 'participant.participantIdentity': sender, messageId }, { _id: 0, 'files.fileId': 1 })
 			.read('primary')
+			.lean<{ files?: { fileId: string }[] }>()
 			.exec();
 
-		return found !== null;
+		return message?.files?.map(({ fileId }) => fileId) ?? [];
 	}
 
 	/**

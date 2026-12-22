@@ -1,0 +1,112 @@
+@let data = message();
+<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
+	@if (!data.isLocal) {
+		<ov-participant-avatar
+			class="message-avatar"
+			variant="panel"
+			[nickname]="data.participantName"
+			[color]="avatarColor()"
+		/>
+	}
+	<div class="msg-detail">
+		<div class="participant-name-container">
+			<p>
+				{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
+				<span class="message-time">
+					&middot; {{ data.sentAt | date: 'HH:mm' }}
+					@if (editedAt(); as editedAt) {
+						&middot;
+						<span
+							class="edited-mark"
+							[matTooltip]="
+								'PANEL.CHAT.EDITED_AT' | translate: { time: (editedAt | date: 'HH:mm') ?? '' }
+							"
+							>{{ 'PANEL.CHAT.EDITED' | translate }}</span
+						>
+					}
+				</span>
+				@if (data.type === anonymousType && !data.isLocal) {
+					<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
+				}
+				@if (data.formerMember) {
+					<span class="former-member-label">{{ 'PANEL.CHAT.FORMER_MEMBER' | translate }}</span>
+				}
+			</p>
+		</div>
+		@if (deletionTextKey(); as deletedTextKey) {
+			<div class="deleted-message">
+				<mat-icon class="material-symbols-outlined">block</mat-icon>
+				<span>{{ deletedTextKey | translate }}</span>
+			</div>
+		} @else {
+			@if (quote(); as quote) {
+				<button
+					type="button"
+					class="reply-quote"
+					[disabled]="quote.state === 'unavailable'"
+					[attr.tabindex]="tabbable() ? null : -1"
+					[attr.aria-label]="'PANEL.CHAT.GO_TO_ORIGINAL' | translate"
+					(click)="quoteUsed.emit()"
+				>
+					@switch (quote.state) {
+						@case ('shown') {
+							<span class="reply-quote-name">{{ quote.original.participantName }}</span>
+							<span class="reply-quote-text">{{ quote.firstLine }}</span>
+						}
+						@case ('earlier') {
+							@if (quote.name) {
+								<span class="reply-quote-name">{{ quote.name }}</span>
+							}
+							<span class="reply-quote-note">{{ 'PANEL.CHAT.QUOTE_EARLIER' | translate }}</span>
+						}
+						@case ('deleted') {
+							<span class="reply-quote-note">{{ 'PANEL.CHAT.QUOTE_DELETED' | translate }}</span>
+						}
+						@default {
+							<span class="reply-quote-note">{{ 'PANEL.CHAT.QUOTE_UNAVAILABLE' | translate }}</span>
+						}
+					}
+				</button>
+			}
+			@if (text()) {
+				<div
+					class="chat-message"
+					[class.editing]="editing()"
+					[class.mentioned]="mentionsMe()"
+					[class.only-emoji]="onlyEmoji()"
+				>
+					<p [innerHTML]="text() | linkify | mentions: mentions()"></p>
+				</div>
+			}
+			@if (data.files; as files) {
+				<div class="message-files">
+					@for (file of files; track file.fileId) {
+						<ov-chat-file [message]="data" [file]="file" [tabbable]="tabbable()" />
+					}
+				</div>
+			}
+			@let reactions = chips();
+			@if (reactions.length > 0) {
+				<div class="reactions">
+					@for (chip of reactions; track chip.reaction) {
+						<button
+							type="button"
+							class="reaction-chip"
+							[class.mine]="chip.mine"
+							[class.read-only]="readOnly()"
+							[attr.tabindex]="tabbable() ? null : -1"
+							[attr.data-reaction]="chip.reaction"
+							[attr.aria-pressed]="chip.mine"
+							[attr.aria-label]="chip.label"
+							[matTooltip]="chip.names"
+							(click)="toggleReaction(chip.reaction)"
+						>
+							<span class="reaction-emoji">{{ chip.emoji }}</span>
+							<span>{{ chip.count }}</span>
+						</button>
+					}
+				</div>
+			}
+		}
+	</div>
+</div>
