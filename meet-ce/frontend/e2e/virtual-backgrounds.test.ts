@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
 	applyBackgroundEffect,
+	capCameraFrameRate,
 	closePrejoinBackgroundsPanel,
 	closeRoomBackgroundsPanel,
 	openPrejoinBackgroundsPanel,
@@ -24,7 +25,8 @@ test.describe('Virtual Background E2E Tests', () => {
 	let roomId: string;
 	let accessUrl: string;
 
-	test.beforeEach(async () => {
+	test.beforeEach(async ({ page }) => {
+		await capCameraFrameRate(page);
 		const { room, accessUrl: url } = await createRoomAndGetAnonymousAccessUrl();
 		roomId = room.roomId;
 		accessUrl = url;
@@ -60,9 +62,10 @@ test.describe('Virtual Background E2E Tests', () => {
 		await openPrejoinBackgroundsPanel(page);
 		await applyBackgroundEffect(page, 'professional-1');
 		await closePrejoinBackgroundsPanel(page);
-		const after = await captureVideoElementScreenshot(page);
 
-		expectSignificantImageDifference(before, after);
+		await expect(async () => {
+			expectSignificantImageDifference(before, await captureVideoElementScreenshot(page));
+		}).toPass({ timeout: 15_000 });
 	});
 
 	test('should close BACKGROUNDS and disable its button in the meeting when VIDEO is disabled', async ({ page }) => {
@@ -88,9 +91,10 @@ test.describe('Virtual Background E2E Tests', () => {
 		await openRoomBackgroundsPanel(page);
 		await applyBackgroundEffect(page, 'professional-1');
 		await closeRoomBackgroundsPanel(page);
-		const after = await captureVideoElementScreenshot(page);
 
-		expectSignificantImageDifference(before, after);
+		await expect(async () => {
+			expectSignificantImageDifference(before, await captureVideoElementScreenshot(page));
+		}).toPass({ timeout: 15_000 });
 	});
 
 	test('should apply the remembered background effect on the prejoin page and when joining', async ({ page }) => {

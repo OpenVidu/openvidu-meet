@@ -1,7 +1,7 @@
 import { MeetRoomThemeMode } from '@openvidu-meet/typings';
 import { expect, test } from '@playwright/test';
 import { createReadyUser } from './helpers/auth.helper';
-import { applyBackgroundEffect, openRoomBackgroundsPanel } from './helpers/media-controls.helper';
+import { applyBackgroundEffect, capCameraFrameRate, openRoomBackgroundsPanel } from './helpers/media-controls.helper';
 import {
 	createRoomAndGetAnonymousAccessUrl,
 	deleteRooms,
@@ -103,6 +103,8 @@ test.describe('Room UI Features E2E Tests', () => {
 		test('should not apply virtual background when saved in local storage and feature is disabled', async ({
 			page
 		}) => {
+			await capCameraFrameRate(page);
+
 			// Step 1: Join a room with VB enabled and apply a background (saves preference to localStorage)
 			const { room: room1, accessUrl: accessUrl1 } = await createRoomAndGetAnonymousAccessUrl({
 				config: { virtualBackground: { enabled: true } }
