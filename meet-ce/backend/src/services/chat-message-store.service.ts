@@ -220,12 +220,10 @@ export class ChatMessageStoreService {
 		if (files.length === 0) return true;
 
 		try {
-			const listed = await Promise.all(
-				files.map(async ({ fileId }) =>
-					(await this.chatMessageRepository.messageHasFile(roomId, sender, messageId, fileId)) ? [fileId] : []
-				)
+			const listed = new Set(await this.chatMessageRepository.fileIdsOfMessage(roomId, sender, messageId));
+			await this.fileRepository.markKept(
+				files.map(({ fileId }) => fileId).filter((fileId) => listed.has(fileId))
 			);
-			await this.fileRepository.markKept(listed.flat());
 			return true;
 		} catch (error) {
 			this.logger.error(`Error keeping the files of chat message '${messageId}':`, error);

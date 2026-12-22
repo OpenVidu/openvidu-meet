@@ -472,7 +472,7 @@ test.describe('E2EE E2E Tests', () => {
 
 				await expect(
 					bob.locator(
-						'.messages-container > ov-chat-message-actions > .message, .messages-container > .chat-notice'
+						'.messages-container > ov-chat-message-actions .message, .messages-container > .chat-notice'
 					)
 				).toHaveText([
 					/hello/,
