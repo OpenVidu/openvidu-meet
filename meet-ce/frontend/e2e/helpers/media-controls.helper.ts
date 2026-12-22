@@ -2,6 +2,34 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { openMoreOptionsMenu } from './panels.helper';
 import { clickControlButton, hoverStream } from './ui-utils.helper';
 
+// ─── Camera ─────────────────────────────────────────────────────────────────
+
+/**
+ * Caps the camera at 1 frame per second, for the tests that turn on a background effect. The effect draws every
+ * frame with WebGL on the page's main thread, which a runner without a GPU renders in software: at the camera's full
+ * frame rate the page is left too busy to answer the test. Call it before the page opens the app.
+ */
+export const capCameraFrameRate = async (page: Page): Promise<void> => {
+	await page.addInitScript(() => {
+		const mediaDevices = navigator.mediaDevices;
+
+		if (!mediaDevices?.getUserMedia) {
+			return;
+		}
+
+		const getUserMedia = mediaDevices.getUserMedia.bind(mediaDevices);
+
+		mediaDevices.getUserMedia = (constraints?: MediaStreamConstraints) => {
+			if (!constraints?.video) {
+				return getUserMedia(constraints);
+			}
+
+			const video = typeof constraints.video === 'object' ? constraints.video : {};
+			return getUserMedia({ ...constraints, video: { ...video, frameRate: { max: 1 } } });
+		};
+	});
+};
+
 // ─── Prejoin media toggles ──────────────────────────────────────────────────
 
 /**

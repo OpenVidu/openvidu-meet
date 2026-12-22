@@ -1,5 +1,6 @@
 import { EmbeddedAttribute } from '@openvidu-meet/typings';
 import { expect, test } from '@playwright/test';
+import { capCameraFrameRate } from '../../../e2e/helpers/media-controls.helper';
 import { applyBackgroundEffect } from '../helpers/media-controls.helper';
 import { createRoom, deleteRooms, getRoom, listMeetingParticipants } from '../helpers/meet-api.helper';
 import { openMoreOptionsMenu } from '../helpers/panels.helper';
@@ -233,6 +234,7 @@ test.describe('Room Features E2E Tests', () => {
 
 	test.describe('Basic Room Features', () => {
 		test('should apply virtual background and detect visual changes', async ({ page }) => {
+			await capCameraFrameRate(page);
 			await openMeeting(page, roomId, { role: 'speaker' });
 
 			const before = await screenshotWcElement(page, '.OV_video-element');
