@@ -92,6 +92,16 @@
 					<ov-layout-picker [control]="recordingForm.controls.layout" [options]="layoutOptions" />
 				</section>
 
+				<!-- ── Format & quality ─────────────────────── -->
+				@if (isLayoutEncoded) {
+					<ov-wizard-encoding
+						class="settings-section fade-in"
+						id="recording-encoding-section"
+						context="recording"
+						[control]="recordingForm.controls.encoding"
+					/>
+				}
+
 				<!-- ── Sharing ──────────────────────────────── -->
 				<section class="settings-section fade-in" id="recording-sharing-section">
 					<div class="section-header">

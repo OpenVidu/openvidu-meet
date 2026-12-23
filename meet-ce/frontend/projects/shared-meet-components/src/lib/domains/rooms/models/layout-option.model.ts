@@ -8,7 +8,12 @@ export interface LayoutOption {
 	titleKey: string;
 	descriptionKey: string;
 	image: Record<Theme, string>;
+	/** `false` for a layout whose output takes no encoding, which hides the format choices. `true` when absent. */
+	encoded?: boolean;
 }
+
+export const isLayoutEncoded = (options: LayoutOption[], value: string | undefined): boolean =>
+	options.find((option) => option.value === value)?.encoded ?? true;
 
 const layoutImage = (name: string): Record<Theme, string> => ({
 	light: `./assets/layouts/${name}_light.png`,

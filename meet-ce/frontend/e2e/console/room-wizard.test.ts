@@ -1,7 +1,11 @@
 import {
 	MeetChatHistory,
+	MeetRecordingAudioCodec,
 	MeetRecordingAutoStartMode,
+	MeetRecordingEncodingOptions,
+	MeetRecordingEncodingPreset,
 	MeetRecordingLayout,
+	MeetRecordingVideoCodec,
 	MeetRoomMemberRole,
 	MeetUserRole
 } from '@openvidu-meet/typings';
@@ -1653,5 +1657,221 @@ test.describe('Room wizard E2E Tests', () => {
 		await page.goto(`${MEET_BASE_URL}/rooms/${roomId}?tab=members`, { waitUntil: 'domcontentloaded' });
 		await expect(page.locator('ov-room-members-list')).toContainText('Queued guest', { timeout: 20_000 });
 		await expect(page.locator('ov-room-members-list')).toContainText(member.name);
+	});
+
+	// ── Format and quality ──────────────────────────────────────────────────────
+
+	type EncodingContext = 'recording' | 'broadcast';
+	type Format = [orientation: 'Landscape' | 'Portrait', resolution: '720p' | '1080p', frameRate: '30 fps' | '60 fps'];
+
+	const FORMAT_CHOICES = ['orientation', 'resolution', 'frameRate'] as const;
+
+	/** Options only the REST API can set, which no preset matches. */
+	const CUSTOM_ENCODING: MeetRecordingEncodingOptions = {
+		video: {
+			width: 1920,
+			height: 1080,
+			framerate: 25,
+			codec: MeetRecordingVideoCodec.H264_HIGH,
+			bitrate: 5000,
+			keyFrameInterval: 2,
+			depth: 24
+		},
+		audio: { codec: MeetRecordingAudioCodec.OPUS, bitrate: 128, frequency: 48000 }
+	};
+
+	const formatRow = (page: Page, context: EncodingContext, choice: (typeof FORMAT_CHOICES)[number]) =>
+		page.locator(`#${context}-encoding-${choice}`);
+
+	const chooseFormat = async (page: Page, context: EncodingContext, format: Format): Promise<void> => {
+		for (const [index, choice] of FORMAT_CHOICES.entries()) {
+			await formatRow(page, context, choice).locator('label', { hasText: format[index] }).click();
+		}
+	};
+
+	const expectFormat = async (page: Page, context: EncodingContext, format: Format): Promise<void> => {
+		for (const [index, choice] of FORMAT_CHOICES.entries()) {
+			await expect(formatRow(page, context, choice).getByRole('radio', { name: format[index] })).toBeChecked();
+		}
+	};
+
+	const customCard = (page: Page, context: EncodingContext) =>
+		page.locator(`#${context}-encoding-section .custom-encoding`);
+
+	const expectCustomValues = async (page: Page, context: EncodingContext): Promise<void> => {
+		const card = customCard(page, context);
+
+		await expect(card.locator('dd')).toHaveText([
+			'1920×1080 · Landscape',
+			'25 fps',
+			'H.264 High',
+			'5000 kbps',
+			'2 s',
+			'24 bits',
+			'Opus',
+			'128 kbps',
+			'48 kHz'
+		]);
+		await expect(card.locator('input')).toHaveCount(0);
+	};
+
+	/** Finishes the create wizard from its last step and returns the config of the created room. */
+	const createAndGetConfig = async (page: Page) => {
+		await gotoRoomAccess(page);
+		await page.locator('#wizard-finish-btn').click();
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		return getRoomConfig(roomId);
+	};
+
+	/** Saves the edited room from its last step and returns its config. */
+	const saveAndGetConfig = async (page: Page, roomId: string) => {
+		await gotoRoomAccess(page);
+		await page.locator('#wizard-finish-btn').click();
+		await page.waitForURL(`**/rooms/${roomId}`);
+
+		return getRoomConfig(roomId);
+	};
+
+	const openRoomEditor = (page: Page, roomId: string) =>
+		page.goto(`${MEET_BASE_URL}/rooms/${roomId}/edit`, { waitUntil: 'domcontentloaded' });
+
+	const gotoRecording = async (page: Page): Promise<void> => {
+		await gotoStep(page, 'recording');
+		await expect(page.locator('#recording-enabled')).toBeVisible();
+	};
+
+	test('format: a new room starts in landscape 720p at 30 fps, with the size of an hour of recording', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await gotoRecording(page);
+
+		await expectFormat(page, 'recording', ['Landscape', '720p', '30 fps']);
+		await expect(page.locator('#recording-size-note')).toContainText(
+			'Recordings are 1280×720 at 30 fps, about 1.3 GB per hour of meeting.'
+		);
+	});
+
+	test('format: a vertical recording reaches the created room and is named in the overview', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await setRoomName(page, 'wizard-format-vertical');
+		await gotoRecording(page);
+
+		await chooseFormat(page, 'recording', ['Portrait', '720p', '60 fps']);
+		await expect(step(page, 'recording')).toContainText('On · Manually · Grid Layout · Portrait 720p 60 fps');
+		await expect(page.locator('#recording-size-note')).toContainText('Recordings are 720×1280 at 60 fps');
+
+		await chooseFormat(page, 'recording', ['Portrait', '1080p', '60 fps']);
+
+		const { recording } = await createAndGetConfig(page);
+
+		expect(recording.encoding).toBe(MeetRecordingEncodingPreset.PORTRAIT_H264_1080P_60);
+	});
+
+	test('format: an edited room starts on its preset', async ({ page }) => {
+		const room = await createRoom({
+			roomName: 'wizard-format-edit',
+			config: { recording: { enabled: true, encoding: MeetRecordingEncodingPreset.H264_1080P_30 } }
+		});
+		createdRoomIds.push(room.roomId);
+
+		await openRoomEditor(page, room.roomId);
+		await gotoRecording(page);
+
+		await expectFormat(page, 'recording', ['Landscape', '1080p', '30 fps']);
+	});
+
+	test('format: custom recording options are shown read-only and kept when the room is saved', async ({ page }) => {
+		const room = await createRoom({
+			roomName: 'wizard-format-custom',
+			config: { recording: { enabled: true, encoding: CUSTOM_ENCODING } }
+		});
+		createdRoomIds.push(room.roomId);
+
+		await openRoomEditor(page, room.roomId);
+		await gotoRecording(page);
+		await expectCustomValues(page, 'recording');
+		await expect(customCard(page, 'recording')).toContainText('About 2.1 GB per hour');
+		await expect(step(page, 'recording')).toContainText('Grid Layout · Custom');
+
+		await gotoMeeting(page);
+		await setFeature(page, 'room-feature-chat', false);
+		const config = await saveAndGetConfig(page, room.roomId);
+
+		expect(config.chat.enabled).toBe(false);
+		expect(config.recording.encoding).toEqual(CUSTOM_ENCODING);
+	});
+
+	test('format: custom options are replaced by the closest preset', async ({ page }) => {
+		const room = await createRoom({
+			roomName: 'wizard-format-replace',
+			config: { recording: { enabled: true, encoding: CUSTOM_ENCODING } }
+		});
+		createdRoomIds.push(room.roomId);
+
+		await openRoomEditor(page, room.roomId);
+		await gotoRecording(page);
+		await customCard(page, 'recording').getByRole('button', { name: 'Use a preset instead' }).click();
+		await expectFormat(page, 'recording', ['Landscape', '1080p', '30 fps']);
+
+		const { recording } = await saveAndGetConfig(page, room.roomId);
+
+		expect(recording.encoding).toBe(MeetRecordingEncodingPreset.H264_1080P_30);
+	});
+
+	test('format: a broadcast in 1080p reaches the created room', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await setRoomName(page, 'wizard-format-broadcast');
+		await gotoBroadcast(page);
+		await setFeature(page, 'broadcast-enabled', true);
+		await addBroadcastDestination(page, 'YouTube', 'rtmp://a.rtmp.youtube.com/live2/abcd-1234');
+
+		await chooseFormat(page, 'broadcast', ['Landscape', '1080p', '30 fps']);
+
+		const { broadcast } = await createAndGetConfig(page);
+
+		expect(broadcast.encoding).toBe(MeetRecordingEncodingPreset.H264_1080P_30);
+	});
+
+	test('format: the one upload note of a broadcast follows its format', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await gotoBroadcast(page);
+		await setFeature(page, 'broadcast-enabled', true);
+		await addBroadcastDestination(page, 'YouTube', 'rtmp://a.rtmp.youtube.com/live2/abcd-1234');
+		await addBroadcastDestination(page, 'Twitch', 'rtmp://live.twitch.tv/app/live_secret');
+		const note = page.locator('#broadcast-cost-note');
+		await expect(note).toContainText('about 3.1 Mbps of upload each');
+
+		await chooseFormat(page, 'broadcast', ['Landscape', '1080p', '60 fps']);
+
+		await expect(note).toContainText('about 6.1 Mbps of upload each');
+		await expect(note).toContainText('about 12.3 Mbps');
+		await expect(page.locator('.broadcast-config-step').getByText('Mbps')).toHaveCount(1);
+	});
+
+	test('format: custom broadcast options are shown read-only and kept when the room is saved', async ({ page }) => {
+		const room = await createRoom({
+			roomName: 'wizard-format-broadcast-custom',
+			config: {
+				broadcast: {
+					enabled: true,
+					destinations: [{ name: 'Twitch', url: 'rtmp://live.twitch.tv/app/live_secret' }],
+					encoding: CUSTOM_ENCODING
+				}
+			}
+		});
+		createdRoomIds.push(room.roomId);
+
+		await openRoomEditor(page, room.roomId);
+		await gotoBroadcast(page);
+		await expectCustomValues(page, 'broadcast');
+		await expect(page.locator('#broadcast-cost-note')).toContainText('about 5.1 Mbps of upload each');
+
+		const { broadcast } = await saveAndGetConfig(page, room.roomId);
+
+		expect(broadcast.encoding).toEqual(CUSTOM_ENCODING);
 	});
 });

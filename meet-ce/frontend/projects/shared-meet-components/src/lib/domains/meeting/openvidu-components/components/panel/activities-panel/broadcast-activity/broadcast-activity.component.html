@@ -135,7 +135,7 @@
 				<mat-icon class="cost-note-icon activity-hint-icon">network_check</mat-icon>
 				<span>{{
 					(selectedCount() === 1 ? 'PANEL.BROADCAST.COST_NOTE_ONE' : 'PANEL.BROADCAST.COST_NOTE')
-						| translate: { mbps: mbpsPerDestination, count: selectedCount(), total: plannedMbps() }
+						| translate: { mbps: mbpsPerDestination(), count: selectedCount(), total: plannedMbps() }
 				}}</span>
 			</p>
 		}
