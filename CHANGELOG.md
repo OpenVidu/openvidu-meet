@@ -9,86 +9,73 @@ Every release groups its `Added`, `Improved` and `Fixed` entries by who the chan
 
 ## 3.11.0 (unreleased)
 
+This release turns the meeting chat into a saved, editable and integrable chat with file sharing, a second chat for
+moderators, reactions, replies, mentions and emoji.
+
 ### Upgrade notes
 
-- **Media server:** Meet 3.11.0 needs the OpenVidu media server of its OpenVidu release, which restricts the data each participant publishes and receives. With another LiveKit server, system messages and waiting list notices reach every participant of the meeting.
-- **Chat files:** Chat messages with files carry an empty `text` when the sender wrote none, so an application that shows only `text` can receive an empty message.
+- Meet 3.11.0 needs the OpenVidu media server of its OpenVidu release. With another LiveKit server, system messages and waiting list notices reach every participant of the meeting.
+- Chat messages with files carry an empty `text` when the sender wrote none.
+- Rooms created through the REST API save their chat unless `config.chat.persist` is `false`. Rooms created before the upgrade do not save it.
+
+### Breaking changes
+
+**None.**
 
 ### Added
 
 #### Integration
 
-- **Saved chat:** Added the `config.chat.persist` room setting to save the chat of a room's meetings on the server, and `config.chat.history` to choose what people who join see: no earlier messages, the current meeting or also earlier meetings (`current_meeting` by default; rooms that existed before the upgrade take it too). Rooms created through the REST API save their chat unless `chat.persist` is `false`; rooms that existed before the upgrade keep not saving. Nothing is saved in rooms with end-to-end encryption. See the [Room configuration schema][3.11-room-config].
-- **Chat integration:** Added the `chatSendMessage` REST operation (`POST /api/v1/meetings/{roomId}/chat/messages`, API key) to send a system message to the participants of a running meeting, the `chatMessageReceived` webhook for every saved chat message and the `chatMessageReceived` event and `chatSendMessage` command of the [embedded API][3.11-embedded]. See the [REST API reference][3.11-chat-send].
-- **Chat reactions:** Added the `chatMessageReactionsChanged` webhook and embedded event, sent when a participant adds or removes a reaction on a chat message and always carrying its `channel`, and the `chatReactToMessage` command of the [embedded API][3.11-embedded]. Chat messages of the history and the API carry their `reactions`.
-- **Chat editing:** Added the `chatMessageUpdated` webhook, sent for each edit stored in a room that saves its chat, and the `chatMessageUpdated` event and `chatEditMessage` command of the [embedded API][3.11-embedded]. Chat messages of the history and the API carry their `editDate` once edited.
-- **Chat deleting:** Added the `chatMessageDeleted` webhook, sent for each deletion stored in a room that saves its chat, and the `chatMessageDeleted` event and `chatDeleteMessage` command of the [embedded API][3.11-embedded]. The new `chatAdmin` permission, on for the moderator role, lets a participant delete other participants' chat messages. Chat messages of the history and the API carry their `deleteDate` and `deletedBy` once deleted.
-- **Chat replies:** Chat messages of the history, the API and the `chatMessageReceived` webhook and embedded event carry `replyTo` (the `messageId` and `participantIdentity` of the message they answer), and the `chatSendMessage` command of the [embedded API][3.11-embedded] accepts `replyTo` with the `messageId` of the message to answer. The `chatSendMessage` REST operation sends no replies.
-- **Chat mentions:** Chat messages of the history, the API and the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events carry `mentions` (`{ type: 'meeting' }` or `{ type: 'participant', participantIdentity, participantName }`), and the `chatSendMessage` and `chatEditMessage` commands of the [embedded API][3.11-embedded] mention a participant with `@participantIdentity` in the text and `@meeting` the whole meeting. The `chatSendMessage` REST operation sends no mentions.
-- **Moderators chat:** Chat messages, events and webhooks carry `channel`, `all` or `moderators`, and the `chatSendMessage` command and REST operation take it (`all` by default). The four chat webhooks also carry the moderators' messages, so an application that shows the chat to everyone has to filter by `channel` first. See the [embedded API][3.11-embedded].
-- **Chat files:** Chat messages carry `files` (`fileId`, `name`, `mimeType`, `sizeBytes`) in the history, the `chatMessageReceived` and `chatMessageUpdated` webhooks and the embedded events, and the new `fileDownload` REST operation (`GET /api/v1/rooms/{roomId}/files/{fileId}`) serves a file to those who read its chat with a room member token, and to a backend with the API key for the files the room keeps, except those of encrypted meetings. The `chatSendMessage` command takes `files` besides `text`, so the host application sends files as the participant. The new `config.file.enabled` room setting, `true` in new rooms and `false` in rooms that existed before the upgrade, and the `fileShare` permission, on for both roles, let participants share them. See the [Room configuration schema][3.11-room-config] and the [REST API reference][3.11-file-download].
+- **Saved chat:** Added support for saving the chat of a room's meetings, except in rooms with end-to-end encryption. Configured via `config.chat.persist` and `config.chat.history`. See the [Room configuration schema][3.11-room-config].
+- **Chat API and events:** Added the `chatSendMessage` REST operation to send system messages to a running meeting, the `chatMessageReceived`, `chatMessageUpdated`, `chatMessageDeleted` and `chatMessageReactionsChanged` webhooks and events, and commands such as `chatSendMessage` and `chatEditMessage`. See the [REST API reference][3.11-chat-send] and the [embedded API][3.11-embedded].
+- **Chat message features:** Added reactions, edits, deletions, replies and mentions to chat messages in the history, API, webhooks and events. The new `chatAdmin` permission, on for the moderator role, allows deleting other participants' messages.
+- **Chat files:** Added file sharing in the chat: `files` in chat messages, webhooks and events, `files` in the `chatSendMessage` command and the `fileDownload` REST operation. Configured via `config.file.enabled` (`false` in rooms created before the upgrade) and the `fileShare` permission. See the [REST API reference][3.11-file-download].
+- **Moderators chat:** Added a `channel` field (`all` or `moderators`) to chat messages, events, webhooks and message sending. Chat webhooks also carry the moderators' messages.
 
 #### UI
 
-- **Saved chat:** Participants who join, reload or reconnect to a meeting of a room that saves its chat, or are granted `chatRead`, see no earlier messages, the messages of the meeting in progress or also those of earlier meetings, as the room is set, 20 at a time on scrolling up and each meeting under a dated divider. The room wizard gains a "Save the room's chat" toggle and the question "People who join the meeting see" in the Meeting step. Messages of senders who no longer have access to the room are labelled "Former member". Messages of anonymous participants are labelled "Anonymous" in every room.
-- **Chat reactions:** Participants react to chat messages with the eight meeting reactions from an action bar that appears over each message, with a menu to copy its text; each reaction shows its count and, on hover, who reacted. Reactions of a room that saves its chat show to people who join later.
-- **Chat editing:** Participants with `chatWrite` edit their own chat messages from the message menu or with the up arrow in the empty input; an edited message keeps its place and reactions and shows "edited", with the time of the edit on hover. In a room that saves its chat the edit shows to people who join later.
-- **Chat deleting:** Participants with `chatWrite` delete their own chat messages from the message menu, and those with `chatAdmin` delete anyone's, after a confirmation. A deleted message stays as a line that says who deleted it, a participant or a moderator, without its text or reactions. In a room that saves its chat the deletion shows to people who join later. The room wizard and the member form gain the `chatAdmin` toggle.
-- **Chat replies:** Participants with `chatWrite` reply to chat messages from the message bar or menu; the reply shows a quote of the original above its text, and using the quote scrolls to the original, loading earlier messages if needed, and highlights it. The quote shows the original's current text, "Deleted message" or "Message not available". Replies work in every chat, also in rooms that do not save it.
-- **Chat mentions:** Participants with `chatWrite` type `@` in the chat input to mention a participant of the meeting or the whole meeting with `@meeting`. A mention highlights the message and the name in it for the mentioned participant and, with the chat closed, raises a "mentioned you" notice with a field to reply without opening the chat and a mention mark on the chat button.
-- **Chat emoji:** Participants with `chatWrite` add emoji from a picker with every Unicode emoji, search, skin tone and favourites, opened from the chat input; its data is served by the Meet server and downloaded the first time it opens. A message of one to three emoji shows them at double size, and a counter shows from 450 of the 500 characters, where an emoji counts its text units. Narrow touch screens have no picker button.
-- **Moderators chat:** Every room with chat has a second chat that only moderators read and write, with the `chatRead` and `chatWrite` permissions and no setting of its own. A moderator's chat panel opens on a list of the two chats with their last message and unread count, the moderators one labelled "Moderators only"; moderators who are promoted or demoted gain or lose it during the meeting.
-- **Typing notice:** The chat panel shows who is typing in each chat, above the input and, for moderators, in the list of the two chats, only to the participants who can read that chat.
-- **System messages:** Messages sent through the API show in the chat as a centred notice without a sender name, and raise a "Notice" notification with a preview while the chat panel is closed.
-- **Chat files:** Participants with `fileShare` attach files to a chat message with a button, by pasting or by dropping them, and the message is sent once they have uploaded; a file that failed offers Retry and Remove and holds the message back, and one that is refused (too large, not allowed, empty) says why and stays out. Images and the first page of PDFs show a preview in the message, video and audio play in it, and any other file is a card with a download button. PDF previews show the name and size of the file. Images, PDF, Markdown, text and CSV open for the participant alone in a viewer next to the chat, with the videos of the meeting in a column on its left, and the viewer moves between the files of the message. Files of the moderators chat stay among the moderators. Deleting a message deletes its files. The room wizard gains a "Share files" toggle. In rooms with end-to-end encryption files are shared too: the browser encrypts them with a key derived from the meeting's key, the server stores them without being able to read them and deletes them when the meeting ends. A list of the shared files of each chat, opened from its header, shows them newest first, filtered by All, Documents, Images or Multimedia, and opens or downloads each one.
+- **Saved chat:** Added the history of the current or earlier meetings for people who join, and its settings in the room wizard.
+- **Chat message actions:** Added reactions, replies, editing and deletion of messages, and mentions of a participant or the whole meeting with `@`.
+- **Moderators chat:** Added a second chat that only moderators read and write.
+- **Chat files:** Added file attachments with previews, an in-meeting viewer and a list of the shared files of each chat, also in rooms with end-to-end encryption.
+- **Chat emoji:** Added a picker with every Unicode emoji, search, skin tones and favourites.
+- **Chat notices:** Added typing indicators and notifications for mentions and for system messages sent through the API.
 
 #### Deployment
 
-- **Chat files:** Added `MEET_FILE_MAX_SIZE_MB` (50 by default) and `MEET_FILE_ALLOWED_TYPES` (a list of extensions) to set the size and the types of the files shared in the chat. Files are stored with the recordings, and a reverse proxy needs a request body limit of at least the size. Meet does not start when either value is invalid. With end-to-end encryption a file grows by 32 bytes plus 16 per 64 KB (under 13 KB for 50 MB), so the limit of the proxy must exceed `MEET_FILE_MAX_SIZE_MB` by that much.
+- **Chat files:** Added `MEET_FILE_MAX_SIZE_MB` (50 by default) and `MEET_FILE_ALLOWED_TYPES`. A reverse proxy needs a request body limit above the maximum size, by up to 13 KB more for encrypted files.
 
 ### Improved
 
 #### Integration
 
-- **Cross-origin access:** The server exposes `Content-Disposition` and `ETag` to other origins next to `RateLimit`, and the `<openvidu-meet>` element saves each recording it downloads under the name the server gives it.
-- **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before the participant's camera and microphone are sent, and a device that cannot be sent is reported with `origin` `system`.
-- **Command results:** Every command method of the `<openvidu-meet>` element returns a promise that always resolves with `{ success: true }` or `{ success: false, error: { code, message } }`, and `chatSendMessage` resolves with the message it sent. See the [embedded API][3.11-embedded].
-- **Reserved name `meeting`:** `meeting` is refused as a `userId` and as a room member name, and a participant who asks to join with it in a room without end-to-end encryption gets the suffix a taken name gets (`meeting_1`).
+- **Embedded commands:** Every command method of `<openvidu-meet>` returns a promise resolving with its result. See the [embedded API][3.11-embedded].
+- **Meeting data:** The media server delivers chat, waiting room notices and live captions only to the participants entitled to them.
+- **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before camera and microphone are sent.
+- **Cross-origin access:** `Content-Disposition` and `ETag` are exposed to other origins, and `<openvidu-meet>` downloads recordings under the name the server gives them.
+- **Reserved name:** `meeting` is refused as a `userId` and as a room member name.
 
 #### UI
 
-- **Live captions:** Captions roll up in a band sized for three lines instead of a fixed 250 px, left-aligned so text already shown keeps its place as words arrive; the sentences a participant says in a row share one caption under their name, and the band clears after 5 seconds without speech.
-- **Joining a meeting:** The meeting and its participants show as soon as the connection is established, without waiting for the participant's camera and microphone to be sent; a device that cannot be sent turns off with a notice instead of stopping the entry.
-- **Locked rooms:** A waiting screen duplicated into another tab takes over the wait when both reach the same server, and the original tab says the participant lost their place.
-- **Meeting data:** The media server delivers the chat only to participants holding `chatRead`, the waiting list notices only to those holding `waitingParticipantAdmin` and the live captions only to those who turned them on, whatever a modified client sends; captions stay on after a full reconnection.
-
-#### UI
-
-- **Load time:** Meet downloads only the icons it shows instead of the whole Material Icons font, about 110 KB less on a first visit.
+- **Joining a meeting:** The meeting shows as soon as the connection is established; a camera or microphone that cannot be sent turns off with a notice.
+- **Chat panel:** Shows whether messages are saved, warns about participants with a different encryption key and keeps the reading position when new messages arrive.
+- **Live captions:** Captions roll up in a three-line band, grouped by speaker.
+- **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
+- **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
 
 ### Fixed
 
 #### Integration
 
-- **Meeting webhooks:** A room used again right after its meeting ended, or a meeting end reported before its start, could miss `meetingStarted` and `meetingEnded` and leave the room `active_meeting` after its meeting ended; both webhooks are now sent once for each meeting and the room leaves `active_meeting` when its meeting ends.
-- **Participant names:** More than about 20 simultaneous joins with the same name answered some of them with 500, and a session replaced by a reconnection of the same participant freed the name the new session still used; every join now gets the smallest free numbered name and the reconnected session keeps its own. An anonymous participant with a name of about 240 characters or more could not join; the identity made from the name is now shortened.
-- **Raise hand:** A room member token of another room could change the hand of a participant with its own identity, and a hand changed while the room could not be read was never reported; such a token now gets 403 and every applied change sends its `participantHandChanged` webhook.
-- **Recordings:** With S3, deleting a recording answers an error when the storage refuses to delete its file, where before it answered that the recording was deleted and left the file there.
+- **Meeting lifecycle:** Fixed missing `meetingStarted` and `meetingEnded` webhooks and rooms left in `active_meeting` after their meeting ended.
+- **Participants:** Fixed errors and duplicated names on simultaneous joins and reconnections, and very long names blocking anonymous participants.
+- **Raise hand:** Fixed a room member token of another room being able to change a participant's hand, and unreported hand changes.
+- **Recordings:** With S3, a recording deletion refused by the storage is now answered with an error.
 
 #### UI
 
-- **Live captions:** The final text of a sentence could overwrite the next sentence of the same speaker, and a caption could appear right after captions were turned off; the final text of a sentence no longer overwrites the next one and nothing shows once captions are off.
-- **Side panels:** A panel closed with Escape or by tapping outside it left its toolbar button marked as open; the button now shows the panel closed and opens it on the next press.
-
-#### UI
-
-- **Chat panel:** Says whether messages are saved, shows a notice among the messages when someone joins an encrypted meeting with a different key, and no longer jumps to new messages while a participant reads earlier ones.
-
-### Fixed
-
-#### UI
-
-- **Chat:** A message sent right after a participant is granted `chatRead` is no longer lost before their chat appears.
+- **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
+- **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
 
 ## 3.10.0
 
