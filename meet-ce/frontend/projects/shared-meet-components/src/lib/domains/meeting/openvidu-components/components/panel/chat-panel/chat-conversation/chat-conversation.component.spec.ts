@@ -13,6 +13,9 @@ import {
 } from '@openvidu-meet/typings';
 import { EMPTY } from 'rxjs';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
+import { NavigationService } from '../../../../../../../shared/services/navigation.service';
+import { RuntimeConfigService } from '../../../../../../../shared/services/runtime-config.service';
+import { MeetingContextService } from '../../../../../services/meeting-context.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { SidenavMode } from '../../../../models/layout/layout.model';
 import { ChatMessage } from '../../../../models/chat.model';
@@ -115,7 +118,10 @@ describe('ChatConversationComponent', () => {
 		fixture.detectChanges();
 	}
 
+	let openInNewTab: jasmine.Spy;
+
 	beforeEach(() => {
+		openInNewTab = jasmine.createSpy('openInNewTab');
 		messages = signal([]);
 		savesChat = signal(false);
 		showsHistory = signal(true);
@@ -162,6 +168,9 @@ describe('ChatConversationComponent', () => {
 					}
 				},
 				{ provide: AssetsService, useValue: { resolve: (path: string) => `/${path}` } },
+				{ provide: RuntimeConfigService, useValue: { resolveUrl: (path: string) => `/meet${path}` } },
+				{ provide: NavigationService, useValue: { openInNewTab } },
+				{ provide: MeetingContextService, useValue: { roomSecret: signal('room-secret') } },
 				{ provide: MeetingThemeService, useValue: { currentTheme: signal(MeetingThemeMode.Light) } },
 				{
 					provide: ChatService,
@@ -423,6 +432,40 @@ describe('ChatConversationComponent', () => {
 				'PANEL.CHAT.NOTICE \u00b7 17:41'
 			);
 			expect(element('.chat-notice').textContent).toContain('PANEL.CHAT.DIFFERENT_KEY');
+		});
+
+		it('opens the link of a recording view page, by its path or its URL, with the room secret in a new tab', async () => {
+			const origin = document.location.origin;
+			messages.set([
+				message('Recording finished: /meet/recording/room-1--EG_1--uid', { messageId: 's1', system: true }),
+				message(`Recording finished: ${origin}/meet/recording/room-1--EG_2--uid`, {
+					messageId: 's2',
+					system: true
+				}),
+				message('See https://example.com/meet/recording/other', { messageId: 's3', system: true })
+			]);
+			create();
+			await render();
+			const links = Array.from(
+				fixture.nativeElement.querySelectorAll('.system-message a')
+			) as HTMLAnchorElement[];
+
+			expect(links.map((link) => link.getAttribute('href'))).toEqual([
+				`${origin}/meet/recording/room-1--EG_1--uid`,
+				`${origin}/meet/recording/room-1--EG_2--uid`,
+				'https://example.com/meet/recording/other'
+			]);
+			expect(links.every((link) => link.target === '_blank')).toBeTrue();
+
+			for (const link of links) {
+				link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+				link.click();
+			}
+
+			expect(openInNewTab.calls.allArgs()).toEqual([
+				['/recording/room-1--EG_1--uid', { secret: 'room-secret' }],
+				['/recording/room-1--EG_2--uid', { secret: 'room-secret' }]
+			]);
 		});
 
 		it('shows a system message as a centred line with its text, its links and its time, without avatar, sender or label', async () => {

@@ -61,6 +61,7 @@ import type {
 import { runConcurrently } from '../utils/concurrency.utils.js';
 import { parseRangeHeader } from '../utils/http-range.utils.js';
 import { getBaseUrl } from '../utils/url.utils.js';
+import { ChatSystemMessageService } from './chat-system-message.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -118,7 +119,8 @@ export class RecordingService {
 		@inject(WebhookDispatcherService) protected webhookDispatcherService: WebhookDispatcherService,
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(RoomRepository) protected roomRepository: RoomRepository,
-		@inject(RoomAccessService) protected roomAccessService: RoomAccessService
+		@inject(RoomAccessService) protected roomAccessService: RoomAccessService,
+		@inject(ChatSystemMessageService) protected chatSystemMessageService: ChatSystemMessageService
 	) {}
 
 	/**
@@ -817,8 +819,9 @@ export class RecordingService {
 	 * in-meeting signal, sent once the room's recording hold is released so a start requested on
 	 * hearing the end is accepted. Only the first caller to end a recording releases the hold and
 	 * reports the end, so an end reaching several paths or replicas is reported once and a repeated
-	 * one never frees the hold of a start requested in between. The end of a recording Meet never
-	 * stored releases the hold and reports nothing.
+	 * one never frees the hold of a start requested in between. A complete recording is also announced
+	 * in the chat of its meeting. The end of a recording Meet never stored releases the hold and
+	 * reports nothing.
 	 *
 	 * @param recording - The recording with its final status
 	 * @returns Whether this call ended the recording
@@ -837,6 +840,15 @@ export class RecordingService {
 
 		this.webhookDispatcherService.sendRecordingEndedWebhook(finished);
 		await this.frontendEventService.sendRecordingUpdatedSignal(finished.roomId, finished);
+
+		if (finished.status === MeetRecordingStatus.COMPLETE) {
+			await this.chatSystemMessageService
+				.announceRecording(finished)
+				.catch((error) =>
+					this.logger.warn(`Could not announce recording '${finished.recordingId}' in the chat: ${error}`)
+				);
+		}
+
 		return true;
 	}
 

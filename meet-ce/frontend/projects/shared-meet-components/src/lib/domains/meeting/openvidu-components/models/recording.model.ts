@@ -56,3 +56,19 @@ export interface RecordingEvent {
 // Distinct names for the same payload, so each output documents what it emits.
 export type RecordingStartRequestedEvent = RecordingEvent;
 export type RecordingStopRequestedEvent = RecordingEvent;
+
+export const RECORDING_ID = '[\\w-]+';
+
+/**
+ * The id of the recording a link leads to, when it leads to a recording view page of this deployment, by its URL or
+ * by its path.
+ *
+ * @param href - The address of the link
+ * @param pageUrl - The absolute URL of the recording view pages of this deployment, ending in `/recording/`
+ */
+export const recordingIdOfLink = (href: string, pageUrl: string): string | undefined => {
+	const pagePath = new URL(pageUrl).pathname;
+	const prefix = [pageUrl, pagePath].find((start) => href.startsWith(start));
+	const recordingId = prefix && href.slice(prefix.length);
+	return recordingId && new RegExp(`^${RECORDING_ID}$`).test(recordingId) ? recordingId : undefined;
+};

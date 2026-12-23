@@ -4,6 +4,7 @@ import {
 	listenFromModifiedClient,
 	receivedDataChannelText,
 	sendFromModifiedClient,
+	toggleChatPanel,
 	trackLiveKitConnection
 } from './helpers/chat.helper';
 import {
@@ -39,6 +40,7 @@ import {
 	recordRoom,
 	startStopRecordingFromActivitiesPanel,
 	startStopRecordingFromToolbar,
+	stopRecordingIfActive,
 	waitForRecordingStarted
 } from './helpers/recordings.helper';
 
@@ -93,6 +95,30 @@ test.describe('Recordings E2E Tests', () => {
 
 		const newPage = await clickViewRecordingsButton(page);
 		await expectRoomRecordingsListShown(newPage);
+	});
+
+	test('should announce a finished recording in the chat and open it from its link', async ({ page }) => {
+		test.setTimeout(120_000);
+		await openMeeting(page, accessUrl);
+		await startStopRecordingFromActivitiesPanel(page, 'start');
+		await waitForRecordingStarted(page);
+		await stopRecordingIfActive(page);
+
+		await toggleChatPanel(page);
+		const link = page.locator('.system-message a');
+		await expect(link).toHaveCount(1, { timeout: 30_000 });
+
+		const [recording] = await getRoomRecordings(roomId);
+		expect(recording.status).toBe(MeetRecordingStatus.COMPLETE);
+
+		const [viewPage] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+		await expect(viewPage).toHaveURL(new RegExp(`/recording/${recording.recordingId}`));
+		await expectRecordingViewShown(viewPage);
+		await expect
+			.poll(() =>
+				viewPage.locator('ov-recording-video-player video').evaluate((v: HTMLVideoElement) => v.readyState)
+			)
+			.toBeGreaterThanOrEqual(2);
 	});
 
 	test('should forward to nobody a recording update a participant publishes', async ({ browser }) => {

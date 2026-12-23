@@ -311,7 +311,9 @@ chatMessageReceived:
         summary: Chat message received
         description: |
             Triggered at most once for every chat message the server stores, whoever sent it: a participant or the
-            [`chatSendMessage`](#/operations/chatSendMessage) REST operation (`participant.type` `system`). It is sent
+            [`chatSendMessage`](#/operations/chatSendMessage) REST operation or the server itself, which announces in the
+            chat with everyone each recording that ends `complete` during its meeting with the text
+            `Recording finished: <link>` (both `participant.type` `system`). It is sent
             once the message is stored, and not again when a participant's browser sends it again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the

@@ -40,6 +40,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat files:** Added file attachments with previews, an in-meeting viewer and a list of the shared files of each chat, also in rooms with end-to-end encryption.
 - **Chat emoji:** Added a picker with every Unicode emoji, search, skin tones and favourites.
 - **Chat notices:** Added typing indicators and notifications for mentions and for system messages sent through the API.
+- **Recording notice:** Added a chat system message with a link to each recording that finishes during its meeting.
 
 #### Deployment
 
