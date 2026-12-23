@@ -258,9 +258,9 @@ export class ParticipantModel {
 			isMutedForcibly: this.viewState?.isCameraStreamMuted(this.sid) ?? false
 		});
 
-		// Screen share stream — only when screen sharing is active
-		if (screenVideoTrack || screenAudioTrack) {
-			const screenStreamId = screenVideoTrack?.trackSid ?? `screen-${this.identity}`;
+		// The screen's audio can be published before its video, and the share is on only once the video is.
+		if (screenVideoTrack) {
+			const screenStreamId = screenVideoTrack.trackSid;
 			result.push({
 				participant: this,
 				source: Track.Source.ScreenShare,
