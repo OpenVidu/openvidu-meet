@@ -202,6 +202,26 @@
 	}
 }
 
+// A line of advice under a setting, tinted by its kind
+@mixin note($color, $tint) {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--ov-meet-spacing-sm);
+	padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+	border-radius: var(--ov-meet-radius-sm);
+	background: color-mix(in srgb, $color $tint, transparent);
+	font-size: var(--ov-meet-font-size-sm);
+	line-height: var(--ov-meet-line-height-normal);
+	color: var(--ov-meet-text-primary);
+
+	.mat-icon {
+		@include design-tokens.ov-icon(sm);
+		flex-shrink: 0;
+		margin-top: 1px;
+		color: $color;
+	}
+}
+
 // The master switch of Recording and Live broadcast
 @mixin master-card {
 	.master-card {

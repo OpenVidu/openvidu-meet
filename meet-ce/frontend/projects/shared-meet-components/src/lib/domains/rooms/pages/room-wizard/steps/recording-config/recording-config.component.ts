@@ -10,6 +10,8 @@ import {
 	WizardOffPreviewItem
 } from '../../../../components/wizard-off-preview/wizard-off-preview.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
+import { WizardEncodingComponent } from '../../../../components/wizard-encoding/wizard-encoding.component';
+import { isLayoutEncoded } from '../../../../models/layout-option.model';
 import {
 	RECORDING_TRIGGER_OPTIONS,
 	RecordingFormGroup,
@@ -26,6 +28,7 @@ import { RoomWizardStateService } from '../../../../services/wizard-state.servic
 		MatSlideToggleModule,
 		E2eeExclusionWarningComponent,
 		LayoutPickerComponent,
+		WizardEncodingComponent,
 		WizardOffPreviewComponent,
 		TranslatePipe
 	],
@@ -44,8 +47,7 @@ export class RecordingConfigComponent {
 
 	readonly triggerOptions = RECORDING_TRIGGER_OPTIONS;
 
-	/** What the step offers once recording is allowed, listed while it is not. */
-	readonly offPreview: WizardOffPreviewItem[] = [
+	private readonly allOffPreview: WizardOffPreviewItem[] = [
 		{
 			icon: 'play_circle',
 			titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE',
@@ -55,6 +57,11 @@ export class RecordingConfigComponent {
 			icon: 'dashboard',
 			titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE',
 			descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.DESCRIPTION'
+		},
+		{
+			icon: 'high_quality',
+			titleKey: 'ROOMS.WIZARD.ENCODING.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.ENCODING.RECORDING_DESC'
 		},
 		{
 			icon: 'share',
@@ -84,7 +91,8 @@ export class RecordingConfigComponent {
 					enabled: formValue.recordingEnabled,
 					// null, not undefined, so the wizard's deep-merge stores "manual" instead of keeping the last preset
 					autoStart: formValue.trigger === 'manual' ? null : formValue.trigger,
-					layout: formValue.layout
+					layout: formValue.layout,
+					encoding: formValue.encoding
 				}
 			},
 			access: {
@@ -103,6 +111,17 @@ export class RecordingConfigComponent {
 
 	get isRecordingEnabled(): boolean {
 		return this.recordingForm.controls.recordingEnabled.value;
+	}
+
+	/** What the step offers once recording is allowed, listed while it is not. */
+	get offPreview(): WizardOffPreviewItem[] {
+		return this.isLayoutEncoded
+			? this.allOffPreview
+			: this.allOffPreview.filter(({ titleKey }) => titleKey !== 'ROOMS.WIZARD.ENCODING.TITLE');
+	}
+
+	get isLayoutEncoded(): boolean {
+		return isLayoutEncoded(this.layoutOptions, this.recordingForm.controls.layout.value);
 	}
 
 	get isE2EEEnabled(): boolean {

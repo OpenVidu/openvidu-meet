@@ -89,6 +89,20 @@ describe('WizardRoomNameComponent', () => {
 			expect(input().value).toBe('Room');
 		});
 
+		it('shows the kept name when Enter or Escape comes before the typing is rendered', async () => {
+			input().value = '';
+			input().dispatchEvent(new Event('input'));
+			await press('Enter');
+
+			expect(input().value).toBe('Room');
+
+			input().value = 'Discarded';
+			input().dispatchEvent(new Event('input'));
+			await press('Escape');
+
+			expect(input().value).toBe('Room');
+		});
+
 		it('does not take more than 50 characters', () => {
 			expect(input().maxLength).toBe(50);
 		});

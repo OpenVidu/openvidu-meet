@@ -12,6 +12,7 @@ import { MeetBroadcastDestination } from '@openvidu-meet/typings';
 import { PlatformIconComponent } from '../../../../../../shared/components/platform-icon/platform-icon.component';
 import { E2eeExclusionWarningComponent } from '../../../../components/e2ee-exclusion-warning/e2ee-exclusion-warning.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
+import { WizardEncodingComponent } from '../../../../components/wizard-encoding/wizard-encoding.component';
 import {
 	WizardOffPreviewComponent,
 	WizardOffPreviewItem
@@ -19,7 +20,11 @@ import {
 import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import { DestinationEditor } from '../../../../../../shared/utils/broadcast-destination-editor';
 import { detectBroadcastPlatform } from '../../../../../../shared/utils/broadcast-platform.utils';
-import { BROADCAST_MBPS_PER_DESTINATION, broadcastUploadMbps } from '../../../../../../shared/models/broadcast.model';
+import {
+	broadcastUploadMbps,
+	DEFAULT_ENCODING,
+	EncodingSetting
+} from '../../../../../../shared/models/broadcast.model';
 import { BroadcastFormGroup, BroadcastFormValue } from '../../../../models/wizard-forms.model';
 import { WizardStepId } from '../../../../models/wizard.model';
 import { RoomWizardStateService } from '../../../../services/wizard-state.service';
@@ -40,6 +45,7 @@ const NEW_DESTINATION = 'new';
 		PlatformIconComponent,
 		E2eeExclusionWarningComponent,
 		LayoutPickerComponent,
+		WizardEncodingComponent,
 		WizardOffPreviewComponent,
 		TranslatePipe
 	],
@@ -58,6 +64,11 @@ export class BroadcastConfigComponent {
 			icon: 'dashboard',
 			titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE',
 			descriptionKey: 'ROOMS.WIZARD.BROADCAST.LAYOUT_DESC'
+		},
+		{
+			icon: 'high_quality',
+			titleKey: 'ROOMS.WIZARD.ENCODING.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.ENCODING.BROADCAST_DESC'
 		}
 	];
 
@@ -65,14 +76,15 @@ export class BroadcastConfigComponent {
 	private readonly formBuilder = inject(FormBuilder);
 
 	readonly broadcastForm: BroadcastFormGroup;
-	readonly mbpsPerDestination = BROADCAST_MBPS_PER_DESTINATION;
 
 	readonly editor = new DestinationEditor(this.formBuilder);
 	readonly editing = signal<MeetBroadcastDestination | typeof NEW_DESTINATION | null>(null);
 	readonly isEditorOpen = computed(() => this.editing() !== null);
 	readonly isAddingNew = computed(() => this.editing() === NEW_DESTINATION);
 	readonly destinations = signal<MeetBroadcastDestination[]>([]);
-	readonly estimatedMbps = computed(() => broadcastUploadMbps(this.destinations().length));
+	private readonly encoding = signal<EncodingSetting>(DEFAULT_ENCODING);
+	readonly mbpsPerDestination = computed(() => broadcastUploadMbps(this.encoding()));
+	readonly estimatedMbps = computed(() => broadcastUploadMbps(this.encoding(), this.destinations().length));
 	readonly canAddDestination = computed(() => !this.isEditorOpen());
 
 	constructor() {
@@ -84,10 +96,12 @@ export class BroadcastConfigComponent {
 
 		this.broadcastForm = broadcastStep.formGroup;
 		this.destinations.set(this.broadcastForm.controls.destinations.value);
+		this.encoding.set(this.broadcastForm.controls.encoding.value);
 
 		this.broadcastForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
 			const value = this.broadcastForm.getRawValue();
 			this.destinations.set(value.destinations);
+			this.encoding.set(value.encoding);
 			this.saveFormData(value);
 		});
 	}
@@ -161,7 +175,8 @@ export class BroadcastConfigComponent {
 				broadcast: {
 					enabled: formValue.broadcastEnabled,
 					destinations: formValue.destinations,
-					layout: formValue.layout
+					layout: formValue.layout,
+					encoding: formValue.encoding
 				}
 			}
 		});
