@@ -1,0 +1,155 @@
+@use '../file-chip' as file;
+
+:host {
+	display: block;
+	max-width: 100%;
+}
+
+.file-preview {
+	display: block;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: var(--ov-surface-radius);
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+	cursor: pointer;
+	overflow: hidden;
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	img {
+		display: block;
+		max-width: 100%;
+		max-height: 240px;
+		object-fit: contain;
+	}
+
+	&.pdf {
+		width: 240px;
+		text-align: left;
+
+		img {
+			width: 100%;
+		}
+	}
+}
+
+.preview-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-top: 1px solid color-mix(in srgb, var(--ov-text-surface-color) 12%, transparent);
+	color: var(--ov-text-surface-color);
+
+	@include file.tones;
+
+	.file-chip {
+		@include file.chip(28px);
+		font-size: 10px;
+	}
+}
+
+.footer-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 13px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.footer-size {
+	flex-shrink: 0;
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+}
+
+.file-player {
+	display: block;
+	max-width: 100%;
+	border-radius: var(--ov-surface-radius);
+}
+
+video.file-player {
+	width: 280px;
+	max-height: 240px;
+	background-color: #000;
+}
+
+audio.file-player {
+	width: 280px;
+}
+
+.encrypted-player {
+	position: relative;
+	display: block;
+	width: 280px;
+	max-width: 100%;
+	border-radius: var(--ov-surface-radius);
+	overflow: hidden;
+
+	&:not(.audio) {
+		aspect-ratio: 16 / 9;
+		background-color: #000;
+	}
+
+	&.audio {
+		min-height: 54px;
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+	}
+
+	.file-player {
+		width: 100%;
+	}
+}
+
+.player-gate {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.file-play {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: var(--ov-accent-action-color);
+	color: var(--ov-text-accent-action-color);
+	cursor: pointer;
+
+	&:disabled {
+		cursor: progress;
+		opacity: 0.7;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-text-surface-color);
+		outline-offset: 2px;
+	}
+}
+
+.file-progress {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 4px;
+	background-color: color-mix(in srgb, var(--ov-text-surface-color) 20%, transparent);
+
+	span {
+		display: block;
+		height: 4px;
+		background-color: var(--ov-accent-action-color);
+	}
+}

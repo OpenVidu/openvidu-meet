@@ -1,0 +1,44 @@
+<div class="stage" #stage>
+	<div class="page" [style.width.px]="size().width" [style.height.px]="size().height">
+		<div class="canvas-host" #canvasHost></div>
+		@for (link of links(); track $index) {
+			<a
+				class="page-link"
+				target="_blank"
+				rel="noopener noreferrer"
+				[href]="link.href"
+				[style.left.px]="link.left"
+				[style.top.px]="link.top"
+				[style.width.px]="link.width"
+				[style.height.px]="link.height"
+			></a>
+		}
+	</div>
+</div>
+@if (pages() > 0) {
+	<div class="page-controls">
+		<button
+			type="button"
+			class="page-button"
+			[disabled]="page() === 1"
+			[attr.aria-label]="'FILE_VIEWER.PREVIOUS_PAGE' | translate"
+			[matTooltip]="'FILE_VIEWER.PREVIOUS_PAGE' | translate"
+			(click)="go(-1)"
+		>
+			<mat-icon class="material-symbols-outlined">keyboard_arrow_up</mat-icon>
+		</button>
+		<span class="page-position" role="status">
+			{{ 'FILE_VIEWER.PAGE_POSITION' | translate: { page: page(), total: pages() } }}
+		</span>
+		<button
+			type="button"
+			class="page-button"
+			[disabled]="page() === pages()"
+			[attr.aria-label]="'FILE_VIEWER.NEXT_PAGE' | translate"
+			[matTooltip]="'FILE_VIEWER.NEXT_PAGE' | translate"
+			(click)="go(1)"
+		>
+			<mat-icon class="material-symbols-outlined">keyboard_arrow_down</mat-icon>
+		</button>
+	</div>
+}

@@ -796,6 +796,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: false },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 
@@ -845,6 +846,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 
@@ -865,6 +867,7 @@ describe('Room API Tests', () => {
 				},
 				captions: { enabled: false },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 

@@ -1,4 +1,4 @@
-import type { MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
+import type { MeetChatFile, MeetChatMessage, MeetChatMessageMention } from '@openvidu-meet/typings';
 import { MEET_CHAT_CHANNELS, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
 import { model, Schema } from 'mongoose';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
@@ -78,6 +78,16 @@ const MeetChatMessageMentionSchema = new Schema<MeetChatMessageMention>(
 	{ _id: false }
 );
 
+const MeetChatFileSchema = new Schema<MeetChatFile>(
+	{
+		fileId: { type: String, required: true },
+		name: { type: String, required: true },
+		mimeType: { type: String, required: true },
+		sizeBytes: { type: Number, required: true }
+	},
+	{ _id: false }
+);
+
 /**
  * Mongoose schema for MeetChatMessage entity.
  * Defines the structure and validation rules for saved chat message documents in MongoDB.
@@ -151,6 +161,10 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			type: [MeetChatMessageMentionSchema],
 			default: undefined
 		},
+		files: {
+			type: [MeetChatFileSchema],
+			default: undefined
+		},
 		meetingStartDate: {
 			type: Number,
 			required: true
@@ -190,6 +204,10 @@ MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, m
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 });
 // The history of a chat of a room across its meetings
 MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: 1, _id: 1 });
+// The files of a chat, which only the messages that carry one index, newest first
+const WITH_FILES = { partialFilterExpression: { 'files.0': { $exists: true } } };
+MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
+MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

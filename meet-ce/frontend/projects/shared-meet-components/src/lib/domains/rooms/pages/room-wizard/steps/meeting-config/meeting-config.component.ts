@@ -70,6 +70,9 @@ export class MeetingConfigComponent {
 					persist: formValue.chatPersistEnabled ?? false,
 					history: formValue.chatHistory ?? MeetChatHistory.CURRENT_MEETING
 				},
+				file: {
+					enabled: formValue.fileEnabled ?? false
+				},
 				virtualBackground: {
 					enabled: formValue.virtualBackgroundEnabled ?? false
 				},
@@ -135,6 +138,10 @@ export class MeetingConfigComponent {
 		this.meetingForm.patchValue({ chatHistory: event.value });
 	}
 
+	onFileToggleChange(event: MatSlideToggleChange): void {
+		this.meetingForm.patchValue({ fileEnabled: event.checked });
+	}
+
 	onVirtualBackgroundToggleChange(event: MatSlideToggleChange): void {
 		const isEnabled = event.checked;
 		this.meetingForm.patchValue({ virtualBackgroundEnabled: isEnabled });
@@ -163,6 +170,10 @@ export class MeetingConfigComponent {
 
 	get chatHistoryValue(): MeetChatHistory {
 		return this.meetingForm.value.chatHistory ?? MeetChatHistory.CURRENT_MEETING;
+	}
+
+	get fileEnabled(): boolean {
+		return this.meetingForm.value.fileEnabled ?? false;
 	}
 
 	get virtualBackgroundEnabled(): boolean {

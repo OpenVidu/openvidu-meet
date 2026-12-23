@@ -1,7 +1,7 @@
 import { inject, injectable } from 'inversify';
 import type { Readable } from 'stream';
 import { LoggerService } from '../../../logger.service.js';
-import type { StorageProvider } from '../../storage.interface.js';
+import type { PutObjectOptions, StorageProvider } from '../../storage.interface.js';
 import { ABSService } from './abs.service.js';
 
 /**
@@ -16,6 +16,19 @@ export class ABSStorageProvider implements StorageProvider {
 
 	getKeyPrefix(): string {
 		return this.azureBlobService.getKeyPrefix();
+	}
+
+	/**
+	 * Writes an object to ABS from a stream.
+	 */
+	async putObject(key: string, body: Readable, options: PutObjectOptions): Promise<void> {
+		try {
+			this.logger.debug(`Putting object to ABS: ${key}`);
+			await this.azureBlobService.putObject(key, body, options);
+		} catch (error) {
+			this.logger.debug(`Error putting object to ABS ${key}`, error);
+			throw error;
+		}
 	}
 
 	/**
@@ -68,6 +81,20 @@ export class ABSStorageProvider implements StorageProvider {
 				contentLength: data.ContentLength,
 				contentType: data.ContentType
 			};
+		} catch (error) {
+			this.logger.debug(`Error fetching object headers from ABS ${key}`, error);
+			throw error;
+		}
+	}
+
+	/**
+	 * Retrieves metadata headers for an object, undefined when it does not exist.
+	 */
+	async findObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string } | undefined> {
+		try {
+			this.logger.debug(`Looking for object headers in ABS: ${key}`);
+			const data = await this.azureBlobService.findObjectHeaders(key);
+			return data && { contentLength: data.ContentLength, contentType: data.ContentType };
 		} catch (error) {
 			this.logger.debug(`Error fetching object headers from ABS ${key}`, error);
 			throw error;

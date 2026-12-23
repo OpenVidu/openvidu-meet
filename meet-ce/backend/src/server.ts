@@ -61,7 +61,14 @@ const createApp = ({ extendApi }: MeetServerExtensions = {}) => {
 			cors({
 				origin: MEET_ENV.SERVER_CORS_ORIGIN,
 				credentials: true,
-				exposedHeaders: ['RateLimit', 'Content-Disposition', 'ETag']
+				exposedHeaders: [
+					'RateLimit',
+					'Content-Disposition',
+					'ETag',
+					'Content-Range',
+					'Accept-Ranges',
+					'Content-Length'
+				]
 			})
 		);
 	}
@@ -187,6 +194,9 @@ const startServer = (app: Express) => {
 		);
 		logEnvVars();
 	});
+
+	// A file of the largest size takes longer to upload than Node's default of 5 minutes to receive a request
+	server.requestTimeout = INTERNAL_CONFIG.SERVER_REQUEST_TIMEOUT_MS;
 
 	server.on('error', (error: Error) => {
 		console.error('Server failed to start:', error);

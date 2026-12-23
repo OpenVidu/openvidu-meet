@@ -47,14 +47,16 @@ const DELETE_MESSAGE: string = MeetChatSaveMessageType.DELETE;
  * It stores one frame at a time: a message or a change that arrives while the previous one is being
  * stored is ignored and its sender sends it again. So is one over the limit saved per participant (`ChatSaveLimiter`).
  *
- * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it and,
- * whatever happens, at the ping cycle that follows each `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be
- * made changes nothing: the connection stays open and is checked again later.
+ * The right to open one is checked when it opens and again when `WebSocketService.recheck` names it (one asked for
+ * while a check runs is made once it ends) and, whatever happens, at the ping cycle that follows each
+ * `CHAT_SAVE_RECHECK_INTERVAL`. A check that cannot be made changes nothing: the connection stays open and is checked
+ * again later.
  */
 @injectable()
 export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext> {
 	readonly credential = MEET_CHAT_SAVE_CREDENTIAL;
 	protected readonly checking = new WeakSet<ChatSaveConnection>();
+	protected readonly checkAgain = new WeakSet<ChatSaveConnection>();
 	protected readonly storing = new WeakSet<ChatSaveConnection>();
 	protected readonly limited = new WeakSet<ChatSaveConnection>();
 
@@ -127,6 +129,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			messageId,
 			channel,
 			text,
+			fileIds,
 			sender,
 			reaction,
 			remove,
@@ -144,6 +147,7 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 						messageId,
 						channel: channel as MeetChatSaveRequest['channel'],
 						text,
+						fileIds: fileIds as MeetChatSaveRequest['fileIds'],
 						replyTo: replyTo as MeetChatSaveRequest['replyTo'],
 						mentions: mentions as MeetChatSaveRequest['mentions'],
 						sendDate: sendDate as MeetChatSaveRequest['sendDate']
@@ -183,11 +187,25 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 	}
 
 	async onRecheck(connection: ChatSaveConnection): Promise<void> {
-		if (this.checking.has(connection)) return;
+		if (this.checking.has(connection)) {
+			this.checkAgain.add(connection);
+			return;
+		}
 
 		this.checking.add(connection);
-		connection.context.nextCheckAt = this.nextCheckAt();
 
+		try {
+			do {
+				this.checkAgain.delete(connection);
+				connection.context.nextCheckAt = this.nextCheckAt();
+				await this.recheck(connection);
+			} while (this.checkAgain.has(connection));
+		} finally {
+			this.checking.delete(connection);
+		}
+	}
+
+	private async recheck(connection: ChatSaveConnection): Promise<void> {
 		try {
 			const context = await withTimeout(
 				this.check(connection.context.token),
@@ -202,8 +220,6 @@ export class ChatSaveRealtimeHandler implements WebSocketFeature<ChatSaveContext
 			}
 		} catch (error) {
 			this.logger.warn(`Could not check a chat saving connection of room '${connection.roomId}'`, error);
-		} finally {
-			this.checking.delete(connection);
 		}
 	}
 

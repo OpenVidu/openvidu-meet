@@ -82,6 +82,8 @@ describe('ChatListComponent', () => {
 							hasUnreadMention: mentioned[channel]
 						}),
 						textOf: ({ message: body }: ChatMessage) => body,
+						summaryOf: ({ message: body, files }: ChatMessage) =>
+							body || (files ? `${files[0].name} and ${files.length - 1} more` : ''),
 						deletionTextKeyOf: (shown: ChatMessage) =>
 							deleted.has(shown) ? 'PANEL.CHAT.DELETED' : undefined
 					}
@@ -114,6 +116,19 @@ describe('ChatListComponent', () => {
 		expect(text('#chat-row-all .chat-time')).toBe('10:21');
 		expect(text('#chat-row-moderators .chat-preview')).toBe('Ana: Shall we admit who is waiting?');
 		expect(text('#chat-row-moderators .chat-time')).toBe('10:19');
+	});
+
+	it('shows the name of the first file and how many more for a last message without text', async () => {
+		const file = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
+		messages.all.set([
+			message('', {
+				participantName: 'Lucia',
+				files: [file, { ...file, fileId: 'f2' }, { ...file, fileId: 'f3' }]
+			})
+		]);
+		await render();
+
+		expect(text('#chat-row-all .chat-preview')).toBe('Lucia: slides.pdf and 2 more');
 	});
 
 	it('names the own last message "You"', async () => {

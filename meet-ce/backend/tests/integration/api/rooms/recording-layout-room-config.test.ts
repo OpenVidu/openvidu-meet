@@ -40,6 +40,7 @@ describe('Room API Tests', () => {
 				broadcast: { enabled: false, destinations: [] },
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Room with Default Layout', {
@@ -73,6 +74,7 @@ describe('Room API Tests', () => {
 				broadcast: { enabled: false, destinations: [] },
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Speaker Layout Room', {
@@ -106,6 +108,7 @@ describe('Room API Tests', () => {
 				broadcast: { enabled: false, destinations: [] },
 				captions: { enabled: true },
 				raiseHand: { enabled: true },
+				file: { enabled: true },
 				reactions: { enabled: true }
 			};
 			expectValidRoom(room, 'Single Speaker Layout Room', {

@@ -1,0 +1,79 @@
+// Dependencies of openvidu-meet: which ones are updated, and how.
+//
+// The central dependency automation of OpenVidu runs Renovate with this file. The Renovate
+// and Dependabot apps of GitHub do not read it. Every dependency has one of these types, in
+// `dependencyDashboardCategory`:
+//
+//   1 production    ends inside the openvidu-meet image. New versions are merged on their own
+//                   when the tests pass
+//   2 manual        new versions are only reported: a person starts the update. None here today
+//   3 development   everything else. Updated like type 1
+//
+// Major versions are only reported, whatever the type. A dependency that matches no rule has
+// no type, and the automation reports it.
+//
+// The last rule that matches a dependency wins.
+{
+	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
+
+	// Samples for the documentation, in eight languages. No test covers them.
+	ignorePaths: ['webhooks-snippets/**'],
+
+	packageRules: [
+		// --- Type 1 ---------------------------------------------------------------------------
+		{
+			// The peers of shared-meet-components are exact versions: they move with the rest.
+			description: 'Libraries of the backend, the frontend and the web component',
+			matchFileNames: ['meet-ce/**'],
+			matchDepTypes: ['dependencies', 'peerDependencies'],
+			dependencyDashboardCategory: '1 production'
+		},
+		{
+			description: 'Node.js and Alpine images of the openvidu-meet image',
+			matchFileNames: ['meet-ce/docker/Dockerfile'],
+			dependencyDashboardCategory: '1 production'
+		},
+
+		// --- Type 3 ---------------------------------------------------------------------------
+		{
+			description: 'Tools to build and test, and pnpm',
+			matchDepTypes: ['devDependencies', 'packageManager'],
+			dependencyDashboardCategory: '3 development'
+		},
+		{
+			description: 'The test application and the demo, whole',
+			matchFileNames: ['testapp/**', 'meet-demo/**'],
+			dependencyDashboardCategory: '3 development'
+		},
+		{
+			description: 'GitHub Actions, and the versions of Node.js and pnpm in the workflows',
+			matchManagers: ['github-actions'],
+			dependencyDashboardCategory: '3 development'
+		},
+		{
+			description: 'Our own actions do not wait the days that a new version of others waits',
+			matchDepNames: ['OpenVidu/actions'],
+			minimumReleaseAge: null
+		},
+
+		// --- Not updated here -----------------------------------------------------------------
+		{
+			description: 'Labels of the GitHub runners, changed by hand',
+			matchDepTypes: ['github-runner'],
+			enabled: false
+		},
+		{
+			description: 'Image of the demo: the release of OpenVidu Meet sets its version',
+			matchDepNames: ['openvidu/openvidu-meet-demo'],
+			enabled: false
+		}
+
+		// --- Major versions on hold -----------------------------------------------------------
+		// Nothing to configure: majors are only reported. These are known not to work yet.
+		//
+		//   typescript 7     until it has a programmatic compiler API, which ngc and the
+		//                    type-checked ESLint rules need
+		//   @types/node      until the project runs on that major of Node.js
+		//   pnpm 12          condition not written down yet
+	]
+}

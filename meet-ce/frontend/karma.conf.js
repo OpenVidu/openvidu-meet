@@ -31,10 +31,12 @@ module.exports = function (config) {
 			// inside containerized GitHub Actions runners. Select with
 			// `ng test shared-meet-components --browsers=ChromeHeadlessCI`.
 			// Audio contexts start suspended without a user gesture, which leaves microphone
-			// level specs reading silence.
+			// level specs reading silence. A desktop-wide window, so the stylesheets that place a
+			// component under the phone breakpoint (790 px) are exercised as a desktop sees them.
 			ChromeHeadlessCI: {
 				base: 'ChromeHeadless',
 				flags: [
+					'--window-size=1280,800',
 					'--no-sandbox',
 					'--disable-gpu',
 					'--disable-dev-shm-usage',

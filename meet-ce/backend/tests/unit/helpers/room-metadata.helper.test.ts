@@ -193,6 +193,36 @@ describe('MeetRoomHelper.metadataSavesChat', () => {
 	});
 });
 
+describe('MeetRoomHelper.metadataSharesFiles and metadataIsEncrypted', () => {
+	const metadataWith = (config: unknown) =>
+		JSON.stringify({ createdBy: 'openvidu-meet', roomOptions: { roomName: 'Room', config } });
+
+	it.each([true, false])('shares files with chat and files on and encryption %s', (encrypted) => {
+		const metadata = metadataWith({
+			chat: { enabled: true },
+			file: { enabled: true },
+			e2ee: { enabled: encrypted }
+		});
+
+		expect(MeetRoomHelper.metadataSharesFiles(metadata)).toBe(true);
+		expect(MeetRoomHelper.metadataIsEncrypted(metadata)).toBe(encrypted);
+	});
+
+	it.each([
+		['chat off', { chat: { enabled: false }, file: { enabled: true }, e2ee: { enabled: true } }],
+		['files off', { chat: { enabled: true }, file: { enabled: false }, e2ee: { enabled: false } }],
+		['no file setting', { chat: { enabled: true }, e2ee: { enabled: true } }]
+	])('shares no files with %s', (_name, config) => {
+		expect(MeetRoomHelper.metadataSharesFiles(metadataWith(config))).toBe(false);
+	});
+
+	it('is not encrypted for metadata that carries no config or no encryption setting', () => {
+		expect(MeetRoomHelper.metadataIsEncrypted(metadataWith({ chat: { enabled: true } }))).toBe(false);
+		expect(MeetRoomHelper.metadataIsEncrypted(undefined)).toBe(false);
+		expect(MeetRoomHelper.metadataIsEncrypted('not json')).toBe(false);
+	});
+});
+
 describe('MeetRoomHelper.metadataChatHistory', () => {
 	const historyWith = (chat: unknown) =>
 		MeetRoomHelper.metadataChatHistory(

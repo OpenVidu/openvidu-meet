@@ -11,7 +11,14 @@
 } @else if (isModeratorsChat()) {
 	<p class="storage-notice">
 		<mat-icon>lock</mat-icon>
-		{{ (savesChat() ? 'PANEL.CHAT.MODERATORS_SAVED' : 'PANEL.CHAT.MODERATORS_NOT_SAVED') | translate }}
+		{{
+			(savesChat()
+				? 'PANEL.CHAT.MODERATORS_SAVED'
+				: filesEnabled()
+					? 'PANEL.CHAT.MODERATORS_NOT_SAVED_FILES'
+					: 'PANEL.CHAT.MODERATORS_NOT_SAVED'
+			) | translate
+		}}
 	</p>
 } @else if (savesChat()) {
 	<p class="storage-notice">
@@ -21,7 +28,7 @@
 } @else {
 	<p class="storage-notice">
 		<mat-icon>schedule</mat-icon>
-		{{ 'PANEL.CHAT.NOT_SAVED' | translate }}
+		{{ (filesEnabled() ? 'PANEL.CHAT.NOT_SAVED_FILES' : 'PANEL.CHAT.NOT_SAVED') | translate }}
 	</p>
 }
 
@@ -88,119 +95,14 @@
 					(editRequested)="startEdit(data)"
 					(deleteRequested)="askToDelete(data)"
 				>
-					<div class="message" [class.right]="data.isLocal" [class.left]="!data.isLocal">
-						@if (!data.isLocal) {
-							<ov-participant-avatar
-								class="message-avatar"
-								variant="panel"
-								[nickname]="data.participantName"
-								[color]="avatarColor(data)"
-							/>
-						}
-						<div class="msg-detail">
-							<div class="participant-name-container">
-								<p>
-									{{ data.isLocal ? ('PANEL.CHAT.YOU' | translate) : data.participantName }}
-									<span class="message-time">
-										&middot; {{ data.sentAt | date: 'HH:mm' }}
-										@if (editedAtOf(data); as editedAt) {
-											&middot;
-											<span
-												class="edited-mark"
-												[matTooltip]="
-													'PANEL.CHAT.EDITED_AT'
-														| translate: { time: (editedAt | date: 'HH:mm') ?? '' }
-												"
-												>{{ 'PANEL.CHAT.EDITED' | translate }}</span
-											>
-										}
-									</span>
-									@if (data.type === anonymousType && !data.isLocal) {
-										<span class="anonymous-label">{{ 'PANEL.CHAT.ANONYMOUS' | translate }}</span>
-									}
-									@if (data.formerMember) {
-										<span class="former-member-label">{{
-											'PANEL.CHAT.FORMER_MEMBER' | translate
-										}}</span>
-									}
-								</p>
-							</div>
-							@if (deletionTextKeyOf(data); as deletedTextKey) {
-								<div class="deleted-message">
-									<mat-icon class="material-symbols-outlined">block</mat-icon>
-									<span>{{ deletedTextKey | translate }}</span>
-								</div>
-							} @else {
-								@if (quoteOf(data); as quote) {
-									<button
-										type="button"
-										class="reply-quote"
-										[disabled]="quote.state === 'unavailable'"
-										[attr.tabindex]="data === tabStop() ? null : -1"
-										[attr.aria-label]="'PANEL.CHAT.GO_TO_ORIGINAL' | translate"
-										(click)="goToOriginal(data)"
-									>
-										@switch (quote.state) {
-											@case ('shown') {
-												<span class="reply-quote-name">{{
-													quote.original.participantName
-												}}</span>
-												<span class="reply-quote-text">{{ firstLineOf(quote.original) }}</span>
-											}
-											@case ('earlier') {
-												@if (quote.name) {
-													<span class="reply-quote-name">{{ quote.name }}</span>
-												}
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_EARLIER' | translate
-												}}</span>
-											}
-											@case ('deleted') {
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_DELETED' | translate
-												}}</span>
-											}
-											@default {
-												<span class="reply-quote-note">{{
-													'PANEL.CHAT.QUOTE_UNAVAILABLE' | translate
-												}}</span>
-											}
-										}
-									</button>
-								}
-								<div
-									class="chat-message"
-									[class.editing]="data === editing()"
-									[class.mentioned]="mentionsMe(data)"
-									[class.only-emoji]="hasOnlyEmoji(data)"
-								>
-									<p [innerHTML]="textOf(data) | linkify | mentions: mentionsOf(data)"></p>
-								</div>
-								@let reactions = reactionsOf(data);
-								@if (reactions.length > 0) {
-									<div class="reactions">
-										@for (entry of reactions; track entry.reaction) {
-											<button
-												type="button"
-												class="reaction-chip"
-												[class.mine]="hasReacted(data, entry.reaction)"
-												[class.read-only]="!canWrite()"
-												[attr.tabindex]="data === tabStop() ? null : -1"
-												[attr.data-reaction]="entry.reaction"
-												[attr.aria-pressed]="hasReacted(data, entry.reaction)"
-												[attr.aria-label]="reactionLabel(entry)"
-												[matTooltip]="reactionNames(entry)"
-												(click)="toggleReaction(data, entry.reaction)"
-											>
-												<span class="reaction-emoji">{{ reactionEmoji[entry.reaction] }}</span>
-												<span>{{ entry.participants.length }}</span>
-											</button>
-										}
-									</div>
-								}
-							}
-						</div>
-					</div>
+					<ov-chat-message
+						[message]="data"
+						[avatarColor]="avatarColor(data)"
+						[tabbable]="data === tabStop()"
+						[editing]="data === editing()"
+						[readOnly]="!canWrite()"
+						(quoteUsed)="goToOriginal(data)"
+					/>
 				</ov-chat-message-actions>
 			}
 		}
@@ -247,7 +149,7 @@
 						(editing() ? 'PANEL.CHAT.EDITING' : 'PANEL.CHAT.REPLYING_TO')
 							| translate: { name: target.participantName }
 					}}</span>
-					<span class="composer-banner-preview">{{ textOf(target) }}</span>
+					<span class="composer-banner-preview">{{ summaryOf(target) }}</span>
 				</div>
 				<button
 					mat-icon-button
@@ -308,12 +210,21 @@
 				<p class="mention-hint">{{ 'PANEL.CHAT.MENTION_LIST_HINT' | translate }}</p>
 			</div>
 		}
+		@if (draftFiles().length > 0) {
+			<ov-chat-attachments
+				[files]="draftFiles()"
+				[disabled]="sending()"
+				(retried)="retryFile($event)"
+				(removed)="removeFile($event)"
+			/>
+		}
 		<div class="input-container" [class.has-banner]="target">
 			<div class="input-field">
 				<textarea
 					#chatInput
 					[attr.maxlength]="maxMessageLength"
 					rows="1"
+					[disabled]="sending()"
 					placeholder="{{ placeholderKey() | translate }}"
 					autocomplete="off"
 					[attr.aria-controls]="mentionable.length > 0 ? 'chat-mention-list' : null"
@@ -328,6 +239,7 @@
 					(blur)="inputFocused.set(false); closeMentions()"
 					[value]="message()"
 					(input)="onInput(chatInput)"
+					(paste)="onPaste($event)"
 					id="chat-input"
 				></textarea>
 				@if (charactersUsed(); as used) {
@@ -342,11 +254,35 @@
 						>{{ used }} / {{ maxMessageLength }}</span
 					>
 				}
+				@if (canAttach() && !editing()) {
+					<button
+						mat-icon-button
+						type="button"
+						id="attach-btn"
+						[disabled]="sending()"
+						(mousedown)="$event.preventDefault()"
+						(click)="fileInput.click()"
+						matTooltip="{{ 'PANEL.CHAT.ATTACH' | translate }}"
+						[attr.aria-label]="'PANEL.CHAT.ATTACH' | translate"
+					>
+						<mat-icon class="material-symbols-outlined">attach_file</mat-icon>
+					</button>
+					<input
+						#fileInput
+						type="file"
+						id="attach-input"
+						multiple
+						hidden
+						tabindex="-1"
+						(change)="onFilesPicked(fileInput)"
+					/>
+				}
 				<button
 					#emojiBtn
 					mat-icon-button
 					type="button"
 					id="emoji-btn"
+					[disabled]="sending()"
 					[class.active]="emojiPickerOpen()"
 					[attr.aria-expanded]="emojiPickerOpen()"
 					(mousedown)="$event.preventDefault()"
@@ -360,12 +296,31 @@
 			<button
 				mat-icon-button
 				id="send-btn"
+				[disabled]="!editing() && !readyToSend()"
 				(click)="submit()"
 				matTooltip="{{ (editing() ? 'PANEL.CHAT.SAVE_EDIT' : 'PANEL.CHAT.SEND') | translate }}"
 			>
 				<mat-icon>send</mat-icon>
 			</button>
 		</div>
+		@if (sendFailed()) {
+			<p class="send-error" id="chat-send-error" role="alert">{{ 'PANEL.CHAT.SEND_FAILED' | translate }}</p>
+		}
+		@if (filesLeftOut()) {
+			<p class="files-notice" id="chat-files-limit" role="status">
+				{{ 'PANEL.CHAT.FILES_LIMIT_REACHED' | translate: { max: maxFiles } }}
+			</p>
+		}
+		@if (draftFiles().length > 0) {
+			<p class="files-hint" id="chat-files-hint">
+				@if (filesStatus(); as status) {
+					<strong class="files-status">{{ status.key | translate: status.params }}</strong>
+				}
+				@if (limits(); as limit) {
+					{{ 'PANEL.CHAT.FILES_LIMITS_HINT' | translate: limit }}
+				}
+			</p>
+		}
 		@if (!coversMeeting()) {
 			<p class="send-hint">
 				{{
@@ -383,6 +338,18 @@
 	<div class="read-only-notice" id="chat-read-only-notice">
 		<mat-icon>lock</mat-icon>
 		<p>{{ 'PANEL.CHAT.WRITE_DISABLED' | translate }}</p>
+	</div>
+}
+
+@if (dragging()) {
+	<div class="drop-overlay" id="chat-drop-overlay" role="status">
+		<span class="drop-icon" aria-hidden="true"><mat-icon class="material-symbols-outlined">upload</mat-icon></span>
+		<strong>{{
+			(isModeratorsChat() ? 'PANEL.CHAT.DROP_MODERATORS' : 'PANEL.CHAT.DROP_EVERYONE') | translate
+		}}</strong>
+		@if (limits(); as limit) {
+			<span class="drop-limits">{{ 'PANEL.CHAT.FILES_LIMITS_HINT' | translate: limit }}</span>
+		}
 	</div>
 }
 

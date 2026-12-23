@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
+import { MEET_CHAT_FILE_TYPE_MIME_TYPES, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
+import { Types } from 'mongoose';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../src/repositories/chat-message.repository.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
+import { encodePaginationCursor } from '../../../src/utils/pagination-cursor.utils.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 const participant = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
@@ -412,7 +414,7 @@ describe('ChatMessageRepository reactions', () => {
 			});
 			expect(update).toEqual([
 				{ $set: { text: '', deleteDate: { $toLong: '$$NOW' }, deletedBy: { $literal: deletedBy } } },
-				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 			]);
 			expect(message).not.toHaveProperty('replyTo');
 		});
@@ -425,7 +427,7 @@ describe('ChatMessageRepository reactions', () => {
 			const [, update] = findOneAndUpdate.mock.calls[0];
 			expect(update).toEqual([
 				{ $set: { text: '', deleteDate: bounded(9400, '$sendDate'), deletedBy: { $literal: deletedBy } } },
-				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+				{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 			]);
 		});
 	});
@@ -467,5 +469,183 @@ describe('ChatMessageRepository history', () => {
 			{ roomId: 'room-1', channel: 'all' },
 			{ maxItems: 20, nextPageToken: 'next', ...sort }
 		);
+	});
+});
+
+describe('ChatMessageRepository.findFiles', () => {
+	let aggregate: jest.SpiedFunction<typeof MeetChatMessageModel.aggregate>;
+	const hint = jest.fn();
+	let repository: ChatMessageRepository;
+	const window = { roomId: 'room-1', channel: 'all' as const };
+	const file = { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 10 };
+	const row = (index: number, fileIndex = 0) => ({
+		_id: new Types.ObjectId(),
+		storedDate: 9000 - index,
+		fileIndex,
+		file: { ...file, fileId: `f-${index}-${fileIndex}` },
+		messageId: `id-${index}`,
+		participantIdentity: 'alice',
+		participantName: 'Alice',
+		sendDate: 8000 - index
+	});
+
+	const rowsRead = (rows: unknown[]) => {
+		aggregate.mockReturnValue({ hint, exec: async () => rows } as never);
+		hint.mockReturnValue({ exec: async () => rows } as never);
+	};
+	const pipelineRead = () => aggregate.mock.calls[0][0] as Array<Record<string, any>>;
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		aggregate = jest.spyOn(MeetChatMessageModel, 'aggregate');
+		rowsRead([]);
+		repository = new ChatMessageRepository(logger as unknown as LoggerService);
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('reads the messages of the chat that carry files, newest first, one entry per file, one more than the page', async () => {
+		await repository.findFiles({ ...window, meetingId: 'RM_1' }, { maxItems: 30 });
+
+		const [match, sort, unwind, typeAndCursor, limit] = pipelineRead();
+		expect(match.$match).toEqual({
+			roomId: 'room-1',
+			channel: 'all',
+			meetingId: 'RM_1',
+			'files.0': { $exists: true }
+		});
+		expect(sort.$sort).toEqual({ storedDate: -1, _id: -1 });
+		expect(unwind.$unwind).toEqual({ path: '$files', includeArrayIndex: 'fileIndex' });
+		expect(typeAndCursor.$match).toEqual({});
+		expect(limit.$limit).toBe(31);
+	});
+
+	it('names the index of the messages that carry files for the meeting and for the room', async () => {
+		await repository.findFiles({ ...window, meetingId: 'RM_1' }, { maxItems: 30 });
+		await repository.findFiles(window, { maxItems: 30 });
+
+		expect(hint.mock.calls).toEqual([
+			[{ roomId: 1, meetingId: 1, channel: 1, storedDate: -1, _id: -1 }],
+			[{ roomId: 1, channel: 1, storedDate: -1, _id: -1 }]
+		]);
+	});
+
+	it('reads the chat of the whole room when it names no meeting', async () => {
+		await repository.findFiles({ ...window, channel: 'moderators' }, { maxItems: 30 });
+
+		expect(pipelineRead()[0].$match).toEqual({
+			roomId: 'room-1',
+			channel: 'moderators',
+			'files.0': { $exists: true }
+		});
+	});
+
+	it.each(['documents', 'images', 'multimedia'] as const)('keeps the files of the %s mime types', async (type) => {
+		await repository.findFiles(window, { type, maxItems: 30 });
+
+		expect(pipelineRead()[3].$match).toEqual({
+			'files.mimeType': { $in: MEET_CHAT_FILE_TYPE_MIME_TYPES[type] }
+		});
+	});
+
+	it('serves the entries of a page without its position, and no token when nothing follows', async () => {
+		rowsRead([row(0), row(1)]);
+
+		const page = await repository.findFiles(window, { maxItems: 2 });
+
+		expect(page.items.map(({ file: { fileId }, messageId }) => [fileId, messageId])).toEqual([
+			['f-0-0', 'id-0'],
+			['f-1-0', 'id-1']
+		]);
+		expect(page.items[0]).toEqual({
+			file: { ...file, fileId: 'f-0-0' },
+			messageId: 'id-0',
+			participantIdentity: 'alice',
+			participantName: 'Alice',
+			sendDate: 8000
+		});
+		expect(page).toMatchObject({ isTruncated: false, nextPageToken: undefined });
+	});
+
+	it('continues a page that ends inside a message from the file after its last one', async () => {
+		const rows = [row(0, 0), row(0, 1), row(0, 2)];
+		rowsRead(rows);
+
+		const first = await repository.findFiles(window, { maxItems: 2 });
+		aggregate.mockClear();
+		rowsRead([]);
+		await repository.findFiles(window, { maxItems: 2, nextPageToken: first.nextPageToken });
+
+		expect(first.items).toHaveLength(2);
+		expect(first.isTruncated).toBe(true);
+		const [match, , , afterCursor] = pipelineRead();
+		expect(match.$match.storedDate).toEqual({ $lte: 9000 });
+		expect(afterCursor.$match.$or).toEqual([
+			{ storedDate: { $lt: 9000 } },
+			{ storedDate: 9000, _id: { $lt: rows[1]._id } },
+			{ storedDate: 9000, _id: rows[1]._id, fileIndex: { $gt: 1 } }
+		]);
+	});
+
+	it.each([
+		['one that is not base64 JSON', 'not a token'],
+		[
+			'one of the messages list, with no file position',
+			encodePaginationCursor({ _id: new Types.ObjectId() }, 'storedDate')
+		],
+		[
+			'one whose date is not a number',
+			encodePaginationCursor({ _id: new Types.ObjectId(), storedDate: 'x' } as { _id: unknown }, 'storedDate', 0)
+		],
+		[
+			'one with an operator as its position',
+			Buffer.from(
+				JSON.stringify({ fieldValue: 1, id: new Types.ObjectId().toString(), itemIndex: { $gt: 0 } })
+			).toString('base64')
+		]
+	])('refuses with 400, without reading, %s', async (_description, nextPageToken) => {
+		await expect(repository.findFiles(window, { maxItems: 30, nextPageToken })).rejects.toMatchObject({
+			statusCode: 400
+		});
+		expect(aggregate).not.toHaveBeenCalled();
+	});
+});
+
+describe('ChatMessageRepository.fileIdsOfMessage', () => {
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	const stubFindOne = (stored: unknown) => {
+		const read = jest.fn().mockReturnValue({ lean: () => ({ exec: async () => stored }) });
+		const findOne = jest.spyOn(MeetChatMessageModel, 'findOne').mockReturnValue({ read } as never);
+
+		return { findOne, read };
+	};
+
+	it('reads the ids of all the files of a stored message in one query, from the primary', async () => {
+		const { findOne, read } = stubFindOne({ files: [{ fileId: 'file-a' }, { fileId: 'file-b' }] });
+		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
+
+		await expect(repository.fileIdsOfMessage('room-1', 'alice', 'msg-1')).resolves.toEqual(['file-a', 'file-b']);
+
+		expect(findOne).toHaveBeenCalledTimes(1);
+		expect(findOne.mock.calls[0]).toEqual([
+			{ roomId: 'room-1', 'participant.participantIdentity': 'alice', messageId: 'msg-1' },
+			{ _id: 0, 'files.fileId': 1 }
+		]);
+		expect(read).toHaveBeenCalledWith('primary');
+	});
+
+	it.each([
+		['is not stored', null],
+		['lists no files', {}]
+	])('has no files for a message that %s', async (_case, stored) => {
+		stubFindOne(stored);
+		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
+
+		await expect(repository.fileIdsOfMessage('room-1', 'alice', 'msg-1')).resolves.toEqual([]);
 	});
 });

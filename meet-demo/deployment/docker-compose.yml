@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
 
   caddy:
-    image: cruizba/autohttps:v1.0.0
+    image: cruizba/autohttps:v1.2.1
     container_name: caddy
     ports:
       - "80:80"

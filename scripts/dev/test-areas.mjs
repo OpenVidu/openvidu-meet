@@ -56,6 +56,25 @@ export const AREAS = {
 		frontend: ['token-refresh.test.ts'],
 		console: ['auth.test.ts', ['embedded.test.ts', 'API key'], ['users.test.ts', 'password']]
 	},
+	'chat-files': {
+		paths: [
+			`${BACKEND}**/file.*`,
+			`${BACKEND}**/file-*`,
+			`${BACKEND}**/*chat*`,
+			`${BACKEND}helpers/room.helper.ts`,
+			`${MEETING}**/*chat*`,
+			`${MEETING}**/*file*`,
+			`${LIBRARY}shared/services/file-download*`,
+			`${TYPINGS}**/chat*`,
+			`${DOMAINS}rooms/**/*feature*`,
+			`${DOMAINS}rooms/pages/room-wizard/**`,
+			`${DOMAINS}room-members/**`
+		],
+		backend: ['api/rooms/files.test.ts', 'api/global-config/files.test.ts'],
+		frontend: ['chat-files.test.ts', ['e2ee.test.ts', 'encrypted meeting']],
+		console: [['room-wizard.test.ts', 'files|fileShare']],
+		wc: ['chat-file-viewer.test.ts', ['events.test.ts', 'message with files|file of the chat']]
+	},
 	console: {
 		paths: [
 			`${DOMAINS}console/**`,

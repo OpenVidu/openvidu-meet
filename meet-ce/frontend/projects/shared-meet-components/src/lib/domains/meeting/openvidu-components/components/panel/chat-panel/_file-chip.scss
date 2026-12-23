@@ -1,0 +1,39 @@
+/// The colour a file's chip takes from its kind: the `data-tone` of the element that holds it.
+@mixin tones {
+	--file-tone: var(--ov-text-secondary-color);
+
+	&[data-tone='pdf'] {
+		--file-tone: #d93025;
+	}
+
+	&[data-tone='word'] {
+		--file-tone: #1a73e8;
+	}
+
+	&[data-tone='sheet'] {
+		--file-tone: #188038;
+	}
+
+	&[data-tone='slides'] {
+		--file-tone: #e8710a;
+	}
+
+	&[data-tone='media'] {
+		--file-tone: #8a5ad6;
+	}
+}
+
+/// The square chip that names a file's kind, in the colour of `tones`.
+@mixin chip($size) {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: $size;
+	height: $size;
+	border-radius: 6px;
+	background-color: color-mix(in srgb, var(--file-tone) 20%, var(--ov-surface-color));
+	color: color-mix(in srgb, var(--file-tone) 80%, var(--ov-text-surface-color));
+	font-size: 11px;
+	font-weight: 700;
+}

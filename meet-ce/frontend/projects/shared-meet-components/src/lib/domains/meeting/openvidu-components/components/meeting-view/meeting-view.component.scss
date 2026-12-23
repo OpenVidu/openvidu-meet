@@ -1,3 +1,5 @@
+@use '_design-tokens.scss';
+
 $side-panel-width: 380px;
 
 /* ── Phase containers ─────────────────────────────────────────────────────── */
@@ -12,6 +14,9 @@ $side-panel-width: 380px;
 	outline: none;
 }
 #meeting-stage {
+	position: relative;
+	background-color: var(--ov-background-color);
+
 	--ov-status-rail-height: 44px;
 	--ov-toolbar-height: 70px;
 
@@ -19,8 +24,27 @@ $side-panel-width: 380px;
 	// container's box and ignores its padding, so this has to narrow the box, not pad it.
 	--ov-layout-side-gap: 0.5%;
 
-	position: relative;
-	background-color: var(--ov-background-color);
+	// The captions band fits three lines of caption text with room around them, and the video grid gives up exactly
+	// its height; the file viewer gives up the same height beside the videos.
+	--ov-captions-font-size: 20px;
+	--ov-captions-line-height: 1.5;
+	--ov-captions-padding: 20px;
+	--ov-captions-breathing-room: 50px;
+	--ov-footer-height: calc(
+		3 * var(--ov-captions-font-size) * var(--ov-captions-line-height) + 2 * var(--ov-captions-padding) +
+			var(--ov-captions-breathing-room)
+	);
+
+	@include design-tokens.ov-tablet-down {
+		--ov-captions-font-size: 18px;
+		--ov-captions-padding: 15px;
+	}
+
+	@include design-tokens.ov-mobile-down {
+		--ov-captions-font-size: 16px;
+		--ov-captions-line-height: 1.4;
+		--ov-captions-padding: 10px;
+	}
 }
 
 /*
@@ -52,6 +76,11 @@ $side-panel-width: 380px;
 	}
 }
 
+// The file viewer covers the video, below the status rail when it has something to say.
+#meeting-stage:has(ov-status-rail.has-status) {
+	--ov-viewer-top: var(--ov-status-rail-height);
+}
+
 // A side panel open beside the meeting keeps the corner notifications on the meeting, to its left.
 #meeting-stage:has(.sidenav-menu.mat-drawer-side.mat-drawer-opened) {
 	--ov-open-side-panel-width: #{$side-panel-width};
@@ -60,6 +89,18 @@ $side-panel-width: 380px;
 // One open over the meeting covers it whole, so the notifications drop below its header.
 #meeting-stage:has(.sidenav-menu.mat-drawer-over.mat-drawer-opened) .notice-layer:not(.bottom-corner) {
 	top: calc(var(--ov-status-rail-height) + 72px);
+}
+
+// The file viewer beside the videos: they stay in a column on its left, and the captions band, if any, runs under both.
+#meeting-stage.viewer-beside {
+	#layout-container {
+		width: var(--ov-viewer-column-width);
+		margin: 0;
+	}
+
+	&:has(ov-meeting-captions) {
+		--ov-viewer-bottom: calc(var(--ov-toolbar-height) + var(--ov-footer-height));
+	}
 }
 
 #pre-join-container {

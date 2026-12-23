@@ -1,4 +1,4 @@
-import type { MeetAppearanceConfig, SecurityConfig } from '@openvidu-meet/typings';
+import type { MeetAppearanceConfig, MeetFileLimits, SecurityConfig } from '@openvidu-meet/typings';
 import type { Request, Response } from 'express';
 import { container } from '../config/dependency-injector.config.js';
 import { MEET_ENV } from '../environment.js';
@@ -75,4 +75,12 @@ export const getCaptionsConfig = (_req: Request, res: Response) => {
 	} catch (error) {
 		handleError(res, error, 'getting captions config');
 	}
+};
+
+export const getFileLimits = (_req: Request, res: Response) => {
+	const limits: MeetFileLimits = {
+		maxSizeBytes: MEET_ENV.FILE_MAX_SIZE_MB * 1024 * 1024,
+		allowedTypes: MEET_ENV.FILE_ALLOWED_TYPES
+	};
+	return res.status(200).json(limits);
 };

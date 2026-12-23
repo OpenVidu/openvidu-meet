@@ -6,6 +6,7 @@ import { MeetingConnectionError } from '../../models/meeting-view-state.model';
 import { ChatService } from '../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
 import { DeviceService } from '../../services/device/device.service';
+import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { LocalMediaService } from '../../services/local-media/local-media.service';
 import { MeetingEventsService } from '../../services/meeting-events/meeting-events.service';
 import { MeetingLiveKitService } from '../../services/meeting-livekit/meeting-livekit.service';
@@ -139,6 +140,14 @@ describe('MeetingViewComponent', () => {
 				{
 					provide: MeetingTranslateService,
 					useValue: { translate: (key: string) => key } as unknown as MeetingTranslateService
+				},
+				{
+					provide: FileViewerService,
+					useValue: {
+						areaWidth: signal(0),
+						columnWidth: signal(180),
+						besideVideos: signal(false)
+					} as unknown as FileViewerService
 				},
 				{
 					provide: PanelService,

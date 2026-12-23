@@ -69,6 +69,7 @@ export const DEFAULT_MODERATOR_PERMISSIONS: MeetRoomMemberPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: true,
+	fileShare: true,
 	mediaChangeVirtualBackground: true,
 	accessBypassLock: true,
 	waitingParticipantAdmin: true
@@ -97,6 +98,7 @@ export const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: false,
+	fileShare: true,
 	mediaChangeVirtualBackground: true,
 	accessBypassLock: false,
 	waitingParticipantAdmin: false
@@ -110,6 +112,7 @@ const DEFAULT_CONFIG: MeetRoomConfig = {
 	},
 	broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
 	chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
+	file: { enabled: true },
 	virtualBackground: { enabled: true },
 	e2ee: { enabled: false },
 	captions: { enabled: true },
@@ -332,6 +335,7 @@ export class RoomWizardStateService {
 					chatEnabled: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.enabled),
 					chatPersistEnabled: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.persist!),
 					chatHistory: this.formBuilder.nonNullable.control(initialRoomOptions.config!.chat!.history!),
+					fileEnabled: this.formBuilder.nonNullable.control(initialRoomOptions.config!.file!.enabled),
 					virtualBackgroundEnabled: this.formBuilder.nonNullable.control(
 						initialRoomOptions.config!.virtualBackground!.enabled
 					),

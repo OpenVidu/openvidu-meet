@@ -30,6 +30,9 @@ export const INTERNAL_CONFIG = {
 	MEETING_DURATION_LIMIT_RETRY_DELAY: '5s' as StringValue, // First delay a fired duration-limit timer waits to retry an end it could not carry out; doubles per attempt, up to MEETING_DURATION_LIMIT_GC_INTERVAL
 	MEETING_ENDED_REASON_TTL: '24h' as StringValue, // Redis TTL for the per-room "meeting was force-ended for exceeding its duration limit" flag consumed by the room_finished handler; scoped to the meeting's LiveKit room sid, this is only a last-resort safety net
 	HAND_LOCK_TTL: '5s' as StringValue, // Redis lock TTL serializing the changes to one participant's hand, so each one reads the state the previous one left
+	CHAT_FILES_LOCK_TTL: '10s' as StringValue, // Redis lock TTL serializing the count and the record of one participant's uploads, so the limit of unsent files holds when many arrive at once; held for those two database operations, never for the transfer of the content
+	CHAT_FILES_LOCK_ATTEMPTS: 40, // Times an upload tries to take that lock
+	CHAT_FILES_LOCK_RETRY_DELAY: 50, // Milliseconds between those attempts, about 2 seconds in all, after which the upload is answered 503
 	MEETING_MIN_PARTICIPANTS_LIMIT: 1, // Lowest value config.maxParticipants may be set to; 0 would be a room nobody could ever join
 	MEETING_MAX_PARTICIPANTS_LIMIT: 30, // Highest value config.maxParticipants may be set to
 	MEETING_MIN_DURATION_MINUTES_LIMIT: 1, // Lowest value config.maxDurationMinutes may be set to; 0 would be indistinguishable from the null that means no limit
@@ -53,6 +56,8 @@ export const INTERNAL_CONFIG = {
 	// Live broadcast state shared across replicas
 	BROADCAST_LOCK_TTL: '30s' as StringValue, // Redis Lock TTL while a request or an egress webhook changes a room's broadcast; extended while the change runs, so the TTL only bounds a replica that died holding it
 	BROADCAST_REQUEST_LOCK_WAIT: '10s' as StringValue, // How long a request waits for another change of the same room's broadcast to finish before answering 409; egress webhooks wait up to BROADCAST_LOCK_TTL
+	SERVER_REQUEST_TIMEOUT_MS: 60 * 60 * 1000, // Time the server waits for a whole request, which an upload of the largest file takes
+	FILE_CLEANUP_GC_INTERVAL: '15m' as StringValue, // Interval of the clean-up of the files shared in the chat that no meeting, message or room needs any more
 	BROADCAST_RECONCILIATION_GC_INTERVAL: '1m' as StringValue, // Interval of the safety-net sweep that settles broadcasts whose meeting, egress or egress service ended without the LiveKit webhook reaching the server
 
 	// WebSocket channel
@@ -118,6 +123,7 @@ export const INTERNAL_CONFIG = {
 	BATCH_SIZE_ROOMS_EXPIRED_GC: 100, // Number of expired rooms to process per batch during GC
 	BATCH_SIZE_ROOMS_STATUS_VALIDATION_GC: 100, // Number of active rooms to validate per batch during status consistency GC
 	BATCH_SIZE_MEETING_DURATION_LIMIT_GC: 100, // Number of duration-limited active rooms to re-arm or end per batch during the duration-limit GC
+	BATCH_SIZE_FILES_GC: 100, // Number of file records to settle per page during the file clean-up
 	BATCH_SIZE_RECORDINGS: 100, // Process 100 recordings at a time to balance throughput and memory
 	BATCH_SIZE_REGISTRY_LOCKS_RETRIEVAL: 100, // Number of recording locks to retrieve from registry in each batch during orphaned locks GC
 	BATCH_SIZE_REDIS_SCAN: 1000, // Keys Redis examines per SCAN call when listing the keys that match a pattern
@@ -155,10 +161,11 @@ export const INTERNAL_CONFIG = {
 	GLOBAL_CONFIG_SCHEMA_VERSION: 4 as SchemaVersion, // MIGRATION_REV: 1789642617602
 	USER_SCHEMA_VERSION: 2 as SchemaVersion, // MIGRATION_REV: 1774181859233
 	API_KEY_SCHEMA_VERSION: 1 as SchemaVersion, // MIGRATION_REV: 1771328577054
-	ROOM_SCHEMA_VERSION: 14 as SchemaVersion, // MIGRATION_REV: 1797039086458
-	ROOM_MEMBER_SCHEMA_VERSION: 8 as SchemaVersion, // MIGRATION_REV: 1797039086459
+	ROOM_SCHEMA_VERSION: 15 as SchemaVersion, // MIGRATION_REV: 1797510649098
+	ROOM_MEMBER_SCHEMA_VERSION: 9 as SchemaVersion, // MIGRATION_REV: 1797510649099
 	RECORDING_SCHEMA_VERSION: 4 as SchemaVersion, // MIGRATION_REV: 1794335592210
-	CHAT_MESSAGE_SCHEMA_VERSION: 4 as SchemaVersion, // MIGRATION_REV: 1797358217508
+	CHAT_MESSAGE_SCHEMA_VERSION: 5 as SchemaVersion, // MIGRATION_REV: 1797510649100
+	FILE_SCHEMA_VERSION: 1 as SchemaVersion, // MIGRATION_REV: 1797510649101
 	WEBHOOK_SCHEMA_VERSION: 1 as SchemaVersion // MIGRATION_REV: 1786634401242
 };
 

@@ -9,7 +9,7 @@ This repository contains the **Community Edition (CE)**. The **Professional Edit
 ## Prerequisites
 
 - **Node.js** `24.15.0` or later.
-- **pnpm** `11.29.0` (pinned by `packageManager` in `package.json`). When it is missing, `./meet.sh` installs that version with Corepack, without sudo.
+- **pnpm**, in the version that `packageManager` pins in `package.json`. When it is missing, `./meet.sh` installs that version with Corepack, without sudo.
 - **Docker**, for the backing services (LiveKit, MongoDB, Redis and S3-compatible storage). The simplest way to run them is the [OpenVidu local deployment](https://github.com/OpenVidu/openvidu-local-deployment) (branch `development`), cloned next to this repository; the backend defaults already match it.
 
 `./meet.sh doctor` checks all of them and prints the fix of each problem.

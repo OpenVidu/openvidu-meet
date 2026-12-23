@@ -1,6 +1,7 @@
 import { computed, signal } from '@angular/core';
 import type {
 	MeetChatChannel,
+	MeetChatFile,
 	MeetChatMessageMention,
 	MeetChatMessageParticipant,
 	MeetChatMessageReaction
@@ -35,6 +36,45 @@ export interface Served {
 	edits: ServedEdits;
 	deletions: ServedDeletions;
 }
+
+/** Why a file attached to a message is not going with it. */
+export type DraftFileReason =
+	| { kind: 'too-large'; sizeBytes: number; limitBytes?: number }
+	| { kind: 'type' }
+	| { kind: 'empty' }
+	| { kind: 'content' }
+	| { kind: 'failed' };
+
+/** A file that cannot go in a message, for `reason`. */
+export class FileRefusedError extends Error {
+	constructor(readonly reason: DraftFileReason) {
+		super(`The file is refused: ${reason.kind}`);
+	}
+}
+
+/**
+ * Where the preview of an attached file is: being made in the browser, uploading, uploaded, or not going with the file
+ * (it has none, it could not be made or it failed to upload).
+ */
+export type DraftFilePreview = 'making' | 'uploading' | 'done' | 'none';
+
+/** A file attached to the message being written: still uploading, uploaded, or kept out of the message by `reason`. */
+export interface DraftFile {
+	id: string;
+	file: File;
+	/** `refused` can never go with the message, `failed` can go again after trying to upload it once more. */
+	status: 'uploading' | 'uploaded' | 'failed' | 'refused';
+	preview: DraftFilePreview;
+	/** How many bytes the server has received while it uploads. */
+	loaded: number;
+	reason?: DraftFileReason;
+	/** The file as the server holds it, once uploaded. */
+	uploaded?: MeetChatFile;
+}
+
+/** Whether a file of the message is still on its way: it or its preview uploads, or the preview is being made. */
+export const isDraftFileBusy = ({ status, preview }: DraftFile): boolean =>
+	status === 'uploading' || preview === 'making' || preview === 'uploading';
 
 /** What the panel showed when the connection was lost: where the messages missed meanwhile go, and what to look for. */
 export interface ConnectionGap {
@@ -82,6 +122,9 @@ export class ChatChannelState {
 	private readonly mentionsWhileClosed = signal<readonly ChatMessage[]>([]);
 	private readonly typingIdentities = signal<readonly string[]>([]);
 	private readonly typingExpiry = new Map<string, ReturnType<typeof setTimeout>>();
+	private readonly draftFiles = signal<readonly DraftFile[]>([]);
+	private readonly sendingDraft = signal(false);
+	private readonly sendFailure = signal(false);
 
 	/** The messages shown, by sender and id. */
 	private readonly byKey = computed(() => {
@@ -115,6 +158,21 @@ export class ChatChannelState {
 	/** Whether an unread message, one that is not deleted, mentions the participant. */
 	readonly hasUnreadMention = computed(() => this.mentionsWhileClosed().some((message) => !this.isDeleted(message)));
 
+	/** The files attached to the message being written, in the order they were attached. */
+	readonly files = this.draftFiles.asReadonly();
+	/** Whether the message with files is being sent, while which the draft of the chat cannot be changed. */
+	readonly sending = this.sendingDraft.asReadonly();
+	/** Whether the last message sent from the draft did not go, and its text and files were kept. */
+	readonly sendFailed = this.sendFailure.asReadonly();
+	/**
+	 * Whether the draft may be sent: none is being sent and every file that goes with it has uploaded, with its preview
+	 * when it has one, or was refused.
+	 */
+	readonly readyToSend = computed(
+		() =>
+			!this.sendingDraft() && !this.draftFiles().some((file) => file.status === 'failed' || isDraftFileBusy(file))
+	);
+
 	/** Who is typing in the chat, by identity, in the order they started. */
 	readonly typing = this.typingIdentities.asReadonly();
 
@@ -124,6 +182,8 @@ export class ChatChannelState {
 	/** What the participant typed in the input of this chat and did not send, and whom it mentions by identity. */
 	draft = '';
 	draftMentions = new Map<string, MeetChatMessageMention>();
+	/** The identifier the message being written will carry, given when its first file is attached. */
+	draftMessageId?: string;
 	noticedDifferentKeys = new Set<string>();
 	joinNoticed = false;
 
@@ -245,6 +305,38 @@ export class ChatChannelState {
 		this.deleteMap.update((map) => withServed(map, keys, deletions));
 	}
 
+	addFile(file: DraftFile): void {
+		this.draftFiles.update((files) => [...files, file]);
+	}
+
+	fileOf(id: string): DraftFile | undefined {
+		return this.draftFiles().find((file) => file.id === id);
+	}
+
+	/** Changes an attached file; a file already removed stays removed. */
+	updateFile(id: string, changes: Partial<DraftFile>): void {
+		this.draftFiles.update((files) => files.map((file) => (file.id === id ? { ...file, ...changes } : file)));
+	}
+
+	removeFile(id: string): void {
+		this.draftFiles.update((files) => files.filter((file) => file.id !== id));
+
+		if (this.draftFiles().length === 0) this.draftMessageId = undefined;
+	}
+
+	setSending(sending: boolean): void {
+		this.sendingDraft.set(sending);
+	}
+
+	setSendFailed(failed: boolean): void {
+		this.sendFailure.set(failed);
+	}
+
+	clearFiles(): void {
+		this.draftFiles.set([]);
+		this.draftMessageId = undefined;
+	}
+
 	setLoading(loading: boolean): void {
 		this.loadingPage.set(loading);
 	}
@@ -267,6 +359,11 @@ export class ChatChannelState {
 
 	markUnread(message: ChatMessage): void {
 		this.arrivedWhileClosed.update((arrived) => [...arrived, message]);
+	}
+
+	markRead(message: ChatMessage): void {
+		const key = keyOf(message);
+		this.arrivedWhileClosed.update((arrived) => arrived.filter((unread) => keyOf(unread) !== key));
 	}
 
 	clearUnread(): void {
@@ -324,6 +421,9 @@ export class ChatChannelState {
 		this.gap = undefined;
 		this.draft = '';
 		this.draftMentions = new Map();
+		this.clearFiles();
+		this.sendingDraft.set(false);
+		this.sendFailure.set(false);
 		this.noticedDifferentKeys.clear();
 		this.joinNoticed = false;
 	}

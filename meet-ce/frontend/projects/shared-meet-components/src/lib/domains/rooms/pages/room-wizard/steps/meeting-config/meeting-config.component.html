@@ -233,6 +233,25 @@
 							/>
 						</div>
 
+						<div class="feature-row sub-feature-row" id="room-feature-files">
+							<div class="feature-info">
+								<mat-icon class="feature-icon">attach_file</mat-icon>
+								<div class="feature-text">
+									<span class="feature-label">{{ 'ROOMS.WIZARD.MEETING.FILES' | translate }}</span>
+									<span class="feature-description">{{
+										'ROOMS.WIZARD.MEETING.FILES_DESC' | translate
+									}}</span>
+								</div>
+							</div>
+							<mat-slide-toggle
+								[checked]="fileEnabled"
+								[disabled]="!chatEnabled"
+								(change)="onFileToggleChange($event)"
+								color="primary"
+								class="feature-toggle"
+							/>
+						</div>
+
 						<div class="feature-row sub-feature-row history-row" id="room-feature-chat-history">
 							<div class="feature-info">
 								<div class="feature-text">
@@ -396,6 +415,14 @@
 												>{{
 													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FEATURES_SUFFIX' | translate
 												}}
+											</li>
+											<li id="e2ee-restriction-files-encrypted">
+												{{
+													'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_ENCRYPTED' | translate
+												}}
+											</li>
+											<li id="e2ee-restriction-files-deleted">
+												{{ 'ROOMS.WIZARD.MEETING.E2EE_RESTRICTION_FILES_DELETED' | translate }}
 											</li>
 										</ul>
 									</div>

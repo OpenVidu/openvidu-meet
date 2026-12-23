@@ -50,6 +50,7 @@ import type {
 	RoomQueryWithProjection
 } from '../types/room-projection.types.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
+import { FileService } from './file.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { WaitingParticipantService } from './waiting-participants/waiting-participant.service.js';
 import { LoggerService } from './logger.service.js';
@@ -72,7 +73,8 @@ export class RoomService {
 		@inject(LiveKitService) protected livekitService: LiveKitService,
 		@inject(RequestSessionService) protected requestSessionService: RequestSessionService,
 		@inject(WaitingParticipantService) protected waitingParticipantService: WaitingParticipantService,
-		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository
+		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
+		@inject(FileService) protected fileService: FileService
 	) {}
 
 	/**
@@ -126,6 +128,7 @@ export class RoomService {
 			chatRead: true,
 			chatWrite: true,
 			chatAdmin: true,
+			fileShare: true,
 			mediaChangeVirtualBackground: true
 		};
 		// The three recording retrieval keys mirror the pre-split `canRetrieveRecordings: true` default,
@@ -156,6 +159,7 @@ export class RoomService {
 			chatRead: true,
 			chatWrite: true,
 			chatAdmin: false,
+			fileShare: true,
 			mediaChangeVirtualBackground: true
 		};
 
@@ -681,6 +685,7 @@ export class RoomService {
 			await Promise.all([
 				this.roomMemberRepository.deleteAllByRoomId(roomId),
 				this.chatMessageRepository.deleteAllByRoomId(roomId),
+				this.fileService.deleteOfRoom(roomId),
 				this.waitingParticipantService.closeRoom(roomId)
 			]);
 			return {};
@@ -724,6 +729,7 @@ export class RoomService {
 			this.recordingService.deleteAllRoomRecordings(roomId),
 			this.roomMemberRepository.deleteAllByRoomId(roomId),
 			this.chatMessageRepository.deleteAllByRoomId(roomId),
+			this.fileService.deleteOfRoom(roomId),
 			this.waitingParticipantService.closeRoom(roomId)
 		]);
 		return {};

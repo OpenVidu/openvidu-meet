@@ -2,12 +2,14 @@ import type { Bucket, CreateReadStreamOptions, FileMetadata } from '@google-clou
 import { Storage } from '@google-cloud/storage';
 import { inject, injectable } from 'inversify';
 import type { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { INTERNAL_CONFIG } from '../../../../config/internal-config.js';
 import { MEET_ENV } from '../../../../environment.js';
 import { errorS3NotAvailable, internalError } from '../../../../models/error.model.js';
 import { runConcurrently } from '../../../../utils/concurrency.utils.js';
 import { withKeyPrefix } from '../../../../utils/storage-key.utils.js';
 import { LoggerService } from '../../../logger.service.js';
+import type { PutObjectOptions } from '../../storage.interface.js';
 
 /**
  * Extracts a `code` property (string or number) from an unknown error value, if present.
@@ -25,6 +27,14 @@ function getErrorCode(error: unknown): string | number | undefined {
 	return undefined;
 }
 
+interface ObjectHeaders {
+	ContentLength?: number;
+	LastModified?: Date;
+	ContentType?: string;
+	ETag?: string;
+	Metadata: NonNullable<FileMetadata['metadata']>;
+}
+
 @injectable()
 export class GCSService {
 	protected storage: Storage;
@@ -34,6 +44,30 @@ export class GCSService {
 		this.storage = new Storage();
 		this.bucket = this.storage.bucket(MEET_ENV.S3_BUCKET); // Use S3_BUCKET as GCS bucket name
 		this.logger.debug('GCS Storage Client initialized');
+	}
+
+	/**
+	 * Writes an object from a stream in one upload request, which creates the object only once it is complete: a
+	 * write that is aborted or fails leaves no object.
+	 * @param name Key of the object, relative to the key prefix of the service
+	 * @param body Content of the object
+	 * @param options Type of the content, and the signal that aborts the write
+	 */
+	async putObject(name: string, body: Readable, { contentType, signal }: PutObjectOptions): Promise<void> {
+		const fullKey = this.getFullKey(name);
+
+		try {
+			this.logger.verbose(`GCS putObject: writing object '${fullKey}'`);
+			await pipeline(body, this.bucket.file(fullKey).createWriteStream({ resumable: false, contentType }), {
+				signal
+			});
+		} catch (error) {
+			if (!signal?.aborted) {
+				this.logger.error(`Error writing object '${fullKey}'`, error);
+			}
+
+			throw error;
+		}
 	}
 
 	/**
@@ -138,16 +172,23 @@ export class GCSService {
 		}
 	}
 
-	async getObjectHeaders(
-		name: string,
-		bucket: string = MEET_ENV.S3_BUCKET
-	): Promise<{
-		ContentLength?: number;
-		LastModified?: Date;
-		ContentType?: string;
-		ETag?: string;
-		Metadata: NonNullable<FileMetadata['metadata']>;
-	}> {
+	async getObjectHeaders(name: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<ObjectHeaders> {
+		const headers = await this.findObjectHeaders(name, bucket);
+
+		if (!headers) {
+			this.logger.error(`Object '${this.getFullKey(name)}' does not exist in bucket '${bucket}'`);
+			throw internalError('getting object headers from GCS Storage');
+		}
+
+		return headers;
+	}
+
+	/**
+	 * Retrieves the headers of an object.
+	 *
+	 * @returns The headers, or undefined when the object does not exist
+	 */
+	async findObjectHeaders(name: string, bucket: string = MEET_ENV.S3_BUCKET): Promise<ObjectHeaders | undefined> {
 		try {
 			const bucketObj = bucket === MEET_ENV.S3_BUCKET ? this.bucket : this.storage.bucket(bucket);
 			const file = bucketObj.file(this.getFullKey(name));
@@ -166,6 +207,8 @@ export class GCSService {
 				Metadata: metadata.metadata || {}
 			};
 		} catch (error) {
+			if (getErrorCode(error) === 404) return undefined;
+
 			this.logger.error(
 				`Error retrieving headers for object '${this.getFullKey(name)}' in bucket '${bucket}'`,
 				error

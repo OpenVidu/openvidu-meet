@@ -9,7 +9,7 @@ import type { ChatMessage } from '../openvidu-components/models/chat.model';
  * the room or the meeting's start is not known yet.
  */
 export const toEmbeddedChatMessage = async (
-	{ messageId, channel, message, sentAt, identity, system, replyTo, mentions }: ChatMessage,
+	{ messageId, channel, message, sentAt, identity, system, replyTo, mentions, files }: ChatMessage,
 	room: Room | undefined,
 	roomId: string | undefined,
 	meetingStartDate: number | undefined
@@ -37,6 +37,7 @@ export const toEmbeddedChatMessage = async (
 		text: message,
 		participant,
 		...(replyTo && { replyTo }),
-		...(mentions && { mentions })
+		...(mentions && { mentions }),
+		...(files && { files })
 	};
 };

@@ -225,6 +225,19 @@ const MeetReactionsConfigSchema = new Schema(
 );
 
 /**
+ * Sub-schema for file sharing configuration.
+ */
+const MeetFileConfigSchema = new Schema(
+	{
+		enabled: {
+			type: Boolean,
+			required: true
+		}
+	},
+	{ _id: false }
+);
+
+/**
  * Sub-schema for room theme configuration.
  */
 const MeetRoomThemeSchema = new Schema(
@@ -395,6 +408,10 @@ const MeetRoomConfigSchema = new Schema(
 		},
 		chat: {
 			type: MeetChatConfigSchema,
+			required: true
+		},
+		file: {
+			type: MeetFileConfigSchema,
 			required: true
 		},
 		recording: {

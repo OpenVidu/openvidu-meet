@@ -23,8 +23,10 @@ import {
 	sendFromModifiedClient,
 	toggleChatPanel,
 	trackLiveKitConnection,
+	trackRoomMemberToken,
 	typeInChat
 } from './helpers/chat.helper';
+import { uploadFile } from './helpers/chat-files.helper';
 import {
 	expectOwnNameInSettings,
 	expectUnmaskedParticipantPanelNames,
@@ -231,6 +233,29 @@ test.describe('E2EE E2E Tests', () => {
 			} finally {
 				await Promise.all([senderPage.close(), readerPage.close(), nonReaderPage.close()]);
 			}
+		});
+
+		test('should offer no files in an encrypted meeting of a room that does not share them and refuse an upload from a modified client', async ({
+			page
+		}) => {
+			const e2eeKey = 'shared-encryption-key-987';
+			const room = await createRoom({ config: { e2ee: { enabled: true }, file: { enabled: false } } });
+			createdRoomIds.push(room.roomId);
+			const member = await createRoomMember(room.roomId, {
+				name: 'sharer',
+				baseRole: MeetRoomMemberRole.MODERATOR
+			});
+			const roomMemberToken = trackRoomMemberToken(page);
+
+			await openMeeting(page, member.accessUrl, { e2eeKey, videoEnabled: false, audioEnabled: false });
+			await toggleChatPanel(page);
+
+			await expect(page.locator('#chat-input')).toBeVisible();
+			await expect(page.locator('#attach-btn')).toHaveCount(0);
+
+			const upload = await uploadFile(room.roomId, await roomMemberToken(), { name: 'plan.pdf' });
+
+			expect(upload.status).toBe(403);
 		});
 
 		test('should forward an encrypted message a modified client addresses to a participant without chatRead, which shows nothing of it', async ({
@@ -447,7 +472,7 @@ test.describe('E2EE E2E Tests', () => {
 
 				await expect(
 					bob.locator(
-						'.messages-container > ov-chat-message-actions > .message, .messages-container > .chat-notice'
+						'.messages-container > ov-chat-message-actions .message, .messages-container > .chat-notice'
 					)
 				).toHaveText([
 					/hello/,
@@ -497,7 +522,7 @@ test.describe('E2EE E2E Tests', () => {
 
 				await openModeratorsChat(ana);
 				await expect(ana.locator('#chat-container .encrypted-notice')).toContainText(
-					'End-to-end encrypted. Only the moderators of this meeting can read these messages. They are not saved when it ends'
+					'End-to-end encrypted. Only the moderators of this meeting can read these messages and files. They are not saved when it ends'
 				);
 				await sendChatMessage(ana, 'for moderators');
 				await openModeratorsChat(marcos);

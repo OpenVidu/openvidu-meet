@@ -710,7 +710,7 @@ The console SHALL let an admin or the room's owner add a member at `/rooms/{room
 
 ### Requirement: Console permission toggles
 
-The member form SHALL group permission toggles under Meeting, Media, Recordings, Live broadcast, Chat and Locked room, start them at the base role's values, reset them on a role change, and send as `customPermissions` only the toggles that differ from the role, an empty object for an edited member matching it. It SHALL disable `chatWrite`, `mediaChangeVirtualBackground` and `broadcastEdit` while `chatRead`, `mediaPublishVideo` and `broadcastControl` respectively are off, and `chatAdmin` while `chatRead` or `chatWrite` is off, keeping their values.
+The member form SHALL group permission toggles under Meeting, Media, Recordings, Live broadcast, Chat and Locked room, start them at the base role's values, reset them on a role change, and send as `customPermissions` only the toggles that differ from the role, an empty object for an edited member matching it. It SHALL disable `chatWrite`, `mediaChangeVirtualBackground` and `broadcastEdit` while `chatRead`, `mediaPublishVideo` and `broadcastControl` respectively are off, and `chatAdmin` and `fileShare` while `chatRead` or `chatWrite` is off, keeping their values.
 
 #### Scenario: Only differences are sent
 
@@ -747,8 +747,8 @@ The member form SHALL group permission toggles under Meeting, Media, Recordings,
 
 - **GIVEN** the add member form with base role `speaker`
 - **WHEN** the owner opens the permission toggles
-- **THEN** the Chat group holds the `chatRead`, `chatWrite` and `chatAdmin` toggles, `chatAdmin` off
-- **AND** switching `chatWrite` off disables `chatAdmin`, keeping its value
+- **THEN** the Chat group holds the `chatRead`, `chatWrite`, `fileShare` and `chatAdmin` toggles, only `chatAdmin` off
+- **AND** switching `chatWrite` off disables `fileShare` and `chatAdmin`, keeping their values
 
 ### Requirement: Members queued in the room wizard
 When creating a room, the console wizard SHALL let the user queue members in the Room Access step with the same form, and SHALL add them right after creating the room; members that cannot be added SHALL be named in a warning while the room stays created (see `rooms`).

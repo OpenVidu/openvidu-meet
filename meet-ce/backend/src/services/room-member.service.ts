@@ -89,6 +89,12 @@ import { RoomService } from './room.service.js';
 import { TokenService } from './token.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
 
+/**
+ * Keeps the identity of an anonymous participant, and the chat message ids made from it, within 256 characters: LiveKit
+ * refuses a longer identity and the chat refuses longer ids.
+ */
+const PARTICIPANT_IDENTITY_PREFIX_MAX_LENGTH = 100;
+
 interface ResolvedPermissionSource {
 	memberId?: string;
 	userId?: string;
@@ -1535,6 +1541,7 @@ export class RoomMemberService {
 	 * - Replacing hyphens and spaces with underscores
 	 * - Allowing only lowercase letters, numbers, and underscores
 	 * - Replacing multiple consecutive underscores with a single underscore
+	 * - Keeping its first 100 characters
 	 * - Removing leading and trailing underscores
 	 *
 	 * @param participantName The original participant name.
@@ -1547,6 +1554,7 @@ export class RoomMemberService {
 			.replace(/[-\s]/g, '_') // Replace hyphens and spaces with underscores
 			.replace(/[^a-z0-9_]/g, '') // Allow only lowercase letters, numbers and underscores
 			.replace(/_+/g, '_') // Replace multiple consecutive underscores with a single underscore
+			.slice(0, PARTICIPANT_IDENTITY_PREFIX_MAX_LENGTH)
 			.replace(/_+$/, '') // Remove trailing underscores
 			.replace(/^_+/, ''); // Remove leading underscores
 	}

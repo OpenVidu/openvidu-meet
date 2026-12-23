@@ -7,6 +7,7 @@ import {
 	handRaiseDateOf,
 	LeftEventReason,
 	MeetBroadcastInfo,
+	MeetChatFile,
 	MeetChatMessage,
 	MeetChatMessageReaction,
 	MeetBroadcastUpdatedPayload,
@@ -786,7 +787,7 @@ export class MeetingEventHandlerService {
 		editedAt,
 		reactions
 	}: ChatMessageEdited): Promise<void> {
-		const stored = await this.storedChatMessageOf(message, text);
+		const stored = await this.storedChatMessageOf(message, text, message.files);
 
 		if (!stored) return;
 
@@ -815,11 +816,15 @@ export class MeetingEventHandlerService {
 	}
 
 	/**
-	 * A chat message as the host gets it, with the `text` given (embedded modes only; `undefined` elsewhere). It is
+	 * A chat message as the host gets it, with the `text` and the `files` given (embedded modes only; `undefined` elsewhere). It is
 	 * built from what the chat holds of the message, not from the participant, who may have left, nor from the
 	 * current meeting, which a message of an earlier one is not part of.
 	 */
-	private async storedChatMessageOf(message: ChatMessage, text: string): Promise<MeetChatMessage | undefined> {
+	private async storedChatMessageOf(
+		message: ChatMessage,
+		text: string,
+		files?: MeetChatFile[]
+	): Promise<MeetChatMessage | undefined> {
 		const room = this.meetingState.lkRoom();
 		const meetingStartDate = message.meeting?.startDate ?? this.chatService.meetingStartDate();
 
@@ -844,7 +849,8 @@ export class MeetingEventHandlerService {
 				participantIdentity: message.identity,
 				...(message.participantName && { participantName: message.participantName }),
 				type: message.type ?? MeetParticipantType.ANONYMOUS
-			}
+			},
+			...(files && { files })
 		};
 	}
 

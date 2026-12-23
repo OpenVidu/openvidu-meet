@@ -170,6 +170,17 @@ export interface MeetRoomMemberPermissions {
 	 */
 	chatAdmin: boolean;
 	/**
+	 * Can share files in the chat. Only effective together with `chatRead` and `chatWrite`: a file is sent in a
+	 * message. Downloading the files of the chat needs only `chatRead`.
+	 *
+	 * Introduced after the rename, so it has no deprecated `can*` spelling (see
+	 * {@link MEET_UNALIASED_PERMISSION_KEYS}). A request that omits it leaves it at whatever the role or the
+	 * member already had. Only a set completed from scratch, such as a token issued before it existed, starts
+	 * it at `false` (see {@link UNALIASED_PERMISSION_DEFAULTS}). Rooms and members stored before it existed
+	 * get it granted.
+	 */
+	fileShare: boolean;
+	/**
 	 * Can change the virtual background. Only effective together with `mediaPublishVideo`: the background
 	 * applies to the camera, so the meeting offers no background effects without it.
 	 */
@@ -327,6 +338,7 @@ export const MEET_PERMISSION_ALIASES = {
  *   a meeting to the outside is a new power that no deployment decided on before 3.10.0. Deliberately
  *   not derived from `recordingControl`: keeping a copy and publishing live are different powers.
  * - `chatAdmin` ← `false`: deleting what others wrote is a moderation capability nothing hands out unasked.
+ * - `fileShare` ← `false`: storing files is a new power that no token issued before it existed decided on.
  */
 const UNALIASED_PERMISSION_DEFAULTS = {
 	meetingRead: 'meetingJoin',
@@ -337,7 +349,8 @@ const UNALIASED_PERMISSION_DEFAULTS = {
 	waitingParticipantAdmin: false,
 	broadcastControl: false,
 	broadcastEdit: false,
-	chatAdmin: false
+	chatAdmin: false,
+	fileShare: false
 } as const satisfies Readonly<
 	Partial<Record<keyof MeetRoomMemberPermissions, keyof MeetRoomMemberPermissions | boolean>>
 >;

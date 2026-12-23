@@ -238,7 +238,7 @@ test.describe('Moderators chat E2E Tests', () => {
 		});
 
 		await test.step('Opening the list with a mention notice on screen, as a moderator', async () => {
-			await expectUnreadChatMessages(marcos.page, 3);
+			await expectUnreadChatMessages(marcos.page, 2);
 			await marcos.page.locator('#chat-panel-btn').click();
 
 			await expect(mentionNotice(marcos.page)).toHaveCount(0);
@@ -252,7 +252,7 @@ test.describe('Moderators chat E2E Tests', () => {
 			await expect(moderators.locator('.chat-title')).toHaveText('Moderators');
 			await expect(moderators.locator('.chat-preview')).toHaveText('ana: @marcos check the list');
 			await expect(moderators.locator('.chat-time')).toHaveText(/^\d{2}:\d{2}$/);
-			await expect(moderators.locator('.unread-count')).toHaveText('2');
+			await expect(moderators.locator('.unread-count')).toHaveText('1');
 			await expect(moderators.locator('.mention-mark')).toBeVisible();
 		});
 
@@ -358,7 +358,7 @@ test.describe('Moderators chat E2E Tests', () => {
 
 			const container = ana.page.locator('#chat-container');
 			await expect(container.locator('.storage-notice')).toContainText(
-				'Only moderators read this chat. It is deleted when the meeting ends'
+				'Only moderators read this chat. Messages and files are deleted when the meeting ends'
 			);
 			await expect(container.locator('.empty-title')).toHaveText('No messages yet');
 			await expect(container.locator('.empty-hint')).toHaveText('Only the moderators of this meeting write here');

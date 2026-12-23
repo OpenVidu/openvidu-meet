@@ -16,11 +16,15 @@ import { MeetParticipantModerationAction } from '../request/room-member-request.
 export enum EmbeddedCommandName {
 	/**
 	 * Disconnects the local participant from the current meeting, or takes them out of the waiting
-	 * room while they wait to be admitted.
+	 * room while they wait to be admitted. In a meeting that saves its chat, it first waits up to 5
+	 * seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 */
 	MEETING_LEAVE = 'meetingLeave',
 	/**
-	 * Ends the current meeting for all participants.
+	 * Ends the current meeting for all participants. In a meeting that saves its chat, it first waits
+	 * up to 5 seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @permission meetingEnd
 	 */
 	MEETING_END = 'meetingEnd',
@@ -137,14 +141,21 @@ export enum EmbeddedCommandName {
 	 */
 	BROADCAST_STOP_ALL = 'broadcastStopAll',
 	/**
-	 * Sends a chat message as the local participant to the chat `channel` names, the one of the whole meeting by
-	 * default or the one of its moderators, as a reply to the message `replyTo` names when it is given, and
-	 * resolves with the sent message as `data`. Whom its text mentions is notified. Fails with `invalid_parameters`
-	 * when the text is blank or longer than 500 characters, as written or once its mentions are written as names,
-	 * when it mentions over 50 participants, when `channel` is neither chat, or when `replyTo` names a system
-	 * message, a deleted one or one of the other chat; with `not_found` when `replyTo` names no message the chat
-	 * shows; with `not_available` when the room's chat is disabled; with `permission_denied` when the participant
-	 * does not also hold `chatRead` or, for `moderators`, is not a moderator.
+	 * Sends a chat message as the local participant, with its text, its files or both, to the chat `channel`
+	 * names, the one of the whole meeting by default or the one of its moderators, as a reply to the message
+	 * `replyTo` names when it is given, and resolves with the sent message as `data`, its `files` included, once
+	 * every file has uploaded, however long that takes. Whom its text mentions is notified. Fails with
+	 * `invalid_parameters` when it has neither a text that is not blank nor files, when the text is longer than 500
+	 * characters, as written or once its mentions are written as names, when it mentions over 50 participants, when
+	 * `channel` is neither chat, when `replyTo` names a system message, a deleted one or one of the other chat, when
+	 * it carries more than 10 files, or a file that is not a `File`, is empty, is over the room's size limit or of
+	 * a type Meet does not accept, all before anything uploads, or when the server finds a file's content does not
+	 * match its type; with `not_found` when `replyTo` names no message the chat shows; with `not_available` when
+	 * the room's chat is disabled or, for files, its files are; with `permission_denied` when the participant does
+	 * not also hold `chatRead`, for `moderators` is not a moderator, or for files does not hold `fileShare`; with
+	 * `failed` when the participant already has 10 files uploaded and not sent, the storage or the media server is
+	 * unavailable or the connection is lost. When it fails, nothing is sent and the files it uploaded are
+	 * discarded.
 	 * @permission chatWrite
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
@@ -181,13 +192,18 @@ export enum EmbeddedCommandName {
 	 */
 	CHAT_DELETE_MESSAGE = 'chatDeleteMessage',
 	/**
-	 * Ends the current meeting for all participants.
+	 * Ends the current meeting for all participants. In a meeting that saves its chat, it first waits
+	 * up to 5 seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @permission meetingEnd
 	 * @deprecated Renamed to `meetingEnd` ({@link EmbeddedCommandName.MEETING_END}). Removed in 3.12.0.
 	 */
 	END_MEETING = 'endMeeting',
 	/**
-	 * Disconnects the local participant from the current meeting.
+	 * Disconnects the local participant from the current meeting, or takes them out of the waiting
+	 * room while they wait to be admitted. In a meeting that saves its chat, it first waits up to 5
+	 * seconds for the participant's messages still being saved, not for one
+	 * whose files are still uploading.
 	 * @deprecated Renamed to `meetingLeave` ({@link EmbeddedCommandName.MEETING_LEAVE}). Removed in 3.12.0.
 	 */
 	LEAVE_ROOM = 'leaveRoom',
@@ -359,9 +375,12 @@ export interface EmbeddedCommandPayloads {
 	[EmbeddedCommandName.BROADCAST_STOP_ALL]: void;
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_SEND_MESSAGE} command: the message to send, whose
-	 * `text` is trimmed and holds 1 to 500 characters; the `channel` to send it to, `all` by default or `moderators`,
-	 * the chat of the moderators of the meeting; to send it as a reply, `replyTo` with the `messageId` of a message
-	 * that chat shows (as the `chatMessageReceived` event gives it).
+	 * `text` is trimmed and holds at most 500 characters, and at least 1 when there are no `files`; the `channel`
+	 * to send it to, `all` by default or `moderators`, the chat of the moderators of the meeting; to send it as a
+	 * reply, `replyTo` with the `messageId` of a message that chat shows (as the `chatMessageReceived` event gives
+	 * it); `files`, up to 10 `File` objects sent in the message in that order (an iframe host posts them in
+	 * `payload.files`). A message needs a `text` or a file. The text and the files attached in the participant's
+	 * chat input stay as they are.
 	 *
 	 * The text mentions a participant by an `@` with no letter, digit or `_` right before it, followed by their
 	 * `participantIdentity` (as the `participantJoined` event gives it), which Meet writes as `@` and their name: the
@@ -370,9 +389,10 @@ export interface EmbeddedCommandPayloads {
 	 * written and mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
-		text: string;
+		text?: string;
 		channel?: MeetChatChannel;
 		replyTo?: { messageId: string };
+		files?: File[];
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the

@@ -8,6 +8,8 @@ import {
 } from '../models/mongoose-schemas/api-key.schema.js';
 import type { MeetChatMessageDocument } from '../models/mongoose-schemas/chat-message.schema.js';
 import { meetChatMessageCollectionName, MeetChatMessageModel } from '../models/mongoose-schemas/chat-message.schema.js';
+import type { MeetFileDocument } from '../models/mongoose-schemas/file.schema.js';
+import { meetFileCollectionName, MeetFileModel } from '../models/mongoose-schemas/file.schema.js';
 import type {
 	MeetGlobalConfigDocument} from '../models/mongoose-schemas/global-config.schema.js';
 import {
@@ -32,6 +34,7 @@ import type { MeetUserDocument} from '../models/mongoose-schemas/user.schema.js'
 import { meetUserCollectionName, MeetUserModel } from '../models/mongoose-schemas/user.schema.js';
 import { apiKeyMigrations } from './api-key-migrations.js';
 import { chatMessageMigrations } from './chat-message-migrations.js';
+import { fileMigrations } from './file-migrations.js';
 import { globalConfigMigrations } from './global-config-migrations.js';
 import { recordingMigrations } from './recording-migrations.js';
 import { roomMemberMigrations } from './room-member-migrations.js';
@@ -109,6 +112,16 @@ const chatMessageMigrationRegistry: CollectionMigrationRegistry<MeetChatMessageD
 };
 
 /**
+ * Registry configuration for MeetFile collection migrations.
+ */
+const fileMigrationRegistry: CollectionMigrationRegistry<MeetFileDocument> = {
+	collectionName: meetFileCollectionName,
+	model: MeetFileModel,
+	currentVersion: INTERNAL_CONFIG.FILE_SCHEMA_VERSION,
+	migrations: fileMigrations
+};
+
+/**
  * Central registry of all collection migrations.
  */
 const migrationRegistry = [
@@ -118,7 +131,8 @@ const migrationRegistry = [
 	roomMigrationRegistry,
 	roomMemberMigrationRegistry,
 	recordingMigrationRegistry,
-	chatMessageMigrationRegistry
+	chatMessageMigrationRegistry,
+	fileMigrationRegistry
 ];
 
 /**

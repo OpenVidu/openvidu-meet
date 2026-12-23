@@ -4,7 +4,7 @@
 
 Operator-facing behavior of the Meet server: how it is configured, where it serves the app and the API, how it starts, and the guarantees that let it run as one replica or as several replicas sharing MongoDB, Redis and object storage on every OpenVidu deployment type.
 
-Surfaces: environment variables (the `meet.env` file of OpenVidu deployments), the `openvidu/openvidu-meet` Docker image, the base path, `<base path>/health` and `<base path>/info` (undocumented on purpose), the LiveKit webhook endpoint `/livekit/webhook`, the REST API reference at `<base path>/api/v1/docs`, rate limiting and server logs. Documented in openvidu.io `docs/meet/deployment/`, `docs/docs/self-hosting/configuration/reference.md` (`meet.env`) and `docs/docs/self-hosting/how-to-guides/customize-meet-base-path.md`.
+Surfaces: environment variables (the `meet.env` file of OpenVidu deployments), the `openvidu/openvidu-meet` Docker image, the base path, `<base path>/health` and `<base path>/info` (undocumented on purpose), the LiveKit webhook endpoint `/livekit/webhook`, the REST API reference at `<base path>/api/v1/docs`, rate limiting and server logs. The variables `MEET_FILE_MAX_SIZE_MB` and `MEET_FILE_ALLOWED_TYPES` set the limits of the files shared in the chat, specified in `chat-files`. Documented in openvidu.io `docs/meet/deployment/`, `docs/docs/self-hosting/configuration/reference.md` (`meet.env`, with those two variables) and `docs/docs/self-hosting/how-to-guides/customize-meet-base-path.md`.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ Meet SHALL connect to Redis through Sentinel when `MEET_REDIS_SENTINEL_HOST_LIST
 
 ### Requirement: Storage provider selection
 
-Meet SHALL use the object storage selected by `MEET_BLOB_STORAGE_MODE`: `s3` (default, any S3-compatible service), `gcs` (Google Cloud Storage) or `abs` (Azure Blob Storage). It SHALL use the bucket `MEET_S3_BUCKET` (S3 and GCS, default `openvidu-appdata`) or the container `MEET_AZURE_CONTAINER_NAME` (ABS, default `openvidu-appdata`), under the prefix `MEET_S3_SUBBUCKET` or `MEET_AZURE_SUBCONTAINER_NAME` (default `openvidu-meet`), where recordings are written and read.
+Meet SHALL use the object storage selected by `MEET_BLOB_STORAGE_MODE`: `s3` (default, any S3-compatible service), `gcs` (Google Cloud Storage) or `abs` (Azure Blob Storage). It SHALL use the bucket `MEET_S3_BUCKET` (S3 and GCS, default `openvidu-appdata`) or the container `MEET_AZURE_CONTAINER_NAME` (ABS, default `openvidu-appdata`), under the prefix `MEET_S3_SUBBUCKET` or `MEET_AZURE_SUBCONTAINER_NAME` (default `openvidu-meet`), where recordings and chat files are written and read.
 
 #### Scenario: Google Cloud Storage reuses the S3 bucket variables
 
@@ -279,14 +279,17 @@ Meet SHALL keep no state that a later request depends on in the memory of one re
 - **THEN** `roomGet` for that room through replica B returns it
 
 ### Requirement: Scheduled tasks run once per cluster
-Each run of a scheduled task (clean-up and consistency sweeps owned by `rooms`, `meetings` and `recordings`) SHALL be executed by one replica only; the other replicas SHALL skip that run. Every replica SHALL attempt one run when it starts. A replica SHALL pause its scheduled tasks while Redis is unreachable and resume them when Redis is back.
+
+Each run of a scheduled task (clean-up and consistency sweeps owned by `rooms`, `meetings`, `recordings` and `chat-files`) SHALL be executed by one replica only; the other replicas SHALL skip that run. Every replica SHALL attempt one run when it starts. A replica SHALL pause its scheduled tasks while Redis is unreachable and resume them when Redis is back.
 
 #### Scenario: Two replicas share a schedule
+
 - **GIVEN** two replicas running the same hourly task
 - **WHEN** the hour comes
 - **THEN** exactly one replica executes the task and the other skips it
 
 #### Scenario: Redis outage
+
 - **GIVEN** a replica loses its Redis connection
 - **WHEN** a scheduled run comes due during the outage
 - **THEN** the replica does not run it
@@ -401,7 +404,7 @@ When the same LiveKit event reaches two replicas at the same time, Meet SHALL pr
 
 ### Requirement: Request body limit
 
-The server SHALL reject a request body larger than 100 kB, on any endpoint and on `/livekit/webhook`, with `413` and a JSON body naming the limit, and SHALL reject a malformed JSON body with `400`.
+The server SHALL reject a request body larger than 100 kB, on any endpoint and on `/livekit/webhook` but the upload of a chat file, whose limit `chat-files` sets, with `413` and a JSON body naming the limit, and SHALL reject a malformed JSON body with `400`.
 
 #### Scenario: Oversized body
 

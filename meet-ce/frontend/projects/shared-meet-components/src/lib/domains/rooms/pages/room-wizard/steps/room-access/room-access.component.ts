@@ -53,6 +53,10 @@ const FEATURE_DEPENDENT_PERMISSIONS: {
 		isEnabled: (config) => config?.chat?.enabled ?? false
 	},
 	{
+		permissionKeys: ['fileShare'],
+		isEnabled: (config) => (config?.chat?.enabled && config.file?.enabled) ?? false
+	},
+	{
 		permissionKeys: ['mediaChangeVirtualBackground'],
 		isEnabled: (config) => config?.virtualBackground?.enabled ?? false
 	},

@@ -9,6 +9,12 @@
 				[disabled]="isConnectionLost()"
 				[class.active-btn]="isAnyPanelOpened()"
 				matTooltip="{{ 'TOOLBAR.PANELS' | translate }}"
+				[matBadge]="unreadMessages()"
+				[matBadgeHidden]="!showChatPanelButton() || unreadMessages() === 0"
+				[matBadgeDescription]="mentionedFolded() ? ('PANEL.CHAT.MENTION_MARK' | translate) : ''"
+				[class.mentioned]="mentionedFolded()"
+				matBadgePosition="above before"
+				matBadgeSize="small"
 				#menuTrigger="matMenuTrigger"
 			>
 				<mat-icon class="material-symbols-outlined" [class.rotated]="menuTrigger.menuOpen">

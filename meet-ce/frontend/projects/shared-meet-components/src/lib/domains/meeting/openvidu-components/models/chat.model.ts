@@ -1,11 +1,14 @@
-import type {
-	MeetChatChannel,
-	MeetChatMessageMention,
-	MeetChatMessageReaction,
-	MeetChatMessageReactionParticipant,
-	MeetChatMessageReplyTo,
-	MeetParticipantType,
-	MeetReaction
+import {
+	fileExtensionOf,
+	MEET_CHAT_MAX_FILES,
+	type MeetChatChannel,
+	type MeetChatFile,
+	type MeetChatMessageMention,
+	type MeetChatMessageReaction,
+	type MeetChatMessageReactionParticipant,
+	type MeetChatMessageReplyTo,
+	type MeetParticipantType,
+	type MeetReaction
 } from '@openvidu-meet/typings';
 
 /**
@@ -151,6 +154,8 @@ export interface ChatMessage {
 	replyTo?: MeetChatMessageReplyTo;
 	/** Who the message mentions as it was sent: an edit replaces them. */
 	mentions?: MeetChatMessageMention[];
+	/** The files the message carries, in order. */
+	files?: MeetChatFile[];
 	/** Set on a message the integrator sent through the REST API, which no participant wrote. */
 	system?: true;
 	/** Set on a notice the meeting adds among the messages, which has no sender and no text of its own. */
@@ -405,3 +410,130 @@ export const highlightMentionsInText = (
 	text: string,
 	mentions: readonly MeetChatMessageMention[] | undefined
 ): string => highlightMentions(escapeHtml(text), mentions);
+
+/**
+ * Whether the value is a file of a message as the wire carries it: its identifier, its name, its type and its size.
+ * @internal
+ */
+export const isChatFile = (value: unknown): value is MeetChatFile => {
+	const { fileId, name, mimeType, sizeBytes } = (value ?? {}) as Record<string, unknown>;
+
+	return (
+		isBoundedString(fileId) &&
+		isBoundedString(name) &&
+		isBoundedString(mimeType) &&
+		typeof sizeBytes === 'number' &&
+		Number.isSafeInteger(sizeBytes) &&
+		sizeBytes >= 0
+	);
+};
+
+/**
+ * The files a message shows: the well-formed entries of the first {@link MEET_CHAT_MAX_FILES}; `undefined` for anything
+ * else or when none is.
+ * @internal
+ */
+export const chatFilesFrom = (value: unknown): MeetChatFile[] | undefined => {
+	const files = Array.isArray(value) ? value.filter(isChatFile).slice(0, MEET_CHAT_MAX_FILES) : [];
+
+	return files.length > 0 ? files : undefined;
+};
+
+/** How a type of file looks in a card: the letters of its chip, its color and how it is called. */
+export interface ChatFileKind {
+	/** What the chip holds: the extension in capitals. */
+	chip: string;
+	tone: 'pdf' | 'word' | 'sheet' | 'slides' | 'media' | 'plain';
+	/** The name of the type as it is written in every language, or the translation key of it. */
+	label: { text: string } | { key: string };
+}
+
+const KIND_OF_EXTENSION: Record<string, Pick<ChatFileKind, 'tone' | 'label'>> = {
+	pdf: { tone: 'pdf', label: { text: 'PDF' } },
+	docx: { tone: 'word', label: { text: 'Word' } },
+	odt: { tone: 'word', label: { text: 'OpenDocument' } },
+	xlsx: { tone: 'sheet', label: { text: 'Excel' } },
+	ods: { tone: 'sheet', label: { text: 'OpenDocument' } },
+	csv: { tone: 'sheet', label: { text: 'CSV' } },
+	pptx: { tone: 'slides', label: { text: 'PowerPoint' } },
+	odp: { tone: 'slides', label: { text: 'OpenDocument' } },
+	md: { tone: 'plain', label: { text: 'Markdown' } },
+	txt: { tone: 'plain', label: { key: 'PANEL.CHAT.FILE_KIND_TEXT' } },
+	zip: { tone: 'plain', label: { text: 'ZIP' } }
+};
+
+const KIND_OF_MIME_PREFIX: [string, Pick<ChatFileKind, 'tone' | 'label'>][] = [
+	['image/', { tone: 'media', label: { key: 'PANEL.CHAT.FILE_KIND_IMAGE' } }],
+	['video/', { tone: 'media', label: { key: 'PANEL.CHAT.FILE_KIND_VIDEO' } }],
+	['audio/', { tone: 'media', label: { key: 'PANEL.CHAT.FILE_KIND_AUDIO' } }]
+];
+
+/**
+ * The kind a file of a message shows as, by its extension and then by the start of its type.
+ * @internal
+ */
+export const chatFileKindOf = ({ name, mimeType }: Pick<MeetChatFile, 'name' | 'mimeType'>): ChatFileKind => {
+	const extension = fileExtensionOf(name);
+	const known =
+		KIND_OF_EXTENSION[extension] ?? KIND_OF_MIME_PREFIX.find(([prefix]) => mimeType.startsWith(prefix))?.[1];
+
+	return {
+		chip: extension.slice(0, 4).toUpperCase() || 'FILE',
+		...(known ?? { tone: 'plain', label: { key: 'PANEL.CHAT.FILE_KIND_FILE' } })
+	};
+};
+
+/** What the viewer shows a file as. */
+export type ChatFileViewKind = 'image' | 'pdf' | 'markdown' | 'text' | 'csv';
+
+const VIEW_KIND_OF_EXTENSION: Record<string, ChatFileViewKind> = {
+	png: 'image',
+	jpg: 'image',
+	jpeg: 'image',
+	gif: 'image',
+	webp: 'image',
+	pdf: 'pdf',
+	md: 'markdown',
+	txt: 'text',
+	csv: 'csv'
+};
+
+/**
+ * What the viewer shows a file as, by its extension; `undefined` for the types it does not show.
+ * @internal
+ */
+export const chatFileViewKindOf = ({ name }: Pick<MeetChatFile, 'name'>): ChatFileViewKind | undefined =>
+	VIEW_KIND_OF_EXTENSION[fileExtensionOf(name)];
+
+/**
+ * Whether a file has a preview made when it is attached: the images and the PDF the viewer shows.
+ * @internal
+ */
+export const hasChatFilePreview = (file: Pick<MeetChatFile, 'name'>): boolean => {
+	const kind = chatFileViewKindOf(file);
+
+	return kind === 'image' || kind === 'pdf';
+};
+
+/**
+ * The player a file of a message has, by the start of its type; `undefined` when it has none.
+ * @internal
+ */
+export const chatFilePlayerOf = ({ mimeType }: Pick<MeetChatFile, 'mimeType'>): 'video' | 'audio' | undefined =>
+	mimeType.startsWith('video/') ? 'video' : mimeType.startsWith('audio/') ? 'audio' : undefined;
+
+/**
+ * What stands for a message with no text where its text does: the name of its first file and how many more it has;
+ * empty when it has no file.
+ * @internal
+ */
+export const filesSummaryOf = (
+	files: readonly MeetChatFile[] | undefined,
+	translate: (key: string, params: Record<string, string | number>) => string
+): string => {
+	if (!files?.length) return '';
+
+	return files.length === 1
+		? files[0].name
+		: translate('PANEL.CHAT.FILES_SUMMARY', { name: files[0].name, count: files.length - 1 });
+};

@@ -5,6 +5,16 @@ export const STORAGE_TYPES = {
 	KeyBuilder: Symbol.for('KeyBuilder')
 };
 
+/** How an object is written: its exact size, its type and the signal that cuts the write short. */
+export interface PutObjectOptions {
+	/** Size of the content in bytes; the write fails when the stream holds another number of bytes */
+	contentLength: number;
+	/** MIME type the storage serves the object with */
+	contentType: string;
+	/** Aborts the write, which then leaves no object, and rejects with the signal's reason */
+	signal?: AbortSignal;
+}
+
 /**
  * Basic storage interface that defines primitive storage operations.
  * This interface follows the Single Responsibility Principle by focusing
@@ -19,6 +29,17 @@ export interface StorageProvider {
 	 * written by the recorder and read, listed and deleted by Meet.
 	 */
 	getKeyPrefix(): string;
+
+	/**
+	 * Writes an object from a stream without holding its content in memory. An object that is not completely
+	 * written does not exist.
+	 *
+	 * @param key - The storage key/path of the object to write, relative to {@link getKeyPrefix} like every other key
+	 * @param body - The content, read as the write goes on
+	 * @param options - The size and type of the content, and the signal that aborts the write
+	 * @returns A promise that resolves once the whole content is stored
+	 */
+	putObject(key: string, body: Readable, options: PutObjectOptions): Promise<void>;
 
 	/**
 	 * Deletes a single object from storage.
@@ -54,6 +75,14 @@ export interface StorageProvider {
 		contentLength?: number;
 		contentType?: string;
 	}>;
+
+	/**
+	 * Like {@link getObjectHeaders}, but an object that does not exist is not an error.
+	 *
+	 * @param key - The storage key/path of the object
+	 * @returns A promise that resolves to object metadata, or to undefined when the object does not exist
+	 */
+	findObjectHeaders(key: string): Promise<{ contentLength?: number; contentType?: string } | undefined>;
 
 	/**
 	 * Retrieves an object as a readable stream.
@@ -93,4 +122,19 @@ export interface StorageKeyBuilder {
 	 * @param recordingName - The unique name of the recording file
 	 */
 	buildRecordingOutputKey(roomId: string, recordingName: string): string;
+
+	/**
+	 * Builds the key of the content of a file shared in the chat of a room.
+	 *
+	 * @param roomId - The room the file was shared in
+	 * @param fileId - The unique identifier of the file
+	 */
+	buildFileKey(roomId: string, fileId: string): string;
+
+	/**
+	 * Builds the prefix every file shared in a room lives under.
+	 *
+	 * @param roomId - The room
+	 */
+	buildRoomFilesPrefix(roomId: string): string;
 }

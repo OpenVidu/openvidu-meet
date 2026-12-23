@@ -64,6 +64,7 @@ import { TranslatePipe } from '../../pipes/translate.pipe';
 import { ChatService } from '../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
 import { DeviceService } from '../../services/device/device.service';
+import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import type { Room } from '../../services/livekit';
 import { BroadcastNoticeService } from '../../services/broadcast-notice/broadcast-notice.service';
 import { RecordingNoticeService } from '../../services/recording-notice/recording-notice.service';
@@ -78,6 +79,7 @@ import { TemplateRegistryService } from '../../services/template/template-regist
 import { MeetingTranslateService } from '../../services/translate/meeting-translate.service';
 import { ViewportService } from '../../services/viewport/viewport.service';
 import { VirtualBackgroundService } from '../../services/virtual-background/virtual-background.service';
+import { FileViewerComponent } from '../file-viewer/file-viewer.component';
 import { LandscapeWarningComponent } from '../landscape-warning/landscape-warning.component';
 import { SmartLayoutComponent } from '../layout/smart-layout/smart-layout.component';
 import { MeetingMediaSetupComponent } from '../meeting-media-setup/meeting-media-setup.component';
@@ -113,6 +115,7 @@ import { ToolbarComponent } from '../toolbar/toolbar.component';
 		BackgroundEffectsPanelComponent,
 		SettingsPanelComponent,
 		ChatPanelComponent,
+		FileViewerComponent,
 		ActivitiesPanelComponent,
 		ParticipantsPanelComponent,
 		ParticipantPanelItemComponent,
@@ -147,6 +150,7 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 	private readonly recordingNoticeService = inject(RecordingNoticeService);
 	private readonly broadcastNoticeService = inject(BroadcastNoticeService);
 	protected readonly viewportService = inject(ViewportService);
+	protected readonly fileViewer = inject(FileViewerService);
 	readonly templateRegistry = inject(TemplateRegistryService);
 
 	// Constants
@@ -241,6 +245,20 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 	 * stored virtual background can be applied.
 	 */
 	readonly layoutContainerQuery = viewChild<ElementRef>('layoutContainer');
+
+	private readonly sidenavMain = viewChild('sidenavMain', { read: ElementRef<HTMLElement> });
+
+	/** Tells the file viewer how wide the area next to the side panel is, which decides where it leaves the videos. */
+	private readonly measureAreaEffect = effect((onCleanup) => {
+		const main = this.sidenavMain()?.nativeElement;
+
+		if (!main) return;
+
+		const observer = new ResizeObserver(([entry]) => this.fileViewer.areaWidth.set(entry.contentRect.width));
+
+		observer.observe(main);
+		onCleanup(() => observer.disconnect());
+	});
 
 	// ── State machine ────────────────────────────────────────────────────────
 	// Single phase signal drives all UI branching. Effects only write to it

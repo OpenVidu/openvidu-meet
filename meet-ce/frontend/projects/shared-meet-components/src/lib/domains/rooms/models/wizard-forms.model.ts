@@ -47,6 +47,7 @@ export interface MeetingConfigFormValue {
 	chatEnabled: boolean;
 	chatPersistEnabled: boolean;
 	chatHistory: MeetChatHistory;
+	fileEnabled: boolean;
 	virtualBackgroundEnabled: boolean;
 	e2eeEnabled: boolean;
 	captionsEnabled: boolean;
@@ -63,6 +64,7 @@ export type MeetingConfigFormGroup = FormGroup<{
 	chatEnabled: FormControl<boolean>;
 	chatPersistEnabled: FormControl<boolean>;
 	chatHistory: FormControl<MeetChatHistory>;
+	fileEnabled: FormControl<boolean>;
 	virtualBackgroundEnabled: FormControl<boolean>;
 	e2eeEnabled: FormControl<boolean>;
 	captionsEnabled: FormControl<boolean>;

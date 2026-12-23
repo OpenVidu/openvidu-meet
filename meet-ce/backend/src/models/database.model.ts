@@ -18,6 +18,8 @@ export interface PaginatedResult<T> {
 export interface PaginationCursor {
 	fieldValue: unknown;
 	id: string;
+	/** Position of the last item inside its document, for lists with one item per element of an array */
+	itemIndex?: number;
 }
 
 /**

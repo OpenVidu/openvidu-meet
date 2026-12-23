@@ -1,0 +1,42 @@
+description: A page of the files saved in the chat of the meeting, newest message first
+content:
+    application/json:
+        schema:
+            type: object
+            required:
+                - items
+                - pagination
+            properties:
+                items:
+                    type: array
+                    description: >
+                        The files of the page, one entry per file, the files of the newest message first and those of
+                        a message in the order its sender attached them. A deleted message has none. Empty when the
+                        meeting does not save its chat or its room's `config.chat.history` is `none`.
+                    items:
+                        $ref: '../../schemas/meet-chat-file-entry.yaml'
+                pagination:
+                    $ref: '../../../../shared/schemas/meet-pagination.yaml'
+        example:
+            items:
+                - file:
+                      fileId: '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10'
+                      name: 'contrato.docx'
+                      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                      sizeBytes: 319488
+                  messageId: 'diego_ruiz:5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
+                  participantIdentity: 'diego_ruiz'
+                  participantName: 'Diego Ruiz'
+                  sendDate: 1620000900000
+                - file:
+                      fileId: '9c1d7e40-82b3-4f65-a0d9-1b3e5f7a2c64'
+                      name: 'boceto.png'
+                      mimeType: 'image/png'
+                      sizeBytes: 204800
+                  messageId: 'marcos_gil:e0c8d7a1-3b2f-4a6e-8c15-9d4f2b7a6e30'
+                  participantIdentity: 'marcos_gil'
+                  participantName: 'Marcos Gil'
+                  sendDate: 1620000300000
+            pagination:
+                isTruncated: false
+                maxItems: 30

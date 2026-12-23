@@ -60,6 +60,8 @@ content:
                             enabled: true
                             persist: true
                             history: current_meeting
+                        file:
+                            enabled: true
                         recording:
                             enabled: true
                             layout: grid
@@ -99,6 +101,8 @@ content:
                             enabled: true
                             persist: true
                             history: current_meeting
+                        file:
+                            enabled: true
                         recording:
                             enabled: true
                             layout: grid
@@ -145,6 +149,7 @@ content:
                                 chatRead: true
                                 chatWrite: true
                                 chatAdmin: true
+                                fileShare: true
                                 mediaChangeVirtualBackground: true
                         speaker:
                             permissions:
@@ -172,6 +177,7 @@ content:
                                 chatRead: true
                                 chatWrite: true
                                 chatAdmin: false
+                                fileShare: true
                                 mediaChangeVirtualBackground: true
                     access:
                         anonymous:

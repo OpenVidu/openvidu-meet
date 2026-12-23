@@ -4,7 +4,7 @@
 
 The room `config` object holds the settings every meeting of a room starts from: the meeting limits, the initial media defaults and the switch of each in-meeting feature. This capability covers the object as a whole (defaults, validation, ceilings, partial updates and when it can change), relied on by integrators through the REST API and by room managers through the console room wizard.
 
-Surfaces: REST API (`config` of `roomCreate`, `roomGetConfig`, `roomUpdateConfig`, and the extra field `config` of room responses; `meet-ce/backend/openapi/rooms/schemas/meet-room-config.yaml`), console (Meeting and Recording steps of the room wizard, specified in `rooms`). The meaning of each field belongs to its feature: `maxParticipants` and `maxDurationMinutes` to `meetings`, `initialAudioActive` and `initialVideoActive` to `meeting-join`, `chat` to `meeting-chat`, `recording` to `recordings`, `virtualBackground` and `e2ee` to `meeting-media`, `captions` to `live-captions`, `raiseHand` to `raise-hand`, and `reactions` to `reactions`. The room lock is an access setting, not part of `config` (see `locked-room`). The appearance of the meeting is global, not per room (see `appearance`). Documented in openvidu.io `docs/meet/features/meetings/configuration.md` and `docs/meet/features/rooms/management.md`.
+Surfaces: REST API (`config` of `roomCreate`, `roomGetConfig`, `roomUpdateConfig`, and the extra field `config` of room responses; `meet-ce/backend/openapi/rooms/schemas/meet-room-config.yaml`), console (Meeting and Recording steps of the room wizard, specified in `rooms`). The meaning of each field belongs to its feature: `maxParticipants` and `maxDurationMinutes` to `meetings`, `initialAudioActive` and `initialVideoActive` to `meeting-join`, `chat` to `meeting-chat`, `recording` to `recordings`, `virtualBackground` and `e2ee` to `meeting-media`, `captions` to `live-captions`, `raiseHand` to `raise-hand`, `reactions` to `reactions`, and `file` to `chat-files`. The room lock is an access setting, not part of `config` (see `locked-room`). The appearance of the meeting is global, not per room (see `appearance`). Documented in openvidu.io `docs/meet/features/meetings/configuration.md` and `docs/meet/features/rooms/management.md`.
 
 ## Requirements
 
@@ -12,7 +12,7 @@ Surfaces: REST API (`config` of `roomCreate`, `roomGetConfig`, `roomUpdateConfig
 
 When `roomCreate` carries no `config`, the server SHALL give the room:
 
-- `chat`, `virtualBackground`, `captions`, `raiseHand` and `reactions` enabled, with `chat.persist` `true` and `chat.history` `current_meeting`;
+- `chat`, `file`, `virtualBackground`, `captions`, `raiseHand` and `reactions` enabled, with `chat.persist` `true` and `chat.history` `current_meeting`;
 - `e2ee` disabled;
 - `recording` enabled with layout `grid`, encoding `H264_720P_30` and no `autoStart`;
 - `broadcast` disabled with no destinations, layout `grid` and encoding `H264_720P_30`;
@@ -64,7 +64,7 @@ The server SHALL fill every top-level field missing from the `config` of a `room
 
 ### Requirement: Feature objects carry their switch
 
-Each feature object of a config (`chat`, `recording`, `broadcast`, `virtualBackground`, `e2ee`, `captions`, `raiseHand`, `reactions`) SHALL carry a boolean `enabled` whenever it is sent, at creation and on update; otherwise the server SHALL answer `422` naming the field and store nothing.
+Each feature object of a config (`chat`, `file`, `recording`, `broadcast`, `virtualBackground`, `e2ee`, `captions`, `raiseHand`, `reactions`) SHALL carry a boolean `enabled` whenever it is sent, at creation and on update; otherwise the server SHALL answer `422` naming the field and store nothing.
 
 #### Scenario: Missing switch
 
@@ -81,6 +81,11 @@ Each feature object of a config (`chat`, `recording`, `broadcast`, `virtualBackg
 - **GIVEN** a locked room without a lock message
 - **WHEN** `roomUpdateConfig` is called with `config` `{ "locked": { "message": "Please wait" } }`
 - **THEN** the room's lock is unchanged, because the lock is an access setting set with `roomUpdateAccess` (see `room-access`)
+
+#### Scenario: File object without its switch
+
+- **WHEN** `roomCreate` is called with `config.file` `{}`
+- **THEN** the server answers `422` naming `file.enabled` and no room is created
 
 ### Requirement: Meeting limit bounds
 

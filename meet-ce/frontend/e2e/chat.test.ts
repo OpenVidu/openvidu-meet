@@ -511,11 +511,9 @@ test.describe('Chat E2E Tests', () => {
 			await toggleChatPanel(bob.page);
 
 			await expectSystemChatMessage(bob.page, notice);
-			await expect(bob.page.locator('.messages-container > ov-chat-message-actions > :first-child')).toHaveClass([
-				/^message /,
-				/^system-message$/,
-				/^message /
-			]);
+			await expect(
+				bob.page.locator('.messages-container > ov-chat-message-actions :is(.message, .system-message)')
+			).toHaveClass([/^message /, /^system-message$/, /^message /]);
 		});
 	});
 
@@ -667,7 +665,7 @@ test.describe('Chat E2E Tests', () => {
 			return [first, second] as const;
 		};
 
-		test('should say in the panel of a room that does not save its chat that messages are removed when the meeting ends, and in the one of a room that does that they will be saved', async ({
+		test('should say in the panel of a room that does not save its chat that messages and files are removed when the meeting ends, and in the one of a room that does that they will be saved', async ({
 			browser
 		}) => {
 			const unsaved = await createUnsavedRoom();
@@ -677,7 +675,7 @@ test.describe('Chat E2E Tests', () => {
 			await Promise.all([toggleChatPanel(saving.page), toggleChatPanel(notSaving.page)]);
 
 			await expect(notSaving.page.locator('#chat-container .storage-notice')).toContainText(
-				'Messages are removed when the meeting ends'
+				'Messages and files are removed when the meeting ends'
 			);
 			await expect(saving.page.locator('#chat-container .storage-notice')).toContainText(
 				'Messages in this room will be saved'
@@ -1024,6 +1022,29 @@ test.describe('Chat E2E Tests', () => {
 
 			await expectChatMessageTexts(again.page, ['hello']);
 			await expectChatMessageFromAt(again.page, 0, 'dave', true);
+		});
+
+		test('should not show an anonymous participant as their own the saved messages another participant sent from another tab of the same browser', async ({
+			browser
+		}) => {
+			const context = await browser.newContext();
+			const davePage = await context.newPage();
+			pages.push(davePage);
+			const daveToken = trackRoomMemberToken(davePage);
+			await openMeeting(davePage, accessUrl, { name: 'dave' });
+			await toggleChatPanel(davePage);
+			await sendChatMessage(davePage, 'hello');
+			await waitForChatStored(roomId, daveToken, ['hello']);
+
+			const erinPage = await context.newPage();
+			pages.push(erinPage);
+			const historyLoaded = waitForChatHistoryResponse(erinPage);
+			await openMeeting(erinPage, accessUrl, { name: 'erin' });
+			await historyLoaded;
+			await toggleChatPanel(erinPage);
+
+			await expectChatMessageTexts(erinPage, ['hello']);
+			await expectChatMessageFromAt(erinPage, 0, 'dave', true);
 		});
 
 		test('should label the messages of an anonymous participant in a room that does not save its chat', async ({
@@ -3799,7 +3820,7 @@ test.describe('Chat E2E Tests', () => {
 				await expect(mentionMark(sara.page)).toHaveCount(0);
 			});
 
-			test('should reply from the notice to that message, closing it and the mark and leaving the unread count', async ({
+			test('should reply from the notice to that message, closing it and the mark and counting that message as read', async ({
 				browser
 			}) => {
 				const { ana, luis, sara } = await joinWithSaraAway(browser);
@@ -3820,7 +3841,7 @@ test.describe('Chat E2E Tests', () => {
 
 				await expect(mentionNotice(sara.page)).toHaveCount(0);
 				await expect(mentionMark(sara.page)).toHaveCount(0);
-				await expectUnreadChatMessages(sara.page, 3);
+				await expectUnreadChatMessages(sara.page, 2);
 			});
 
 			test('should offer no field to reply to a participant who cannot write in the chat', async ({

@@ -3,6 +3,7 @@ import type {
 	MeetChatConfigOptions,
 	MeetE2EEConfig,
 	MeetRaiseHandConfig,
+	MeetFileConfig,
 	MeetReactionsConfig,
 	MeetRecordingConfig,
 	MeetRoomAccessConfig,
@@ -110,6 +111,10 @@ const ReactionsConfigSchema: z.ZodType<MeetReactionsConfig> = z.object({
 	enabled: z.boolean()
 });
 
+const FileConfigSchema: z.ZodType<MeetFileConfig> = z.object({
+	enabled: z.boolean()
+});
+
 const ThemeModeSchema: z.ZodType<MeetRoomThemeMode> = z.enum(MeetRoomThemeMode);
 
 const hexColorSchema = z
@@ -151,6 +156,7 @@ const UpdateRoomConfigSchema: z.ZodType<MeetRoomConfigOptions> = z
 		recording: RecordingConfigSchema.optional(),
 		broadcast: BroadcastConfigSchema.optional(),
 		chat: ChatConfigSchema.optional(),
+		file: FileConfigSchema.optional(),
 		virtualBackground: VirtualBackgroundConfigSchema.optional(),
 		e2ee: E2EEConfigSchema.optional(),
 		captions: CaptionsConfigSchema.optional(),
@@ -188,6 +194,7 @@ const CreateRoomConfigSchema: z.ZodType<MeetRoomConfigOptions> = z
 			encoding: MeetRecordingEncodingPreset.H264_720P_30
 		})),
 		chat: ChatConfigSchema.optional().default(() => ({ enabled: true })),
+		file: FileConfigSchema.optional().default(() => ({ enabled: true })),
 		virtualBackground: VirtualBackgroundConfigSchema.optional().default(() => ({ enabled: true })),
 		e2ee: E2EEConfigSchema.optional().default(() => ({ enabled: false })),
 		captions: CaptionsConfigSchema.optional().default(() => ({ enabled: true })),
@@ -332,6 +339,7 @@ export const RoomOptionsSchema: z.ZodType<MeetRoomOptions> = z.object({
 			encoding: MeetRecordingEncodingPreset.H264_720P_30
 		},
 		chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
+		file: { enabled: true },
 		virtualBackground: { enabled: true },
 		e2ee: { enabled: false },
 		captions: { enabled: true },

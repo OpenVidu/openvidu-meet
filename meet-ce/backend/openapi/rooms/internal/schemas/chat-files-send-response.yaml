@@ -1,0 +1,9 @@
+type: object
+required:
+    - files
+properties:
+    files:
+        type: array
+        description: The files given to the message, as the server recorded them and in the order of the request.
+        items:
+            $ref: '../../../meetings/schemas/meet-chat-file.yaml'

@@ -5,9 +5,11 @@ import {
 	BulkRejectWaitingParticipantsReqSchema,
 	WaitingParticipantLeaveReqSchema,
 	GetMeetingQuerySchema,
+	ListChatFilesQuerySchema,
 	ListChatMessagesQuerySchema,
 	LowerAllHandsReqSchema,
 	MuteParticipantMediaReqSchema,
+	SendChatFilesReqSchema,
 	SendChatSystemMessageReqSchema,
 	SendParticipantReactionReqSchema,
 	UpdateParticipantHandReqSchema,
@@ -40,8 +42,30 @@ export const validateListChatMessagesReq = (req: Request, res: Response, next: N
 	next();
 };
 
+export const validateListChatFilesReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ListChatFilesQuerySchema.safeParse(req.query);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.validatedQuery = data;
+	next();
+};
+
 export const validateSendChatSystemMessageReq = (req: Request, res: Response, next: NextFunction) => {
 	const { success, error, data } = SendChatSystemMessageReqSchema.safeParse(req.body);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	req.body = data;
+	next();
+};
+
+export const validateSendChatFilesReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = SendChatFilesReqSchema.safeParse(req.body);
 
 	if (!success) {
 		return rejectUnprocessableRequest(res, error);

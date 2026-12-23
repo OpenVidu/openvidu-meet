@@ -7,6 +7,7 @@ import {
 	EmbeddedCommandResult,
 	MeetBroadcastStartOptions,
 	MEET_CHAT_CHANNELS,
+	MEET_CHAT_MAX_FILES,
 	MeetBroadcastStopOptions,
 	MeetChatChannel,
 	MeetChatMessage,
@@ -21,7 +22,9 @@ import {
 import {
 	BroadcastStateService,
 	ChatService,
+	FileRefusedError,
 	isBroadcastRunning,
+	LEAVE_SETTLE_MS,
 	LocalMediaService,
 	MeetingLiveKitService,
 	MeetingPhaseService,
@@ -135,6 +138,7 @@ export class EmbeddedCommandService {
 		return this.run(EmbeddedCommandName.MEETING_END, 'meetingEnd', async () => {
 			const roomId = this.requireRoomId('meetingEnd');
 
+			await this.chatService.settle(LEAVE_SETTLE_MS);
 			await this.meetingModerationService.endMeeting(roomId);
 		});
 	}
@@ -144,6 +148,7 @@ export class EmbeddedCommandService {
 			if (this.waitingParticipant.isWaiting()) {
 				this.waitingParticipant.leave();
 			} else {
+				await this.chatService.settle(LEAVE_SETTLE_MS);
 				await this.meetingLiveKitService.disconnect();
 			}
 		});
@@ -273,11 +278,23 @@ export class EmbeddedCommandService {
 	): Promise<EmbeddedCommandResult<MeetChatMessage>> {
 		return this.run<MeetChatMessage>(EmbeddedCommandName.CHAT_SEND_MESSAGE, 'chatWrite', async () => {
 			const text = typeof message?.text === 'string' ? message.text.trim() : '';
+			const files = message?.files ?? [];
 
-			if (!text || text.length > MAX_CHAT_MESSAGE_LENGTH) {
+			if ((!text && files.length === 0) || text.length > MAX_CHAT_MESSAGE_LENGTH) {
 				this.reject(
 					INVALID_PARAMETERS,
-					`chatSendMessage() called with a text that is blank or over ${MAX_CHAT_MESSAGE_LENGTH} characters`
+					`chatSendMessage() called with neither a text nor files, or a text over ${MAX_CHAT_MESSAGE_LENGTH} characters`
+				);
+			}
+
+			if (
+				!Array.isArray(files) ||
+				files.length > MEET_CHAT_MAX_FILES ||
+				!Array.from(files).every((file) => file instanceof File)
+			) {
+				this.reject(
+					INVALID_PARAMETERS,
+					`chatSendMessage() called with files that are not up to ${MEET_CHAT_MAX_FILES} File objects`
 				);
 			}
 
@@ -328,7 +345,10 @@ export class EmbeddedCommandService {
 				replyTo = { messageId: original.messageId!, participantIdentity: original.identity! };
 			}
 
-			const sent = await this.chatService.sendMessage(written.text, replyTo, written.mentions, channel);
+			const sent =
+				files.length > 0
+					? await this.sendFiles(channel, written, files, replyTo)
+					: await this.chatService.sendMessage(written.text, replyTo, written.mentions, channel);
 			const data =
 				sent &&
 				(await toEmbeddedChatMessage(
@@ -528,6 +548,57 @@ export class EmbeddedCommandService {
 		}
 
 		this.reject(PERMISSION_DENIED, `${command}() called but the participant lacks the 'chatRead' permission`);
+	}
+
+	/**
+	 * Sends the message with its files, rejecting the command, before anything uploads, when the participant cannot share
+	 * files or one cannot go, and after discarding what it uploaded when the upload or the send fails.
+	 */
+	private async sendFiles(
+		channel: MeetChatChannel,
+		{ text, mentions }: { text: string; mentions: MeetChatMessageMention[] },
+		files: readonly File[],
+		replyTo?: MeetChatMessageReplyTo
+	) {
+		if (!this.roomMemberContextService.hasPermission('fileShare')) {
+			this.reject(PERMISSION_DENIED, "chatSendMessage() called with files but the participant lacks 'fileShare'");
+		}
+
+		if (!this.chatService.canAttachTo(channel)) {
+			this.reject(NOT_AVAILABLE, 'chatSendMessage() called with files but they are disabled in this room');
+		}
+
+		const refusal = await this.chatService.refusalOfFiles(files).catch((error) => {
+			this.reject(
+				FAILED,
+				`chatSendMessage() called with files while their limits cannot be read: ${error?.message ?? error}`
+			);
+		});
+
+		if (refusal) {
+			this.reject(
+				INVALID_PARAMETERS,
+				`chatSendMessage() called with a file that cannot be sent: ${refusal.kind}`
+			);
+		}
+
+		try {
+			return await this.chatService.sendFiles(channel, text, files, replyTo, mentions);
+		} catch (error) {
+			this.reject(
+				this.fileFailureCode(error),
+				`chatSendMessage() could not send its files: ${(error as Error)?.message ?? error}`
+			);
+		}
+	}
+
+	/** The code of a failure while uploading the files of a message or sending it, by what the server answered. */
+	private fileFailureCode(error: unknown): EmbeddedCommandErrorCode {
+		const status = error instanceof HttpErrorResponse ? error.status : 0;
+
+		if (error instanceof FileRefusedError || status === 413 || status === 415) return INVALID_PARAMETERS;
+
+		return status === 403 ? PERMISSION_DENIED : FAILED;
 	}
 
 	/** The message the chats the participant reads show with that id. */

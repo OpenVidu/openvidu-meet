@@ -1,0 +1,84 @@
+@use '../file-chip' as file;
+
+$subtle-surface: color-mix(in srgb, var(--ov-text-surface-color) 8%, var(--ov-surface-color));
+$error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface-color));
+
+:host {
+	display: block;
+	max-width: 100%;
+}
+
+.file-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	box-sizing: border-box;
+	width: 280px;
+	max-width: 100%;
+	padding: 10px 8px 10px 12px;
+	border-radius: var(--ov-surface-radius);
+	background-color: $subtle-surface;
+	color: var(--ov-text-surface-color);
+
+	@include file.tones;
+}
+
+.file-chip {
+	@include file.chip(40px);
+}
+
+.file-info {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.file-name {
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 18px;
+	overflow-wrap: anywhere;
+}
+
+.file-details {
+	color: var(--ov-text-secondary-color);
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.file-problem {
+	color: $error-text;
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.file-action {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: transparent;
+	color: var(--ov-text-surface-color);
+	cursor: pointer;
+
+	&:hover {
+		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--ov-accent-action-color);
+	}
+
+	mat-icon {
+		width: 20px;
+		height: 20px;
+		font-size: 20px;
+	}
+}

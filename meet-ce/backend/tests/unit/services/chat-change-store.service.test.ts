@@ -50,6 +50,10 @@ describe('ChatChangeStoreService', () => {
 		sendChatMessageDeletedWebhook: jest.Mock<(message: MeetChatMessage) => void>;
 	};
 	let livekitService: { findParticipant: jest.Mock<(...args: unknown[]) => Promise<unknown>> };
+	let fileService: {
+		markDeletingOfStoredMessage: jest.Mock<(key: unknown) => Promise<unknown[]>>;
+		removeFiles: jest.Mock<(files: unknown[]) => Promise<void>>;
+	};
 	let service: ChatChangeStoreService;
 
 	beforeEach(() => {
@@ -66,11 +70,16 @@ describe('ChatChangeStoreService', () => {
 			sendChatMessageDeletedWebhook: jest.fn()
 		};
 		livekitService = { findParticipant: jest.fn(async () => livekitParticipant({ chatAdmin: true })) };
+		fileService = {
+			markDeletingOfStoredMessage: jest.fn(async () => []),
+			removeFiles: jest.fn(async () => undefined)
+		};
 		service = new ChatChangeStoreService(
 			logger as unknown as LoggerService,
 			chatMessageRepository as never,
 			webhookDispatcher as never,
-			new ChatAccessService(logger as unknown as LoggerService, livekitService as never)
+			new ChatAccessService(logger as unknown as LoggerService, livekitService as never),
+			fileService as never
 		);
 	});
 
@@ -116,6 +125,37 @@ describe('ChatChangeStoreService', () => {
 		await expect(service.react(meeting, bob, change)).resolves.toBe('missing');
 		expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		[
+			'reaction',
+			() => chatMessageRepository.updateReaction,
+			() => webhookDispatcher.sendChatMessageReactionsChangedWebhook,
+			() => service.react(meeting, bob, change)
+		],
+		[
+			'edit',
+			() => chatMessageRepository.updateContent,
+			() => webhookDispatcher.sendChatMessageUpdatedWebhook,
+			() => service.edit(meeting, alice, edit)
+		],
+		[
+			'deletion',
+			() => chatMessageRepository.markDeleted,
+			() => webhookDispatcher.sendChatMessageDeletedWebhook,
+			() => service.delete(meeting, alice, deletion)
+		]
+	])(
+		'applies a %s to a message that was stored between its update and the read that looks for the message',
+		async (_, update, webhook, change) => {
+			update().mockResolvedValueOnce(undefined);
+
+			await expect(change()).resolves.toBe('confirmed');
+
+			expect(update()).toHaveBeenCalledTimes(2);
+			expect(webhook()).toHaveBeenCalledTimes(1);
+		}
+	);
 
 	it.each([
 		['a reaction that is not one of the eight', { reaction: '👍' }],
@@ -294,6 +334,37 @@ describe('ChatChangeStoreService', () => {
 			expect(webhookDispatcher.sendChatMessageReactionsChangedWebhook).not.toHaveBeenCalled();
 			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
 			expect(livekitService.findParticipant).not.toHaveBeenCalled();
+		});
+
+		it('stops serving the files of the message before it marks the message, and deletes their content after', async () => {
+			const files = [{ fileId: 'file-1' }];
+			const order: string[] = [];
+			fileService.markDeletingOfStoredMessage.mockImplementation(async () => {
+				order.push('mark files');
+				return files;
+			});
+			chatMessageRepository.markDeleted.mockImplementation(async () => {
+				order.push('mark message');
+				return deleted;
+			});
+			fileService.removeFiles.mockImplementation(async () => {
+				order.push('remove files');
+			});
+
+			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('confirmed');
+
+			expect(fileService.markDeletingOfStoredMessage).toHaveBeenCalledWith(key);
+			expect(fileService.removeFiles).toHaveBeenCalledWith(files);
+			expect(order).toEqual(['mark files', 'mark message', 'remove files']);
+		});
+
+		it('confirms the deletion without waiting for the content of the files to be deleted', async () => {
+			fileService.markDeletingOfStoredMessage.mockResolvedValue([{ fileId: 'file-1' }]);
+			fileService.removeFiles.mockReturnValue(new Promise(() => undefined));
+
+			await expect(service.delete(meeting, alice, deletion)).resolves.toBe('confirmed');
+
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledTimes(1);
 		});
 
 		it('hands the deletion date its author stamped to the repository, which bounds it, and leaves a date that is not an integer to the server', async () => {

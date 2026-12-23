@@ -48,7 +48,13 @@
 		@if (viewportService.shouldShowLandscapeWarning()) {
 			<ov-landscape-warning />
 		}
-		<div id="meeting-stage" [animate.enter]="enterAnimationClass" [animate.leave]="'ov-fade-out-200'">
+		<div
+			id="meeting-stage"
+			[class.viewer-beside]="fileViewer.besideVideos()"
+			[style.--ov-viewer-column-width.px]="fileViewer.besideVideos() ? fileViewer.columnWidth() : null"
+			[animate.enter]="enterAnimationClass"
+			[animate.leave]="'ov-fade-out-200'"
+		>
 			<!-- Meeting-wide status stays visible even when the host renders no toolbar. -->
 			<ov-status-rail />
 
@@ -73,12 +79,14 @@
 					<ng-container *ngTemplateOutlet="templateRegistry.panel() ?? null" />
 				</mat-sidenav>
 
-				<mat-sidenav-content class="sidenav-main">
+				<mat-sidenav-content class="sidenav-main" #sidenavMain>
 					<div id="layout-container" #layoutContainer>
 						<ng-container *ngTemplateOutlet="templateRegistry.layout() ?? null" />
 					</div>
 				</mat-sidenav-content>
 			</mat-sidenav-container>
+
+			<ov-file-viewer />
 
 			@if (templateRegistry.toolbar()) {
 				<div id="toolbar-container">

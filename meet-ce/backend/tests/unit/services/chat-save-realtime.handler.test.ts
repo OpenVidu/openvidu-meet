@@ -783,7 +783,7 @@ describe('ChatSaveRealtimeHandler', () => {
 			expect(logger.warn).toHaveBeenCalled();
 		});
 
-		it('starts no second check on a connection whose check is still running', async () => {
+		it('starts no second check at the same time on a connection whose check is still running', async () => {
 			const { connection } = await connectionOf();
 			tokenService.verifyRoomMemberToken.mockClear();
 			const pending = Promise.withResolvers<unknown>();
@@ -792,13 +792,33 @@ describe('ChatSaveRealtimeHandler', () => {
 			const first = handler.onRecheck(connection);
 			await handler.onRecheck(connection);
 			await handler.onRecheck(connection);
-			pending.resolve(verified());
-			await first;
 
 			expect(tokenService.verifyRoomMemberToken).toHaveBeenCalledTimes(1);
 
-			await handler.onRecheck(connection);
+			pending.resolve(verified());
+			await first;
+
 			expect(tokenService.verifyRoomMemberToken).toHaveBeenCalledTimes(2);
+
+			await handler.onRecheck(connection);
+			expect(tokenService.verifyRoomMemberToken).toHaveBeenCalledTimes(3);
+		});
+
+		it('checks once more, when the running check ends, for a check asked for meanwhile, so that a revocation is not missed', async () => {
+			const { connection } = await connectionOf();
+			tokenService.verifyRoomMemberToken.mockClear();
+			const pending = Promise.withResolvers<unknown>();
+			tokenService.verifyRoomMemberToken.mockReturnValueOnce(pending.promise);
+
+			const first = handler.onRecheck(connection);
+			tokenService.verifyRoomMemberToken.mockRejectedValue(errorInvalidToken());
+			await handler.onRecheck(connection);
+			await handler.onRecheck(connection);
+			pending.resolve(verified());
+			await first;
+
+			expect(tokenService.verifyRoomMemberToken).toHaveBeenCalledTimes(2);
+			expect(connection.close).toHaveBeenCalledWith(MeetWebSocketCloseCode.FORBIDDEN);
 		});
 	});
 

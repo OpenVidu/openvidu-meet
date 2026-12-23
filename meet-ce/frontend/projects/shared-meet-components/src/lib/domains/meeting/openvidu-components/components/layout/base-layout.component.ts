@@ -20,6 +20,7 @@ import {
 import { LayoutAdditionalElementsDirective } from '../../directives/template/internals.directive';
 import { ParticipantStream } from '../../models/participant.model';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
+import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { SmartLayoutService } from '../../services/layout/smart-layout.service';
 import { ParticipantService } from '../../services/participant/participant.service';
 import { TemplateRegistryService } from '../../services/template/template-registry.service';
@@ -41,6 +42,7 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 	private readonly participantService = inject(ParticipantService);
 	private readonly directiveService = inject(MeetingUiConfigService);
 	private readonly templateRegistry = inject(TemplateRegistryService);
+	private readonly fileViewer = inject(FileViewerService);
 
 	// ── View queries ─────────────────────────────────────────────────────────────
 
@@ -175,6 +177,14 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 	private readonly isLocalFloating = computed(() => this.localStreams().some((stream) => stream.isFloating));
 
 	/**
+	 * Whether a floating stream floats over the layout: beside the file viewer it is one more tile of the column of
+	 * videos, keeping its float choice, position and size for when the viewer closes.
+	 */
+	protected floatsOverLayout(stream: ParticipantStream): boolean {
+		return stream.isFloating && !this.fileViewer.besideVideos();
+	}
+
+	/**
 	 * Everything about the streams on screen that can move a tile: which tiles exist, and which of
 	 * them floats or is pinned. The layout tracks this rather than the stream arrays themselves,
 	 * whose identity also changes when participant state the layout cannot act on churns — speaker
@@ -187,7 +197,7 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 				// A tile showing video and the same tile showing the avatar are laid out from
 				// different aspect ratios, so this belongs to the shape.
 				stream.isVideoLive ? 'video' : 'poster',
-				stream.isFloating ? 'floating' : '',
+				this.floatsOverLayout(stream) ? 'floating' : '',
 				stream.isPinned ? 'pinned' : ''
 			].join(':');
 
@@ -382,18 +392,19 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 
 			clearTimeout(this.resizeTimeout);
 			this.resizeTimeout = setTimeout(() => {
+				this.layoutService.update();
+
+				// Beside the file viewer the layout is a column: the floating tile keeps the frame it was placed in.
+				if (this.fileViewer.besideVideos()) return;
+
 				const sizeChanged =
 					Math.abs(this.lastLayoutWidth - parentWidth) > 1 ||
 					Math.abs(this.lastLayoutHeight - parentHeight) > 1;
 
-				if (sizeChanged) {
-					this.layoutService.update();
-
-					// While the float glide is settling, rects are mid-animation — skip the
-					// repositioning entirely (the pending final snap already lands the tile).
-					if (!this.floatPlacementSettling) {
-						this.repositionFloatingStream(parentWidth, parentHeight);
-					}
+				// While the float glide is settling, rects are mid-animation — skip the
+				// repositioning entirely (the pending final snap already lands the tile).
+				if (sizeChanged && !this.floatPlacementSettling) {
+					this.repositionFloatingStream(parentWidth, parentHeight);
 				}
 
 				this.lastLayoutWidth = parentWidth;
@@ -433,7 +444,7 @@ export class BaseLayoutComponent implements OnDestroy, AfterViewInit {
 	 * the tile has docked, and a placement then pushes a tile the layout owns out of the viewport.
 	 */
 	private getFloatingLocalDrag(): CdkDrag | undefined {
-		return this.isLocalFloating() ? this.getLocalCameraDrag() : undefined;
+		return this.isLocalFloating() && !this.fileViewer.besideVideos() ? this.getLocalCameraDrag() : undefined;
 	}
 
 	/**

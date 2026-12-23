@@ -13,7 +13,7 @@ Surfaces: the meeting's chat panel and its toolbar button, the room config field
 REST operation `chatSendMessage` (`meet-ce/backend/openapi/meetings/`) and embedded command `chatSendMessage`, the
 embedded commands `chatReactToMessage`, `chatEditMessage` and `chatDeleteMessage`, the webhooks and embedded events
 `chatMessageReceived`, `chatMessageReactionsChanged`, `chatMessageUpdated` and `chatMessageDeleted`; the internal `chatListMessages` serves a room's saved history to
-the meeting interface. Documented in openvidu.io
+the meeting interface. The files a message carries, and what they add to its webhooks, events and history, belong to `chat-files`. Documented in openvidu.io
 `docs/meet/features/meetings/chat.md`, `docs/meet/features/meetings/configuration.md`, `docs/meet/features/rooms/access.md`,
 `docs/meet/features/rooms/management.md`, `docs/meet/features/meetings/e2e-encryption.md` and, for filtering the webhooks by `channel`, `docs/meet/embedded/reference/webhooks.md`.
 
@@ -125,7 +125,7 @@ When a participant's `chatRead` or `chatWrite` changes during the meeting, throu
 
 ### Requirement: Sending messages
 
-A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, counted as UTF-16 code units in the browser and the server alike (👍 counts 2), consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent. From 450 characters the input SHALL show the characters used as "N / 500", in red at 500.
+A participant who can write SHALL send a message with the send button or the Enter key, and, in a meeting wider than 790 px, the input SHALL show the hint "Press Enter to send". A message SHALL be at most 500 characters, counted as UTF-16 code units in the browser and the server alike (👍 counts 2), consecutive spaces SHALL collapse into one, and a message that is empty or only a space SHALL NOT be sent unless it carries files (`chat-files`). From 450 characters the input SHALL show the characters used as "N / 500", in red at 500.
 
 #### Scenario: Enter sends
 
@@ -262,7 +262,7 @@ Keys typed in the chat input SHALL go to the message and SHALL NOT trigger the m
 
 ### Requirement: Chat in encrypted meetings
 
-In a room with end-to-end encryption enabled, participants' chat messages SHALL be encrypted with the meeting's encryption key, the server SHALL store none of them, and the panel SHALL say "End-to-end encrypted. Only people in this meeting can read these messages. They are not saved when it ends". A participant whose key differs SHALL NOT receive the others' messages nor they theirs. System messages come from the server unencrypted and reach every participant holding `chatRead`, whatever their key (`Who receives a system message and how it shows`). Encryption itself is defined in `meeting-media`.
+In a room with end-to-end encryption enabled, participants' chat messages SHALL be encrypted with the meeting's encryption key, the server SHALL store none of them, the files they carry SHALL be encrypted too and stored only until the meeting ends (`chat-files`), and the panel SHALL say "End-to-end encrypted. Only people in this meeting can read these messages and files. They are not saved when it ends". A participant whose key differs SHALL NOT receive the others' messages nor they theirs. System messages come from the server unencrypted and reach every participant holding `chatRead`, whatever their key (`Who receives a system message and how it shows`). Encryption itself is defined in `meeting-media`.
 
 When a participant with a different key joins, the chat panel of each participant SHALL add, after the messages shown, a chat notice, once per participant during the meeting and with its time, reading "Someone joined with a different encryption key. You won't receive their messages and they won't see yours", naming no one. A participant who joins while someone has a different key SHALL get one such notice. The notice SHALL raise no new-message notice, sound or unread count.
 
@@ -297,6 +297,12 @@ When a participant with a different key joins, the chat panel of each participan
 - **GIVEN** an encrypted room whose participants exchanged messages
 - **WHEN** a new participant joins with the same key and opens the chat panel
 - **THEN** the panel shows no earlier messages and the end-to-end encryption notice
+
+#### Scenario: Encryption notice
+
+- **GIVEN** an encrypted room
+- **WHEN** a participant opens the chat panel
+- **THEN** it says "End-to-end encrypted. Only people in this meeting can read these messages and files. They are not saved when it ends"
 
 ### Requirement: Chat in the room wizard
 
@@ -351,7 +357,7 @@ In a room with end-to-end encryption enabled, a sent message SHALL reach, throug
 
 ### Requirement: Saving the room's chat
 
-While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with its date (`One date per message`), under the settings the room had when each began. A message that is empty, only whitespace or over 500 characters SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
+While a room has `config.chat.enabled` and `config.chat.persist` true and `config.e2ee.enabled` false, the server SHALL store every chat message of its meetings with its date (`One date per message`), under the settings the room had when each began. A message over 500 characters, or one that is empty or only whitespace and carries no files (`chat-files`), SHALL be confirmed to its sender without being stored; one without the interface's message id SHALL be dropped. `config.chat.persist` SHALL be a boolean (`422` otherwise), `false` in earlier rooms.
 
 #### Scenario: Message stored
 
@@ -483,12 +489,12 @@ The chat panel SHALL show the last 20 messages of the history `chat.history` all
 
 ### Requirement: Senders and their labels
 
-The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant whose room member token opened the saving connection. It SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
+The server SHALL store each message with the sender it authenticated, whatever the client claims: the participant whose room member token opened the saving connection. It SHALL store the display name and participant type (`user`, `identified_guest` or `anonymous`) that participant has in the meeting. A participant SHALL see their own saved messages as their own: a user or identified guest in every meeting of the room, an anonymous participant in the same meeting and the same browser tab. Other participants SHALL see an anonymous sender's messages labelled "Anonymous" next to the name in every room, saved or live. A saved message whose sender no longer has access to the room SHALL be shown with the name it was saved with and labelled "Former member", worked out when the history is served, without rewriting the stored message: an identified guest whose room member was removed, a deleted user account, or a user who is neither a member, the owner nor an administrator while the room's user access is off. A sender whose identity is a current member's never has it.
 
 #### Scenario: Anonymous participant reloads
 
 - **GIVEN** an anonymous participant who sent `hello` in a meeting of a room that saves its chat with `chat.history` `current_meeting`
-- **WHEN** they reload the page and enter the same meeting again in the same browser
+- **WHEN** they reload the page and enter the same meeting again in the same browser tab
 - **THEN** their chat panel shows `hello` labelled as their own
 
 #### Scenario: Anonymous participant joins again from another browser
@@ -541,9 +547,15 @@ The server SHALL store each message with the sender it authenticated, whatever t
 - **WHEN** a modified client of hers sends a message claiming it was sent by `alice`
 - **THEN** the history holds the message with `mallory` as its sender
 
+#### Scenario: Two people in two tabs of one browser
+
+- **GIVEN** a meeting of a room that saves its chat, where anonymous `dave` sent `hello` from one tab and anonymous `erin` joined from another tab of the same browser
+- **WHEN** `erin` opens the chat
+- **THEN** `hello` is labelled as `dave`'s, not as her own
+
 ### Requirement: Unconfirmed messages are sent again
 
-A sent message SHALL reach the others without waiting to be stored, and a failed store SHALL be shown to no one. The server SHALL confirm each stored message to its sender, whose client SHALL send again, in order, each message unconfirmed after 5 seconds, until it is confirmed or the sender leaves, reloads the page or loses `chatWrite` or `chatRead`. A message sent again SHALL be stored and shown once; one still unconfirmed then SHALL be missing from the history.
+A sent message SHALL reach the others without waiting to be stored, and a failed store SHALL be shown to no one. The server SHALL confirm each stored message to its sender, whose client SHALL send again, in order, each message unconfirmed after 5 seconds, until it is confirmed or the sender leaves, reloads the page or loses `chatWrite` or `chatRead`. A sender who leaves with the leave button or `meetingLeave`, or ends the meeting for everyone with the End option or `meetingEnd`, SHALL do so once their messages are confirmed, or after 5 seconds at most; a message whose files are still uploading is not waited for and MAY be lost. A message sent again SHALL be stored and shown once; one still unconfirmed then SHALL be missing from the history.
 
 #### Scenario: Message delivered while storage is down
 
@@ -558,11 +570,23 @@ A sent message SHALL reach the others without waiting to be stored, and a failed
 - **THEN** the other participants see `still here` at once, and once
 - **AND** a participant who joins after storage is back sees `still here` in the history, once
 
+#### Scenario: Leaving right after the first message
+
+- **GIVEN** a meeting of a room that saves its chat, where a participant has sent nothing yet
+- **WHEN** an embedded host calls `chatSendMessage` with `bye` and then `meetingLeave` at once
+- **THEN** a participant who joins later sees `bye` in the history
+
+#### Scenario: Ending the meeting right after a message
+
+- **GIVEN** a meeting of a room that saves its chat
+- **WHEN** a moderator sends `that is all` and at once ends the meeting for everyone
+- **THEN** the room's history holds `that is all`
+
 #### Scenario: Sender leaves before the confirmation
 
 - **GIVEN** a meeting of a room that saves its chat whose server cannot store messages
-- **WHEN** a participant sends `bye` and leaves the meeting before storage is back
-- **THEN** the participants in the meeting saw `bye`, and a participant who joins later does not see it
+- **WHEN** a participant sends `bye` and leaves the meeting with the leave button before storage is back
+- **THEN** they leave within 5 seconds, the participants in the meeting saw `bye`, and a participant who joins later does not see it
 
 ### Requirement: Messages still being saved reach those who join
 
@@ -902,7 +926,7 @@ With `chat.history` `all_meetings`, the chat panel SHALL show above the messages
 
 ### Requirement: The chat panel says whether messages are saved
 
-Above the messages, the chat panel SHALL say "Messages in this room will be saved" in a meeting of a room that saves its chat, whatever its `chat.history`, and "Messages are removed when the meeting ends" in a meeting of a room that does not. An encrypted meeting SHALL show the notice of `Chat in encrypted meetings` instead.
+Above the messages, the chat panel SHALL say "Messages in this room will be saved" in a meeting of a room that saves its chat, whatever its `chat.history`, and "Messages are removed when the meeting ends" in a meeting of a room that does not, or "Messages and files are removed when the meeting ends" where `config.file.enabled` is `true` (`chat-files`). An encrypted meeting SHALL show the notice of `Chat in encrypted meetings` instead.
 
 #### Scenario: Room that saves its chat
 
@@ -913,9 +937,15 @@ Above the messages, the chat panel SHALL say "Messages in this room will be save
 
 #### Scenario: Room that does not save its chat
 
-- **GIVEN** a meeting of a room with `config.chat.persist` false
+- **GIVEN** a meeting of a room with `config.chat.persist` and `config.file.enabled` false
 - **WHEN** a participant opens the chat panel
 - **THEN** the panel says "Messages are removed when the meeting ends"
+
+#### Scenario: Room with files that does not save its chat
+
+- **GIVEN** a meeting of a room with `config.chat.persist` false and `config.file.enabled` true
+- **WHEN** a participant opens the chat panel
+- **THEN** the panel says "Messages and files are removed when the meeting ends"
 
 ### Requirement: Loading earlier messages is shown
 
@@ -1218,7 +1248,7 @@ The embedded element SHALL dispatch `chatMessageReceived`, with the message as p
 
 ### Requirement: chatSendMessage command
 
-The embedded command `chatSendMessage({ text, channel, replyTo })`, whose iframe `payload` is that same object, SHALL send `text` to the chat `channel` names, `all` (the default) or `moderators`, as the local participant, exactly as if they typed it, gated by `chatWrite` (execution rules in `embedded-api`), as a reply to the message the chat shows with `replyTo.messageId`, and mentioning whom its text names (`Mentions written in the text`). Its promise SHALL resolve with the sent message as `data`, in the shape of the `chatMessageReceived` payload. A blank text or one longer than 500 characters, as written or once its mentions are written as names, a text that mentions over 50 participants, another `channel`, and a `replyTo` naming a system message, a deleted one or one of the other chat SHALL fail with `invalid_parameters`; a `replyTo` naming no shown message with `not_found`; a room whose chat is disabled with `not_available`; a participant without `chatRead`, or who is not a moderator for `moderators`, with `permission_denied`. Each failure SHALL also log a console warning.
+The embedded command `chatSendMessage({ text, channel, replyTo, files })`, whose iframe `payload` is that same object, SHALL send `text`, `files` (`chat-files`) or both in one message to the chat `channel` names, `all` (the default) or `moderators`, as the local participant, exactly as if they typed it, gated by `chatWrite` (execution rules in `embedded-api`), as a reply to the message the chat shows with `replyTo.messageId`, and mentioning whom its text names (`Mentions written in the text`). Its promise SHALL resolve with the sent message as `data`, in the shape of the `chatMessageReceived` payload. A command whose text is absent or blank and that carries no files, a text longer than 500 characters, as written or once its mentions are written as names, a text that mentions over 50 participants, another `channel`, and a `replyTo` naming a system message, a deleted one or one of the other chat SHALL fail with `invalid_parameters`; a `replyTo` naming no shown message with `not_found`; a room whose chat is disabled with `not_available`; a participant without `chatRead`, or who is not a moderator for `moderators`, with `permission_denied`. Each failure SHALL also log a console warning.
 
 #### Scenario: Host sends a message
 
@@ -1302,6 +1332,12 @@ The embedded command `chatSendMessage({ text, channel, replyTo })`, whose iframe
 - **GIVEN** an embedded participant without `chatWrite`
 - **WHEN** the host calls `chatSendMessage({ text: 'hello' })`
 - **THEN** the promise resolves with `error.code` `permission_denied` and nobody receives a message
+
+#### Scenario: Neither text nor files
+
+- **GIVEN** an embedded participant holding `chatWrite`
+- **WHEN** the host calls `chatSendMessage({ text: '   ' })`
+- **THEN** the promise resolves with `error.code` `invalid_parameters`, the console warns, and nobody receives a message
 
 #### Scenario: Text too long
 
@@ -1609,7 +1645,7 @@ A participant's client SHALL take a saving connection for lost when, 5 seconds a
 
 ### Requirement: Actions on a message
 
-Each message of the chat panel SHALL offer its actions in a bar shown while the pointer is over it, with a button that opens a menu. A long press on a touch screen SHALL open the same bar and menu, and a message with the keyboard focus SHALL offer a button that opens the menu. The bar and the menu SHALL offer Reply while the participant holds `chatWrite`, never on a system message (`Replying to a message`). The menu SHALL offer Copy on every message, which copies its text, Edit on the messages of their own the chat shows sent with their current identity (a user's or identified guest's of any meeting, an anonymous participant's only from their current join) while they hold `chatWrite` (`Editing one's own message`), and Delete on their own messages sent with their current identity while they hold `chatWrite`, and on any other while they also hold `chatAdmin`, never on a system message (`Deleting a message`); the meeting's notices and deleted messages SHALL offer none. The bar SHALL offer the reactions only to a participant holding `chatWrite`, and never on a system message.
+Each message of the chat panel SHALL offer its actions in a bar shown while the pointer is over it, with a button that opens a menu. A long press on a touch screen SHALL open the same bar and menu, and a message with the keyboard focus SHALL offer a button that opens the menu. The bar and the menu SHALL offer Reply while the participant holds `chatWrite`, never on a system message (`Replying to a message`). The menu SHALL offer Copy on every message with text, which copies it, Edit on the messages of their own the chat shows sent with their current identity (a user's or identified guest's of any meeting, an anonymous participant's only from their current join) while they hold `chatWrite` (`Editing one's own message`), and Delete on their own messages sent with their current identity while they hold `chatWrite`, and on any other while they also hold `chatAdmin`, never on a system message (`Deleting a message`); the meeting's notices and deleted messages SHALL offer none. A message with no action to offer SHALL show neither bar nor menu. The bar SHALL offer the reactions only to a participant holding `chatWrite`, and never on a system message.
 
 #### Scenario: Pointer over another participant's message
 
@@ -1665,6 +1701,18 @@ Each message of the chat panel SHALL offer its actions in a bar shown while the 
 - **GIVEN** a participant holding `chatWrite` with the chat panel open
 - **WHEN** they move the keyboard focus to a message and use the button it offers
 - **THEN** the message's menu opens and its actions can be chosen with the keyboard
+
+#### Scenario: Message with only files, read-only participant
+
+- **GIVEN** a participant holding `chatRead` but not `chatWrite`
+- **WHEN** they move the pointer over a message with files and no text
+- **THEN** no action bar is shown
+
+#### Scenario: Message with only files
+
+- **GIVEN** a participant holding `chatRead` and `chatWrite` whose chat shows a message of their own with files and no text
+- **WHEN** they open its menu
+- **THEN** it offers Reply, Edit and Delete, and not Copy
 
 ### Requirement: Reacting to a message
 
@@ -2711,7 +2759,7 @@ A message that mentions a participant, by name or the whole meeting, SHALL show 
 
 ### Requirement: Mention notice
 
-While the chat panel is closed, a new message that mentions the participant SHALL raise, instead of the new-message notice, a notice reading "<sender> mentioned you" with its text and, only while they hold `chatWrite`, a field to reply; using it opens the chat, and sending from the field replies to that message and closes it. The chat button SHALL show a mention mark beside the unread count until the chat opens, they reply from the notice or no unread mention is left; the count stays.
+While the chat panel is closed, a new message that mentions the participant SHALL raise, instead of the new-message notice, a notice reading "<sender> mentioned you" with its text and, only while they hold `chatWrite`, a field to reply; using it opens the chat, and sending from the field replies to that message and closes it. The chat button SHALL show a mention mark beside the unread count until the chat opens, they reply from the notice or no unread mention is left. Replying from the notice SHALL count the message it replies to as read, taking one from the unread count; the other unread messages stay counted.
 
 #### Scenario: Mentioned with the chat closed
 
@@ -2731,7 +2779,7 @@ While the chat panel is closed, a new message that mentions the participant SHAL
 - **GIVEN** `sara` with the chat panel closed, an unread count of 3 and a mention notice from `ana`
 - **WHEN** she types `on it` in the notice's field and sends it
 - **THEN** every participant holding `chatRead` sees `on it` from `sara` as a reply to `ana`'s message
-- **AND** the notice closes, the mention mark goes away and the unread count stays at 3
+- **AND** the notice closes, the mention mark goes away and the unread count goes down to 2
 
 #### Scenario: Read-only participant mentioned
 
@@ -3389,7 +3437,7 @@ In an encrypted meeting, where the media server cannot tell the two chats apart,
 
 ### Requirement: What the moderators chat says about itself
 
-Above its messages, the moderators chat SHALL say "Only moderators read this chat. Messages will be saved" in a room that saves its chat, "Only moderators read this chat. It is deleted when the meeting ends" in one that does not, and "End-to-end encrypted. Only the moderators of this meeting can read these messages. They are not saved when it ends" in an encrypted one. With no message it SHALL say "No messages yet" and "Only the moderators of this meeting write here".
+Above its messages, the moderators chat SHALL say "Only moderators read this chat. Messages will be saved" in a room that saves its chat, "Only moderators read this chat. It is deleted when the meeting ends" in one that does not, and "End-to-end encrypted. Only the moderators of this meeting can read these messages and files. They are not saved when it ends" in an encrypted one. With no message it SHALL say "No messages yet" and "Only the moderators of this meeting write here".
 
 #### Scenario: Room that saves its chat
 
@@ -3407,7 +3455,7 @@ Above its messages, the moderators chat SHALL say "Only moderators read this cha
 
 - **GIVEN** a meeting of an encrypted room
 - **WHEN** a moderator opens the moderators chat
-- **THEN** it says that it is end-to-end encrypted, that only the moderators of the meeting can read it and that it is not saved
+- **THEN** it says "End-to-end encrypted. Only the moderators of this meeting can read these messages and files. They are not saved when it ends"
 
 ### Requirement: Who is typing in a chat
 

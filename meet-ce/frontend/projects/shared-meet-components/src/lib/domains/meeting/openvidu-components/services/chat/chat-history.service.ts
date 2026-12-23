@@ -1,5 +1,11 @@
 import { Service, inject } from '@angular/core';
-import { MeetChatChannel, MeetChatHistoryMessage, MeetChatMessageReaction } from '@openvidu-meet/typings';
+import {
+	MeetChatChannel,
+	MeetChatFileType,
+	MeetChatFilesPage,
+	MeetChatHistoryMessage,
+	MeetChatMessageReaction
+} from '@openvidu-meet/typings';
 import { ChatMessage } from '../../models/chat.model';
 import { HTTP_HEADERS } from '../../../../../shared/constants/http-headers.constants';
 import { BrowserStorageService } from '../../../../../shared/services/browser-storage.service';
@@ -25,15 +31,15 @@ interface LoadedPage extends Served {
 	next?: string;
 }
 
-/** The `[messageId, identity]` pairs this browser sent in a room's current meeting. */
+/** The `[messageId, identity]` pairs this tab sent in a room's current meeting. */
 interface SentMessages {
 	meetingId: string;
 	sent: [string, string][];
 }
 
 /**
- * Reads the saved chat of the meeting's room from the server, and remembers which messages this browser sent, which
- * the server does not tell from another browser's of the same participant.
+ * Reads the saved chat of the meeting's room from the server, and remembers which messages this tab sent, which
+ * the server does not tell from another tab's of the same participant.
  * @internal
  */
 @Service()
@@ -122,7 +128,17 @@ export class ChatHistoryService {
 					])
 			),
 			messages: items.map(
-				({ participant, messageId, text, sendDate, meetingId, meetingStartDate, replyTo, mentions }) => ({
+				({
+					participant,
+					messageId,
+					text,
+					sendDate,
+					meetingId,
+					meetingStartDate,
+					replyTo,
+					mentions,
+					files
+				}) => ({
 					isLocal:
 						participant.participantIdentity === myIdentity ||
 						sent.has(messageKey(participant.participantIdentity, messageId)),
@@ -136,6 +152,7 @@ export class ChatHistoryService {
 					...(participant.formerMember && { formerMember: true }),
 					...(replyTo && { replyTo }),
 					...(mentions && mentions.length > 0 && { mentions }),
+					...(files && files.length > 0 && { files }),
 					...(meetingId !== currentMeetingId && { meeting: { id: meetingId, startDate: meetingStartDate } })
 				})
 			),
@@ -143,11 +160,39 @@ export class ChatHistoryService {
 		};
 	}
 
+	/** A page of the files of a chat's history, newest message first, of one type or of all when `type` is absent. */
+	async fetchFilesPage(
+		channel: MeetChatChannel,
+		type?: MeetChatFileType,
+		pageToken?: string
+	): Promise<MeetChatFilesPage> {
+		const roomId = this.meetingContext.roomId();
+
+		if (!roomId) throw new Error('There is no meeting to read the chat files of');
+
+		const query = new URLSearchParams();
+
+		if (channel !== 'all') query.set('channel', channel);
+
+		if (type) query.set('type', type);
+
+		if (pageToken !== undefined) query.set('nextPageToken', pageToken);
+
+		return this.httpService.getRequest<MeetChatFilesPage>(
+			`${HttpService.INTERNAL_API_PATH_PREFIX}/meetings/${roomId}/chat/files?${query}`,
+			{ [HTTP_HEADERS.SKIP_AUTH_RECOVERY]: 'true' }
+		);
+	}
+
 	async rememberSent(messageId: string, identity: string) {
 		try {
 			const record = await this.sentMessages();
 
-			this.storage.set(this.sentMessagesKey(), { ...record, sent: [...record.sent, [messageId, identity]] });
+			this.storage.set(
+				this.sentMessagesKey(),
+				{ ...record, sent: [...record.sent, [messageId, identity]] },
+				'session'
+			);
 		} catch (error) {
 			this.log.w('Could not remember a sent chat message:', error);
 		}
@@ -159,15 +204,15 @@ export class ChatHistoryService {
 
 			return new Set(sent.map(([messageId, identity]) => messageKey(identity, messageId)));
 		} catch (error) {
-			this.log.w('Could not read the chat messages this browser sent:', error);
+			this.log.w('Could not read the chat messages this tab sent:', error);
 			return new Set();
 		}
 	}
 
-	/** What this browser sent in the room's current meeting: a record of an earlier meeting does not count. */
+	/** What this tab sent in the room's current meeting: a record of an earlier meeting does not count. */
 	private async sentMessages(): Promise<SentMessages> {
 		const meetingId = await this.meetingLiveKit.getRoom().getSid();
-		const stored = this.storage.get<SentMessages>(this.sentMessagesKey());
+		const stored = this.storage.get<SentMessages>(this.sentMessagesKey(), 'session');
 
 		return stored?.meetingId === meetingId ? stored : { meetingId, sent: [] };
 	}

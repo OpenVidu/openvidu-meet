@@ -1,0 +1,25 @@
+type: object
+required:
+    - messageId
+    - channel
+    - fileIds
+properties:
+    messageId:
+        type: string
+        example: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        description: Identifier of the message that will carry the files, whose sender is the caller.
+    channel:
+        type: string
+        enum:
+            - all
+            - moderators
+        example: all
+        description: The chat of the message.
+    fileIds:
+        type: array
+        minItems: 1
+        maxItems: 10
+        uniqueItems: true
+        description: '`fileId` of each file, in the order the message carries them.'
+        items:
+            type: string

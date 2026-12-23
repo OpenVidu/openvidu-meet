@@ -1,0 +1,36 @@
+<div class="file-card" [attr.data-tone]="kind().tone">
+	<span class="file-chip" aria-hidden="true">{{ kind().chip }}</span>
+	<div class="file-info">
+		<span class="file-name">{{ file().name }}</span>
+		<span class="file-details">{{ details() }}</span>
+		@if (problem(); as issue) {
+			<span class="file-problem" role="status">
+				{{ problemKeys[issue] | translate }}
+			</span>
+		}
+	</div>
+	@if (canOpen()) {
+		<button
+			type="button"
+			class="file-action file-open"
+			[attr.tabindex]="tabbable() ? null : -1"
+			[attr.aria-label]="'PANEL.CHAT.OPEN_FILE' | translate: { name: file().name }"
+			[matTooltip]="'PANEL.CHAT.OPEN' | translate"
+			(click)="opened.emit()"
+		>
+			<mat-icon class="material-symbols-outlined">visibility</mat-icon>
+		</button>
+	}
+	@if (problem() !== 'undecryptable') {
+		<button
+			type="button"
+			class="file-action file-download"
+			[attr.tabindex]="tabbable() ? null : -1"
+			[attr.aria-label]="'PANEL.CHAT.DOWNLOAD_FILE' | translate: { name: file().name }"
+			[matTooltip]="'PANEL.CHAT.DOWNLOAD' | translate"
+			(click)="download()"
+		>
+			<mat-icon class="material-symbols-outlined">download</mat-icon>
+		</button>
+	}
+</div>

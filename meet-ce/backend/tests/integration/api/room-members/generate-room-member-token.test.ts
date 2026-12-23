@@ -94,6 +94,7 @@ const allPermissions: MeetRoomMemberPermissions = {
 	chatRead: true,
 	chatWrite: true,
 	chatAdmin: true,
+	fileShare: true,
 	mediaChangeVirtualBackground: true
 };
 
@@ -122,6 +123,7 @@ const recordingReadOnlyPermissions: MeetRoomMemberPermissions = {
 	chatRead: false,
 	chatWrite: false,
 	chatAdmin: false,
+	fileShare: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -150,6 +152,7 @@ const noPermissions: MeetRoomMemberPermissions = {
 	chatRead: false,
 	chatWrite: false,
 	chatAdmin: false,
+	fileShare: false,
 	mediaChangeVirtualBackground: false
 };
 
@@ -765,6 +768,7 @@ describe('Room Members API Tests', () => {
 					chatRead: false,
 					chatWrite: false,
 					chatAdmin: false,
+					fileShare: false,
 					mediaChangeVirtualBackground: false
 				}
 			});
@@ -870,6 +874,25 @@ describe('Room Members API Tests', () => {
 				joinMeeting: true,
 				participantName,
 				participantIdentityPrefix: 'alice_smith'
+			});
+		});
+
+		it('keeps the identity made from a long name within what LiveKit accepts', async () => {
+			const { room, moderatorSecret } = await setupSingleRoom();
+			const participantName = 'a'.repeat(300);
+			const response = await generateRoomMemberTokenRequest(room.roomId, {
+				secret: moderatorSecret,
+				joinMeeting: true,
+				participantName
+			});
+
+			expectValidRoomMemberTokenResponse(response, {
+				roomId: room.roomId,
+				badge: MeetRoomMemberUIBadge.MODERATOR,
+				permissions: room.roles.moderator.permissions,
+				joinMeeting: true,
+				participantName,
+				participantIdentityPrefix: `${'a'.repeat(100)}-`
 			});
 		});
 
@@ -1567,7 +1590,7 @@ describe('Room Members API Tests', () => {
 			expectValidationError(response, 'waitingTicket', 'waitingTicket is only accepted with joinMeeting true');
 		});
 
-		it('should expose the RateLimit, Content-Disposition and ETag headers to a caller on another origin', async () => {
+		it('should expose the RateLimit, Content-Disposition, ETag and range headers to a caller on another origin', async () => {
 			const response = await request(await startTestServer())
 				.post(
 					getFullPath(
@@ -1577,7 +1600,9 @@ describe('Room Members API Tests', () => {
 				.set('Origin', 'https://host.example.com')
 				.send({ secret: roomData.speakerSecret });
 
-			expect(response.headers['access-control-expose-headers']).toBe('RateLimit,Content-Disposition,ETag');
+			expect(response.headers['access-control-expose-headers']).toBe(
+				'RateLimit,Content-Disposition,ETag,Content-Range,Accept-Ranges,Content-Length'
+			);
 		});
 
 		it('should fail when joinMeeting is not a boolean', async () => {

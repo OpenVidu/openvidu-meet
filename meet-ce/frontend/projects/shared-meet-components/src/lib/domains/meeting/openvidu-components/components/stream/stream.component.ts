@@ -8,6 +8,7 @@ import { ParticipantStream } from '../../models/participant.model';
 import { REACTION_NAME_KEYS } from '../../models/reaction.model';
 import { TranslatePipe } from '../../pipes/translate.pipe';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
+import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { SmartLayoutService } from '../../services/layout/smart-layout.service';
 import { StreamLayoutStateService } from '../../services/layout/stream-layout-state.service';
 import { ParticipantService } from '../../services/participant/participant.service';
@@ -41,6 +42,7 @@ export class StreamComponent implements OnDestroy {
 	private readonly participantService = inject(ParticipantService);
 	private readonly libService = inject(MeetingUiConfigService);
 	private readonly reactionsService = inject(MeetingReactionsService);
+	protected readonly fileViewer = inject(FileViewerService);
 	readonly stream = input<ParticipantStream | undefined>(undefined);
 
 	readonly showParticipantName = this.libService.displayParticipantNameSignal;

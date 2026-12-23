@@ -22,37 +22,32 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import {
-	MeetChatChannel,
-	MeetChatMessageMention,
-	MeetChatMessageReaction,
-	MeetParticipantType,
-	MeetReaction
-} from '@openvidu-meet/typings';
+import { MEET_CHAT_MAX_FILES, MeetChatChannel, MeetChatMessageMention } from '@openvidu-meet/typings';
 import {
 	ChatMessage,
-	isOnlyEmoji,
 	MAX_CHAT_MESSAGE_LENGTH,
 	mentionableReaders,
 	normalizeMentions,
 	textHoldsMention,
 	typingNoticeOf
 } from '../../../../models/chat.model';
-import { REACTION_EMOJI, REACTION_NAME_KEYS } from '../../../../models/reaction.model';
 import { LinkifyPipe } from '../../../../pipes/linkify.pipe';
-import { MentionsPipe } from '../../../../pipes/mentions.pipe';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
 import { AssetsService } from '../../../../../../../shared/services/assets.service';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
+import { formatFileSize, formatShortDate, formatTimeOfDay } from '../../../../../../../shared/utils/format.utils';
 import { RoomMemberUiUtils } from '../../../../../../room-members/utils/ui';
-import { ChatService, ReplyQuote } from '../../../../services/chat/chat.service';
+import { isDraftFileBusy } from '../../../../services/chat/chat-channel-state';
+import { ChatService } from '../../../../services/chat/chat.service';
 import { E2eeService } from '../../../../services/e2ee/e2ee.service';
 import { PanelService } from '../../../../services/panel/panel.service';
 import { ParticipantService } from '../../../../services/participant/participant.service';
 import { ParticipantModel } from '../../../../models/participant.model';
 import { ParticipantAvatarComponent } from '../../../participant-avatar/participant-avatar.component';
 import { emojiDataOf, pickerI18nOf, preloadEmojiData } from '../chat-emoji-picker/chat-emoji-data';
+import { ChatAttachmentsComponent } from '../chat-attachments/chat-attachments.component';
 import { ChatEmojiPickerComponent } from '../chat-emoji-picker/chat-emoji-picker.component';
+import { ChatMessageComponent } from '../chat-message/chat-message.component';
 import { ChatMessageActionsComponent } from '../chat-message-actions/chat-message-actions.component';
 import { ChatTypingDotsComponent } from '../chat-typing-dots/chat-typing-dots.component';
 
@@ -91,20 +86,6 @@ const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu
 /** Whether the query is the start of the name or of any word of it. */
 const startsAWordOf = (name: string, query: string): boolean => ` ${folded(name)}`.includes(` ${folded(query)}`);
 
-const listFormats = new Map<string, Intl.ListFormat>();
-
-/** The formatter that joins names in a language, made once per language. */
-const listFormatOf = (locale: string): Intl.ListFormat => {
-	let format = listFormats.get(locale);
-
-	if (!format) {
-		format = new Intl.ListFormat(locale, { type: 'conjunction' });
-		listFormats.set(locale, format);
-	}
-
-	return format;
-};
-
 /** From how many characters the input shows how many it holds. */
 const COUNTER_FROM = 450;
 
@@ -128,14 +109,21 @@ const AT_END_TOLERANCE_PX = 4;
 		MatTooltipModule,
 		TranslatePipe,
 		LinkifyPipe,
-		MentionsPipe,
 		DatePipe,
 		ParticipantAvatarComponent,
 		ChatMessageActionsComponent,
+		ChatAttachmentsComponent,
 		ChatEmojiPickerComponent,
+		ChatMessageComponent,
 		ChatTypingDotsComponent
 	],
-	host: { '(keydown.escape)': 'closeEmojiPicker($event)' },
+	host: {
+		'(keydown.escape)': 'closeEmojiPicker($event)',
+		'(dragenter)': 'onDragEnter($event)',
+		'(dragover)': 'onDragOver($event)',
+		'(dragleave)': 'onDragLeave($event)',
+		'(drop)': 'onDrop($event)'
+	},
 	templateUrl: './chat-conversation.component.html',
 	styleUrls: ['../../panel.component.scss', './chat-conversation.component.scss']
 })
@@ -189,6 +177,27 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	readonly emojiPickerOpen = signal(false);
+	/**
+	 * Whether files are being dragged over the chat to be attached.
+	 * @ignore
+	 */
+	readonly dragging = signal(false);
+	/**
+	 * Whether the last files attached did not all fit in the message.
+	 * @ignore
+	 */
+	readonly filesLeftOut = signal(false);
+	/**
+	 * Whether the message could not be sent and its text and files were kept.
+	 * @ignore
+	 */
+	readonly sendFailed = computed(() => this.state().sendFailed());
+	/** How many elements the drag over the chat has entered and not left, which tells when it leaves the chat. */
+	private dragDepth = 0;
+	/** Whether the message with files was being sent when the chat was last drawn. */
+	private wasSending = false;
+	/** Whether the message in the input is on its way, so that pressing send again does not send it twice. */
+	private submitting = false;
 	/** The locales whose emoji data and picker strings were already asked for. */
 	private readonly preloadedEmojiLocales = new Set<string>();
 	/** How many characters the input held when the picker refused an emoji that did not fit, until the text gets shorter. */
@@ -279,6 +288,60 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * moderators chat.
 	 */
 	readonly canWrite = computed(() => this.chatService.canSendTo(this.channel()));
+	/**
+	 * Whether the local participant may attach files to the messages of the chat.
+	 * @ignore
+	 */
+	readonly canAttach = computed(() => this.chatService.canAttachTo(this.channel()));
+	/**
+	 * Whether the message with its files is being sent, while which the input and the files cannot be changed.
+	 * @ignore
+	 */
+	readonly sending = computed(() => this.state().sending());
+	/** Whether files may be attached now: the participant may share them and the message is not being sent. */
+	private readonly attachableNow = computed(() => this.canAttach() && !this.sending());
+	/**
+	 * The files attached to the message being written.
+	 * @ignore
+	 */
+	readonly draftFiles = computed(() => this.state().files());
+	/**
+	 * @ignore
+	 */
+	readonly maxFiles = MEET_CHAT_MAX_FILES;
+	/**
+	 * Whether the draft may be sent: none is being sent, no file is uploading and none failed to upload.
+	 * @ignore
+	 */
+	readonly readyToSend = computed(() => this.state().readyToSend());
+	/**
+	 * What the input says of the files attached: how many have uploaded of those that will go, or how many are.
+	 * @ignore
+	 */
+	readonly filesStatus = computed((): { key: string; params: Record<string, number> } | undefined => {
+		const files = this.draftFiles().filter(({ status }) => status === 'uploading' || status === 'uploaded');
+		const uploaded = files.filter((file) => file.status === 'uploaded' && !isDraftFileBusy(file)).length;
+
+		if (files.length === 0) return undefined;
+
+		return uploaded < files.length
+			? { key: 'PANEL.CHAT.FILES_UPLOADING_COUNT', params: { done: uploaded, total: files.length } }
+			: { key: 'PANEL.CHAT.FILES_COUNT', params: { count: files.length } };
+	});
+	/**
+	 * What the input says of the limits of the deployment for the files, once they are known.
+	 * @ignore
+	 */
+	readonly limits = computed(() => {
+		const limits = this.chatService.fileLimits();
+
+		return (
+			limits && {
+				max: MEET_CHAT_MAX_FILES,
+				size: formatFileSize(limits.maxSizeBytes, this.translate.locale)
+			}
+		);
+	});
 	/**
 	 * Whether it is the moderators chat, which says who reads it and has its own placeholder.
 	 * @ignore
@@ -380,14 +443,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		source: this.mentionOptions,
 		computation: (options, previous) => Math.max(0, Math.min(previous?.value ?? 0, options.length - 1))
 	});
-	/**
-	 * @ignore
-	 */
-	readonly anonymousType = MeetParticipantType.ANONYMOUS;
-	/**
-	 * @ignore
-	 */
-	readonly reactionEmoji = REACTION_EMOJI;
 	/** The messages that arrived below what the participant is reading, deleted ones included, and whether each mentioned them. */
 	private readonly arrivedBelow = signal<readonly { message: ChatMessage; mentioned: boolean }[]>([]);
 	private readonly standingBelow = computed(() =>
@@ -440,8 +495,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 					.map(({ identity, colorProfile }) => [identity, colorProfile])
 			)
 	);
-	/** Whether each message shown is only emoji, for the text it had when last asked. */
-	private readonly onlyEmoji = new WeakMap<ChatMessage, { text: string; value: boolean }>();
 	private lastMessage?: ChatMessage;
 	/** The reply whose original is being looked for in earlier history, so as to go to it. */
 	private seeking?: ChatMessage;
@@ -451,6 +504,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	readonly savesChat = this.chatService.savesChat;
+	/**
+	 * Whether the room has files on, which the notice of a chat that is not saved says.
+	 * @ignore
+	 */
+	readonly filesEnabled = this.chatService.filesEnabled;
 	/**
 	 * @ignore
 	 */
@@ -533,6 +591,23 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	});
 
 	/**
+	 * When a message with files stops being sent, the input shows what the draft holds: the text is gone if the message
+	 * went, whichever panel sent it, and it gets the focus back.
+	 */
+	private readonly sendEndedEffect = effect(() => {
+		const sending = this.sending();
+
+		untracked(() => {
+			if (this.wasSending && !sending) {
+				this.restoreDraft();
+				this.focusInput();
+			}
+
+			this.wasSending = sending;
+		});
+	});
+
+	/**
 	 * A reaction under the message the participant is reading at the end of the list grows the list down: the
 	 * end stays in view, and nothing is counted as new.
 	 */
@@ -590,41 +665,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	}
 
 	/**
-	 * Whether the message mentions the local participant, which highlights it.
+	 * What stands for the message where its text does: its text, or its files when it has none.
 	 * @ignore
 	 */
-	mentionsMe(message: ChatMessage): boolean {
-		return this.chatService.mentionsMe(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	firstLineOf(message: ChatMessage): string {
-		return this.textOf(message).split('\n')[0];
-	}
-
-	/**
-	 * What the quote above a reply shows; `undefined` for a message that replies to nothing.
-	 * @ignore
-	 */
-	quoteOf(message: ChatMessage): ReplyQuote | undefined {
-		return this.chatService.replyQuoteOf(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	editedAtOf(message: ChatMessage): number | undefined {
-		return this.chatService.editedAtOf(message);
-	}
-
-	/**
-	 * What a deleted message reads, as a translation key; `undefined` for a message that is not deleted.
-	 * @ignore
-	 */
-	deletionTextKeyOf(message: ChatMessage): string | undefined {
-		return this.chatService.deletionTextKeyOf(message);
+	summaryOf(message: ChatMessage): string {
+		return this.chatService.summaryOf(message);
 	}
 
 	/**
@@ -656,71 +701,6 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		event?.stopPropagation();
 		this.pendingDeletion.set(undefined);
 		this.focusInput();
-	}
-
-	/**
-	 * @ignore
-	 */
-	reactionsOf(message: ChatMessage): readonly MeetChatMessageReaction[] {
-		return this.chatService.reactionsOf(message);
-	}
-
-	/**
-	 * @ignore
-	 */
-	hasReacted(message: ChatMessage, reaction: MeetReaction): boolean {
-		return this.chatService.hasReacted(message, reaction);
-	}
-
-	/**
-	 * @ignore
-	 */
-	toggleReaction(message: ChatMessage, reaction: MeetReaction): void {
-		void this.chatService.toggleReaction(message, reaction);
-	}
-
-	/**
-	 * The names of who reacted, the local participant last as "you".
-	 * @ignore
-	 */
-	reactionNames({ participants }: MeetChatMessageReaction): string {
-		const me = this.participantService.getMyIdentity();
-		const others = participants
-			.filter(({ participantIdentity }) => participantIdentity !== me)
-			.map(({ participantName, participantIdentity }) => participantName ?? participantIdentity);
-		const names =
-			participants.length > others.length
-				? [...others, this.translate.translate('PANEL.CHAT.REACTED_YOU')]
-				: others;
-
-		return listFormatOf(this.translate.locale).format(names);
-	}
-
-	/**
-	 * @ignore
-	 */
-	reactionLabel({ reaction, participants }: MeetChatMessageReaction): string {
-		return this.translate.translate('PANEL.CHAT.REACTION_COUNT', {
-			reaction: this.translate.translate(REACTION_NAME_KEYS[reaction]),
-			count: participants.length
-		});
-	}
-
-	/**
-	 * Whether the message is only emoji, which show at double size.
-	 * @ignore
-	 */
-	hasOnlyEmoji(message: ChatMessage): boolean {
-		const text = this.textOf(message);
-		const known = this.onlyEmoji.get(message);
-
-		if (known?.text === text) return known.value;
-
-		const value = isOnlyEmoji(text);
-
-		this.onlyEmoji.set(message, { text, value });
-
-		return value;
 	}
 
 	/**
@@ -794,7 +774,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	startEdit(message: ChatMessage): void {
-		if (!this.chatService.canEdit(message)) return;
+		if (this.sending() || !this.chatService.canEdit(message)) return;
 
 		this.chatService.stopTyping(this.channel());
 
@@ -832,7 +812,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	startReply(message: ChatMessage): void {
-		if (!this.chatService.canReplyTo(message)) return;
+		if (this.sending() || !this.chatService.canReplyTo(message)) return;
 
 		if (this.editing()) this.endEdit();
 
@@ -867,27 +847,140 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	}
 
 	/**
+	 * Sends the text and the files the input holds, none while a file uploads or has failed. A message that could not be
+	 * sent stays in the input.
 	 * @ignore
 	 */
 	async sendMessage(): Promise<void> {
-		if (!this.canWrite()) return;
+		if (!this.canWrite() || !this.readyToSend() || this.submitting) return;
 
-		if (this.message()) {
+		if (this.message() || this.draftFiles().length > 0) {
 			const original = this.replyingTo();
 
 			this.emojiPickerOpen.set(false);
+			this.keepDraft();
+			this.submitting = true;
 
-			await this.chatService.sendMessage(
-				this.message(),
-				original && { messageId: original.messageId!, participantIdentity: original.identity! },
-				this.mentionsIn(this.message()),
-				this.channel()
-			);
+			try {
+				await this.chatService.sendDraft(
+					this.message(),
+					original && { messageId: original.messageId!, participantIdentity: original.identity! },
+					this.mentionsIn(this.message()),
+					this.channel()
+				);
+			} catch {
+				return;
+			} finally {
+				this.submitting = false;
+			}
+
+			this.filesLeftOut.set(false);
 			this.setMessage('');
 			this.reportTyping();
 			this.inserted = new Map();
 			this.replyingTo.set(undefined);
 		}
+	}
+
+	/**
+	 * Attaches files to the message being written.
+	 * @ignore
+	 */
+	async attachFiles(files: readonly File[]): Promise<void> {
+		this.state().setSendFailed(false);
+		this.filesLeftOut.set(await this.chatService.attachFiles(this.channel(), files));
+	}
+
+	/**
+	 * Attaches the files the participant chose with the file picker, which can then choose the same ones again.
+	 * @ignore
+	 */
+	onFilesPicked(input: HTMLInputElement): void {
+		const files = [...(input.files ?? [])];
+
+		input.value = '';
+		void this.attachFiles(files);
+	}
+
+	/**
+	 * Files pasted into the input are attached when the participant may share them and the clipboard holds no text, as
+	 * the spreadsheets and documents put an image beside the text they copy.
+	 * @ignore
+	 */
+	onPaste(event: ClipboardEvent): void {
+		const files = [...(event.clipboardData?.files ?? [])];
+		const types = event.clipboardData?.types ?? [];
+
+		if (files.length > 0 && !types.includes('text/plain') && this.attachableNow()) {
+			event.preventDefault();
+			void this.attachFiles(files);
+		}
+	}
+
+	/**
+	 * @ignore
+	 */
+	retryFile(id: string): void {
+		this.chatService.retryFile(this.channel(), id);
+	}
+
+	/**
+	 * @ignore
+	 */
+	removeFile(id: string): void {
+		this.filesLeftOut.set(false);
+		this.state().setSendFailed(false);
+		this.chatService.removeFile(this.channel(), id);
+	}
+
+	/**
+	 * @ignore
+	 */
+	onDragEnter(event: DragEvent): void {
+		if (!this.isDraggingFiles(event)) return;
+
+		event.preventDefault();
+		this.dragDepth++;
+		this.dragging.set(this.attachableNow());
+	}
+
+	/**
+	 * @ignore
+	 */
+	onDragOver(event: DragEvent): void {
+		if (!this.isDraggingFiles(event)) return;
+
+		event.preventDefault();
+		event.dataTransfer!.dropEffect = this.attachableNow() ? 'copy' : 'none';
+	}
+
+	/**
+	 * @ignore
+	 */
+	onDragLeave(event: DragEvent): void {
+		if (!this.isDraggingFiles(event)) return;
+
+		this.dragDepth = Math.max(0, this.dragDepth - 1);
+
+		if (this.dragDepth === 0) this.dragging.set(false);
+	}
+
+	/**
+	 * Dropped files are attached when the participant may share them; either way the browser does not open them.
+	 * @ignore
+	 */
+	onDrop(event: DragEvent): void {
+		if (!this.isDraggingFiles(event)) return;
+
+		event.preventDefault();
+		this.dragDepth = 0;
+		this.dragging.set(false);
+
+		if (this.attachableNow()) void this.attachFiles([...event.dataTransfer!.files]);
+	}
+
+	private isDraggingFiles(event: DragEvent): boolean {
+		return event.dataTransfer?.types.includes('Files') === true;
 	}
 
 	/**
@@ -951,6 +1044,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 	 * @ignore
 	 */
 	onInput(input: HTMLTextAreaElement): void {
+		this.state().setSendFailed(false);
 		this.message.set(input.value);
 		this.reportTyping();
 		this.syncCaret(input);
@@ -1150,11 +1244,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		return (
 			joinedAt &&
 			this.translate.translate('PANEL.CHAT.MENTION_JOINED_AT', {
-				time: new Intl.DateTimeFormat(this.translate.locale, {
-					hour: '2-digit',
-					minute: '2-digit',
-					hourCycle: 'h23'
-				}).format(joinedAt)
+				time: formatTimeOfDay(joinedAt, this.translate.locale)
 			})
 		);
 	}
@@ -1213,17 +1303,11 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 				: daysAgo === 1
 					? this.translate.translate('PANEL.CHAT.YESTERDAY')
 					: this.translate.translate('PANEL.CHAT.MEETING_OF', {
-							date: new Intl.DateTimeFormat(locale, {
-								day: 'numeric',
-								month: 'short',
-								...(new Date(start).getFullYear() !== now.getFullYear() && { year: 'numeric' })
-							}).format(start)
+							date: formatShortDate(start, now, locale)
 						});
 
 		if (!withTime) return day;
 
-		const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-		return `${day} \u00b7 ${time.format(start)}`;
+		return `${day} \u00b7 ${formatTimeOfDay(start, locale)}`;
 	}
 }

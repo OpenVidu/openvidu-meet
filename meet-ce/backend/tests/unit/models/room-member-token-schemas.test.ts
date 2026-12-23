@@ -136,6 +136,24 @@ describe('RoomMemberTokenMetadataSchema — token issued before chatAdmin existe
 	});
 });
 
+describe('RoomMemberTokenMetadataSchema — token issued before fileShare existed', () => {
+	it('reads the permission it lacks as denied, and keeps the chat permissions present', () => {
+		const { fileShare, ...permissions } = allPermissions;
+		void fileShare;
+
+		const result = RoomMemberTokenMetadataSchema.parse({
+			iat: 1,
+			roomId: 'room-abc',
+			permissions,
+			badge: MeetRoomMemberUIBadge.MODERATOR
+		});
+
+		expect(result.permissions.fileShare).toBe(false);
+		expect(result.permissions.chatRead).toBe(true);
+		expect(result.permissions.chatWrite).toBe(true);
+	});
+});
+
 describe('RoomMemberTokenOptionsSchema basics', () => {
 	it('does not join the meeting unless asked to', () => {
 		expect(RoomMemberTokenOptionsSchema.parse({})).toEqual({ joinMeeting: false });

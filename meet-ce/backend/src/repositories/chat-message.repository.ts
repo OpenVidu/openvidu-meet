@@ -1,5 +1,7 @@
 import type {
 	MeetChatChannel,
+	MeetChatFileEntry,
+	MeetChatFileType,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageParticipant,
@@ -7,11 +9,13 @@ import type {
 	MeetReaction,
 	SortAndPagination
 } from '@openvidu-meet/typings';
-import { SortOrder } from '@openvidu-meet/typings';
+import { MEET_CHAT_FILE_TYPE_MIME_TYPES, SortOrder } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
-import type { mongo } from 'mongoose';
+import type { mongo, PipelineStage } from 'mongoose';
+import { Types } from 'mongoose';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { PaginatedResult } from '../models/database.model.js';
+import { errorInvalidPaginationToken } from '../models/error.model.js';
 import type {
 	MeetChatMessageDocument,
 	MeetChatMessageDocumentOnlyField,
@@ -22,6 +26,7 @@ import {
 	MeetChatMessageModel
 } from '../models/mongoose-schemas/chat-message.schema.js';
 import { LoggerService } from '../services/logger.service.js';
+import { decodePaginationCursor, encodePaginationCursor } from '../utils/pagination-cursor.utils.js';
 import { BaseRepository } from './base.repository.js';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
@@ -38,6 +43,91 @@ export interface ChatMessageKey {
 	sender: string;
 	messageId: string;
 	channel: MeetChatChannel;
+}
+
+/** The messages whose files a list holds: those of one chat of a room, and of one meeting when it has a `meetingId`. */
+export interface ChatFilesWindow {
+	roomId: string;
+	channel: MeetChatChannel;
+	meetingId?: string;
+}
+
+/**
+ * The index of the messages that carry files that serves a window. The query names it, since the planner finds the
+ * same plan in the indexes that hold every message and may take one of them.
+ */
+export const chatFilesIndex = ({ meetingId }: ChatFilesWindow) =>
+	meetingId
+		? { roomId: 1, meetingId: 1, channel: 1, storedDate: -1, _id: -1 }
+		: { roomId: 1, channel: 1, storedDate: -1, _id: -1 };
+
+/** The position of a file in the list: the stored date and `_id` of its message and its index in that message. */
+export interface ChatFilePosition {
+	storedDate: number;
+	id: string;
+	fileIndex: number;
+}
+
+/** The aggregation of one file per element of `files`, newest message first, from the file after `after`. */
+export function chatFilesPipeline(
+	{ roomId, channel, meetingId }: ChatFilesWindow,
+	{ type, limit, after }: { type?: MeetChatFileType; limit: number; after?: ChatFilePosition }
+): PipelineStage[] {
+	const afterId = after && new Types.ObjectId(after.id);
+
+	return [
+		{
+			$match: {
+				roomId,
+				channel,
+				...(meetingId && { meetingId }),
+				'files.0': { $exists: true },
+				...(after && { storedDate: { $lte: after.storedDate } })
+			}
+		},
+		{ $sort: { storedDate: -1, _id: -1 } },
+		{ $unwind: { path: '$files', includeArrayIndex: 'fileIndex' } },
+		{
+			$match: {
+				...(type && { 'files.mimeType': { $in: MEET_CHAT_FILE_TYPE_MIME_TYPES[type] } }),
+				...(after && {
+					$or: [
+						{ storedDate: { $lt: after.storedDate } },
+						{ storedDate: after.storedDate, _id: { $lt: afterId } },
+						{ storedDate: after.storedDate, _id: afterId, fileIndex: { $gt: after.fileIndex } }
+					]
+				})
+			}
+		},
+		{ $limit: limit },
+		{
+			$project: {
+				storedDate: 1,
+				fileIndex: 1,
+				file: '$files',
+				messageId: 1,
+				participantIdentity: '$participant.participantIdentity',
+				participantName: { $ifNull: ['$participant.participantName', ''] },
+				sendDate: 1
+			}
+		}
+	];
+}
+
+function decodeFilePosition(token: string): ChatFilePosition {
+	const { fieldValue, id, itemIndex } = decodePaginationCursor(token);
+
+	if (typeof fieldValue !== 'number' || itemIndex === undefined) {
+		throw errorInvalidPaginationToken();
+	}
+
+	return { storedDate: fieldValue, id, fileIndex: itemIndex };
+}
+
+interface ChatFileRow extends MeetChatFileEntry {
+	_id: Types.ObjectId;
+	storedDate: number;
+	fileIndex: number;
 }
 
 const NOW_MILLIS = { $toLong: '$$NOW' };
@@ -305,13 +395,27 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 							deletedBy: { $literal: deletedBy }
 						}
 					},
-					{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions'] }
+					{ $unset: ['reactionEntries', 'editDate', 'replyTo', 'mentions', 'files'] }
 				],
 				{ updatePipeline: true, returnDocument: 'after', lean: true, projection: { _id: 0, __v: 0 } }
 			)
 			.exec();
 
 		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * @returns The ids of the files the stored message of the sender lists, none when it is not stored, read from the
+	 * primary
+	 */
+	async fileIdsOfMessage(roomId: string, sender: string, messageId: string): Promise<string[]> {
+		const message = await this.model
+			.findOne({ roomId, 'participant.participantIdentity': sender, messageId }, { _id: 0, 'files.fileId': 1 })
+			.read('primary')
+			.lean<{ files?: { fileId: string }[] }>()
+			.exec();
+
+		return message?.files?.map(({ fileId }) => fileId) ?? [];
 	}
 
 	/**
@@ -359,6 +463,45 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
 		return this.findMany({ roomId, channel }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
+	}
+
+	/**
+	 * Returns a page of the files of the stored messages of one chat, one entry per file, newest message first and
+	 * the files of a message in the order it lists them. A deleted message has none.
+	 *
+	 * @param window - The chat, and the meeting when the list is that of one
+	 * @param options - The type of the files, the page size and the token of the page to continue from
+	 * @throws A 400 error when the page token is not one this method issued
+	 */
+	async findFiles(
+		window: ChatFilesWindow,
+		{ type, maxItems, nextPageToken }: { type?: MeetChatFileType; maxItems: number; nextPageToken?: string }
+	): Promise<PaginatedResult<MeetChatFileEntry>> {
+		const rows = await this.model
+			.aggregate<ChatFileRow>(
+				chatFilesPipeline(window, {
+					type,
+					limit: maxItems + 1,
+					after: nextPageToken ? decodeFilePosition(nextPageToken) : undefined
+				})
+			)
+			.hint(chatFilesIndex(window))
+			.exec();
+		const isTruncated = rows.length > maxItems;
+		const page = rows.slice(0, maxItems);
+		const last = page[page.length - 1];
+
+		return {
+			items: page.map(({ file, messageId, participantIdentity, participantName, sendDate }) => ({
+				file,
+				messageId,
+				participantIdentity,
+				participantName,
+				sendDate
+			})),
+			isTruncated,
+			nextPageToken: isTruncated ? encodePaginationCursor(last, 'storedDate', last.fileIndex) : undefined
+		};
 	}
 
 	/**

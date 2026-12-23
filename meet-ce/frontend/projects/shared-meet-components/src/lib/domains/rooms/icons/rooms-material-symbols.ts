@@ -7,6 +7,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'arrow_back',
 	'arrow_forward',
 	'arrow_upward',
+	'attach_file',
 	'auto_awesome',
 	'auto_delete',
 	'autorenew',

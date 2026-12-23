@@ -2,6 +2,7 @@ import { Container, ContainerModule } from 'inversify';
 import { MEET_ENV } from '../environment.js';
 
 import { ApiKeyRepository } from '../repositories/api-key.repository.js';
+import { FileRepository } from '../repositories/file.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { GlobalConfigRepository } from '../repositories/global-config.repository.js';
 import { MigrationRepository } from '../repositories/migration.repository.js';
@@ -50,6 +51,8 @@ import { AiAssistantStateService } from '../services/ai-assistant-state.service.
 import { AiAssistantService } from '../services/ai-assistant.service.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { BroadcastStateService } from '../services/broadcast-state.service.js';
+import { FileScheduledTasksService } from '../services/file-scheduled-tasks.service.js';
+import { FileService } from '../services/file.service.js';
 import { BroadcastScheduledTasksService } from '../services/broadcast-scheduled-tasks.service.js';
 import { BroadcastService } from '../services/broadcast.service.js';
 import { FrontendEventService } from '../services/frontend-event.service.js';
@@ -114,6 +117,7 @@ const persistenceModule = new ContainerModule(({ bind }) => {
 	bind(UserRepository).toSelf().inSingletonScope();
 	bind(ApiKeyRepository).toSelf().inSingletonScope();
 	bind(ChatMessageRepository).toSelf().inSingletonScope();
+	bind(FileRepository).toSelf().inSingletonScope();
 	bind(GlobalConfigRepository).toSelf().inSingletonScope();
 	bind(RecordingRepository).toSelf().inSingletonScope();
 	bind(WebhookRepository).toSelf().inSingletonScope();
@@ -174,6 +178,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(MeetingService).toSelf().inSingletonScope();
 	bind(ChatHistoryService).toSelf().inSingletonScope();
 	bind(ChatAccessService).toSelf().inSingletonScope();
+	bind(FileService).toSelf().inSingletonScope();
 	bind(ChatMessageStoreService).toSelf().inSingletonScope();
 	bind(ChatChangeStoreService).toSelf().inSingletonScope();
 	bind(ChatSaveLimiter).toSelf().inSingletonScope();
@@ -190,6 +195,7 @@ const domainModule = new ContainerModule(({ bind }) => {
 	bind(RoomScheduledTasksService).toSelf().inSingletonScope();
 	bind(RecordingScheduledTasksService).toSelf().inSingletonScope();
 	bind(BroadcastScheduledTasksService).toSelf().inSingletonScope();
+	bind(FileScheduledTasksService).toSelf().inSingletonScope();
 	bind(AnalyticsService).toSelf().inSingletonScope();
 	bind(AiAssistantStateService).toSelf().inSingletonScope();
 	bind(AiAssistantService).toSelf().inSingletonScope();
@@ -243,6 +249,7 @@ export const initializeEagerServices = async () => {
 	container.get(RoomScheduledTasksService);
 	container.get(MeetingDurationLimitService);
 	container.get(BroadcastScheduledTasksService);
+	container.get(FileScheduledTasksService);
 	container.get(WaitingParticipantSweepTask);
 
 	// Registers the WebSocket connections of the waiting participants and of chat saving before the server listens

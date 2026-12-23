@@ -5,6 +5,7 @@ import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { ChatAccessService } from './chat-access.service.js';
+import { FileService } from './file.service.js';
 import { validChannel, validDate, validMentions } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
 import { LoggerService } from './logger.service.js';
@@ -37,7 +38,8 @@ export class ChatChangeStoreService {
 		@inject(LoggerService) protected logger: LoggerService,
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
 		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService,
-		@inject(ChatAccessService) protected chatAccess: ChatAccessService
+		@inject(ChatAccessService) protected chatAccess: ChatAccessService,
+		@inject(FileService) protected fileService: FileService
 	) {}
 
 	/**
@@ -150,7 +152,12 @@ export class ChatChangeStoreService {
 			`a deletion of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`,
 			participantIdentity!,
 			key,
-			() => this.chatMessageRepository.markDeleted(key, deletedBy, validDate(deleteDate)),
+			async () => {
+				const files = await this.fileService.markDeletingOfStoredMessage(key);
+				const message = await this.chatMessageRepository.markDeleted(key, deletedBy, validDate(deleteDate));
+				void this.fileService.removeFiles(files);
+				return message;
+			},
 			(message) => this.webhookDispatcher.sendChatMessageDeletedWebhook(message),
 			sender !== participantIdentity
 		);
@@ -159,7 +166,8 @@ export class ChatChangeStoreService {
 	/**
 	 * Runs one update, once LiveKit says the participant may write in the chat of the message (and hold `chatAdmin`
 	 * when `chatAdmin` is set) and, when it changed the message, sends its webhook; otherwise tells a message that is
-	 * not stored from one that already had the change.
+	 * not stored from one that already had the change, which the update runs again for, since the message may have
+	 * been stored after the first.
 	 */
 	protected async change(
 		description: string,
@@ -174,14 +182,17 @@ export class ChatChangeStoreService {
 		if (verdict !== 'allowed') return verdict === 'refused' ? 'confirmed' : 'failed';
 
 		try {
-			const message = await update();
+			let message = await update();
 
-			if (message) {
-				notify(message);
-				return 'confirmed';
+			if (!message) {
+				if (!(await this.chatMessageRepository.messageExists(key))) return 'missing';
+
+				message = await update();
 			}
 
-			return (await this.chatMessageRepository.messageExists(key)) ? 'confirmed' : 'missing';
+			if (message) notify(message);
+
+			return 'confirmed';
 		} catch (error) {
 			this.logger.error(`Error storing ${description}:`, error);
 			return 'failed';
