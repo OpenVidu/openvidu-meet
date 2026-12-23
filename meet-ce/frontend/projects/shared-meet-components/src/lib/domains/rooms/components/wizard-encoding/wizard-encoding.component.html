@@ -78,7 +78,6 @@
 		</div>
 
 		<div class="custom-footer">
-			<!-- A broadcast has its estimate in the upload note of its destinations -->
 			@if (context() === 'recording') {
 				<span class="custom-estimate">
 					{{ 'ROOMS.WIZARD.ENCODING.SIZE_PER_HOUR' | translate: { size: sizePerHour(encoding) } }}

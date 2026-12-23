@@ -47,8 +47,7 @@ export class RecordingConfigComponent {
 
 	readonly triggerOptions = RECORDING_TRIGGER_OPTIONS;
 
-	/** What the step offers once recording is allowed, listed while it is not. */
-	readonly offPreview: WizardOffPreviewItem[] = [
+	private readonly allOffPreview: WizardOffPreviewItem[] = [
 		{
 			icon: 'play_circle',
 			titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE',
@@ -112,6 +111,13 @@ export class RecordingConfigComponent {
 
 	get isRecordingEnabled(): boolean {
 		return this.recordingForm.controls.recordingEnabled.value;
+	}
+
+	/** What the step offers once recording is allowed, listed while it is not. */
+	get offPreview(): WizardOffPreviewItem[] {
+		return this.isLayoutEncoded
+			? this.allOffPreview
+			: this.allOffPreview.filter(({ titleKey }) => titleKey !== 'ROOMS.WIZARD.ENCODING.TITLE');
 	}
 
 	get isLayoutEncoded(): boolean {

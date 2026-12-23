@@ -24,11 +24,11 @@ Paths are relative to `meet-ce/frontend/projects/shared-meet-components/src/lib/
 ## 4. Superseded change and PRO
 
 - [x] 4.1 Remove `openspec/changes/fix-broadcast-upload-cost-note/`, whose work this change takes over (proposal, decision 8).
-- [ ] 4.2 Run the PRO wizard e2e (`passthrough-recording-player`, "Passthrough layout in the room wizard") on a PRO stack. Marking the PRO passthrough layout `encoded: false` is a PRO change of its own.
+- [x] 4.2 Run the PRO wizard e2e (`passthrough-recording-player`, "Passthrough layout in the room wizard") on a PRO stack. Marking the PRO passthrough layout `encoded: false` is a PRO change of its own.
 
 ## 5. Release surfaces
 
 - [x] 5.1 `CHANGELOG.md`: extend the **Room wizard** bullet of the unreleased release, Improved › UI, with choosing the format and quality of recordings and broadcasts. Live broadcast shipped in 3.10.0, so the upload estimate that now follows the room's broadcast encoding, in the wizard and in the meeting, gets one bullet under Fixed › UI, merged into a **Live broadcasting** bullet if another change already added one there: `- **Live broadcasting:** Fixed the server upload estimate of the room wizard and the meeting, which assumed 720p; it now follows the room's broadcast encoding.`
-- [ ] 5.2 openvidu.io `next`, `docs/meet/features/rooms/management.md`: the Recording and Live broadcast steps of the wizard mention Format and quality.
-- [ ] 5.3 openvidu.io `next`, `docs/meet/features/recordings/configuration.md`: drop "only available through the REST API" and say in "Recording encoding" that the Recording step sets the preset while encoding options stay REST-only, and replace the warning "Encoding is configured through the REST API only" with a note that only encoding options objects need the REST API.
-- [ ] 5.4 openvidu.io `next`, `docs/meet/features/meetings/live-broadcast.md`, "Server upload" note: the upload per destination follows the room's broadcast encoding, about 3.1 Mbps at the default 720p and up to about 6.1 Mbps at 1080p and 60 fps.
+- [x] 5.2 openvidu.io `next`, `docs/meet/features/rooms/management.md`: the Recording and Live broadcast steps of the wizard mention Format and quality.
+- [x] 5.3 openvidu.io `next`, `docs/meet/features/recordings/configuration.md`: drop "only available through the REST API" and say in "Recording encoding" that the Recording step sets the preset while encoding options stay REST-only, and replace the warning "Encoding is configured through the REST API only" with a note that only encoding options objects need the REST API.
+- [x] 5.4 openvidu.io `next`, `docs/meet/features/meetings/live-broadcast.md`, "Server upload" note: the upload per destination follows the room's broadcast encoding, about 3.1 Mbps at the default 720p and up to about 6.1 Mbps at 1080p and 60 fps.

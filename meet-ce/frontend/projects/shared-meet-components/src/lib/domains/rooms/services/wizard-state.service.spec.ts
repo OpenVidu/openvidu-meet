@@ -968,10 +968,6 @@ describe('RoomWizardStateService.stepSummaries (the overview of the steps)', () 
 	});
 });
 
-/**
- * Save and Finish is the navigation config's `showSkipAndFinish` action: it finishes the wizard from any
- * step but the last, where Finish does the same.
- */
 describe('RoomWizardStateService.stepSummaries (a layout that is not encoded)', () => {
 	it('leaves the format of the recording out', () => {
 		TestBed.configureTestingModule({
@@ -999,6 +995,10 @@ describe('RoomWizardStateService.stepSummaries (a layout that is not encoded)', 
 	});
 });
 
+/**
+ * Save and Finish is the navigation config's `showSkipAndFinish` action: it finishes the wizard from any
+ * step but the last, where Finish does the same.
+ */
 describe('RoomWizardStateService.getNavigationConfig (Save and Finish)', () => {
 	let service: RoomWizardStateService;
 
