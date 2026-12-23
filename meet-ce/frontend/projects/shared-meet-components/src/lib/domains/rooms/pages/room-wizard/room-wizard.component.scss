@@ -4,7 +4,7 @@
 // wizard, the steps a column beside the content.
 :host {
 	display: block;
-	--wizard-toolbar-height: 4rem;
+	--wizard-toolbar-height: var(--ov-console-toolbar-height, 50px);
 	--wizard-header-height: 96px;
 	--wizard-condensed-height: 56px;
 	--wizard-collapse: 0;
@@ -318,18 +318,16 @@
 	}
 }
 
-// Wherever the console menu sits beside the wizard, the action bar is as tall as the menu's footer
-@media (min-width: 768px) {
-	.wizard-actions {
-		box-sizing: border-box;
-		height: var(--ov-console-footer-height, 64px);
-		display: flex;
-		align-items: center;
+// The action bar, with its top border, is as tall as the console menu's footer
+.wizard-actions .wizard-actions-row {
+	display: flex;
+	align-items: center;
+	height: calc(var(--ov-console-footer-height, 60px) - 1px);
+	padding-top: 0;
+	padding-bottom: 0;
 
-		.wizard-actions-row {
-			padding-top: 0;
-			padding-bottom: 0;
-		}
+	.wizard-nav {
+		width: 100%;
 	}
 }
 
@@ -338,12 +336,6 @@
 		--wizard-padding-x: 24px;
 	}
 
-}
-
-@media (max-width: 768px) {
-	:host {
-		--wizard-toolbar-height: 3.5rem;
-	}
 }
 
 @media (max-width: 767px) {
@@ -370,7 +362,8 @@
 	}
 
 	.wizard-actions .wizard-actions-row {
-		padding-bottom: max(var(--ov-meet-spacing-md), env(safe-area-inset-bottom));
+		height: calc(var(--ov-console-footer-height, 60px) - 1px + env(safe-area-inset-bottom));
+		padding-bottom: env(safe-area-inset-bottom);
 	}
 
 	// On a phone the reason is a strip across the bar, above the buttons
