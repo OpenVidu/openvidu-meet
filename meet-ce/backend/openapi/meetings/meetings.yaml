@@ -646,11 +646,11 @@
                 $ref: '../shared/responses/errors/service-unavailable.yaml'
 /meetings/{roomId}/chat/messages:
     post:
-        operationId: chatSendMessage
+        operationId: chatSendSystemMessage
         summary: Send a chat system message
         description: >
             Sends a new system message to the chat of the meeting in progress of a room, as a notice that does
-            not come from any participant (`participant.type` is `system`), to the chat `channel` names: `all`, by
+            not come from any participant (`sender.type` is `system`), to the chat `channel` names: `all`, by
             default, or `moderators`. The participants holding the `chatRead` permission receive it live in `all`,
             and in `moderators` those of them whose role is moderator, whatever the room, end-to-end encrypted ones
             included, and nobody else does. A message for `moderators` is accepted also when the meeting has no

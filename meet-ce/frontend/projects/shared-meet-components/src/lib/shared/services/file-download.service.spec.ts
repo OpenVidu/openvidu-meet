@@ -16,10 +16,10 @@ describe('FileDownloadService', () => {
 	it('has the browser save a file of the same origin under the name given, without fetching it', async () => {
 		const fetchSpy = spyOn(window, 'fetch');
 
-		await service.download('/meet/api/v1/rooms/room1/files/f1', 'slides.pdf');
+		await service.download('/meet/api/v1/rooms/room1/chat/files/f1', 'slides.pdf');
 
 		expect(clicked).toEqual([
-			{ href: `${window.location.origin}/meet/api/v1/rooms/room1/files/f1`, download: 'slides.pdf' }
+			{ href: `${window.location.origin}/meet/api/v1/rooms/room1/chat/files/f1`, download: 'slides.pdf' }
 		]);
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
@@ -33,7 +33,7 @@ describe('FileDownloadService', () => {
 		spyOn(URL, 'createObjectURL').and.returnValue('blob:file');
 		spyOn(URL, 'revokeObjectURL');
 
-		await service.download('https://meet.example.com/api/v1/rooms/room1/files/f1', 'slides.pdf');
+		await service.download('https://meet.example.com/api/v1/rooms/room1/chat/files/f1', 'slides.pdf');
 
 		expect(clicked).toEqual([{ href: 'blob:file', download: 'named-by-server.pdf' }]);
 	});

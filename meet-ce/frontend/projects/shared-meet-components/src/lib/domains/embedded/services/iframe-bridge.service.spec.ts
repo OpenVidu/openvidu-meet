@@ -58,7 +58,8 @@ describe('IframeBridgeService', () => {
 			'participantLowerAllHands',
 			'participantSendReaction',
 			'chatSendMessage',
-			'chatReactToMessage',
+			'chatAddReaction',
+			'chatRemoveReaction',
 			'chatEditMessage',
 			'chatDeleteMessage',
 			'broadcastStart',
@@ -85,7 +86,8 @@ describe('IframeBridgeService', () => {
 		commandService.participantLowerAllHands.and.resolveTo();
 		commandService.participantSendReaction.and.resolveTo();
 		commandService.chatSendMessage.and.resolveTo();
-		commandService.chatReactToMessage.and.resolveTo();
+		commandService.chatAddReaction.and.resolveTo();
+		commandService.chatRemoveReaction.and.resolveTo();
 		commandService.chatEditMessage.and.resolveTo();
 		commandService.chatDeleteMessage.and.resolveTo();
 		commandService.broadcastStart.and.resolveTo();
@@ -693,46 +695,47 @@ describe('IframeBridgeService', () => {
 			expect(postMessageSpy).not.toHaveBeenCalled();
 		});
 
-		it('forwards CHAT_REACT_TO_MESSAGE with its message id, reaction and remove flag', () => {
-			startBridge();
+		(
+			[
+				[EmbeddedCommandName.CHAT_ADD_REACTION, 'chatAddReaction'],
+				[EmbeddedCommandName.CHAT_REMOVE_REACTION, 'chatRemoveReaction']
+			] as const
+		).forEach(([command, method]) => {
+			it(`forwards ${command} with its message id and reaction, and nothing else`, () => {
+				startBridge();
 
-			postFromHost({
-				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
-				payload: { messageId: 'm1', reaction: MeetReaction.THUMBS_UP, remove: true }
+				postFromHost({
+					command,
+					payload: { messageId: 'm1', participantIdentity: 'alice', reaction: MeetReaction.THUMBS_UP }
+				});
+
+				expect(commandService[method]).toHaveBeenCalledOnceWith({
+					messageId: 'm1',
+					reaction: MeetReaction.THUMBS_UP
+				});
 			});
 
-			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
-				messageId: 'm1',
-				reaction: MeetReaction.THUMBS_UP,
-				remove: true
+			it(`ignores ${command} without a message id or a reaction`, () => {
+				startBridge();
+
+				postFromHost({ command });
+				postFromHost({ command, payload: { reaction: MeetReaction.THUMBS_UP } });
+				postFromHost({ command, payload: { messageId: 'm1' } });
+
+				expect(commandService[method]).not.toHaveBeenCalled();
 			});
 		});
 
-		it('forwards CHAT_REACT_TO_MESSAGE without the identity of a sender that a host still passes', () => {
+		it('ignores the former command chatReactToMessage', () => {
 			startBridge();
 
 			postFromHost({
-				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
-				payload: { messageId: 'm1', participantIdentity: 'alice', reaction: MeetReaction.THUMBS_UP }
+				command: 'chatReactToMessage',
+				payload: { messageId: 'm1', reaction: MeetReaction.THUMBS_UP }
 			});
 
-			expect(commandService.chatReactToMessage).toHaveBeenCalledOnceWith({
-				messageId: 'm1',
-				reaction: MeetReaction.THUMBS_UP,
-				remove: undefined
-			});
-		});
-
-		it('ignores CHAT_REACT_TO_MESSAGE without a message id or a reaction', () => {
-			startBridge();
-
-			postFromHost({ command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE });
-			postFromHost({
-				command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE,
-				payload: { reaction: MeetReaction.THUMBS_UP }
-			});
-
-			expect(commandService.chatReactToMessage).not.toHaveBeenCalled();
+			expect(commandService.chatAddReaction).not.toHaveBeenCalled();
+			expect(commandService.chatRemoveReaction).not.toHaveBeenCalled();
 		});
 
 		it('forwards CHAT_EDIT_MESSAGE with its message id and text', () => {
@@ -751,7 +754,7 @@ describe('IframeBridgeService', () => {
 
 			postFromHost({
 				command: EmbeddedCommandName.CHAT_EDIT_MESSAGE,
-				payload: { messageId: 'm1', text: 'see you at 6', mentions: [{ type: 'meeting' }] }
+				payload: { messageId: 'm1', text: 'see you at 6', mentions: [{ type: 'all' }] }
 			});
 
 			expect(commandService.chatEditMessage).toHaveBeenCalledOnceWith({ messageId: 'm1', text: 'see you at 6' });

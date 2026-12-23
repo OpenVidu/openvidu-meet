@@ -133,10 +133,16 @@ export function createOpenViduMeetElementClass(
 			return this._run(EmbeddedCommandName.CHAT_SEND_MESSAGE, (app) => app.chatSendMessage(message));
 		}
 
-		chatReactToMessage(
-			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+		chatAddReaction(
+			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
 		): Promise<EmbeddedCommandResult> {
-			return this._run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, (app) => app.chatReactToMessage(options));
+			return this._run(EmbeddedCommandName.CHAT_ADD_REACTION, (app) => app.chatAddReaction(options));
+		}
+
+		chatRemoveReaction(
+			options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>
+		): Promise<EmbeddedCommandResult> {
+			return this._run(EmbeddedCommandName.CHAT_REMOVE_REACTION, (app) => app.chatRemoveReaction(options));
 		}
 
 		chatEditMessage(

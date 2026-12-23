@@ -94,7 +94,7 @@ export const INTERNAL_CONFIG = {
 	CHAT_SAVE_RATE_PER_SECOND: 5, // Messages per second a replica saves of one participant once the burst is spent
 
 	// Participant name reservation
-	RESERVED_NAME: 'meeting', // Word of the chat that mentions the whole meeting: no participant is named it, and no new user ID or member name is
+	RESERVED_NAME: 'all', // Word of the chat that mentions everyone: no participant is named it, and no new member name is
 	PARTICIPANT_NAME_RESERVATION_TTL: '12h' as StringValue, // Time-to-live for participant name reservations
 
 	MEETING_PRESENCE_TTL: '32d' as StringValue, // Time-to-live for user/room presence mappings used to kick users from meetings

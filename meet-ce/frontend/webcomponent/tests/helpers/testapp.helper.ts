@@ -509,19 +509,20 @@ export const chatSendMessageCommand = async (
 	await page.getByTestId('btn-chat-send-message').click();
 };
 
-/** Fills the message id and the reaction and clicks the testapp's `chatReactToMessage()` button. */
-export const chatReactToMessageCommand = async (
-	page: Page,
-	messageId: string,
-	reaction: string,
-	remove = false
-): Promise<void> => {
-	await showControlsPanel(page, 'commands');
-	await page.getByTestId('input-chat-react-message-id').fill(messageId);
-	await page.getByTestId('input-chat-react-reaction').fill(reaction);
-	await page.getByTestId('input-chat-react-remove').setChecked(remove);
-	await page.getByTestId('btn-chat-react-to-message').click();
-};
+const reactionCommand =
+	(button: 'add' | 'remove') =>
+	async (page: Page, messageId: string, reaction: string): Promise<void> => {
+		await showControlsPanel(page, 'commands');
+		await page.getByTestId('input-chat-react-message-id').fill(messageId);
+		await page.getByTestId('input-chat-react-reaction').fill(reaction);
+		await page.getByTestId(`btn-chat-${button}-reaction`).click();
+	};
+
+/** Fills the message id and the reaction and clicks the testapp's `chatAddReaction()` button. */
+export const chatAddReactionCommand = reactionCommand('add');
+
+/** Fills the message id and the reaction and clicks the testapp's `chatRemoveReaction()` button. */
+export const chatRemoveReactionCommand = reactionCommand('remove');
 
 /** Fills the message id and the text, where `@participantIdentity` mentions a participant, and clicks the testapp's `chatEditMessage()` button. */
 export const chatEditMessageCommand = async (page: Page, messageId: string, text: string): Promise<void> => {

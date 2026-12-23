@@ -134,7 +134,6 @@
       "MIN_LENGTH": "Mínimo",
       "MIN_LENGTH_SUFFIX": "caracteres obligatorios",
       "PATTERN": "Solo se permiten letras minúsculas, números y guiones bajos",
-      "RESERVED": "\"meeting\" es una palabra reservada y no se puede usar",
       "MAX_LENGTH": "Máximo",
       "MAX_LENGTH_SUFFIX": "caracteres permitidos",
       "CURRENT_PASSWORD_REQUIRED": "La contraseña actual es obligatoria",

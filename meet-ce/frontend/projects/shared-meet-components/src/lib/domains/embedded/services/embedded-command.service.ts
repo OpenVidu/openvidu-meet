@@ -364,40 +364,50 @@ export class EmbeddedCommandService {
 		});
 	}
 
-	async chatReactToMessage(
-		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+	async chatAddReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
 	): Promise<EmbeddedCommandResult> {
-		return this.run(EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, 'chatWrite', async () => {
+		return this.reactToChatMessage(EmbeddedCommandName.CHAT_ADD_REACTION, options);
+	}
+
+	async chatRemoveReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>
+	): Promise<EmbeddedCommandResult> {
+		return this.reactToChatMessage(EmbeddedCommandName.CHAT_REMOVE_REACTION, options);
+	}
+
+	private reactToChatMessage(
+		command: EmbeddedCommandName.CHAT_ADD_REACTION | EmbeddedCommandName.CHAT_REMOVE_REACTION,
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
+	): Promise<EmbeddedCommandResult> {
+		return this.run(command, 'chatWrite', async () => {
 			const reaction = options?.reaction;
 
 			if (!Object.values(MeetReaction).includes(reaction)) {
-				this.reject(
-					INVALID_PARAMETERS,
-					`chatReactToMessage() called with '${reaction}', which is not a reaction`
-				);
+				this.reject(INVALID_PARAMETERS, `${command}() called with '${reaction}', which is not a reaction`);
 			}
 
-			const messageId = this.requireMessageId('chatReactToMessage', options.messageId);
+			const messageId = this.requireMessageId(command, options.messageId);
 
-			this.assertChatUsable('chatReactToMessage');
+			this.assertChatUsable(command);
 
 			const shown = this.shownMessage(messageId);
 
 			if (!shown) {
 				this.reject(
 					NOT_FOUND,
-					`chatReactToMessage() called with '${messageId}', which does not name one message of the chat`
+					`${command}() called with '${messageId}', which does not name one message of the chat`
 				);
 			}
 
 			if (!this.chatService.canReactTo(shown)) {
 				this.reject(
 					INVALID_PARAMETERS,
-					`chatReactToMessage() called with '${messageId}', a message that cannot be reacted to`
+					`${command}() called with '${messageId}', a message that cannot be reacted to`
 				);
 			}
 
-			await this.chatService.react(shown, reaction, options.remove === true);
+			await this.chatService.react(shown, reaction, command === EmbeddedCommandName.CHAT_REMOVE_REACTION);
 		});
 	}
 

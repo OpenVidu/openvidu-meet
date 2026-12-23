@@ -81,43 +81,24 @@ describe('WebhookDispatcherService.sendChatMessageReactionsChangedWebhook', () =
 		{ reaction: MeetReaction.RED_HEART, participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
 	];
 
-	it('sends the whole state of the reactions of the message, with the meeting it was sent in', () => {
+	it('sends the message as stored after the change, its reactions included, as the event', () => {
 		const service = buildService();
-
-		service.sendChatMessageReactionsChangedWebhook({
+		const message = {
 			roomId: 'room-1',
 			meetingId: 'RM_earlier',
 			messageId: 'm-1',
 			channel: 'all',
+			sendDate: 1000,
 			text: 'hello',
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: 'user' },
 			reactions
-		} as MeetChatMessage);
+		} as MeetChatMessage;
+
+		service.sendChatMessageReactionsChangedWebhook(message);
 
 		expect(service.calls).toEqual([
-			{
-				event: MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
-				payload: { roomId: 'room-1', meetingId: 'RM_earlier', messageId: 'm-1', channel: 'all', reactions }
-			}
+			{ event: MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED, payload: message }
 		]);
-	});
-
-	it('sends an empty list when the last reaction was removed', () => {
-		const service = buildService();
-
-		service.sendChatMessageReactionsChangedWebhook({
-			roomId: 'room-1',
-			meetingId: 'RM_1',
-			messageId: 'm-1',
-			channel: 'all'
-		} as MeetChatMessage);
-
-		expect(service.calls[0].payload).toEqual({
-			roomId: 'room-1',
-			meetingId: 'RM_1',
-			messageId: 'm-1',
-			channel: 'all',
-			reactions: []
-		});
 	});
 });
 

@@ -435,7 +435,7 @@ test.describe('Console Room detail E2E Tests', () => {
 			});
 		});
 
-		['meeting', 'Meeting'].forEach((name) => {
+		['all', 'All'].forEach((name) => {
 			test(`adding a member named ${name} is refused with its message, leaving the form unable to submit`, async ({
 				page
 			}) => {
@@ -445,7 +445,7 @@ test.describe('Console Room detail E2E Tests', () => {
 				await page.locator('input[formcontrolname="memberName"]').blur();
 
 				await expect(
-					page.locator('mat-error', { hasText: '"meeting" is a reserved word and cannot be used' })
+					page.locator('mat-error', { hasText: '"all" is a reserved word and cannot be used' })
 				).toBeVisible();
 				await expect(page.locator('.submit-button')).toBeDisabled();
 			});

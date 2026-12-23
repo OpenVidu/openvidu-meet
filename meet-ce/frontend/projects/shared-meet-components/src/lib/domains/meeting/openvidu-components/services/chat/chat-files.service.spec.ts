@@ -17,8 +17,8 @@ import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { ChatFileCryptoService, encryptedChunkOffset } from './chat-file-crypto.service';
 import { ChatFilesService, FileReadError } from './chat-files.service';
 
-const FILES = 'internal-api/v1/rooms/room1/files';
-const slides: MeetChatFile = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
+const FILES = 'internal-api/v1/meetings/room1/chat/files';
+const slides: MeetChatFile = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 };
 
 describe('ChatFilesService', () => {
 	let service: ChatFilesService;
@@ -198,9 +198,9 @@ describe('ChatFilesService', () => {
 
 		it('serves the preview and the file from URLs that carry the token of the participant', () => {
 			expect(service.previewUrl('f1')).toBe(
-				'/meet/internal-api/v1/rooms/room1/files/f1/preview?roomMemberToken=member-1'
+				'/meet/internal-api/v1/meetings/room1/chat/files/f1/preview?roomMemberToken=member-1'
 			);
-			expect(service.fileUrl('f1')).toBe('/meet/api/v1/rooms/room1/files/f1?roomMemberToken=member-1');
+			expect(service.fileUrl('f1')).toBe('/meet/api/v1/rooms/room1/chat/files/f1?roomMemberToken=member-1');
 		});
 
 		it('keeps the id of a file a modified client of another participant sent as one path segment', () => {
@@ -210,7 +210,9 @@ describe('ChatFilesService', () => {
 			);
 
 			for (const url of urls) {
-				expect(url.pathname).toMatch(/^\/meet\/(internal-)?api\/v1\/rooms\/room1\/files\/[^/]+(\/preview)?$/);
+				expect(url.pathname).toMatch(
+					/^\/meet\/(api\/v1\/rooms\/room1|internal-api\/v1\/meetings\/room1)\/chat\/files\/[^/]+(\/preview)?$/
+				);
 				expect(url.searchParams.get('roomMemberToken')).toBe('member-1');
 			}
 		});
@@ -242,7 +244,7 @@ describe('ChatFilesService', () => {
 
 			expect(await service.download(slides)).toBe('saved');
 
-			const url = '/meet/api/v1/rooms/room1/files/f1?roomMemberToken=member-1';
+			const url = '/meet/api/v1/rooms/room1/chat/files/f1?roomMemberToken=member-1';
 
 			expect(fetchSpy).toHaveBeenCalledOnceWith(url, { headers: { Range: 'bytes=0-0' } });
 			expect(fileDownload.download).toHaveBeenCalledOnceWith(url, 'slides.pdf');
@@ -273,7 +275,7 @@ describe('ChatFilesService', () => {
 			fileId: 'f2',
 			name: 'plan.pdf',
 			mimeType: 'application/pdf',
-			sizeBytes: bytes.length
+			size: bytes.length
 		};
 		let fileCrypto: ChatFileCryptoService;
 		let stored: Uint8Array<ArrayBuffer>;
@@ -326,13 +328,13 @@ describe('ChatFilesService', () => {
 				expect(request.request.headers.has(MEET_FILE_NAME_HEADER)).toBeFalse();
 				expect(request.request.headers.get('Content-Type')).toBe('application/octet-stream');
 
-				request.flush({ fileId: 'f9', name: 'f9', mimeType: 'application/octet-stream', sizeBytes: 99 });
+				request.flush({ fileId: 'f9', name: 'f9', mimeType: 'application/octet-stream', size: 99 });
 
 				expect(await uploaded).toEqual({
 					fileId: 'f9',
 					name: 'ventas 2026.CSV',
 					mimeType: 'text/csv',
-					sizeBytes: bytes.length
+					size: bytes.length
 				});
 			});
 
@@ -340,7 +342,7 @@ describe('ChatFilesService', () => {
 				const file = new File([bytes], 'sales.csv', { type: 'application/vnd.ms-excel' });
 				const uploaded = service.upload(file, () => {}, new AbortController().signal);
 
-				(await requestTo(`/meet/${FILES}`)).flush({ fileId: 'f9', name: 'f9', mimeType: 'x', sizeBytes: 1 });
+				(await requestTo(`/meet/${FILES}`)).flush({ fileId: 'f9', name: 'f9', mimeType: 'x', size: 1 });
 
 				expect((await uploaded).mimeType).toBe('text/csv');
 			});
@@ -385,7 +387,7 @@ describe('ChatFilesService', () => {
 				expect(progress.length).toBeGreaterThan(0);
 				expect(progress.at(-1)).toBe(1);
 				expect(fetchSpy.calls.mostRecent().args[0]).toBe(
-					'/meet/api/v1/rooms/room1/files/f2?roomMemberToken=member-1'
+					'/meet/api/v1/rooms/room1/chat/files/f2?roomMemberToken=member-1'
 				);
 			});
 
@@ -431,7 +433,9 @@ describe('ChatFilesService', () => {
 				const preview = await service.decryptedPreview(plan);
 
 				expect(new Uint8Array(await preview.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-				expect(fetchSpy.calls.mostRecent().args[0]).toContain('/internal-api/v1/rooms/room1/files/f2/preview');
+				expect(fetchSpy.calls.mostRecent().args[0]).toContain(
+					'/internal-api/v1/meetings/room1/chat/files/f2/preview'
+				);
 			});
 
 			it('does not open a file served as the preview of its own, nor the reverse', async () => {

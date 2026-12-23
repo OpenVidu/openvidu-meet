@@ -41,13 +41,7 @@ import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../panel/panel.service';
 import { DifferentKeyParticipant, ParticipantService } from '../participant/participant.service';
-import {
-	ChatMessageDeleted,
-	ChatMessageEdited,
-	ChatReactionsChanged,
-	ChatService,
-	MAX_FORWARDED_CHAT_MESSAGES
-} from './chat.service';
+import { ChatMessageDeleted, ChatMessageChanged, ChatService, MAX_FORWARDED_CHAT_MESSAGES } from './chat.service';
 import { ChatFilePreviewService } from './chat-file-preview.service';
 import { ChatFilesService } from './chat-files.service';
 
@@ -227,7 +221,7 @@ describe('ChatService', () => {
 		sendDate: 0,
 		meetingStartDate: 0,
 		text,
-		participant: {
+		sender: {
 			participantIdentity: sender.identity,
 			participantName: sender.name,
 			type: sender.type!
@@ -243,7 +237,7 @@ describe('ChatService', () => {
 		sendDate: 0,
 		meetingStartDate: 0,
 		text,
-		participant: { type: 'system' }
+		sender: { type: 'system' }
 	});
 
 	function configure() {
@@ -2079,7 +2073,7 @@ describe('ChatService', () => {
 			const diego: ChatSender = { identity: 'diego', name: 'Diego', type: MeetParticipantType.USER };
 			store(
 				saved('see you', diego, 'see you', {
-					participant: {
+					sender: {
 						participantIdentity: 'diego',
 						participantName: 'Diego',
 						type: MeetParticipantType.IDENTIFIED_GUEST,
@@ -2330,7 +2324,7 @@ describe('ChatService', () => {
 			participantIdentity: 'luis',
 			participantName: 'Luis Gil'
 		};
-		const meeting: MeetChatMessageMention = { type: 'meeting' };
+		const everyone: MeetChatMessageMention = { type: 'all' };
 		const arrives = (mentions: unknown, messageId = M1, sender = alice) =>
 			service.addRemoteMessage('@Me look', sender, {
 				'meet.messageId': messageId,
@@ -2354,18 +2348,18 @@ describe('ChatService', () => {
 
 			describe('travelling with the message', () => {
 				it('sends the mentions of a message as an attribute, normalized, and shows the own message with them', async () => {
-					await service.sendMessage('@Luis Gil and @meeting', undefined, [luis, meeting, luis]);
+					await service.sendMessage('@Luis Gil and @all', undefined, [luis, everyone, luis]);
 
-					expect(sendText).toHaveBeenCalledOnceWith('@Luis Gil and @meeting', {
+					expect(sendText).toHaveBeenCalledOnceWith('@Luis Gil and @all', {
 						topic: 'chat.all.message',
 						destinationIdentities: ['reader'],
 						attributes: {
 							'meet.messageId': jasmine.any(String),
 							'meet.sendDate': jasmine.stringMatching(/^\d+$/),
-							'meet.mentions': JSON.stringify([luis, meeting])
+							'meet.mentions': JSON.stringify([luis, everyone])
 						}
 					});
-					expect(chatMessages()[0].mentions).toEqual([luis, meeting]);
+					expect(chatMessages()[0].mentions).toEqual([luis, everyone]);
 				});
 
 				it('keeps no mention of a message when the list holds over 50 entries', async () => {
@@ -2411,9 +2405,9 @@ describe('ChatService', () => {
 				});
 
 				it('keeps the mentions a received message carries', () => {
-					arrives([luis, meeting]);
+					arrives([luis, everyone]);
 
-					expect(shown(M1).mentions).toEqual([luis, meeting]);
+					expect(shown(M1).mentions).toEqual([luis, everyone]);
 				});
 
 				it('keeps the well-formed entries of a list within the limit, once each', () => {
@@ -2475,7 +2469,7 @@ describe('ChatService', () => {
 				});
 
 				it('is the local participant when the list holds the meeting', () => {
-					arrives([meeting]);
+					arrives([everyone]);
 
 					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
@@ -2495,7 +2489,7 @@ describe('ChatService', () => {
 				});
 
 				it('is never the sender of the message', async () => {
-					await service.sendMessage('@meeting hello', undefined, [meeting, me]);
+					await service.sendMessage('@all hello', undefined, [everyone, me]);
 
 					expect(service.mentionsMe(chatMessages()[0])).toBeFalse();
 				});
@@ -2531,7 +2525,7 @@ describe('ChatService', () => {
 				});
 
 				it('raises it for the whole meeting', () => {
-					arrives([meeting]);
+					arrives([everyone]);
 
 					expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention']);
 				});
@@ -2735,7 +2729,7 @@ describe('ChatService', () => {
 					it('is replaced by the notice of a newer mention', () => {
 						const first = notificationService.showNotification.calls.mostRecent().returnValue;
 
-						arrives([meeting], idFor('bob', 2), bob);
+						arrives([everyone], idFor('bob', 2), bob);
 
 						expect(notificationService.dismissNotification).toHaveBeenCalledWith(first);
 						expect(notices().map(({ kind }) => kind)).toEqual(['chat-mention', 'chat-mention']);
@@ -2794,7 +2788,7 @@ describe('ChatService', () => {
 			describe('edited', () => {
 				const edit = (messageId: string, text: string, mentions?: unknown) =>
 					service.addRemoteEdit({ messageId, text, ...(mentions !== undefined && { mentions }) }, alice);
-				let edited: ChatMessageEdited[];
+				let edited: ChatMessageChanged[];
 
 				beforeEach(() => {
 					edited = [];
@@ -2866,15 +2860,15 @@ describe('ChatService', () => {
 				const own = () => chatMessages()[0];
 
 				it('sends the whole list after the edit on the edit stream', async () => {
-					await service.edit(own(), '@Luis Gil hello again', [luis, meeting]);
+					await service.edit(own(), '@Luis Gil hello again', [luis, everyone]);
 
 					expect(JSON.parse(editStreams()[0][0])).toEqual({
 						messageId: own().messageId,
 						text: '@Luis Gil hello again',
-						mentions: [luis, meeting],
+						mentions: [luis, everyone],
 						editDate: jasmine.any(Number)
 					});
-					expect(service.mentionsOf(own())).toEqual([luis, meeting]);
+					expect(service.mentionsOf(own())).toEqual([luis, everyone]);
 				});
 
 				it('removes the mentions when the list after the edit holds over 50 entries', async () => {
@@ -2914,7 +2908,7 @@ describe('ChatService', () => {
 				});
 
 				it('applies and sends an edit that only changes the mentions', async () => {
-					await service.edit(own(), '@Luis Gil hello', [meeting]);
+					await service.edit(own(), '@Luis Gil hello', [everyone]);
 
 					expect(editStreams().length).toBe(1);
 					expect(service.editedAtOf(own())).toBeDefined();
@@ -2928,12 +2922,12 @@ describe('ChatService', () => {
 				});
 
 				it('emits the mentions after the edit', async () => {
-					const edited: ChatMessageEdited[] = [];
+					const edited: ChatMessageChanged[] = [];
 					service.messageEdited$.subscribe((message) => edited.push(message));
 
-					await service.edit(own(), '@Luis Gil hello', [meeting]);
+					await service.edit(own(), '@Luis Gil hello', [everyone]);
 
-					expect(edited[0].mentions).toEqual([meeting]);
+					expect(edited[0].mentions).toEqual([everyone]);
 				});
 			});
 		});
@@ -2997,14 +2991,14 @@ describe('ChatService', () => {
 				it('gives each message the mentions it was stored with, those of its last edit, and none to a deleted one', async () => {
 					store(
 						saved('@Me look', alice, M1, { mentions: [me] }),
-						saved('@Meeting look', alice, M2, { mentions: [meeting], editDate: 5 }),
+						saved('@Meeting look', alice, M2, { mentions: [everyone], editDate: 5 }),
 						saved('plain', alice, M3)
 					);
 					start(SAVES);
 					await settle();
 
 					expect(service.mentionsOf(shown(M1))).toEqual([me]);
-					expect(service.mentionsOf(shown(M2))).toEqual([meeting]);
+					expect(service.mentionsOf(shown(M2))).toEqual([everyone]);
 					expect(service.mentionsOf(shown(M3))).toBeUndefined();
 					expect(service.mentionsMe(shown(M1))).toBeTrue();
 				});
@@ -3068,7 +3062,7 @@ describe('ChatService', () => {
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.react')
 				.map(({ data }) => data as MeetChatReactionChange);
-		let changed: ChatReactionsChanged[];
+		let changed: ChatMessageChanged[];
 
 		const subscribe = () => {
 			changed = [];
@@ -3097,7 +3091,7 @@ describe('ChatService', () => {
 					topic: 'chat.all.reaction',
 					destinationIdentities: ['reader']
 				});
-				expect(changed).toEqual([{ messageId: M1, channel: 'all', reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ message: shown(), text: 'ready?', reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps the own reaction nameless when the participant has no name', async () => {
@@ -3135,7 +3129,7 @@ describe('ChatService', () => {
 				await service.react(shown(), MeetReaction.THUMBS_UP, true);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: M1, channel: 'all', reactions: [] });
+				expect(changed.at(-1)).toEqual({ message: shown(), text: 'ready?', reactions: [] });
 				expect(JSON.parse(reactionStreams().at(-1)![0])).toEqual(change(MeetReaction.THUMBS_UP, true));
 			});
 
@@ -3194,7 +3188,7 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.CLAPPING_HANDS), bob);
 
 				expect(namesOf(MeetReaction.CLAPPING_HANDS)).toEqual(['Bob']);
-				expect(changed).toEqual([{ messageId: M1, channel: 'all', reactions: reactionsOfReady() }]);
+				expect(changed).toEqual([{ message: shown(), text: 'ready?', reactions: reactionsOfReady() }]);
 			});
 
 			it('keeps a participant without a name nameless', () => {
@@ -3224,7 +3218,7 @@ describe('ChatService', () => {
 				service.addRemoteReaction(change(MeetReaction.THUMBS_UP, true), bob);
 
 				expect(reactionsOfReady()).toEqual([]);
-				expect(changed.at(-1)).toEqual({ messageId: M1, channel: 'all', reactions: [] });
+				expect(changed.at(-1)).toEqual({ message: shown(), text: 'ready?', reactions: [] });
 			});
 
 			it('drops a change for a message the chat does not show, for a system message and for a value that is not a reaction', () => {
@@ -3418,13 +3412,9 @@ describe('ChatService', () => {
 					service.addRemoteReaction(change(MeetReaction.RED_HEART, false, 'h1'), bob);
 
 					expect(changed).toEqual([
-						{
-							messageId: 'h1',
-							channel: 'all',
-							meetingId: 'RM_0',
-							reactions: service.reactionsOf(shown('h1'))
-						}
+						{ message: shown('h1'), text: 'hello', reactions: service.reactionsOf(shown('h1')) }
 					]);
+					expect(changed[0].message.meeting).toEqual(jasmine.objectContaining({ id: 'RM_0' }));
 				});
 
 				it('gives every message of the pages a reload fetches the reactions the server serves, the shown ones included, and the own unconfirmed changes on top', async () => {
@@ -3770,7 +3760,7 @@ describe('ChatService', () => {
 			saveSocket.sent
 				.filter(({ type }) => type === 'chat.edit')
 				.map(({ data }) => data as Omit<Required<MeetChatEditChange>, 'channel'>);
-		let edited: ChatMessageEdited[];
+		let edited: ChatMessageChanged[];
 
 		const subscribe = () => {
 			edited = [];
@@ -4452,6 +4442,55 @@ describe('ChatService', () => {
 				expect(saveSocket.sent).toEqual([]);
 			});
 
+			const systemDeletion = (
+				messageId: string,
+				sender: MeetChatMessage['sender'],
+				deleteDate = Date.now()
+			): MeetChatMessage => ({
+				...systemMessage('', messageId),
+				sender,
+				deletedBy: { type: 'system' },
+				deleteDate
+			});
+
+			it("shows a message the integrator deleted as deleted by the system, the own one and another participant's", () => {
+				const deleteDate = Date.now();
+				const fromAlice = {
+					participantIdentity: 'alice',
+					participantName: 'Alice',
+					type: MeetParticipantType.USER
+				};
+
+				service.addSystemDelete(systemDeletion(M1, fromAlice, deleteDate));
+				service.addSystemDelete(
+					systemDeletion(own().messageId!, {
+						participantIdentity: 'me',
+						participantName: 'Me',
+						type: MeetParticipantType.USER
+					})
+				);
+
+				expect([service.textOf(shown(M1)), service.textOf(own())]).toEqual(['', '']);
+				expect(service.deletionTextKeyOf(shown(M1))).toBe('PANEL.CHAT.DELETED_BY_SYSTEM');
+				expect(service.deletionTextKeyOf(own())).toBe('PANEL.CHAT.DELETED_BY_SYSTEM');
+				expect(shown(M1).identity).toBe('alice');
+				expect(deleted[0]).toEqual({
+					message: shown(M1),
+					deletion: { deletedAt: deleteDate, deletedBy: { type: 'system' } }
+				});
+			});
+
+			it('shows a system message the integrator deleted as deleted by the system', () => {
+				service.addSystemMessage(systemMessage('notice', 's1'));
+
+				service.addSystemDelete(systemDeletion('s1', { type: 'system' }));
+
+				expect(service.isDeleted(shown('s1'))).toBeTrue();
+				expect(service.textOf(shown('s1'))).toBe('');
+				expect(service.deletionTextKeyOf(shown('s1'))).toBe('PANEL.CHAT.DELETED_BY_SYSTEM');
+				expect(deleted.map(({ message }) => message.messageId)).toEqual(['s1']);
+			});
+
 			it('deletes a message once: deleting it again changes nothing and emits nothing', async () => {
 				await service.delete(own());
 				await service.delete(own());
@@ -4625,8 +4664,8 @@ describe('ChatService', () => {
 
 			it('drops an edit and a reaction received after the deletion, and refuses to make the own ones', async () => {
 				service.addRemoteDelete(deletion(), alice);
-				const reactions: ChatReactionsChanged[] = [];
-				const edits: ChatMessageEdited[] = [];
+				const reactions: ChatMessageChanged[] = [];
+				const edits: ChatMessageChanged[] = [];
 				service.reactionsChanged$.subscribe((change) => reactions.push(change));
 				service.messageEdited$.subscribe((edit) => edits.push(edit));
 
@@ -5399,7 +5438,7 @@ describe('ChatService', () => {
 				service.addRemoteDelete({ messageId: M2, sender: 'alice' }, alice);
 				service.addRemoteMessage('@all', alice, {
 					'meet.messageId': M3,
-					'meet.mentions': JSON.stringify([{ type: 'meeting' }])
+					'meet.mentions': JSON.stringify([{ type: 'all' }])
 				});
 				expect(service.hasUnreadMention()).toBeTrue();
 
@@ -5878,7 +5917,7 @@ describe('ChatService', () => {
 				await service.sendMessage('hello');
 				saveSocket.serverAccepts();
 				saveSocket.serverConfirms(own().messageId!);
-				const edited: ChatMessageEdited[] = [];
+				const edited: ChatMessageChanged[] = [];
 				service.messageEdited$.subscribe((edit) => edited.push(edit));
 				(Date.now as jasmine.Spy).and.returnValue(NOW + MINUTE);
 
@@ -7253,7 +7292,7 @@ describe('ChatService', () => {
 			fileId,
 			name: file.name,
 			mimeType: file.type || 'application/octet-stream',
-			sizeBytes: file.size
+			size: file.size
 		});
 		const statusesOf = (channel: MeetChatChannel = 'all') => filesOf(channel).map(({ status }) => status);
 		const uploadsAwaiting: {
@@ -7287,7 +7326,7 @@ describe('ChatService', () => {
 					fileId,
 					name: fileId.slice(3),
 					mimeType: 'application/pdf',
-					sizeBytes: 2048
+					size: 2048
 				}))
 			);
 			start(DOES_NOT_SAVE);
@@ -7338,7 +7377,7 @@ describe('ChatService', () => {
 				expect(filesOf()[0]).toEqual(
 					jasmine.objectContaining({
 						status: 'refused',
-						reason: { kind: 'too-large', sizeBytes: 180 * 1024 * 1024, limitBytes: LIMITS.maxSizeBytes }
+						reason: { kind: 'too-large', size: 180 * 1024 * 1024, limitBytes: LIMITS.maxSizeBytes }
 					})
 				);
 				expect(chatFiles.upload).not.toHaveBeenCalled();
@@ -7448,14 +7487,14 @@ describe('ChatService', () => {
 					...asFile(file),
 					name: file.name,
 					mimeType: 'application/pdf',
-					sizeBytes: file.size
+					size: file.size
 				}));
 				chatFiles.send.and.callFake(async ({ fileIds }) =>
 					fileIds.map((fileId) => ({
 						fileId,
 						name: fileId,
 						mimeType: 'application/octet-stream',
-						sizeBytes: 9999
+						size: 9999
 					}))
 				);
 			});
@@ -7475,8 +7514,8 @@ describe('ChatService', () => {
 
 				const sent = await service.sendDraft('here', undefined, undefined, 'all');
 				const carried = [
-					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 3000 },
-					{ fileId: 'id-plan.pdf', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 4000 }
+					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', size: 3000 },
+					{ fileId: 'id-plan.pdf', name: 'plan.pdf', mimeType: 'application/pdf', size: 4000 }
 				];
 
 				expect(chatFiles.send).toHaveBeenCalledOnceWith(
@@ -7509,7 +7548,7 @@ describe('ChatService', () => {
 				expect(filesOf()[0].reason).toEqual({ kind: 'type' });
 				expect(filesOf()[1].reason).toEqual({
 					kind: 'too-large',
-					sizeBytes: 180 * 1024 * 1024,
+					size: 180 * 1024 * 1024,
 					limitBytes: LIMITS.maxSizeBytes
 				});
 				expect(chatFiles.upload).not.toHaveBeenCalled();
@@ -7548,7 +7587,7 @@ describe('ChatService', () => {
 				const sent = await service.sendFiles('all', 'here', [valid('slides.pdf', 3000)]);
 
 				expect(sent?.files).toEqual([
-					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 3000 }
+					{ fileId: 'id-slides.pdf', name: 'slides.pdf', mimeType: 'application/pdf', size: 3000 }
 				]);
 			});
 
@@ -7862,7 +7901,7 @@ describe('ChatService', () => {
 				expect(filesOf()[0]).toEqual(
 					jasmine.objectContaining({
 						status: 'refused',
-						reason: { kind: 'too-large', sizeBytes: 2048, limitBytes: LIMITS.maxSizeBytes }
+						reason: { kind: 'too-large', size: 2048, limitBytes: LIMITS.maxSizeBytes }
 					})
 				);
 			});
@@ -8039,9 +8078,9 @@ describe('ChatService', () => {
 								fileId: 'id-slides.pdf',
 								name: 'slides.pdf',
 								mimeType: 'application/pdf',
-								sizeBytes: 2048
+								size: 2048
 							},
-							{ fileId: 'id-panel.png', name: 'panel.png', mimeType: 'application/pdf', sizeBytes: 2048 }
+							{ fileId: 'id-panel.png', name: 'panel.png', mimeType: 'application/pdf', size: 2048 }
 						])
 					}
 				});
@@ -8322,7 +8361,7 @@ describe('ChatService', () => {
 						fileId,
 						name: 'slides.pdf',
 						mimeType: 'application/pdf',
-						sizeBytes: 2048
+						size: 2048
 					}))
 				);
 
@@ -8408,7 +8447,7 @@ describe('ChatService', () => {
 						fileId,
 						name: fileId,
 						mimeType: 'application/pdf',
-						sizeBytes: 1
+						size: 1
 					}));
 				});
 
@@ -8484,7 +8523,7 @@ describe('ChatService', () => {
 				expect(await refusalOf(pdf('empty.pdf', 0))).toEqual({ kind: 'empty' });
 				expect(await refusalOf(pdf('demo.mov', 180 * 1024 * 1024))).toEqual({
 					kind: 'too-large',
-					sizeBytes: 180 * 1024 * 1024,
+					size: 180 * 1024 * 1024,
 					limitBytes: LIMITS.maxSizeBytes
 				});
 				expect(chatFiles.upload).not.toHaveBeenCalled();
@@ -8502,9 +8541,9 @@ describe('ChatService', () => {
 				fileId: 'f1',
 				name: 'slides.pdf',
 				mimeType: 'application/pdf',
-				sizeBytes: 2048
+				size: 2048
 			};
-			const panel: MeetChatFile = { fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 };
+			const panel: MeetChatFile = { fileId: 'f2', name: 'panel.png', mimeType: 'image/png', size: 4096 };
 			const arrives = (text: string, files: unknown) =>
 				service.addRemoteMessage(text, alice, {
 					'meet.messageId': newIdOf(alice),
@@ -8611,7 +8650,7 @@ describe('ChatService', () => {
 				fileId: name,
 				name,
 				mimeType: 'application/pdf',
-				sizeBytes: 1
+				size: 1
 			});
 
 			it('is the text when the message has some', () => {
@@ -8670,14 +8709,14 @@ describe('ChatService', () => {
 				fileId: `id-${file.name}`,
 				name: file.name,
 				mimeType: 'application/pdf',
-				sizeBytes: file.size
+				size: file.size
 			}));
 			chatFiles.send.and.callFake(async ({ fileIds }) =>
 				fileIds.map((fileId) => ({
 					fileId,
 					name: fileId.slice(3),
 					mimeType: 'application/pdf',
-					sizeBytes: 2048
+					size: 2048
 				}))
 			);
 		});
@@ -8720,7 +8759,7 @@ describe('ChatService', () => {
 
 		describe('in the history', () => {
 			it('shows the files of a message that was saved with them', async () => {
-				const files = [{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 }];
+				const files = [{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 }];
 				store({ ...saved('', alice, 'alice:one'), files }, saved('plain', alice, 'alice:two'));
 
 				start(SAVES);

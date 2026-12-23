@@ -426,7 +426,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		});
 	});
 	/**
-	 * What the `@` list offers: the meeting and then the participants, those whose name starts, or has a word that
+	 * What the `@` list offers: `@all` and then the participants, those whose name starts, or has a word that
 	 * starts, with what follows the `@`.
 	 * @ignore
 	 */
@@ -435,9 +435,9 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 
 		if (!query || this.isDismissed(query)) return [];
 
-		const meeting: MentionOption = { mention: { type: 'meeting' }, name: 'meeting' };
+		const everyone: MentionOption = { mention: { type: 'all' }, name: 'all' };
 
-		return [meeting, ...this.mentionCandidates()]
+		return [everyone, ...this.mentionCandidates()]
 			.filter(({ name }) => startsAWordOf(name, query.text))
 			.slice(0, MAX_MENTION_OPTIONS);
 	});
@@ -653,6 +653,13 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		afterNextRender(() => this.chatInput()?.nativeElement.focus({ preventScroll: true }), {
 			injector: this.injector
 		});
+	}
+
+	/**
+	 * @ignore
+	 */
+	deletionTextKeyOf(message: ChatMessage): string | undefined {
+		return this.chatService.deletionTextKeyOf(message);
 	}
 
 	/**
@@ -1251,14 +1258,12 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		);
 	}
 
-	/** Who the text mentions: the whole meeting when it holds `@meeting`, and each inserted participant it holds the `@name` of. */
+	/** Who the text mentions: everyone when it holds `@all`, and each inserted participant it holds the `@name` of. */
 	private mentionsIn(text: string): MeetChatMessageMention[] {
-		const meeting: MeetChatMessageMention[] = textHoldsMention(text, { type: 'meeting' })
-			? [{ type: 'meeting' }]
-			: [];
+		const everyone: MeetChatMessageMention[] = textHoldsMention(text, { type: 'all' }) ? [{ type: 'all' }] : [];
 
 		return normalizeMentions([
-			...meeting,
+			...everyone,
 			...[...this.inserted.values()].filter((mention) => textHoldsMention(text, mention))
 		]);
 	}

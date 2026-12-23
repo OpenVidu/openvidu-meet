@@ -332,7 +332,7 @@ Each file of a message SHALL show by its type: an image with a preview SHALL sho
 
 ### Requirement: Downloading a file
 
-`fileDownload` SHALL serve a sent file under its name (`200`, or `206` for a `Range` and `416` for one outside it) to a room member token with `chatRead` of a participant in the meeting who reads the chat it was sent to, and to the API key in its `X-API-KEY` header for any file of the room, of any meeting and either chat, whatever `chat.history` says, except one of an encrypted meeting while it runs (`403`); once that meeting ends its files are deleted (`404`). Any other credential SHALL get `401`, and a participant who may not read it `403`. A file of an encrypted meeting SHALL be served as Meet stores it, encrypted, under its `fileId` as name and with type `application/octet-stream`; the download button SHALL save it decrypted, under the name the message carries. A file that does not exist, was deleted or is not sent yet, and for a participant one of an earlier meeting their history does not show, SHALL get `404`, and any `503` while the storage or the media server is unavailable.
+`fileDownload` (`GET /api/v1/rooms/{roomId}/chat/files/{fileId}`) SHALL serve a sent file under its name (`200`, or `206` for a `Range` and `416` for one outside it) to a room member token with `chatRead` of a participant in the meeting who reads the chat it was sent to, and to the API key in its `X-API-KEY` header for any file of the room, of any meeting and either chat, whatever `chat.history` says, except one of an encrypted meeting while it runs (`403`); once that meeting ends its files are deleted (`404`). Any other credential SHALL get `401`, and a participant who may not read it `403`. A file of an encrypted meeting SHALL be served as Meet stores it, encrypted, under its `fileId` as name and with type `application/octet-stream`; the download button SHALL save it decrypted, under the name the message carries. A file that does not exist, was deleted or is not sent yet, and for a participant one of an earlier meeting their history does not show, SHALL get `404`, and any `503` while the storage or the media server is unavailable.
 
 #### Scenario: Participant downloads a file
 
@@ -457,9 +457,14 @@ Each file of a message SHALL show by its type: an image with a preview SHALL sho
 - **WHEN** a participant's client calls `fileDownload` with its `fileId`
 - **THEN** the server answers `200` with type `application/octet-stream`, the `fileId` as the name to save it under, and content that is not the content of `plan.pdf`
 
+#### Scenario: Former path
+
+- **WHEN** an integrator calls `GET /api/v1/rooms/{roomId}/files/{fileId}` with the API key for a sent file
+- **THEN** the request answers 404
+
 ### Requirement: Deleting a message deletes its files
 
-Deleting a message (`meeting-chat`) SHALL remove its cards for everyone and delete its files, in any room: from then on `fileDownload` answers `404`. Only who may delete the message may have its files deleted. A file that cannot be deleted from the storage at that moment SHALL stop being served at once and be deleted later. In a room that does not save its chat, files whose deletion does not reach the server SHALL be deleted when the meeting ends.
+Deleting a message (`meeting-chat`) SHALL remove its cards for everyone and delete its files, in any room: from then on `fileDownload` answers `404`. Only who may delete the message, the integrator through the REST API included, may have its files deleted. A file that cannot be deleted from the storage at that moment SHALL stop being served at once and be deleted later. In a room that does not save its chat, files whose deletion does not reach the server SHALL be deleted when the meeting ends.
 
 #### Scenario: Own message deleted
 
@@ -491,6 +496,12 @@ Deleting a message (`meeting-chat`) SHALL remove its cards for everyone and dele
 - **WHEN** `alice` deletes her message with `plan.pdf`
 - **THEN** the message shows deleted and `fileDownload` answers `404`
 - **AND** the content is deleted once the storage is back
+
+#### Scenario: Deleted by the integrator
+
+- **GIVEN** a stored message with `plan.pdf`
+- **WHEN** the integrator deletes it with `chatDeleteMessage` of the REST API
+- **THEN** `fileDownload` answers `404` for `plan.pdf`
 
 ### Requirement: How long files are kept
 
@@ -528,13 +539,13 @@ A file of a stored message SHALL be kept until its message or its room is delete
 
 ### Requirement: Files in chat messages for integrators
 
-A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, sizeBytes }` per file in order, wherever it is served: the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events and the history. Its `text` SHALL be `""` when it has none or holds only whitespace. A message without files, a deleted one included, SHALL carry no `files`. In a stored message the server SHALL write `files` from what was uploaded, not from what the sender's client says.
+A chat message with files SHALL carry `files`, one `{ fileId, name, mimeType, size }` per file in order, wherever it is served: the `chatMessageReceived` and `chatMessageUpdated` webhooks and embedded events and the history, `chatListMessages` of the REST API included. Its `text` SHALL be `""` when it has none or holds only whitespace. A message without files, a deleted one included, SHALL carry no `files`. In a stored message the server SHALL write `files` from what was uploaded, not from what the sender's client says.
 
 #### Scenario: Webhook for a message with only files
 
 - **GIVEN** a registered webhook subscribed to `chatMessageReceived` and a meeting of a room that saves its chat
 - **WHEN** a participant sends `plan.pdf` without text
-- **THEN** one webhook is delivered whose `data` has `text` `""` and `files` with one entry holding its `fileId`, `name` `plan.pdf`, `mimeType` `application/pdf` and `sizeBytes`
+- **THEN** one webhook is delivered whose `data` has `text` `""` and `files` with one entry holding its `fileId`, `name` `plan.pdf`, `mimeType` `application/pdf` and `size`
 
 #### Scenario: Files with a blank text
 

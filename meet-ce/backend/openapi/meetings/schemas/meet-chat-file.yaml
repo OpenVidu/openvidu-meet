@@ -4,7 +4,7 @@ required:
     - fileId
     - name
     - mimeType
-    - sizeBytes
+    - size
 properties:
     fileId:
         type: string
@@ -20,7 +20,7 @@ properties:
         description: >
             MIME type of the file, the one its extension names, or `application/octet-stream` when OpenVidu Meet
             does not know the extension.
-    sizeBytes:
+    size:
         type: integer
         format: int64
         example: 204800

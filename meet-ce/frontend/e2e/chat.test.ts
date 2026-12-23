@@ -63,6 +63,7 @@ import {
 	confirmDeletion,
 	DELETED_BY_AUTHOR,
 	DELETED_BY_MODERATOR,
+	DELETED_BY_SYSTEM,
 	deleteDialog,
 	deleteFromMenu,
 	deleteMessage,
@@ -109,6 +110,7 @@ import {
 	createRoom,
 	createRoomAndGetAnonymousAccessUrl,
 	createRoomMember,
+	deleteChatMessage,
 	deleteRoomMember,
 	deleteRooms,
 	deleteUsers,
@@ -2909,6 +2911,23 @@ test.describe('Chat E2E Tests', () => {
 				await expect(carol.page.locator('#chat-container')).not.toContainText('ready?');
 			});
 
+			test('should show a message the integrator deletes through the REST API as deleted, labelled with its sender', async ({
+				browser
+			}) => {
+				const { alice, bob } = await joinPairWithMessage(browser);
+				await waitForChatStored(roomId, alice.roomMemberToken, ['ready?']);
+				const [{ messageId }] = await getChatHistory(roomId, await alice.roomMemberToken());
+
+				await deleteChatMessage(roomId, messageId);
+
+				for (const { page } of [alice, bob]) {
+					await expectDeletedLines(page, [DELETED_BY_SYSTEM]);
+					await expect(page.locator('#chat-container')).not.toContainText('ready?');
+				}
+
+				await expect(deletedRows(bob.page).locator('.participant-name-container p')).toContainText('alice');
+			});
+
 			test('should show a moderator deletion of an earlier meeting as such to who joins the next one', async ({
 				browser
 			}) => {
@@ -2954,10 +2973,7 @@ test.describe('Chat E2E Tests', () => {
 				await sendChatMessage(alice.page, 'hello');
 				await waitForChatStored(speakers.roomId, alice.roomMemberToken, ['hello']);
 				await expectChatMessageTexts(carolPage, ['hello']);
-				const [{ messageId, participant }] = await getChatHistory(
-					speakers.roomId,
-					await alice.roomMemberToken()
-				);
+				const [{ messageId, sender }] = await getChatHistory(speakers.roomId, await alice.roomMemberToken());
 				const deleteStreams = async () =>
 					((await receivedDataChannelText(carolPage)).match(/chat\.all\.delete/g) ?? []).length;
 
@@ -2965,7 +2981,7 @@ test.describe('Chat E2E Tests', () => {
 					browser,
 					await mallory.liveKit(),
 					'chat.all.delete',
-					JSON.stringify({ messageId, sender: participant.participantIdentity })
+					JSON.stringify({ messageId, sender: sender.participantIdentity })
 				);
 
 				await expect.poll(deleteStreams).toBe(1);
@@ -3140,10 +3156,7 @@ test.describe('Chat E2E Tests', () => {
 				const { alice, bob } = await joinPairWithMessage(browser, speakers.accessUrl);
 				const carol = await join(browser, speakers.accessUrl, 'carol');
 				await waitForChatStored(speakers.roomId, alice.roomMemberToken, ['ready?']);
-				const [{ messageId, participant }] = await getChatHistory(
-					speakers.roomId,
-					await alice.roomMemberToken()
-				);
+				const [{ messageId, sender }] = await getChatHistory(speakers.roomId, await alice.roomMemberToken());
 				await deleteMessage(alice.page, 'ready?');
 				await expectDeletedLines(bob.page, [DELETED_BY_AUTHOR]);
 
@@ -3153,7 +3166,7 @@ test.describe('Chat E2E Tests', () => {
 					'chat.all.reaction',
 					JSON.stringify({
 						messageId,
-						sender: participant.participantIdentity,
+						sender: sender.participantIdentity,
 						reaction: 'thumbs_up',
 						remove: false
 					})
@@ -3561,7 +3574,7 @@ test.describe('Chat E2E Tests', () => {
 				await expect(mentionedMessage(ana.page, MENTION_TEXT)).toHaveCount(0);
 			});
 
-			test('should list @meeting first and the participants who can read the chat, but the own and the ones who cannot', async ({
+			test('should list @all first and the participants who can read the chat, but the own and the ones who cannot', async ({
 				browser
 			}) => {
 				const pedroMember = await createRoomMember(roomId, {
@@ -3575,7 +3588,7 @@ test.describe('Chat E2E Tests', () => {
 
 				await typeInChat(ana.page, '@');
 
-				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@all', 'luis']);
 			});
 
 			test('should choose with the arrows, wrapping around the list', async ({ browser }) => {
@@ -3627,24 +3640,24 @@ test.describe('Chat E2E Tests', () => {
 			test('should take a participant who leaves off the open list', async ({ browser }) => {
 				const { ana, luis } = await joinAll(browser, ['ana', 'luis']);
 				await typeInChat(ana.page, '@');
-				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'luis']);
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@all', 'luis']);
 
 				await leaveMeeting(luis.page);
 
-				await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting']);
+				await expect(mentionOptionNames(ana.page)).toHaveText(['@all']);
 			});
 
-			test('should mention the whole meeting with @meeting', async ({ browser }) => {
+			test('should mention the whole meeting with @all', async ({ browser }) => {
 				const { ana, luis } = await joinAll(browser, ['ana', 'luis']);
 
-				await sendMention(ana.page, '', 'meet', ' we start in 5 minutes');
+				await sendMention(ana.page, '', 'al', ' we start in 5 minutes');
 
 				for (const { page } of [ana, luis]) {
-					await expectChatMessageTexts(page, ['@meeting we start in 5 minutes']);
-					await expect(mentionSpans(page, '@meeting we start in 5 minutes')).toHaveText(['@meeting']);
+					await expectChatMessageTexts(page, ['@all we start in 5 minutes']);
+					await expect(mentionSpans(page, '@all we start in 5 minutes')).toHaveText(['@all']);
 				}
 
-				await expect(mentionedMessage(luis.page, '@meeting we start in 5 minutes')).toHaveCount(1);
+				await expect(mentionedMessage(luis.page, '@all we start in 5 minutes')).toHaveCount(1);
 			});
 
 			test('should mention nobody once the inserted @name is deleted from the text', async ({ browser }) => {
@@ -3796,7 +3809,7 @@ test.describe('Chat E2E Tests', () => {
 				await Promise.all([ana, luis, sara].map(({ page }) => waitForRemoteStream(page, 2)));
 				await toggleChatPanel(ana.page);
 
-				await sendMention(ana.page, '', 'meet', ' now');
+				await sendMention(ana.page, '', 'al', ' now');
 				await toggleChatPanel(ana.page, 'close');
 
 				await expect(mentionNotice(luis.page)).toBeVisible();

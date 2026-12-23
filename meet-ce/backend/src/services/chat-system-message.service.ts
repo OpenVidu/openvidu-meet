@@ -112,7 +112,7 @@ export class ChatSystemMessageService {
 			meetingStartDate: this.meetingStartOf(meeting),
 			channel,
 			text,
-			participant: { type: 'system' }
+			sender: { type: 'system' }
 		};
 		const stored = MeetRoomHelper.metadataSavesChat(meeting.metadata)
 			? await this.chatMessageRepository.save(message)

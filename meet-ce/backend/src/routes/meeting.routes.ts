@@ -1,5 +1,6 @@
 import bodyParser from 'body-parser';
 import { Router } from 'express';
+import * as fileCtrl from '../controllers/file.controller.js';
 import * as waitingParticipantCtrl from '../controllers/waiting-participant.controller.js';
 import * as meetingCtrl from '../controllers/meeting.controller.js';
 import { apiKeyValidator, roomMemberTokenValidator, withAuth } from '../middlewares/auth.middleware.js';
@@ -9,6 +10,7 @@ import {
 	validateGetMeetingReq,
 	validateListChatFilesReq,
 	validateListChatMessagesReq,
+	validateSendChatFilesReq,
 	validateWaitingParticipantLeaveReq,
 	validateLowerAllHandsReq,
 	validateMuteParticipantMediaReq,
@@ -18,7 +20,7 @@ import {
 	validateUpdateParticipantRoleReq
 } from '../middlewares/request-validators/meeting-validator.middleware.js';
 import { withValidRoomId } from '../middlewares/request-validators/room-validator.middleware.js';
-import { withHandUpdatePermission, withRoomPermission } from '../middlewares/room.middleware.js';
+import { authorizeRoomAccess, withHandUpdatePermission, withRoomPermission } from '../middlewares/room.middleware.js';
 
 export const meetingRouter: Router = Router();
 meetingRouter.use(bodyParser.urlencoded({ extended: true }));
@@ -161,6 +163,15 @@ meetingRouter.delete(
 export const internalMeetingRouter: Router = Router();
 internalMeetingRouter.use(bodyParser.urlencoded({ extended: true }));
 internalMeetingRouter.use(bodyParser.json());
+
+// Registered before apiLimiter: every reader fetches the preview of every file of its chat
+internalMeetingRouter.get(
+	'/:roomId/chat/files/:fileId/preview',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	withRoomPermission('chatRead'),
+	fileCtrl.downloadFilePreview
+);
 internalMeetingRouter.use(apiLimiter);
 
 // Only a participant reacts, so only the room member token they joined with is accepted.
@@ -188,7 +199,7 @@ internalMeetingRouter.get(
 	withValidRoomId,
 	validateListChatMessagesReq,
 	withRoomPermission('chatRead'),
-	meetingCtrl.listChatMessages
+	meetingCtrl.listMeetingChatMessages
 );
 
 internalMeetingRouter.get(
@@ -198,4 +209,53 @@ internalMeetingRouter.get(
 	validateListChatFilesReq,
 	withRoomPermission('chatRead'),
 	meetingCtrl.listChatFiles
+);
+
+// The files of a chat. Sharing needs `fileShare` with the chat's write permissions; discarding what was uploaded
+// needs only a place in the meeting, which the service checks, so a participant who loses a permission can still
+// delete their files. Every route takes only the room member token the participant joined with.
+const shareFiles = [withRoomPermission('chatRead'), withRoomPermission('chatWrite'), withRoomPermission('fileShare')];
+internalMeetingRouter.post(
+	'/:roomId/chat/files',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	...shareFiles,
+	fileCtrl.uploadFile
+);
+internalMeetingRouter.put(
+	'/:roomId/chat/files/:fileId/preview',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	...shareFiles,
+	fileCtrl.uploadFilePreview
+);
+internalMeetingRouter.post(
+	'/:roomId/chat/files/send',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	validateSendChatFilesReq,
+	...shareFiles,
+	fileCtrl.sendFiles
+);
+internalMeetingRouter.delete(
+	'/:roomId/chat/files/messages/:messageId',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	withRoomPermission('chatRead'),
+	withRoomPermission('chatWrite'),
+	fileCtrl.deleteMessageFiles
+);
+internalMeetingRouter.delete(
+	'/:roomId/chat/files/:fileId',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	authorizeRoomAccess,
+	fileCtrl.discardFile
+);
+internalMeetingRouter.delete(
+	'/:roomId/chat/files',
+	withAuth(roomMemberTokenValidator),
+	withValidRoomId,
+	authorizeRoomAccess,
+	fileCtrl.discardFiles
 );

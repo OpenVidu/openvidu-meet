@@ -4,14 +4,14 @@ import type {
 	MeetChatFileType,
 	MeetChatMessage,
 	MeetChatMessageMention,
-	MeetChatMessageParticipant,
 	MeetChatMessageReaction,
+	MeetChatMessageSender,
 	MeetReaction,
 	SortAndPagination
 } from '@openvidu-meet/typings';
-import { MEET_CHAT_FILE_TYPE_MIME_TYPES, SortOrder } from '@openvidu-meet/typings';
+import { MEET_CHAT_CHANNELS, MEET_CHAT_FILE_TYPE_MIME_TYPES, SortOrder } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
-import type { mongo, PipelineStage } from 'mongoose';
+import type { mongo, PipelineStage, QueryFilter } from 'mongoose';
 import { Types } from 'mongoose';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import type { PaginatedResult } from '../models/database.model.js';
@@ -44,6 +44,24 @@ export interface ChatMessageKey {
 	messageId: string;
 	channel: MeetChatChannel;
 }
+
+/** A message as its `messageId` names it, in the chat named or in either: a system message has no `sender`. */
+export type ChatMessageRef = Pick<ChatMessageKey, 'roomId' | 'messageId'> &
+	Partial<Pick<ChatMessageKey, 'sender' | 'channel'>>;
+
+const messageFilter = ({
+	roomId,
+	sender,
+	messageId,
+	channel
+}: ChatMessageRef): QueryFilter<MeetChatMessageDocument> => ({
+	roomId,
+	messageId,
+	...(channel && { channel }),
+	...(sender === undefined
+		? { 'sender.participantIdentity': { $exists: false }, 'sender.type': 'system' }
+		: { 'sender.participantIdentity': sender })
+});
 
 /** The messages whose files a list holds: those of one chat of a room, and of one meeting when it has a `meetingId`. */
 export interface ChatFilesWindow {
@@ -106,8 +124,8 @@ export function chatFilesPipeline(
 				fileIndex: 1,
 				file: '$files',
 				messageId: 1,
-				participantIdentity: '$participant.participantIdentity',
-				participantName: { $ifNull: ['$participant.participantName', ''] },
+				participantIdentity: '$sender.participantIdentity',
+				participantName: { $ifNull: ['$sender.participantName', ''] },
 				sendDate: 1
 			}
 		}
@@ -270,7 +288,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 */
 	private toUpsert(message: ChatMessageToSave) {
 		const { sendDate, ...fields } = message;
-		const { roomId, participant, messageId, meetingStartDate } = fields;
+		const { roomId, sender, messageId, meetingStartDate } = fields;
 		const values = { ...fields, schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION };
 		const literals = Object.fromEntries(
 			Object.entries(values).map(([field, value]) => [field, { $literal: value }])
@@ -279,7 +297,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		return {
 			filter: {
 				roomId,
-				'participant.participantIdentity': participant.participantIdentity,
+				'sender.participantIdentity': sender.participantIdentity,
 				messageId,
 				sendDate: { $exists: false }
 			},
@@ -303,7 +321,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async updateReaction(
-		{ roomId, sender, messageId, channel }: ChatMessageKey,
+		key: ChatMessageKey,
 		{ reaction, participantIdentity, participantName }: MeetChatMessageReactionEntry,
 		remove: boolean
 	): Promise<MeetChatMessage | undefined> {
@@ -312,10 +330,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		const stored = await this.model
 			.findOneAndUpdate(
 				{
-					roomId,
-					'participant.participantIdentity': sender,
-					messageId,
-					channel,
+					...messageFilter(key),
 					deleteDate: { $exists: false },
 					reactionEntries: remove ? reacted : { $not: reacted }
 				},
@@ -338,7 +353,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async updateContent(
-		{ roomId, sender, messageId, channel }: ChatMessageKey,
+		key: ChatMessageKey,
 		text: string,
 		mentions: MeetChatMessageMention[],
 		editDate?: number
@@ -347,10 +362,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		const stored = await this.model
 			.findOneAndUpdate(
 				{
-					roomId,
-					'participant.participantIdentity': sender,
-					messageId,
-					channel,
+					...messageFilter(key),
 					deleteDate: { $exists: false },
 					$or: [{ text: { $ne: text } }, { mentions: hasMentions ? { $ne: mentions } : { $exists: true } }]
 				},
@@ -374,19 +386,13 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 * @throws Any failure to write
 	 */
 	async markDeleted(
-		{ roomId, sender, messageId, channel }: ChatMessageKey,
-		deletedBy: MeetChatMessageParticipant,
+		ref: ChatMessageRef,
+		deletedBy: MeetChatMessageSender,
 		deleteDate?: number
 	): Promise<MeetChatMessage | undefined> {
 		const stored = await this.model
 			.findOneAndUpdate(
-				{
-					roomId,
-					'participant.participantIdentity': sender,
-					messageId,
-					channel,
-					deleteDate: { $exists: false }
-				},
+				{ ...messageFilter(ref), deleteDate: { $exists: false } },
 				[
 					{
 						$set: {
@@ -410,7 +416,7 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	 */
 	async fileIdsOfMessage(roomId: string, sender: string, messageId: string): Promise<string[]> {
 		const message = await this.model
-			.findOne({ roomId, 'participant.participantIdentity': sender, messageId }, { _id: 0, 'files.fileId': 1 })
+			.findOne({ roomId, 'sender.participantIdentity': sender, messageId }, { _id: 0, 'files.fileId': 1 })
 			.read('primary')
 			.lean<{ files?: { fileId: string }[] }>()
 			.exec();
@@ -421,48 +427,41 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	/**
 	 * @returns Whether the message is stored, read from the primary
 	 */
-	async messageExists({ roomId, sender, messageId, channel }: ChatMessageKey): Promise<boolean> {
-		const found = await this.model
-			.exists({ roomId, 'participant.participantIdentity': sender, messageId, channel })
-			.read('primary')
-			.exec();
+	async messageExists(key: ChatMessageKey): Promise<boolean> {
+		const found = await this.model.exists(messageFilter(key)).read('primary').exec();
 
 		return found !== null;
 	}
 
 	/**
-	 * Returns a page of the messages of one chat of one meeting, newest first.
-	 *
-	 * @param roomId - The room the meeting belongs to
-	 * @param meetingId - The LiveKit sid of the meeting
-	 * @param channel - The chat
-	 * @param options - The page size and the token of the page to continue from
+	 * @returns The stored message, undefined when it is not stored, read from the primary
 	 */
-	findByMeeting(
-		roomId: string,
-		meetingId: string,
-		channel: MeetChatChannel,
-		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
-	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany(
-			{ roomId, meetingId, channel },
-			{ ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC }
-		);
+	async findMessage(ref: ChatMessageRef): Promise<MeetChatMessage | undefined> {
+		const stored = await this.model
+			.findOne(messageFilter(ref), { _id: 0, __v: 0 })
+			.read('primary')
+			.lean<MeetChatMessageDocument>()
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
 	}
 
 	/**
-	 * Returns a page of the messages of one chat across all the meetings of a room, newest first.
+	 * Returns a page of the messages of a room, newest first.
 	 *
-	 * @param roomId - The ID of the room
-	 * @param channel - The chat
+	 * @param window - The room, the meeting when the page is of one (all of them without it) and the chat (both
+	 * without it)
 	 * @param options - The page size and the token of the page to continue from
+	 * @throws A 400 error when the page token is not one this API issued
 	 */
-	findByRoom(
-		roomId: string,
-		channel: MeetChatChannel,
+	findPage(
+		{ roomId, meetingId, channel }: Omit<ChatFilesWindow, 'channel'> & { channel?: MeetChatChannel },
 		options: Pick<SortAndPagination, 'maxItems' | 'nextPageToken'>
 	): Promise<PaginatedResult<MeetChatMessage>> {
-		return this.findMany({ roomId, channel }, { ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC });
+		return this.findMany(
+			{ roomId, ...(meetingId && { meetingId }), channel: channel ?? { $in: [...MEET_CHAT_CHANNELS] } },
+			{ ...options, sortField: 'storedDate', sortOrder: SortOrder.DESC }
+		);
 	}
 
 	/**

@@ -270,15 +270,15 @@ export class WebhookDispatcherService {
 	}
 
 	/**
-	 * Sends the webhook of a stored change of the reactions of a chat message, with their whole state.
+	 * Sends the webhook of a stored change of the reactions of a chat message, with the message as stored.
 	 *
 	 * @param message - The message as stored after the change, of the meeting it was sent in
 	 */
-	sendChatMessageReactionsChangedWebhook({ roomId, meetingId, messageId, channel, reactions = [] }: MeetChatMessage) {
+	sendChatMessageReactionsChangedWebhook(message: MeetChatMessage) {
 		this.sendWebhookEventInBackground(
 			MeetWebhookEventType.CHAT_MESSAGE_REACTIONS_CHANGED,
-			{ roomId, meetingId, messageId, channel, reactions },
-			`Room ID: ${roomId}, Message ID: ${messageId}`
+			message,
+			`Room ID: ${message.roomId}, Message ID: ${message.messageId}`
 		);
 	}
 

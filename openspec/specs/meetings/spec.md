@@ -387,7 +387,7 @@ When a participant joins with an identity already present in the meeting (the sa
 
 ### Requirement: Unique participant names
 
-Within a meeting, display names SHALL be unique ignoring case. A requested name already in use SHALL be given the smallest free numeric suffix (`Ana_1`, then `Ana_2`); a requested name ending in `_<number>` SHALL be suffixed from its base, never stacked (`Ana_1` taken gives `Ana_2`, not `Ana_1_1`). In a room without end-to-end encryption, whose names the server reads, the name `meeting`, in any case, SHALL always count as in use, since `@meeting` mentions the whole meeting in the chat. The assigned name SHALL be the one shown and reported everywhere.
+Within a meeting, display names SHALL be unique ignoring case. A requested name already in use SHALL be given the smallest free numeric suffix (`Ana_1`, then `Ana_2`); a requested name ending in `_<number>` SHALL be suffixed from its base, never stacked (`Ana_1` taken gives `Ana_2`, not `Ana_1_1`). In a room without end-to-end encryption, whose names the server reads, the name `all`, in any case, SHALL always count as in use, since `@all` mentions everyone in the chat. The assigned name SHALL be the one shown and reported everywhere.
 
 #### Scenario: Duplicate name
 
@@ -403,9 +403,9 @@ Within a meeting, display names SHALL be unique ignoring case. A requested name 
 
 #### Scenario: Reserved name
 
-- **GIVEN** a meeting of a room without end-to-end encryption and without any "Meeting_1"
-- **WHEN** a participant joins as "Meeting", or a user or member named "meeting" joins
-- **THEN** they are named "Meeting_1", or "meeting_1"
+- **GIVEN** a meeting of a room without end-to-end encryption and without any "All_1"
+- **WHEN** a participant joins as "All", or a user or member named "all" joins
+- **THEN** they are named "All_1", or "all_1"
 
 ### Requirement: Participant names are released
 A participant's name SHALL be freed when they leave the meeting, and every name of the room when the meeting ends; a freed numeric suffix SHALL be the first one reused. Names SHALL stay unique when joins with the same name reach different replicas at the same time.

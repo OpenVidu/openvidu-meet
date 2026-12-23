@@ -11,5 +11,5 @@ content:
             sendDate: 1620000300000
             meetingStartDate: 1619999000000
             text: 'The session ends in 5 minutes'
-            participant:
+            sender:
                 type: system

@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { MeetUserOptions, MeetUserRole } from '@openvidu-meet/typings';
-import { container } from '../../../../src/config/dependency-injector.config.js';
 import { MeetUserModel } from '../../../../src/models/mongoose-schemas/user.schema.js';
-import { UserService } from '../../../../src/services/user.service.js';
 import { expectValidationError } from '../../../helpers/assertion-helpers.js';
 import { createUser, deleteAllUsers, getUser, loginReq, startTestServer } from '../../../helpers/request-helpers.js';
 
@@ -251,28 +249,16 @@ describe('Users API Tests', () => {
 			expectValidationError(response, 'userId', 'lowercase letters, numbers, and underscores');
 		});
 
-		it('should fail when userId is the reserved word meeting and create no account', async () => {
+		it('should create an account with userId meeting, which is no reserved word, and sign it in', async () => {
 			const response = await createUser({
 				userId: 'meeting',
 				name: 'Test User',
 				password: 'password123',
 				role: MeetUserRole.ROOM_MANAGER
 			});
-			expectValidationError(response, 'userId', 'reserved word');
-			expect(await MeetUserModel.countDocuments({ userId: 'meeting' })).toBe(0);
-		});
 
-		it('should keep an account created with the reserved userId by an earlier version signing in', async () => {
-			await container.get(UserService).createUser({
-				userId: 'meeting',
-				name: 'Old Meeting',
-				password: 'password123',
-				role: MeetUserRole.ROOM_MANAGER
-			});
-
-			const response = await loginReq({ userId: 'meeting', password: 'password123' });
-
-			expect(response.status).toBe(200);
+			expect(response.status).toBe(201);
+			expect((await loginReq({ userId: 'meeting', password: 'password123' })).status).toBe(200);
 		});
 
 		it('should fail when name exceeds maximum length', async () => {
