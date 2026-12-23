@@ -80,6 +80,20 @@ describe('RecordingConfigComponent (layouts)', () => {
 		await fixture.whenStable();
 		expect(format()).not.toBeNull();
 	});
+
+	it('leaves format and quality out of the off preview while the selected layout is not encoded', async () => {
+		configure([{ ...extra, encoded: false }]);
+		await render();
+
+		const previewsFormat = () =>
+			fixture.componentInstance.offPreview.some(({ titleKey }) => titleKey === 'ROOMS.WIZARD.ENCODING.TITLE');
+
+		expect(previewsFormat()).toBeTrue();
+
+		fixture.nativeElement.querySelectorAll('ov-layout-picker .layout-radio')[3].click();
+		await fixture.whenStable();
+		expect(previewsFormat()).toBeFalse();
+	});
 });
 
 describe('RecordingConfigComponent (trigger cards)', () => {
