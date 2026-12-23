@@ -1,34 +1,41 @@
-import { Component, input, output } from '@angular/core';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { Component, inject, input, output } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
+import { MatTooltip } from '@angular/material/tooltip';
+import { map } from 'rxjs/operators';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import type { WizardNavigationConfig, WizardNavigationEvent } from '../../models';
 
 @Component({
     selector: 'ov-wizard-nav',
-    imports: [MatButton, MatIcon, TranslatePipe],
+    imports: [MatButton, MatIcon, MatTooltip, TranslatePipe],
     templateUrl: './wizard-nav.component.html',
     styleUrl: './wizard-nav.component.scss'
 })
 export class WizardNavComponent {
+	/** On phones Previous is an icon, so its label goes in a tooltip. */
+	readonly iconOnly = toSignal(
+		inject(BreakpointObserver)
+			.observe('(max-width: 767.98px)')
+			.pipe(map(({ matches }) => matches)),
+		{ requireSync: true }
+	);
+
 	/**
 	 * Navigation configuration with default values
 	 */
 	config = input<WizardNavigationConfig>({
 		showPrevious: false,
 		showNext: true,
-		showCancel: false,
-		showBack: true,
 		showFinish: false,
 		showSkipAndFinish: false,
 		disableFinish: false,
 		nextLabel: 'Next',
 		previousLabel: 'Previous',
-		cancelLabel: 'Cancel',
 		finishLabel: 'Finish'
 	});
-
-	backButtonText = input('Back');
 
 	/**
 	 * Current step identifier for context
@@ -36,15 +43,15 @@ export class WizardNavComponent {
 	currentStepId = input<number | undefined>(undefined);
 
 	/**
+	 * Id of the element that tells why Save and Finish and Finish are disabled
+	 */
+	disabledReasonId = input<string | null>(null);
+
+	/**
 	 * Event emitters for navigation actions
 	 */
 	previous = output<WizardNavigationEvent>();
 	next = output<WizardNavigationEvent>();
-	// `cancel` shadows a native DOM event name, but it is the accurate name for the wizard's Cancel
-	// button and renaming it would churn every wizard template for no gain.
-	// eslint-disable-next-line @angular-eslint/no-output-native
-	cancel = output<WizardNavigationEvent>();
-	back = output<WizardNavigationEvent>();
 	finish = output<WizardNavigationEvent>();
 
 	/**
@@ -71,28 +78,6 @@ export class WizardNavComponent {
 			currentStepIndex: this.currentStepId()
 		};
 		this.next.emit(event);
-		this.navigate.emit(event);
-	}
-
-	onCancel() {
-		if (!this.config().showCancel) return;
-
-		const event: WizardNavigationEvent = {
-			action: 'cancel',
-			currentStepIndex: this.currentStepId()
-		};
-		this.cancel.emit(event);
-		this.navigate.emit(event);
-	}
-
-	onBack() {
-		if (!this.config().showBack) return;
-
-		const event: WizardNavigationEvent = {
-			action: 'back',
-			currentStepIndex: this.currentStepId()
-		};
-		this.back.emit(event);
 		this.navigate.emit(event);
 	}
 

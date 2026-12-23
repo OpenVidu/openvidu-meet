@@ -1,9 +1,9 @@
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatExpansionModule } from '@angular/material/expansion';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -30,7 +30,12 @@ import {
 	RoomAccessRolePermissionsFormGroup
 } from '../../../../models/wizard-forms.model';
 import { WizardStepId } from '../../../../models/wizard.model';
-import { RoomWizardStateService } from '../../../../services/wizard-state.service';
+import { RoomsMaterialSymbol } from '../../../../icons/rooms-material-symbols';
+import {
+	DEFAULT_MODERATOR_PERMISSIONS,
+	DEFAULT_SPEAKER_PERMISSIONS,
+	RoomWizardStateService
+} from '../../../../services/wizard-state.service';
 
 /**
  * Role permissions that only make sense when a given room feature is enabled. When the feature is
@@ -61,16 +66,25 @@ const FEATURE_DEPENDENT_PERMISSIONS: {
 	}
 ];
 
+type RoleId = 'moderator' | 'speaker';
+
+/** The permissions a role card lists, whatever the role. */
+const ROLE_HIGHLIGHTS: { key: keyof MeetRoomMemberPermissions; labelKey: string }[] = [
+	{ key: 'participantMute', labelKey: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.participantMute.LABEL' },
+	{ key: 'recordingControl', labelKey: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.recordingControl.LABEL' },
+	{ key: 'mediaShareScreen', labelKey: 'ROOM_MEMBERS.PERMISSIONS.ITEMS.mediaShareScreen.LABEL' }
+];
+
 @Component({
 	selector: 'ov-room-access',
 	imports: [
+		NgTemplateOutlet,
 		ReactiveFormsModule,
 		MatButtonModule,
 		MatIconModule,
 		MatFormFieldModule,
 		MatInputModule,
 		MatSlideToggleModule,
-		MatExpansionModule,
 		MatTooltipModule,
 		TranslatePipe
 	],
@@ -92,6 +106,21 @@ export class RoomAccessComponent implements OnInit {
 	editMode = this.wizardService.editMode;
 	pendingMembers = this.wizardService.pendingMembers;
 
+	/** The role whose permissions are open for editing below the role cards. */
+	readonly customizing = signal<RoleId | null>(null);
+
+	readonly roles: {
+		id: RoleId;
+		icon: RoomsMaterialSymbol;
+		nameKey: string;
+		descriptionKey: string;
+		form: RoomAccessRolePermissionsFormGroup;
+		defaults: MeetRoomMemberPermissions;
+	}[];
+
+	/** For each role card: the permissions it lists and how many permissions differ from the role's defaults. */
+	readonly roleSummaries;
+
 	// Permission keys whose toggle is disabled because the room feature they depend on is turned off.
 	private readonly featureDisabledPermissions = new Set<keyof MeetRoomMemberPermissions>();
 
@@ -103,6 +132,24 @@ export class RoomAccessComponent implements OnInit {
 		}
 
 		this.roomAccessForm = roomAccessStep.formGroup;
+		this.roles = [
+			{
+				id: 'moderator',
+				icon: 'shield_person',
+				nameKey: 'ROOMS.WIZARD.ACCESS.MODERATOR',
+				descriptionKey: 'ROOMS.WIZARD.ACCESS.MODERATOR_PANEL_DESC',
+				form: this.moderatorForm,
+				defaults: DEFAULT_MODERATOR_PERMISSIONS
+			},
+			{
+				id: 'speaker',
+				icon: 'record_voice_over',
+				nameKey: 'ROOMS.WIZARD.ACCESS.SPEAKER',
+				descriptionKey: 'ROOMS.WIZARD.ACCESS.SPEAKER_PANEL_DESC',
+				form: this.speakerForm,
+				defaults: DEFAULT_SPEAKER_PERMISSIONS
+			}
+		];
 
 		// Disable role permissions whose room feature is off before wiring valueChanges, so the
 		// disable() calls (emitEvent: false) don't trigger a save. The feature flags can't change while
@@ -114,6 +161,37 @@ export class RoomAccessComponent implements OnInit {
 		this.roomAccessForm.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
 			this.saveFormData(value);
 		});
+
+		const formValue = toSignal(this.roomAccessForm.valueChanges);
+
+		this.roleSummaries = computed(() => {
+			formValue();
+
+			return Object.fromEntries(
+				this.roles.map(({ id, form, defaults }) => {
+					const permissions = form.getRawValue();
+
+					return [
+						id,
+						{
+							highlights: ROLE_HIGHLIGHTS.map((highlight) => ({
+								...highlight,
+								allowed: !!permissions[highlight.key]
+							})),
+							changes: Object.keys(defaults).filter(
+								(key) =>
+									!!permissions[key as keyof MeetRoomMemberPermissions] !==
+									defaults[key as keyof MeetRoomMemberPermissions]
+							).length
+						}
+					];
+				})
+			) as Record<RoleId, { highlights: { key: string; labelKey: string; allowed: boolean }[]; changes: number }>;
+		});
+	}
+
+	toggleCustomizing(role: RoleId): void {
+		this.customizing.update((current) => (current === role ? null : role));
 	}
 
 	async ngOnInit(): Promise<void> {

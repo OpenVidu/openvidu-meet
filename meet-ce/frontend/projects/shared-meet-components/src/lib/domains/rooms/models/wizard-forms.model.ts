@@ -8,11 +8,12 @@ import {
 	MeetRoomDeletionPolicyWithRecordings,
 	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
+import { RoomsMaterialSymbol } from '../icons/rooms-material-symbols';
 import { WizardStep, WizardStepId } from './wizard.model';
 
-// Form value and group types for the room details step
+// Form value and group types for the room settings of the wizard header: its name and auto-deletion
 
-export interface RoomDetailsFormValue {
+export interface RoomSettingsFormValue {
 	roomName: string | undefined;
 	autoDeletionDate: Date | undefined;
 	autoDeletionHour: number;
@@ -21,7 +22,7 @@ export interface RoomDetailsFormValue {
 	autoDeletionPolicyWithRecordings: MeetRoomDeletionPolicyWithRecordings;
 }
 
-export type RoomDetailsFormGroup = FormGroup<{
+export type RoomSettingsFormGroup = FormGroup<{
 	roomName: FormControl<string | undefined>;
 	autoDeletionDate: FormControl<Date | undefined>;
 	autoDeletionHour: FormControl<number>;
@@ -111,6 +112,39 @@ export type RoomAccessFormGroup = FormGroup<{
 /** When recording starts: by hand, or automatically at one of the `config.recording.autoStart` presets. */
 export type RecordingTrigger = 'manual' | MeetRecordingAutoStartMode;
 
+/** The triggers the recording step offers, with the translation keys of their title and description. */
+export const RECORDING_TRIGGER_OPTIONS: {
+	value: RecordingTrigger;
+	icon: RoomsMaterialSymbol;
+	titleKey: string;
+	descriptionKey: string;
+}[] = [
+	{
+		value: 'manual',
+		icon: 'touch_app',
+		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_TITLE',
+		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_DESC'
+	},
+	{
+		value: MeetRecordingAutoStartMode.WHEN_FIRST_PARTICIPANT_JOINS,
+		icon: 'person',
+		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_TITLE',
+		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_DESC'
+	},
+	{
+		value: MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS,
+		icon: 'group',
+		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_TITLE',
+		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_DESC'
+	},
+	{
+		value: MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS,
+		icon: 'shield_person',
+		titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_TITLE',
+		descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_DESC'
+	}
+];
+
 export interface RecordingFormValue {
 	recordingEnabled: boolean;
 	trigger: RecordingTrigger;
@@ -143,7 +177,6 @@ export type BroadcastFormGroup = FormGroup<{
  * Mapping of wizard step identifiers to their corresponding form groups
  */
 export type WizardStepFormGroupMap = {
-	[WizardStepId.ROOM_DETAILS]: RoomDetailsFormGroup;
 	[WizardStepId.MEETING]: MeetingConfigFormGroup;
 	[WizardStepId.RECORDING]: RecordingFormGroup;
 	[WizardStepId.BROADCAST]: BroadcastFormGroup;

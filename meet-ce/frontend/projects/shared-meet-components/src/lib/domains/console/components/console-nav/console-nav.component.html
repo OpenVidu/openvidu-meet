@@ -58,7 +58,7 @@
 						[routerLink]="link.route"
 						routerLinkActive="active-nav-item"
 						[routerLinkActiveOptions]="{ exact: false }"
-						(click)="link.clickHandler ? link.clickHandler() : null"
+						(click)="link.clickHandler ? link.clickHandler() : null; closeOnMobile()"
 						[matTooltip]="isSideMenuCollapsed() ? (link.label | translate) : ''"
 						[matTooltipPosition]="'right'"
 						[matTooltipClass]="'nav-tooltip'"

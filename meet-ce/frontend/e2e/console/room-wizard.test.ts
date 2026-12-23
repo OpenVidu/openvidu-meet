@@ -13,12 +13,15 @@ import {
 	createRoomMember,
 	deleteRooms,
 	deleteUsers,
+	getRoom,
 	getRoomAccess,
 	getRoomConfig,
 	getRoomMembers,
 	getRoomRoles,
 	MEET_BASE_URL
 } from '../helpers/meet-api.helper';
+
+type StepId = 'meeting' | 'recording' | 'broadcast' | 'roomAccess';
 
 /**
  * Room-creation wizard E2E tests.
@@ -33,7 +36,7 @@ import {
  * other ones (chatWrite / chatRead, chatAdmin / chatRead and chatWrite, mediaChangeVirtualBackground /
  * mediaPublishVideo, broadcastEdit / broadcastControl).
  *
- * The wizard's step order is Room Details -> Meeting -> Recording -> Broadcast -> Room Access, so these
+ * The wizard's step order is Meeting -> Recording -> Broadcast -> Room Access, so these
  * specs set a toggle in Meeting, then jump forward to Room Access to assert on the role-permission
  * switches.
  *
@@ -66,34 +69,51 @@ test.describe('Room wizard E2E Tests', () => {
 	// ── Wizard navigation helpers ──────────────────────────────────────────────
 
 	/**
-	 * Clicks a step in the stepper header. Clicking the header instead of walking "next" avoids racing
-	 * the navigation bar, which is re-rendered on every step change.
+	 * Clicks a step of the step overview. Choosing it there instead of walking "next" avoids racing the
+	 * navigation bar, which is re-rendered on every step change.
 	 */
-	const gotoStep = async (page: Page, index: number): Promise<void> => {
-		await page.locator('.wizard-stepper .mat-step-header').nth(index).click();
+	const gotoStep = async (page: Page, stepId: StepId): Promise<void> => {
+		const narrow = page.viewportSize()!.width < 1200;
+
+		if (narrow) await page.locator('#wizard-steps-header').click();
+
+		await page.locator(`#wizard-step-${stepId}`).click();
+
+		if (narrow) await expect(page.locator('.ov-wizard-steps-sheet')).toHaveCount(0);
 	};
 
-	/** Opens the create wizard in advanced (multi-step) mode, on the "Room Details" step. */
+	/** Opens the create wizard in advanced (multi-step) mode, which starts on the "Meeting" step. */
 	const openAdvancedWizard = async (page: Page): Promise<void> => {
 		await page.goto(`${MEET_BASE_URL}/rooms/new`, { waitUntil: 'domcontentloaded' });
 		await page.locator('#wizard-advanced-mode-btn').click();
-	};
-
-	/** Moves to the "Meeting" step, the second one. */
-	const gotoMeeting = async (page: Page): Promise<void> => {
-		await gotoStep(page, 1);
 		await expect(page.locator('#room-feature-chat')).toBeVisible();
 	};
 
-	/** Opens the create wizard on the "Meeting" step. */
-	const openWizardAtMeeting = async (page: Page): Promise<void> => {
-		await openAdvancedWizard(page);
-		await gotoMeeting(page);
+	/** Names the room in the wizard header and keeps the name. */
+	const setRoomName = async (page: Page, name: string): Promise<void> => {
+		const input = page.locator('#wizard-room-name-input');
+
+		await input.fill(name);
+		await input.press('Enter');
 	};
+
+	/** Moves to the "Meeting" step. */
+	const gotoMeeting = async (page: Page): Promise<void> => {
+		await gotoStep(page, 'meeting');
+		await expect(page.locator('#room-feature-chat')).toBeVisible();
+	};
+
+	/** The console content area, which scrolls the wizard as a page. */
+	const mainContent = (page: Page) => page.locator('mat-sidenav-content#main-content');
+
+	const pageScrollTop = (page: Page): Promise<number> => mainContent(page).evaluate((el) => el.scrollTop);
+
+	const scrollPageToEnd = (page: Page): Promise<void> =>
+		mainContent(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
 
 	/** Moves to the "Room Access" step, the last one, where the create/update button lives. */
 	const gotoRoomAccess = async (page: Page): Promise<void> => {
-		await page.locator('.wizard-stepper .mat-step-header').last().click();
+		await gotoStep(page, 'roomAccess');
 		await expect(page.locator('#wizard-finish-btn')).toBeVisible();
 		// The role-permission toggles live in (collapsed) expansion panels, so they are attached but
 		// not visible — waiting for one confirms the Room Access step has rendered.
@@ -104,9 +124,9 @@ test.describe('Room wizard E2E Tests', () => {
 	const permissionSwitch = (page: Page, role: (typeof ROLES)[number], key: string) =>
 		page.locator(`#${role}-permission-${key} button`);
 
-	/** Expands a role's accordion panel, so its permission switches go from attached to clickable. */
+	/** Opens the permission editor of a role, so its permission switches go from attached to clickable. */
 	const openRolePermissions = async (page: Page, role: (typeof ROLES)[number]): Promise<void> => {
-		await page.locator(`#${role}-permissions-panel mat-expansion-panel-header`).click();
+		await page.locator(`#${role}-customize-btn`).click();
 		await expect(permissionSwitch(page, role, 'meetingJoin')).toBeVisible();
 	};
 
@@ -142,7 +162,7 @@ test.describe('Room wizard E2E Tests', () => {
 	// ── Tests ───────────────────────────────────────────────────────────────────
 
 	test('features enabled: dependent role permissions are interactive', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		// Chat and virtual background are enabled by default.
 		await gotoRoomAccess(page);
 
@@ -155,7 +175,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chatAdmin defaults: on for the moderator role and off for the speaker role', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 
 		await expect(permissionSwitch(page, 'moderator', 'chatAdmin')).toHaveAttribute('aria-checked', 'true');
@@ -165,7 +185,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chatAdmin sits in the Chat group right after chatWrite, labelled as deleting others messages', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'moderator');
 
@@ -181,7 +201,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat disabled: chat role permissions are disabled and cannot be enabled', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 		await gotoRoomAccess(page);
 
@@ -195,7 +215,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat turned off and on again: chatAdmin keeps the value each role had', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 		await gotoRoomAccess(page);
 		await gotoMeeting(page);
@@ -210,7 +230,7 @@ test.describe('Room wizard E2E Tests', () => {
 	// ── Sharing files ───────────────────────────────────────────────────────────
 
 	test('files: "Share files" starts on in a new room and sits under the chat', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expect(page.locator('#room-feature-files')).toContainText('Share files');
 		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
@@ -219,7 +239,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('files turned off: fileShare is disabled for both roles and keeps its value', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-files', false);
 		await gotoRoomAccess(page);
 
@@ -241,7 +261,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat turned off: "Share files" and fileShare are disabled, keeping their values', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 
 		await expect(page.locator('#room-feature-files button')).toBeDisabled();
@@ -258,7 +278,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('encryption on: "Share files" and fileShare stay available, and the restrictions list the files', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 
@@ -291,7 +311,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('fileShare needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'speaker');
 
@@ -308,7 +328,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('files: what is chosen reaches the created room, with fileShare in both roles', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-files-create');
+		await setRoomName(page, 'wizard-files-create');
 		await gotoMeeting(page);
 		await setFeature(page, 'room-feature-files', false);
 
@@ -339,7 +359,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('virtual background disabled: its role permission is disabled', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-virtual-background', false);
 		await gotoRoomAccess(page);
 
@@ -355,7 +375,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chatAdmin needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'moderator');
 
@@ -378,7 +398,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('dependent permissions: writing in the chat follows reading it, the virtual background follows the camera', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'speaker');
 
@@ -409,7 +429,7 @@ test.describe('Room wizard E2E Tests', () => {
 			'recordingDelete'
 		] as const;
 
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 
 		for (const role of ROLES) {
@@ -420,7 +440,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('encryption turns live captions off with a warning, and turning it off restores them', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		const captions = page.locator('#room-feature-captions button');
 		const e2eeRestrictions = page
 			.locator('.feature-row-wrapper', { has: page.locator('#room-feature-e2ee') })
@@ -460,7 +480,7 @@ test.describe('Room wizard E2E Tests', () => {
 	};
 
 	test('chat saving: a new room saves its chat by default', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expectChatPersist(page, { enabled: true, on: true });
 	});
@@ -468,7 +488,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: turning chat off disables the toggle and keeps it on, turning chat on enables it again', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-chat', false);
 		await expectChatPersist(page, { enabled: false, on: true });
@@ -480,7 +500,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: encryption disables the toggle, turns it off and lists that messages are not saved', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 
@@ -491,7 +511,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat saving: turning encryption off again restores the toggle', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 		await setFeature(page, 'room-feature-e2ee', false);
@@ -502,17 +522,17 @@ test.describe('Room wizard E2E Tests', () => {
 	test('chat saving: allowing recording turns encryption off and restores the toggle, disallowing it turns encryption back on', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-e2ee', true);
 
-		await gotoStep(page, 2);
+		await gotoStep(page, 'recording');
 		await setFeature(page, 'recording-enabled', true);
 		await gotoMeeting(page);
 
 		await expect(page.locator('#room-feature-e2ee button')).toHaveAttribute('aria-checked', 'false');
 		await expectChatPersist(page, { enabled: true, on: true });
 
-		await gotoStep(page, 2);
+		await gotoStep(page, 'recording');
 		await setFeature(page, 'recording-enabled', false);
 		await gotoMeeting(page);
 
@@ -560,7 +580,7 @@ test.describe('Room wizard E2E Tests', () => {
 	};
 
 	test('chat history: a new room answers messages from the current meeting', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expectChatHistory(page, { answer: MeetChatHistory.CURRENT_MEETING, enabled: true });
 		await expect(page.locator('#room-feature-chat-history')).toContainText('People who join the meeting see');
@@ -570,7 +590,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat history: turning saving off disables the question and keeps its answer', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await historyAnswer(page, MeetChatHistory.ALL_MEETINGS).check();
 
 		await expect(page.locator('#chat-persist-off-note')).toHaveCount(0);
@@ -609,7 +629,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('chat history: the answer chosen reaches the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-chat-history-create');
+		await setRoomName(page, 'wizard-chat-history-create');
 		await gotoMeeting(page);
 		await historyAnswer(page, MeetChatHistory.NONE).check();
 
@@ -624,7 +644,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('re-enabling a feature restores its role permissions', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 
 		await gotoRoomAccess(page);
@@ -641,15 +661,515 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('every step opens at its top, wherever the previous one was scrolled to', async ({ page }) => {
-		await openWizardAtMeeting(page);
-		const card = page.locator('section.step-content');
-		await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-		await expect.poll(() => card.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await openAdvancedWizard(page);
+		await scrollPageToEnd(page);
+		await expect.poll(() => pageScrollTop(page)).toBeGreaterThan(0);
 
-		await gotoStep(page, 2);
+		await gotoStep(page, 'recording');
 		await expect(page.locator('#recording-enabled')).toBeVisible();
 
-		expect(await card.evaluate((el) => el.scrollTop)).toBe(0);
+		expect(await pageScrollTop(page)).toBe(0);
+	});
+
+	// ── Step overview ───────────────────────────────────────────────────────────
+
+	const step = (page: Page, stepId: StepId) => page.locator(`#wizard-step-${stepId}`);
+
+	/** Sets the participant and duration limits of the Meeting step, which is the open one. */
+	const setLimits = async (page: Page, limits: { participants?: string; minutes?: string }): Promise<void> => {
+		if (limits.participants !== undefined) {
+			await page.locator('#room-feature-max-participants input').fill(limits.participants);
+		}
+
+		if (limits.minutes !== undefined) {
+			await page.locator('#room-feature-max-duration input').fill(limits.minutes);
+		}
+	};
+
+	test('the overview summarizes each step of a new room', async ({ page }) => {
+		await openAdvancedWizard(page);
+
+		await expect(step(page, 'meeting')).toContainText('No participant limit · No time limit');
+		await expect(step(page, 'recording')).toContainText('On · Manually · Grid Layout');
+		await expect(step(page, 'broadcast')).toContainText('Off');
+		await expect(step(page, 'roomAccess')).toContainText('Moderator and speaker links');
+		await expect(page.locator('.step-item.warning')).toHaveCount(0);
+	});
+
+	test('the overview follows the form: the meeting limits are in the summary of the Meeting step', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+
+		await setLimits(page, { participants: '10', minutes: '60' });
+
+		await expect(step(page, 'meeting')).toContainText('Up to 10 people · 60 min');
+	});
+
+	test('the overview says that the room is locked and which anonymous links it has', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await gotoRoomAccess(page);
+
+		await setFeature(page, 'room-access-locked-room', true);
+		await page.locator('mat-slide-toggle[formcontrolname="anonymousModeratorEnabled"] button').click();
+
+		await expect(step(page, 'roomAccess')).toContainText('Locked · Speaker link');
+	});
+
+	test('an unreachable recording trigger replaces the summaries of the Meeting and Recording steps', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await setLimits(page, { participants: '1' });
+		await gotoStep(page, 'recording');
+		await page.locator(`#recording-trigger-${MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS}`).click();
+
+		for (const stepId of ['meeting', 'recording'] as const) {
+			await expect(step(page, stepId)).toHaveClass(/warning/);
+			await expect(step(page, stepId).locator('.step-dot mat-icon')).toHaveText('warning');
+			await expect(step(page, stepId).locator('.step-summary')).toHaveText('Trigger unreachable');
+		}
+	});
+
+	test('the overview asks for a destination while live broadcast is allowed without one', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await gotoBroadcast(page);
+
+		await setFeature(page, 'broadcast-enabled', true);
+
+		await expect(step(page, 'broadcast')).toHaveClass(/warning/);
+		await expect(step(page, 'broadcast').locator('.step-summary')).toHaveText('Add a destination');
+	});
+
+	test('the overview flags invalid fields, and names an unreachable trigger before them', async ({ page }) => {
+		await openAdvancedWizard(page);
+
+		await setLimits(page, { participants: '31' });
+
+		await expect(step(page, 'meeting')).toHaveClass(/warning/);
+		await expect(step(page, 'meeting').locator('.step-summary')).toHaveText('Invalid fields');
+
+		await setLimits(page, { participants: '1' });
+		await gotoStep(page, 'recording');
+		await page.locator(`#recording-trigger-${MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS}`).click();
+		await gotoMeeting(page);
+		await setLimits(page, { participants: '31' });
+
+		await expect(step(page, 'meeting').locator('.step-summary')).toHaveText('Trigger unreachable');
+	});
+
+	const blockReason = (page: Page) => page.locator('#wizard-block-reason');
+
+	const currentStepIs = (page: Page, stepId: StepId) =>
+		expect(page.locator('.wizard-step .step-title')).toHaveText(
+			{
+				meeting: 'Meeting',
+				recording: 'Recording',
+				broadcast: 'Live broadcast',
+				roomAccess: 'Room Access'
+			}[stepId]
+		);
+
+	test('Blocked action names its reason, and following it opens the step with the focus on the fix', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await gotoBroadcast(page);
+		await setFeature(page, 'broadcast-enabled', true);
+		await gotoRoomAccess(page);
+
+		await expect(page.locator('#wizard-finish-btn')).toBeDisabled();
+		await expect(blockReason(page)).toContainText('Live broadcast needs a destination. Add one');
+		await expect(page.locator('#wizard-finish-btn')).toHaveAttribute('aria-describedby', 'wizard-block-reason');
+		const bar = (await page.locator('.wizard-actions').boundingBox())!;
+		const reason = (await blockReason(page).boundingBox())!;
+		const finish = (await page.locator('#wizard-finish-btn').boundingBox())!;
+		expect(bar.height).toBe(64);
+		expect(reason.x + reason.width).toBeLessThanOrEqual(finish.x);
+
+		await blockReason(page).click();
+
+		await expect(step(page, 'broadcast')).toHaveAttribute('aria-current', 'step');
+		await expect(page.locator('#broadcast-add-destination-btn')).toBeFocused();
+		await expect(page.locator('#broadcast-add-destination-btn')).toBeInViewport();
+		expect(
+			await page.locator('#broadcast-destinations-section').evaluate((el) => el.getAnimations().length)
+		).toBeGreaterThan(0);
+		await expect(blockReason(page).locator('.blocked-text')).toHaveText('Add a destination above');
+		await expect(blockReason(page).locator('xpath=self::button')).toHaveCount(0);
+		await expect(page.locator('#wizard-quick-create-btn')).toHaveAttribute(
+			'aria-describedby',
+			'wizard-block-reason'
+		);
+
+		await addBroadcastDestination(page, 'YouTube', 'rtmp://a.rtmp.youtube.com/live2/abcd-1234');
+
+		await expect(page.locator('#wizard-block-reason')).toHaveCount(0);
+		await expect(page.locator('#wizard-quick-create-btn')).toBeEnabled();
+	});
+
+	test('Blocked action: invalid fields name their step and the link focuses the first invalid field', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await setLimits(page, { participants: '31' });
+		await gotoStep(page, 'recording');
+
+		await expect(blockReason(page)).toContainText('Meeting has invalid fields. Fix them');
+
+		await blockReason(page).click();
+
+		await currentStepIs(page, 'meeting');
+		await expect(page.locator('#room-feature-max-participants input')).toBeFocused();
+		await expect(blockReason(page).locator('.blocked-text')).toHaveText('Fix the invalid fields above');
+	});
+
+	test('Blocked action: an unreachable trigger sends the link to the trigger options of the Recording step', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await setLimits(page, { participants: '1' });
+		await gotoStep(page, 'recording');
+		await page.locator(`#recording-trigger-${MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS}`).click();
+		await gotoMeeting(page);
+
+		await expect(blockReason(page)).toContainText('The recording trigger can never start. Review it');
+
+		await blockReason(page).click();
+
+		await currentStepIs(page, 'recording');
+		await expect(
+			page.locator(`#recording-trigger-${MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS} input`)
+		).toBeFocused();
+		await expect(blockReason(page).locator('.blocked-text')).toHaveText('Review the trigger above');
+	});
+
+	test('on a phone the reason is a strip across the bar above the buttons, and the progress bar marks the step', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await openAdvancedWizard(page);
+		await setLimits(page, { participants: '31' });
+
+		await gotoStep(page, 'recording');
+		await expect(blockReason(page)).toContainText('Meeting has invalid fields. Fix them');
+		const bar = (await page.locator('.wizard-actions').boundingBox())!;
+		const strip = (await blockReason(page).boundingBox())!;
+		const saveAndFinish = (await page.locator('#wizard-quick-create-btn').boundingBox())!;
+		expect(strip.width).toBe(bar.width);
+		expect(strip.y + strip.height).toBeLessThanOrEqual(saveAndFinish.y);
+		await expect(page.locator('#wizard-steps-header .steps-bar-segment').first()).toHaveClass(/warning/);
+		await expect(page.locator('#wizard-steps-header .steps-bar-segment').nth(1)).not.toHaveClass(/warning/);
+
+		await blockReason(page).click();
+
+		await expect(page.locator('#room-feature-max-participants input')).toBeFocused();
+	});
+
+	test('the actions stay in view on a long step, and the next step opens at its top', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await scrollPageToEnd(page);
+		await expect.poll(() => pageScrollTop(page)).toBeGreaterThan(0);
+
+		await expect(page.locator('#wizard-next-btn')).toBeInViewport();
+
+		await page.locator('#wizard-next-btn').click();
+		await expect(page.locator('#recording-enabled')).toBeVisible();
+
+		expect(await pageScrollTop(page)).toBe(0);
+		await expect(page.locator('#wizard-previous-btn')).toBeInViewport();
+		await expect(page.locator('#wizard-next-btn')).toBeInViewport();
+	});
+
+	test('the step is drawn on the page, not in a card, under no "Step N of M" eyebrow', async ({ page }) => {
+		await openAdvancedWizard(page);
+
+		await expect(page.locator('.step-content.ov-surface')).toHaveCount(0);
+		await expect(page.locator('.wizard-step')).not.toContainText(/Step \d of \d/);
+		await expect(page.locator('.wizard-step .step-title')).toHaveText('Meeting');
+	});
+
+	test('the header keeps the breadcrumb, the title with the room name and the room settings at the top, and shrinks to one line as the page scrolls', async ({
+		page
+	}) => {
+		const room = await createRoom({ roomName: 'wizard-condensed-header' });
+		createdRoomIds.push(room.roomId);
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
+		const header = page.locator('.wizard-header');
+		const scrollArea = page.locator('mat-sidenav-content#main-content');
+		const headerHeight = async () => (await header.boundingBox())!.height;
+		await page.locator('#wizard-step-recording').click();
+		await expect(page.locator('#recording-trigger-section')).toBeVisible();
+		await expect(page.locator('.wizard-title')).toContainText('Edit room');
+		await expect(page.locator('.wizard-room-name')).toContainText('wizard-condensed-header');
+		await expect(page.locator('.wizard-breadcrumb')).toContainText('Rooms');
+		await expect(page.locator('.wizard-breadcrumb')).toContainText('wizard-condensed-header');
+		await expect(page.locator('.wizard-settings')).toBeVisible();
+		await expect(page.locator('.wizard-subtitle')).toHaveCount(0);
+		expect(await headerHeight()).toBe(96);
+
+		await scrollArea.evaluate((el) => el.scrollTo({ top: 40 }));
+
+		await expect.poll(headerHeight).toBeLessThan(96);
+		expect(await headerHeight()).toBeGreaterThan(56);
+
+		await scrollPageToEnd(page);
+		await expect.poll(() => pageScrollTop(page)).toBeGreaterThan(80);
+
+		await expect.poll(headerHeight).toBe(56);
+		await expect(page.locator('.wizard-room-name')).toContainText('wizard-condensed-header');
+		await expect(page.locator('.wizard-settings')).toBeHidden();
+		await expect(page.locator('.wizard-breadcrumb')).toBeHidden();
+		await expect(header).toBeInViewport();
+		await expect(page.locator('#wizard-cancel-btn')).toBeInViewport();
+
+		await scrollArea.evaluate((el) => el.scrollTo({ top: 0 }));
+
+		await expect.poll(headerHeight).toBe(96);
+		await expect(page.locator('.wizard-settings')).toBeVisible();
+	});
+
+	test('the Rooms breadcrumb leads back to the rooms list', async ({ page }) => {
+		await openAdvancedWizard(page);
+
+		await page.locator('.wizard-breadcrumb .breadcrumb-link').click();
+
+		await page.waitForURL('**/rooms');
+	});
+
+	test('create mode: Back to simple mode is in the header, and Cancel in edit mode', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await expect(page.locator('#wizard-cancel-btn')).toHaveCount(0);
+		await expect(page.locator('.wizard-actions #wizard-back-btn')).toHaveCount(0);
+
+		await page.locator('.wizard-header #wizard-back-btn').click();
+
+		await expect(page.locator('#wizard-advanced-mode-btn')).toBeVisible();
+		await expect(page.locator('.wizard-actions')).toHaveCount(0);
+	});
+
+	test('the action bar spans the wizard, casts a shadow while content lies under it, and never hides content', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		const bar = page.locator('.wizard-actions');
+		const container = page.locator('.wizard-container');
+
+		await expect(bar).toHaveClass(/raised/);
+		expect((await bar.boundingBox())!.width).toBe((await container.boundingBox())!.width);
+		const barBox = (await bar.boundingBox())!;
+		const navFooterTop = (await page.locator('#nav-separator').boundingBox())!.y;
+		expect(barBox.height).toBe(64);
+		expect(barBox.y).toBe(navFooterTop);
+		const step = (await page.locator('.wizard-step').boundingBox())!;
+		const content = (await page.locator('.wizard-content').boundingBox())!;
+		expect(Math.round(step.x - content.x)).toBe(Math.round(content.x + content.width - (step.x + step.width)));
+
+		await scrollPageToEnd(page);
+
+		await expect(bar).not.toHaveClass(/raised/);
+		const barTop = (await bar.boundingBox())!.y;
+		const contentBottom =
+			(await page.locator('.wizard-step').boundingBox())!.y +
+			(await page.locator('.wizard-step').boundingBox())!.height;
+		expect(contentBottom).toBeLessThanOrEqual(barTop);
+		await expect(page.locator('#room-feature-virtual-background')).toBeInViewport();
+	});
+
+	test('on a tablet the steps are the progress header with the sheet, fixed at the top as the page scrolls', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 834, height: 1112 });
+		await openAdvancedWizard(page);
+		const header = page.locator('#wizard-steps-header');
+		const sheet = page.locator('.ov-wizard-steps-sheet');
+		await expect(header).toBeVisible();
+		await expect(page.locator('.steps-nav')).toHaveCount(0);
+		const barBox = (await page.locator('.wizard-actions').boundingBox())!;
+		expect(barBox.height).toBe(64);
+		expect(barBox.y).toBe((await page.locator('#nav-separator').boundingBox())!.y);
+
+		await scrollPageToEnd(page);
+		await expect.poll(() => pageScrollTop(page)).toBeGreaterThan(0);
+		await expect(header).toBeInViewport();
+		await expect(sheet).toHaveCount(0);
+
+		await header.click();
+
+		await expect(sheet.locator('button.step-item')).toHaveCount(4);
+		await expect(sheet.locator('#wizard-step-meeting')).toContainText('No participant limit · No time limit');
+		await expect(sheet.locator('#wizard-step-roomAccess')).toContainText('Moderator and speaker links');
+
+		await sheet.locator('#wizard-step-recording').click();
+
+		await expect(page.locator('#recording-enabled')).toBeVisible();
+		await expect(header).toContainText('Step 2 of 4');
+	});
+
+	test('below 1200 px the header flags that a step has a warning, which is why Save and Finish is disabled', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 834, height: 1112 });
+		await openAdvancedWizard(page);
+		await expect(page.locator('#wizard-steps-header .steps-warning-icon')).toHaveCount(0);
+
+		await setLimits(page, { participants: '31' });
+
+		await expect(page.locator('#wizard-steps-header .steps-warning-icon')).toBeVisible();
+		await expect(page.locator('#wizard-quick-create-btn')).toBeDisabled();
+	});
+
+	test('on a phone Previous is an icon that names itself in a tooltip', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await openAdvancedWizard(page);
+		await gotoStep(page, 'recording');
+
+		await expect(page.locator('#wizard-previous-btn .button-label')).toBeHidden();
+		await page.locator('#wizard-previous-btn').hover();
+
+		await expect(page.locator('.mat-mdc-tooltip')).toHaveText('Previous');
+	});
+
+	/** Opens the auto-deletion panel of the header and sets the date to the given number of days ahead. */
+	const setDeletionIn = async (page: Page, days: number): Promise<void> => {
+		const date = new Date(Date.now() + days * 24 * 3_600_000);
+		const label = date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+		await page.locator('#wizard-settings-chip').click();
+		await page.locator('#wizard-settings-date').click();
+
+		if (date.getMonth() !== new Date().getMonth()) await page.locator('.mat-calendar-next-button').click();
+
+		await page.locator(`.mat-calendar-body-cell[aria-label="${label}"]`).click();
+	};
+
+	test('Room settings in the header: the room is renamed and given an auto-deletion with its policies', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await expect(page.locator('#wizard-settings-chip')).toContainText('Auto-deletion: Never');
+
+		await setRoomName(page, 'Product Team');
+		await setDeletionIn(page, 2);
+		await page.locator('.policy-option', { hasText: 'Keep the recordings' }).click();
+		await expect(page.locator('#wizard-settings-done')).toBeEnabled();
+		await page.locator('#wizard-settings-done').click();
+
+		await expect(page.locator('#wizard-settings-chip')).toContainText('Deletes');
+		await expect(page.locator('#wizard-settings-chip')).toBeFocused();
+		await page.locator('#wizard-quick-create-btn').click();
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		const room = await getRoom(roomId);
+
+		expect(room.roomName).toBe('Product Team');
+		expect(room.autoDeletionDate).toBeGreaterThan(Date.now() + 24 * 3_600_000);
+		expect(room.autoDeletionPolicy?.withRecordings).toBe('close');
+	});
+
+	test('Room settings in the header: Escape keeps the name as it was, and an empty name becomes "Room"', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		const name = page.locator('#wizard-room-name-input');
+
+		await name.fill('Discarded');
+		await name.press('Escape');
+		await expect(name).toHaveValue('Room');
+
+		await name.fill('');
+		await name.press('Enter');
+		await expect(name).toHaveValue('Room');
+	});
+
+	test('Room settings in the header: Never delete clears the date, and no auto-deletion reaches the created room', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await setRoomName(page, 'wizard-cleared-deletion-date');
+		await setDeletionIn(page, 2);
+		await expect(page.locator('#wizard-settings-chip')).toContainText('Deletes');
+
+		await page.locator('#wizard-settings-never').click();
+
+		await expect(page.locator('#wizard-settings-chip')).toContainText('Auto-deletion: Never');
+
+		await page.locator('#wizard-quick-create-btn').click();
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		expect((await getRoom(roomId)).autoDeletionDate).toBeUndefined();
+	});
+
+	test('Room settings in the header: on a phone the panel is a bottom sheet under the title', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await openAdvancedWizard(page);
+
+		await page.locator('#wizard-settings-chip').click();
+
+		await expect(page.locator('.ov-wizard-settings-sheet #wizard-settings-title')).toBeVisible();
+		await page.locator('.ov-wizard-settings-sheet #wizard-settings-done').click();
+		await expect(page.locator('.ov-wizard-settings-sheet')).toHaveCount(0);
+		await expect(page.locator('#wizard-settings-chip')).toBeFocused();
+	});
+
+	test('on a phone the overview opens from the progress header, and choosing a step opens it at its top', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await openAdvancedWizard(page);
+		const header = page.locator('#wizard-steps-header');
+		const sheet = page.locator('.ov-wizard-steps-sheet');
+
+		await header.click();
+		await sheet.locator('#wizard-step-recording').click();
+		await expect(page.locator('#recording-enabled')).toBeVisible();
+		await expect(header).toContainText('Step 2 of 4');
+		await expect(sheet).toHaveCount(0);
+
+		await scrollPageToEnd(page);
+		await header.click();
+
+		await expect(sheet.locator('button.step-item')).toHaveCount(4);
+		await expect(sheet.locator('#wizard-step-meeting')).toContainText('No participant limit · No time limit');
+		await expect(sheet.locator('#wizard-step-broadcast')).toContainText('Off');
+
+		await sheet.locator('#wizard-step-meeting').click();
+
+		await expect(page.locator('#room-feature-chat')).toBeVisible();
+		await expect(header).toContainText('Step 1 of 4');
+		await expect(sheet).toHaveCount(0);
+		expect(await pageScrollTop(page)).toBe(0);
+	});
+
+	test('on a phone Back to simple mode and Cancel are icon buttons of the header, not of the steps sheet', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await openAdvancedWizard(page);
+		const sheet = page.locator('.ov-wizard-steps-sheet');
+
+		await page.locator('#wizard-steps-header').click();
+		await expect(sheet.locator('button:not(.step-item)')).toHaveCount(1);
+		await page.locator('#wizard-steps-close-btn').click();
+		await expect(sheet).toHaveCount(0);
+
+		await expect(page.locator('#wizard-back-btn .exit-label')).toBeHidden();
+		await expect(page.locator('#wizard-back-btn')).toHaveAccessibleName('Go back');
+		await page.locator('#wizard-back-btn').click();
+
+		await expect(page.locator('#wizard-advanced-mode-btn')).toBeVisible();
+
+		const room = await createRoom({ roomName: 'wizard-header-cancel' });
+		createdRoomIds.push(room.roomId);
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
+		await expect(page.locator('#wizard-back-btn')).toHaveCount(0);
+		await page.locator('#wizard-cancel-btn').click();
+
+		await page.waitForURL(`**/rooms/${room.roomId}`);
 	});
 
 	// ── Role permissions round-trip (wizard -> API) ─────────────────────────────
@@ -660,7 +1180,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('create mode: role permissions switched off reach the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-role-create');
+		await setRoomName(page, 'wizard-role-create');
 		await gotoRoomAccess(page);
 
 		await openRolePermissions(page, 'moderator');
@@ -709,8 +1229,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('create mode: initial media toggled off reaches the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-initial-media-create');
-		await gotoMeeting(page);
+		await setRoomName(page, 'wizard-initial-media-create');
 
 		await setFeature(page, 'room-feature-initial-audio', false);
 		await setFeature(page, 'room-feature-initial-video', false);
@@ -758,7 +1277,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('create mode: the locked room and its message reach the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-locked-room-create');
+		await setRoomName(page, 'wizard-locked-room-create');
 		await gotoRoomAccess(page);
 
 		await setFeature(page, 'room-access-locked-room', true);
@@ -800,12 +1319,10 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('create mode: the recording trigger and layout reach the created room', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-recording-create');
-		await gotoStep(page, 2);
+		await setRoomName(page, 'wizard-recording-create');
+		await gotoStep(page, 'recording');
 
-		// Trigger and layout are sections of the Recording step; their options keep a fixed order.
-		await page.locator('#recording-trigger-section mat-select').click();
-		await page.locator('mat-option').nth(3).click(); // A moderator joins
+		await page.locator(`#recording-trigger-${MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS}`).click();
 		await page.locator('#recording-layout-section .layout-tile').nth(1).click(); // Speaker
 
 		await gotoRoomAccess(page);
@@ -821,11 +1338,33 @@ test.describe('Room wizard E2E Tests', () => {
 		expect(recording.layout).toBe(MeetRecordingLayout.SPEAKER);
 	});
 
+	test('the recording trigger is chosen among cards that are all visible, the selected one marked', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await gotoStep(page, 'recording');
+		const triggers = ['manual', ...Object.values(MeetRecordingAutoStartMode)];
+		const card = (trigger: string) => page.locator(`#recording-trigger-${trigger}`);
+
+		for (const trigger of triggers) {
+			await expect(card(trigger)).toBeVisible();
+		}
+
+		await expect(page.locator('#recording-trigger-section mat-select')).toHaveCount(0);
+		await expect(card('manual')).toHaveClass(/selected/);
+
+		await card(MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS).click();
+
+		await expect(card(MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS)).toHaveClass(/selected/);
+		await expect(page.locator('#recording-trigger-section .trigger-tile.selected')).toHaveCount(1);
+		await expect(step(page, 'recording')).toContainText('On · A moderator joins · Grid Layout');
+	});
+
 	// ── Live broadcast round-trip (wizard -> API) ───────────────────────────────
 
 	/** Moves to the "Broadcast" step, the fourth one. */
 	const gotoBroadcast = async (page: Page): Promise<void> => {
-		await gotoStep(page, 3);
+		await gotoStep(page, 'broadcast');
 		await expect(page.locator('#broadcast-enabled')).toBeVisible();
 	};
 
@@ -865,7 +1404,7 @@ test.describe('Room wizard E2E Tests', () => {
 		page
 	}) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-broadcast-create');
+		await setRoomName(page, 'wizard-broadcast-create');
 		await gotoBroadcast(page);
 
 		await setFeature(page, 'broadcast-enabled', true);
@@ -971,6 +1510,67 @@ test.describe('Room wizard E2E Tests', () => {
 		]);
 	});
 
+	// ── Save and Finish ─────────────────────────────────────────────────────────
+
+	const saveAndFinish = (page: Page) => page.locator('#wizard-quick-create-btn');
+
+	test('create mode: Save and Finish creates the room from the Recording step with the defaults of the other steps', async ({
+		page
+	}) => {
+		await openAdvancedWizard(page);
+		await setRoomName(page, 'wizard-save-and-finish-create');
+		await gotoStep(page, 'recording');
+		await setFeature(page, 'recording-enabled', false);
+
+		await saveAndFinish(page).click();
+
+		await page.waitForURL(/\/room\/[^/?]+/);
+		const roomId = /\/room\/([^/?]+)/.exec(page.url())![1];
+		createdRoomIds.push(roomId);
+
+		expect((await getRoomConfig(roomId)).recording.enabled).toBe(false);
+
+		const { anonymous, lock } = await getRoomAccess(roomId);
+
+		expect(anonymous.moderator.enabled).toBe(true);
+		expect(anonymous.speaker.enabled).toBe(true);
+		expect(lock.enabled).toBe(false);
+	});
+
+	test('edit mode: Save and Finish saves the room from the Meeting step', async ({ page }) => {
+		const room = await createRoom({ roomName: 'wizard-save-and-finish-edit' });
+		createdRoomIds.push(room.roomId);
+		expect((await getRoomConfig(room.roomId)).chat.enabled).toBe(true);
+
+		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
+		await setFeature(page, 'room-feature-chat', false);
+
+		await saveAndFinish(page).click();
+		await page.waitForURL(`**/rooms/${room.roomId}`);
+
+		expect((await getRoomConfig(room.roomId)).chat.enabled).toBe(false);
+	});
+
+	test('Save and Finish is disabled on every step while the wizard has an invalid field', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await setLimits(page, { participants: '31' });
+
+		for (const stepId of ['meeting', 'recording', 'broadcast', 'roomAccess'] as const) {
+			await gotoStep(page, stepId);
+			await expect(saveAndFinish(page)).toBeDisabled();
+		}
+	});
+
+	test('Save and Finish is not offered on the last step, where Finish does the same', async ({ page }) => {
+		await openAdvancedWizard(page);
+		await expect(saveAndFinish(page)).toBeVisible();
+
+		await gotoRoomAccess(page);
+
+		await expect(saveAndFinish(page)).toHaveCount(0);
+		await expect(page.locator('#wizard-finish-btn')).toBeVisible();
+	});
+
 	// ── Edit and creation guards, read-only properties, queued members ──────────
 
 	test('edit mode: the room name and the auto-deletion settings are read-only', async ({ page }) => {
@@ -981,12 +1581,11 @@ test.describe('Room wizard E2E Tests', () => {
 		createdRoomIds.push(room.roomId);
 
 		await page.goto(`${MEET_BASE_URL}/rooms/${room.roomId}/edit`, { waitUntil: 'domcontentloaded' });
-		await gotoStep(page, 0);
 
-		await expect(page.locator('input[formcontrolname="roomName"]')).toHaveValue('wizard-read-only');
-		await expect(page.locator('input[formcontrolname="roomName"]')).toBeDisabled();
-		await expect(page.locator('input[formcontrolname="autoDeletionDate"]')).toBeDisabled();
-		await expect(page.locator('.clear-date-button')).toBeDisabled();
+		await expect(page.locator('.wizard-room-name')).toContainText('wizard-read-only');
+		await expect(page.locator('#wizard-room-name-input')).toHaveCount(0);
+		await expect(page.locator('#wizard-settings-chip')).toContainText('Deletes');
+		await expect(page.locator('button#wizard-settings-chip')).toHaveCount(0);
 	});
 
 	test('the edit URL of a room with a meeting redirects to the Rooms page', async ({ page, browser }) => {
@@ -1027,7 +1626,7 @@ test.describe('Room wizard E2E Tests', () => {
 		createdUserIds.push(member.userId);
 		const dialog = page.locator('mat-dialog-container');
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-queued-members');
+		await setRoomName(page, 'wizard-queued-members');
 		await gotoRoomAccess(page);
 
 		await page.getByRole('button', { name: 'Add Member' }).click();

@@ -3,8 +3,10 @@
 		<label class="layout-tile" [class.selected]="option.value === control().value">
 			<input type="radio" class="layout-radio" [formControl]="control()" [value]="option.value" />
 			<img class="layout-image" [src]="option.imageUrl" alt="" />
-			<span class="layout-title">{{ option.titleKey | translate }}</span>
-			<span class="layout-description">{{ option.descriptionKey | translate }}</span>
+			<span class="layout-text">
+				<span class="layout-title">{{ option.titleKey | translate }}</span>
+				<span class="layout-description">{{ option.descriptionKey | translate }}</span>
+			</span>
 		</label>
 	}
 </div>

@@ -254,6 +254,51 @@ describe('MeetingConfigComponent (saving the room chat)', () => {
 	});
 });
 
+/** The Meeting step as three sections, the features grouped by what they are for. */
+describe('MeetingConfigComponent (sections)', () => {
+	let fixture: ComponentFixture<MeetingConfigComponent>;
+
+	beforeEach(async () => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{
+					provide: TranslateService,
+					useValue: { translationsLoaded: () => true, translate: (key: string) => key }
+				}
+			]
+		});
+		TestBed.inject(RoomWizardStateService).initializeWizard(false);
+		fixture = TestBed.createComponent(MeetingConfigComponent);
+		await fixture.whenStable();
+	});
+
+	const section = (id: string): HTMLElement => fixture.nativeElement.querySelector(`#${id}`);
+
+	it('puts the limits, the way people join and the features in their own sections', () => {
+		expect(section('meeting-limits-section').querySelector('#room-feature-max-participants')).not.toBeNull();
+		expect(section('meeting-limits-section').querySelector('#room-feature-max-duration')).not.toBeNull();
+		expect(section('meeting-join-section').querySelector('#room-feature-initial-audio')).not.toBeNull();
+		expect(section('meeting-join-section').querySelector('#room-feature-initial-video')).not.toBeNull();
+
+		for (const feature of ['chat', 'hand', 'reactions', 'captions', 'virtual-background', 'e2ee']) {
+			expect(section('meeting-features-section').querySelector(`#room-feature-${feature}`))
+				.withContext(feature)
+				.not.toBeNull();
+		}
+	});
+
+	it('names each limit by its label and unit, with no limit when empty', () => {
+		const input = section('room-feature-max-participants').querySelector('input')!;
+
+		expect(input.getAttribute('aria-label')).toBe('ROOMS.WIZARD.MEETING.MAX_PARTICIPANTS_LABEL');
+		expect(input.placeholder).toBe('ROOMS.WIZARD.MEETING.MAX_PARTICIPANTS_PLACEHOLDER');
+		expect(section('room-feature-max-participants').textContent).toContain('ROOMS.WIZARD.MEETING.UNIT_PEOPLE');
+		expect(section('room-feature-max-duration').textContent).toContain('ROOMS.WIZARD.MEETING.UNIT_MINUTES');
+	});
+});
+
 /**
  * The Meeting step's "Share files" switch is bound to `config.file.enabled`. It is disabled, keeping its value,
  * while chat is off, and stays available while end-to-end encryption is on, which encrypts the files too.

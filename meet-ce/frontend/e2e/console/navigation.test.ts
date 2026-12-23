@@ -85,6 +85,29 @@ test.describe('Console navigation E2E Tests', () => {
 		await expect(page.locator('#side-navigation')).toHaveClass(/expanded/);
 		await expect(page.locator('#version-info')).toBeVisible();
 	});
+
+	test('on a phone the navigation stays closed, leaving the page the full width, and opens over it from the menu button', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await gotoConsolePage(page, 'rooms', 'ov-rooms-lists');
+
+		await expect(page.locator('#side-navigation')).toBeHidden();
+		const content = await page.locator('#main-content').boundingBox();
+		expect(content?.x).toBe(0);
+		expect(content?.width).toBe(390);
+
+		await page.locator('#menu-toggle-btn').click();
+
+		await expect(page.locator('#side-navigation')).toBeVisible();
+		await expect(page.locator('#side-navigation')).toHaveClass(/expanded/);
+		expect((await page.locator('#main-content').boundingBox())?.x).toBe(0);
+
+		await page.locator('#nav-link-users').click();
+
+		await expect(page).toHaveURL(/\/users/);
+		await expect(page.locator('#side-navigation')).toBeHidden();
+	});
 });
 
 test.describe('Console shell for a room manager E2E Tests', () => {

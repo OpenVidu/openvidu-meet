@@ -1,36 +1,32 @@
 import { Component, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MeetRecordingAutoStartMode } from '@openvidu-meet/typings';
 import { TranslatePipe } from '../../../../../../shared/pipes/translate.pipe';
 import { E2eeExclusionWarningComponent } from '../../../../components/e2ee-exclusion-warning/e2ee-exclusion-warning.component';
+import {
+	WizardOffPreviewComponent,
+	WizardOffPreviewItem
+} from '../../../../components/wizard-off-preview/wizard-off-preview.component';
 import { LayoutPickerComponent } from '../../../../components/layout-picker/layout-picker.component';
-import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
-import { DEFAULT_LAYOUT_OPTIONS, RECORDING_LAYOUT_OPTIONS } from '../../../../models/layout-option.model';
-import { RecordingFormGroup, RecordingFormValue, RecordingTrigger } from '../../../../models/wizard-forms.model';
+import {
+	RECORDING_TRIGGER_OPTIONS,
+	RecordingFormGroup,
+	RecordingFormValue
+} from '../../../../models/wizard-forms.model';
 import { WizardStepId } from '../../../../models/wizard.model';
 import { RoomWizardStateService } from '../../../../services/wizard-state.service';
-
-interface TriggerOption {
-	value: RecordingTrigger;
-	title: string;
-	description: string;
-}
 
 @Component({
 	selector: 'ov-recording-config',
 	imports: [
 		ReactiveFormsModule,
-		MatFormFieldModule,
 		MatIconModule,
-		MatSelectModule,
 		MatSlideToggleModule,
 		E2eeExclusionWarningComponent,
 		LayoutPickerComponent,
+		WizardOffPreviewComponent,
 		TranslatePipe
 	],
 	templateUrl: './recording-config.component.html',
@@ -38,35 +34,32 @@ interface TriggerOption {
 })
 export class RecordingConfigComponent {
 	private wizardService = inject(RoomWizardStateService);
-	private readonly translateService = inject(TranslateService);
 
-	readonly layoutOptions = [...DEFAULT_LAYOUT_OPTIONS, ...inject(RECORDING_LAYOUT_OPTIONS)];
+	readonly layoutOptions = this.wizardService.layoutOptions;
 
 	recordingForm: RecordingFormGroup;
 
 	/** Set when the selected trigger can never fire at the room's configured participant limit. */
 	autoStartWarningMessage = this.wizardService.recordingAutoStartWarningMessage;
 
-	triggerOptions: TriggerOption[] = [
+	readonly triggerOptions = RECORDING_TRIGGER_OPTIONS;
+
+	/** What the step offers once recording is allowed, listed while it is not. */
+	readonly offPreview: WizardOffPreviewItem[] = [
 		{
-			value: 'manual',
-			title: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_TITLE'),
-			description: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.MANUAL_DESC')
+			icon: 'play_circle',
+			titleKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING_TRIGGER.DESCRIPTION'
 		},
 		{
-			value: MeetRecordingAutoStartMode.WHEN_FIRST_PARTICIPANT_JOINS,
-			title: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_TITLE'),
-			description: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_FIRST_DESC')
+			icon: 'dashboard',
+			titleKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.TITLE',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING_LAYOUT.DESCRIPTION'
 		},
 		{
-			value: MeetRecordingAutoStartMode.WHEN_SECOND_PARTICIPANT_JOINS,
-			title: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_TITLE'),
-			description: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_SECOND_DESC')
-		},
-		{
-			value: MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS,
-			title: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_TITLE'),
-			description: this.translateService.translate('ROOMS.WIZARD.RECORDING_TRIGGER.AUTOSTART_MODE_MODERATOR_DESC')
+			icon: 'share',
+			titleKey: 'ROOMS.WIZARD.RECORDING.SHARING',
+			descriptionKey: 'ROOMS.WIZARD.RECORDING.SHARING_DESC'
 		}
 	];
 
@@ -110,11 +103,6 @@ export class RecordingConfigComponent {
 
 	get isRecordingEnabled(): boolean {
 		return this.recordingForm.controls.recordingEnabled.value;
-	}
-
-	get selectedTriggerDescription(): string {
-		const trigger = this.recordingForm.controls.trigger.value;
-		return this.triggerOptions.find((option) => option.value === trigger)?.description ?? '';
 	}
 
 	get isE2EEEnabled(): boolean {

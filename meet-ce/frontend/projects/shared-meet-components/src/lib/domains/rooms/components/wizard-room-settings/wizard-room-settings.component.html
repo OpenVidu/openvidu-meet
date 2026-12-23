@@ -1,0 +1,144 @@
+<div class="settings-row" role="group" aria-labelledby="wizard-settings-label">
+	<span class="settings-label" id="wizard-settings-label">{{ 'ROOMS.WIZARD.SETTINGS.LABEL' | translate }}</span>
+
+	@if (editMode()) {
+		<span class="settings-chip readonly" id="wizard-settings-chip" [class.scheduled]="scheduled()">
+			<mat-icon>auto_delete</mat-icon>
+			<span>{{ chipText() }}</span>
+		</span>
+	} @else {
+		<button
+			#chip
+			type="button"
+			class="settings-chip"
+			id="wizard-settings-chip"
+			cdkOverlayOrigin
+			#origin="cdkOverlayOrigin"
+			aria-haspopup="dialog"
+			[attr.aria-expanded]="expanded()"
+			[class.expanded]="expanded()"
+			[class.scheduled]="scheduled()"
+			(click)="openPanel()"
+		>
+			<mat-icon>auto_delete</mat-icon>
+			<span>{{ chipText() }}</span>
+			<mat-icon class="settings-chip-arrow">expand_more</mat-icon>
+		</button>
+
+		<ng-template
+			cdkConnectedOverlay
+			cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+			[cdkConnectedOverlayOrigin]="origin"
+			[cdkConnectedOverlayOpen]="popoverOpen()"
+			[cdkConnectedOverlayHasBackdrop]="true"
+			[cdkConnectedOverlayPositions]="positions"
+			[cdkConnectedOverlayScrollStrategy]="scrollStrategy"
+			(backdropClick)="closePanel()"
+			(overlayKeydown)="$event.key === 'Escape' && closePanel()"
+			(detach)="closePanel()"
+		>
+			<div class="settings-popover" cdkTrapFocus cdkTrapFocusAutoCapture>
+				<ng-container [ngTemplateOutlet]="panel" />
+			</div>
+		</ng-template>
+	}
+</div>
+
+<ng-template #panel>
+	<form class="settings-panel" role="dialog" aria-labelledby="wizard-settings-title" [formGroup]="form">
+		<h2 class="panel-title" id="wizard-settings-title">{{ 'ROOMS.WIZARD.SETTINGS.PANEL_TITLE' | translate }}</h2>
+		<p class="panel-description">{{ 'ROOMS.WIZARD.SETTINGS.PANEL_DESCRIPTION' | translate }}</p>
+
+		<div class="datetime-row">
+			<mat-form-field appearance="outline" class="date-field" subscriptSizing="dynamic">
+				<mat-label>{{ 'ROOMS.WIZARD.SETTINGS.DATE' | translate }}</mat-label>
+				<input
+					matInput
+					id="wizard-settings-date"
+					formControlName="autoDeletionDate"
+					readonly
+					[matDatepicker]="picker"
+					[min]="minDate"
+					(click)="picker.open()"
+				/>
+				<mat-datepicker-toggle matSuffix [for]="picker" />
+				<mat-datepicker #picker />
+			</mat-form-field>
+
+			<mat-form-field appearance="outline" class="time-field" subscriptSizing="dynamic">
+				<mat-label>{{ 'ROOMS.WIZARD.SETTINGS.TIME' | translate }}</mat-label>
+				<input
+					matInput
+					id="wizard-settings-time"
+					type="time"
+					[disabled]="!hasDate"
+					[value]="time"
+					(input)="setTime($any($event.target).value)"
+				/>
+			</mat-form-field>
+		</div>
+
+		@if (form.hasError('minFutureDateTime')) {
+			<p class="panel-error" id="wizard-settings-error" role="alert">
+				{{ 'ROOMS.WIZARD.SETTINGS.MIN_FUTURE_DATETIME_ERROR' | translate }}
+			</p>
+		}
+
+		@if (hasDate) {
+			<fieldset class="policy-group">
+				<legend>{{ 'ROOMS.WIZARD.SETTINGS.WITH_MEETING' | translate }}</legend>
+				@for (policy of meetingPolicies; track policy.value) {
+					<label
+						class="policy-option"
+						[class.selected]="form.controls.autoDeletionPolicyWithMeeting.value === policy.value"
+					>
+						<input type="radio" formControlName="autoDeletionPolicyWithMeeting" [value]="policy.value" />
+						<span class="policy-text">
+							<span class="policy-title">{{
+								'ROOMS.WIZARD.SETTINGS.MEETING_' + policy.key + '_TITLE' | translate
+							}}</span>
+							<span class="policy-description">{{
+								'ROOMS.WIZARD.SETTINGS.MEETING_' + policy.key + '_DESC' | translate
+							}}</span>
+						</span>
+					</label>
+				}
+			</fieldset>
+
+			<fieldset class="policy-group">
+				<legend>{{ 'ROOMS.WIZARD.SETTINGS.WITH_RECORDINGS' | translate }}</legend>
+				@for (policy of recordingPolicies; track policy.value) {
+					<label
+						class="policy-option"
+						[class.selected]="form.controls.autoDeletionPolicyWithRecordings.value === policy.value"
+					>
+						<input type="radio" formControlName="autoDeletionPolicyWithRecordings" [value]="policy.value" />
+						<span class="policy-text">
+							<span class="policy-title">{{
+								'ROOMS.WIZARD.SETTINGS.RECORDINGS_' + policy.key + '_TITLE' | translate
+							}}</span>
+							<span class="policy-description">{{
+								'ROOMS.WIZARD.SETTINGS.RECORDINGS_' + policy.key + '_DESC' | translate
+							}}</span>
+						</span>
+					</label>
+				}
+			</fieldset>
+		}
+
+		<div class="panel-actions">
+			<button mat-button type="button" id="wizard-settings-never" [disabled]="!hasDate" (click)="neverDelete()">
+				{{ 'ROOMS.WIZARD.SETTINGS.NEVER_DELETE' | translate }}
+			</button>
+			<button
+				mat-flat-button
+				type="button"
+				id="wizard-settings-done"
+				[disabled]="form.invalid"
+				(click)="closePanel()"
+			>
+				{{ 'ROOMS.WIZARD.SETTINGS.DONE' | translate }}
+			</button>
+		</div>
+	</form>
+</ng-template>

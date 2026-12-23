@@ -1,114 +1,193 @@
-<div class="wizard-container ov-theme-transition">
+<div class="wizard-container ov-theme-transition" [class.basic]="isBasicCreation()">
 	@if (initialized()) {
-		<header class="wizard-header">
-			<p class="subtitle">
-				{{
-					editMode()
-						? ('ROOMS.WIZARD.SUBTITLE_EDIT' | translate)
-						: ('ROOMS.WIZARD.SUBTITLE_CREATE' | translate)
-				}}
-			</p>
+		<header
+			class="wizard-header"
+			[class.compact]="compact()"
+			[class.scrolled]="scrolled()"
+			[class.collapsed]="collapsed()"
+		>
+			<div class="wizard-header-row">
+				<div class="wizard-heading">
+					<ov-breadcrumb class="wizard-breadcrumb" [items]="breadcrumbItems()" />
+					<div class="wizard-title-row">
+						<h1 class="wizard-title">
+							{{
+								editMode()
+									? ('ROOMS.WIZARD.TITLE_EDIT' | translate)
+									: ('ROOMS.WIZARD.TITLE_CREATE' | translate)
+							}}
+						</h1>
+						@if (!isBasicCreation()) {
+							<span class="wizard-title-separator" aria-hidden="true">·</span>
+							<ov-wizard-room-name class="wizard-room-name" />
+						}
+					</div>
+					@if (!isBasicCreation()) {
+						<ov-wizard-room-settings class="wizard-settings" />
+					}
+				</div>
+				@if (isBasicCreation() || editMode()) {
+					<button
+						mat-button
+						type="button"
+						class="exit-btn"
+						id="wizard-cancel-btn"
+						[attr.aria-label]="'ROOMS.WIZARD.CANCEL_ARIA' | translate"
+						[matTooltip]="'ROOMS.WIZARD.CANCEL' | translate"
+						[matTooltipDisabled]="!phone()"
+						(click)="onCancel()"
+					>
+						<mat-icon>close</mat-icon>
+						<span class="exit-label">{{ 'ROOMS.WIZARD.CANCEL' | translate }}</span>
+					</button>
+				} @else {
+					<button
+						mat-button
+						type="button"
+						class="exit-btn"
+						id="wizard-back-btn"
+						[attr.aria-label]="'ROOMS.WIZARD.GO_BACK_ARIA' | translate"
+						[matTooltip]="'ROOMS.WIZARD.BACK_TO_SIMPLE_MODE' | translate"
+						[matTooltipDisabled]="!phone()"
+						(click)="onBack()"
+					>
+						<mat-icon>arrow_back</mat-icon>
+						<span class="exit-label">{{ 'ROOMS.WIZARD.BACK_TO_SIMPLE_MODE' | translate }}</span>
+					</button>
+				}
+			</div>
+			@if (!isBasicCreation() && !wide()) {
+				<ov-step-indicator
+					class="wizard-steps-header"
+					[steps]="steps()"
+					[currentStepIndex]="currentStepIndex()"
+					[summaries]="stepSummaries()"
+					(stepClick)="onStepClick($event)"
+				/>
+			}
 		</header>
 
 		<div class="wizard-body">
-			@if (!isBasicCreation()) {
+			@if (!isBasicCreation() && wide()) {
 				<aside class="wizard-sidebar">
 					<ov-step-indicator
 						[steps]="steps()"
 						[currentStepIndex]="currentStepIndex()"
-						[allowNavigation]="true"
-						[editMode]="editMode()"
-						[stepWarnings]="stepWarnings()"
+						[summaries]="stepSummaries()"
 						(stepClick)="onStepClick($event)"
 					/>
 				</aside>
 			}
 
 			<main class="wizard-content">
-				<section #stepContent class="step-content ov-surface">
-					@if (isCreatingRoom()) {
-						<!-- Room Creation Loading State -->
-						<div class="room-creation-loading">
-							<div class="loading-content">
-								<div class="loading-header">
-									<div class="loading-title">
-										<mat-icon class="ov-room-icon loading-icon">video_chat</mat-icon>
-										<h2>
-											{{
-												editMode()
-													? ('ROOMS.WIZARD.UPDATING_ROOM' | translate)
-													: ('ROOMS.WIZARD.CREATING_ROOM' | translate)
-											}}
-										</h2>
-									</div>
-									<p class="loading-subtitle">
+				@if (isCreatingRoom()) {
+					<!-- Room Creation Loading State -->
+					<div class="room-creation-loading">
+						<div class="loading-content">
+							<div class="loading-header">
+								<div class="loading-title">
+									<mat-icon class="ov-room-icon loading-icon">video_chat</mat-icon>
+									<h2>
 										{{
 											editMode()
-												? ('ROOMS.WIZARD.UPDATING_SUBTITLE' | translate)
-												: ('ROOMS.WIZARD.CREATING_SUBTITLE' | translate)
+												? ('ROOMS.WIZARD.UPDATING_ROOM' | translate)
+												: ('ROOMS.WIZARD.CREATING_ROOM' | translate)
 										}}
-									</p>
+									</h2>
 								</div>
-								<div class="loading-spinner-container">
-									<mat-spinner diameter="48" />
-								</div>
+								<p class="loading-subtitle">
+									{{
+										editMode()
+											? ('ROOMS.WIZARD.UPDATING_SUBTITLE' | translate)
+											: ('ROOMS.WIZARD.CREATING_SUBTITLE' | translate)
+									}}
+								</p>
+							</div>
+							<div class="loading-spinner-container">
+								<mat-spinner diameter="48" />
 							</div>
 						</div>
-					} @else {
-						@if (isBasicCreation()) {
-							<!-- Basic Room Creation -->
-							<ov-room-basic-creation
-								(createRoom)="createRoomBasic($event)"
-								(openAdvancedMode)="onOpenAdvancedMode()"
-							/>
-						} @else {
-							<!-- Room Wizard Steps -->
-							@switch ($safeNavigationMigration(currentStep()?.id)) {
-								@case (WizardStepId.ROOM_DETAILS) {
-									<ov-room-details />
-								}
-								@case (WizardStepId.MEETING) {
-									<ov-meeting-config />
-								}
-								@case (WizardStepId.RECORDING) {
-									<ov-recording-config />
-								}
-								@case (WizardStepId.BROADCAST) {
-									<ov-broadcast-config />
-								}
-								@case (WizardStepId.ROOM_ACCESS) {
-									<ov-room-access />
-								}
+					</div>
+				} @else if (isBasicCreation()) {
+					<!-- Basic Room Creation -->
+					<ov-room-basic-creation
+						(createRoom)="createRoomBasic($event)"
+						(openAdvancedMode)="onOpenAdvancedMode()"
+					/>
+				} @else {
+					<!-- Room Wizard Steps -->
+					<section class="wizard-step">
+						@switch ($safeNavigationMigration(currentStep()?.id)) {
+							@case (WizardStepId.MEETING) {
+								<ov-meeting-config />
+							}
+							@case (WizardStepId.RECORDING) {
+								<ov-recording-config />
+							}
+							@case (WizardStepId.BROADCAST) {
+								<ov-broadcast-config />
+							}
+							@case (WizardStepId.ROOM_ACCESS) {
+								<ov-room-access />
 							}
 						}
-					}
-				</section>
+					</section>
+				}
 			</main>
 		</div>
 
-		<footer class="wizard-footer">
-			@if (isBasicCreation()) {
-				<div class="basic-nav">
-					<nav class="wizard-navigation">
-						<button mat-stroked-button class="cancel-button" (click)="onCancel()">
-							<mat-icon>close</mat-icon>
-							<span>{{ 'ROOMS.WIZARD.CANCEL' | translate }}</span>
-						</button>
-					</nav>
+		@if (!isBasicCreation() && !isCreatingRoom()) {
+			@let blocking = blockingReason();
+			<footer class="wizard-actions" [class.raised]="contentUnderActions()">
+				@if (blocking && phone()) {
+					<ng-container
+						[ngTemplateOutlet]="blockedReason"
+						[ngTemplateOutletContext]="{ $implicit: blocking }"
+					/>
+				}
+				<div class="wizard-actions-row">
+					<ov-wizard-nav
+						class="wizard-nav"
+						[config]="navigationConfig()"
+						[currentStepId]="currentStepIndex()"
+						[disabledReasonId]="blocking ? 'wizard-block-reason' : null"
+						(previous)="onPrevious()"
+						(next)="onNext()"
+						(finish)="createRoomAdvance()"
+					>
+						@if (blocking && !phone()) {
+							<ng-container
+								[ngTemplateOutlet]="blockedReason"
+								[ngTemplateOutletContext]="{ $implicit: blocking }"
+							/>
+						}
+					</ov-wizard-nav>
 				</div>
-			} @else {
-				<ov-wizard-nav
-					class="wizard-nav"
-					[config]="navigationConfig()"
-					[currentStepId]="currentStepIndex()"
-					[backButtonText]="'ROOMS.WIZARD.BACK_TO_SIMPLE_MODE' | translate"
-					(previous)="onPrevious()"
-					(next)="onNext()"
-					(cancel)="onCancel()"
-					(back)="onBack()"
-					(finish)="createRoomAdvance()"
-				/>
-			}
-		</footer>
+			</footer>
+		}
 	}
 </div>
+
+<ng-template #blockedReason let-reason>
+	@if (reason.stepId === currentStep()?.id) {
+		<span class="wizard-blocked" id="wizard-block-reason">
+			<mat-icon>arrow_upward</mat-icon>
+			<span class="blocked-text">{{ reason.hint }}</span>
+		</span>
+	} @else {
+		<button
+			type="button"
+			class="wizard-blocked link"
+			id="wizard-block-reason"
+			[attr.aria-label]="reason.message + ' ' + reason.action"
+			[attr.title]="reason.message + ' ' + reason.action"
+			(click)="resolveBlockingReason()"
+		>
+			<mat-icon>warning</mat-icon>
+			<span class="blocked-text"
+				>{{ reason.message }} <span class="blocked-action">{{ reason.action }}</span></span
+			>
+			<mat-icon class="blocked-arrow">arrow_forward</mat-icon>
+		</button>
+	}
+</ng-template>

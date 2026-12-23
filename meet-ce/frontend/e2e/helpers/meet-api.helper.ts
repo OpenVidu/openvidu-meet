@@ -158,6 +158,20 @@ export const getRoomStatus = async (roomId: string): Promise<MeetRoomStatus> => 
 	return (JSON.parse(responseText) as MeetRoom).status;
 };
 
+export const getRoom = async (roomId: string): Promise<MeetRoom> => {
+	const response = await fetch(withApiPath(`/rooms/${encodeURIComponent(roomId)}`), {
+		method: 'GET',
+		headers: {
+			'x-api-key': API_KEY
+		}
+	});
+
+	const responseText = await response.text();
+	assertOk(response, responseText, 'get room');
+
+	return JSON.parse(responseText) as MeetRoom;
+};
+
 /**
  * Reads a room's role permissions. `roles` is an extra field, excluded from the default projection,
  * so it has to be asked for explicitly.
