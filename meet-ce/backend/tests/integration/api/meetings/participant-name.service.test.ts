@@ -225,14 +225,14 @@ describe('ParticipantNameService', () => {
 	});
 
 	describe('Reserved name', () => {
-		it('should give the name meeting, in any case, the suffix a taken name gets', async () => {
-			expect(await reserve(testRoomId, 'Meeting')).toBe('Meeting_1');
-			expect(await reserve(testRoomId, 'meeting')).toBe('meeting_2');
-			expect(await reserve(testRoomId, 'MEETING')).toBe('MEETING_3');
+		it('should give the name all, in any case, the suffix a taken name gets', async () => {
+			expect(await reserve(testRoomId, 'All')).toBe('All_1');
+			expect(await reserve(testRoomId, 'all')).toBe('all_2');
+			expect(await reserve(testRoomId, 'ALL')).toBe('ALL_3');
 		});
 
-		it('should keep the name meeting for a room with end-to-end encryption, whose names are opaque', async () => {
-			expect(await reserve(testRoomId, 'meeting', undefined, true)).toBe('meeting');
+		it('should keep the name all for a room with end-to-end encryption, whose names are opaque', async () => {
+			expect(await reserve(testRoomId, 'all', undefined, true)).toBe('all');
 		});
 	});
 
