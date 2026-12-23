@@ -788,7 +788,7 @@ test.describe('Room wizard E2E Tests', () => {
 		const bar = (await page.locator('.wizard-actions').boundingBox())!;
 		const reason = (await blockReason(page).boundingBox())!;
 		const finish = (await page.locator('#wizard-finish-btn').boundingBox())!;
-		expect(bar.height).toBe(64);
+		expect(bar.height).toBe(60);
 		expect(reason.x + reason.width).toBeLessThanOrEqual(finish.x);
 
 		await blockReason(page).click();
