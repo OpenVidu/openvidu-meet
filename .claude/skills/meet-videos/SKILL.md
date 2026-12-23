@@ -33,7 +33,7 @@ wants. Pass `--format webm|gif|webp` for other targets, `--scale 2` for HiDPI (h
 node .claude/skills/meet-videos/record.mjs                              # all flows, both themes -> MP4
 node .claude/skills/meet-videos/record.mjs --list                       # flow ids and the file each writes
 node .claude/skills/meet-videos/record.mjs --flows live-meeting --themes dark
-./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows delete-room,create-user --out ../openvidu.io/docs/assets
+./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows delete-room,create-user --out ../openvidu.io/docs
 ```
 
 To bring openvidu.io up to date, start from the `meet-docs-sync` skill: it lists which assets are stale
@@ -43,7 +43,7 @@ Flags: `--flows` (csv), `--themes` (`light,dark`), `--width`/`--height`/`--scale
 (ms, default 30000), `--pace` (motion/pause speed multiplier, >1 slower), `--out`, `--origin`,
 `--base` (`/meet`), `--user`/`--password`, `--no-cleanup`, `--headed`, `--list`,
 `--format` (`mp4` default | `webm` | `gif` | `webp`), `--fps` (default 30),
-`--crf` (mp4/webm quality, default 21; lower = better/larger), `--quality` (gif/webp, default 80),
+`--crf` (mp4/webm quality, default 23, the openvidu.io encoding rule; lower = better/larger), `--quality` (gif/webp, default 80),
 `--gif-width` (downscale width for gif/webp, default 1000 — full-res gif is huge). Fake-camera
 **video** assets: `--asset-width` (default 960), `--asset-fps` (12), `--asset-seconds` (max looped
 length, 8) — these bound the raw Y4M decoded from a video asset (see below).
@@ -166,31 +166,35 @@ just that theme (`--themes dark`).
 ## Output naming
 
 `<out>/<flow.out>/<flow.id>-<theme>.<ext>` (split flows append the segment: `<flow.id>-<segment>-<theme>`).
-openvidu.io flows use the asset folder under `docs/assets` as `out` and the asset name as `id`
-(`videos/meet/rooms/management/delete-room-light.mp4`), so `--out <openvidu.io>/docs/assets` overwrites the
-published clip. Demo clips no page uses write under `extra/`. A flow's own `pace` multiplies `--pace`
-(the console clips use 0.6). UI flows start the clip once the first page has loaded (`startVideoHere`).
+openvidu.io flows use the asset folder under `docs` as `out` and the asset name as `id`
+(`media/meet/rooms/management/delete-room-light.mp4`), so `--out <openvidu.io>/docs` overwrites the clip.
+`docs/media` is not versioned: a clip a release has already shipped is never overwritten, it gets a new name.
+Demo clips no page uses write under `extra/`. A flow's own `pace` multiplies `--pace` (the console clips use 0.6). UI flows start the clip once the first page has loaded (`startVideoHere`).
 A failed take prints the failing line of `record.mjs` and the path of a screenshot taken at that moment.
 
 ## Flow catalog (built into record.mjs)
 
 | Flow id | Kind | Writes (under `--out`) | What the cursor does |
 |---|---|---|---|
-| `login` | ui (anon) | videos/meet/users/overview | Types the user id and password, clicks **Login**, lands on the Overview. |
-| `create-room-basic` | ui, seeds 3 rooms | videos/meet/rooms/management | Rooms list → **Create Room** → types "Product Demo Room" → **Create Room**. |
-| `create-room-wizard` | ui, seeds 3 rooms | videos/meet/rooms/management | **Create Room** → **Advanced setup** → name, 10 participants and 60 min in Meeting, **First participant joins** and **Speaker** in Recording, the Live broadcast step, Room Access → **Create Room**. |
-| `delete-room` | ui, seeds "Old Project Room" | videos/meet/rooms/management | Row menu → **Delete room** → confirms. |
-| `update-room-status` | ui, seeds "Product Demo" | videos/meet/rooms/management | Row menu → **Close room**. |
-| `share-link` | ui, seeds "Product Demo" | videos/meet/rooms/access | Row menu → **Share link** → **Anonymous Moderator** → **Get Link** → copy. |
-| `remove-member` | ui, seeds "Weekly Team Sync" with Bob Martin and Alice Turner | videos/meet/room-members/management | Room Members tab → Alice's menu → **Remove member** → confirms. |
-| `create-user` | ui | videos/meet/users/management | **Create User** → olivia_brooks, Olivia Brooks, Room Member, a password → **Create User**. |
-| `delete-user` | ui, seeds Ava Morgan | videos/meet/users/management | Delete button → confirms. |
-| `reset-user-password` | ui, seeds Noah Bennett | videos/meet/users/management | Reset button → **Auto generate** → **Reset Password**. |
-| `update-user-role` | ui, seeds Liam Walker | videos/meet/users/management | Role button → **Room Manager** → **Save Role**. |
-| `join-meeting` | live (3 ppl) | videos/meet/getting-started | Two participants already in; the filmed one types a name, sees the device view, **Join**. |
-| `access-room` | live (2 ppl), filmed as the admin | videos/meet/meetings/overview | Rooms list (David already in the meeting) → access button → join view → device view → **Join**. |
-| `enable-captions` | live (2 ppl) | videos/meet/meetings/live-captions | Moderator turns captions on; the other participant's words stream in. Captions are stubbed and injected through `window.ng`, so the backend must serve the **development** build. |
-| `start-recording` | live (2 ppl) | videos/meet/recordings/management | Starts inside the meeting; **More options** → **Start recording** with the zoom and blur focus; the Activities panel goes from starting to active. |
+| `login` | ui (anon) | media/meet/users/overview | Types the user id and password, clicks **Login**, lands on the Overview. |
+| `create-room-basic` | ui, seeds 3 rooms | media/meet/rooms/management | Rooms list → **Create Room** → types "Product Demo Room" → **Create Room**. |
+| `create-room-wizard` | ui, seeds 3 rooms | media/meet/rooms/management | **Create Room** → **Advanced setup** → name, 10 participants and 60 min in Meeting, **First participant joins** and **Speaker** in Recording, the Live broadcast step, Room Access → **Create Room**. |
+| `delete-room` | ui, seeds "Old Project Room" | media/meet/rooms/management | Row menu → **Delete room** → confirms. |
+| `update-room-status` | ui, seeds "Product Demo" | media/meet/rooms/management | Row menu → **Close room**. |
+| `share-link` | ui, seeds "Product Demo" | media/meet/rooms/access | Row menu → **Share link** → **Anonymous Moderator** → **Get Link** → copy. |
+| `remove-member` | ui, seeds "Weekly Team Sync" with Bob Martin and Alice Turner | media/meet/room-members/management | Room Members tab → Alice's menu → **Remove member** → confirms. |
+| `create-user` | ui | media/meet/users/management | **Create User** → olivia_brooks, Olivia Brooks, Room Member, a password → **Create User**. |
+| `delete-user` | ui, seeds Ava Morgan | media/meet/users/management | Delete button → confirms. |
+| `reset-user-password` | ui, seeds Noah Bennett | media/meet/users/management | Reset button → **Auto generate** → **Reset Password**. |
+| `update-user-role` | ui, seeds Liam Walker | media/meet/users/management | Role button → **Room Manager** → **Save Role**. |
+| `add-member` | ui, seeds "Weekly Team Sync" with Bob Martin | media/meet/room-members/management | Room Members tab → **Add Member** → **Identified Guest**, "Alice Turner", **Speaker** → **Add Member**. |
+| `generate-api-key` | ui, no API key and no webhook | media/meet/embedded/reference | Embedded page → **Generate API Key** → **Copy**. |
+| `rest-api-test` | ui (anon), one file, cropped | media/meet/embedded/reference | API reference → *Create a room* with the key "meet-api-key" (swapped for a real one on the way out) → **Send API Request**. |
+| `embed-url` | ui (anon), one file, dark | media/meet/embedded | A page's **Join Meeting** link opens the room's lobby; the browser bar is drawn over the take. |
+| `join-meeting` | live (3 ppl) | media/meet/getting-started | Two participants already in; the filmed one types a name, sees the device view, **Join**. |
+| `access-room` | live (2 ppl), filmed as the admin | media/meet/meetings/overview | Rooms list (David already in the meeting) → access button → join view → device view → **Join**. |
+| `enable-captions` | live (2 ppl) | media/meet/meetings/live-captions | Moderator turns captions on; the other participant's words stream in. Captions are stubbed and injected through `window.ng`, so the backend must serve the **development** build. |
+| `start-recording` | live (2 ppl) | media/meet/recordings/management | Starts inside the meeting; **More options** → **Start recording** with the zoom and blur focus; the Activities panel goes from starting to active. |
 | `live-meeting` | live (4 ppl) | extra/meeting | Mic and camera off/on, chat message, participants panel. |
 | `console-tour` | ui, seeds 3 rooms | extra/console | Clicks through Rooms, Recordings, Users, Configuration and back. |
 | `room-lifecycle` | lifecycle | extra/meeting | One authed take split into create / join / record clips; needs an empty room list. |

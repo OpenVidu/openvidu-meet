@@ -46,7 +46,7 @@ function probe(file) {
 	return info;
 }
 
-const changed = git(DOCS, 'status', '--porcelain', '--', 'docs/assets/images/meet', 'docs/assets/videos/meet')
+const changed = git(DOCS, 'status', '--porcelain', '--', 'docs/assets/images/meet', 'docs/media/meet')
 	.split('\n')
 	.filter(Boolean)
 	.map((line) => ({ state: line.slice(0, 2).trim(), path: line.slice(3) }));
@@ -64,7 +64,7 @@ for (const { state, path } of changed) {
 	const sheet = join(
 		SHEETS,
 		`${path
-			.replace(/^docs\/assets\//, '')
+			.replace(/^docs\/(assets\/)?/, '')
 			.replace(/\.\w+$/, '')
 			.replace(/\//g, '_')}.png`
 	);

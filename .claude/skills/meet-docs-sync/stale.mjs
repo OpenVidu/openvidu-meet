@@ -116,7 +116,12 @@ for (const src of new Set(AREAS.flatMap(([, s]) => s ?? []).concat(GLOBAL))) {
 }
 
 // ---------- Assets and the date of their last commit in openvidu.io ----------
-const assetKey = (file) => file.replace(/^docs\/assets\//, '').replace(/-(light|dark)?\.\w+$|\.\w+$/, '');
+// Videos live in docs/media/meet, outside assets/; their keys keep the videos/ prefix.
+const assetKey = (file) =>
+	file
+		.replace(/^(docs\/)?media\//, 'videos/')
+		.replace(/^docs\/assets\//, '')
+		.replace(/-(light|dark)?\.\w+$|\.\w+$/, '');
 const lastCommit = new Map();
 let date = null;
 for (const line of git(
@@ -124,16 +129,19 @@ for (const line of git(
 	'log',
 	'--format=@%cI',
 	'--name-only',
+	'-M',
+	'--diff-filter=AM',
 	'--',
 	'docs/assets/images/meet',
-	'docs/assets/videos/meet'
+	'docs/assets/videos/meet',
+	'docs/media/meet'
 ).split('\n')) {
 	if (line.startsWith('@')) date = line.slice(1);
 	else if (line && !lastCommit.has(assetKey(line))) lastCommit.set(assetKey(line), date);
 }
 const keys = [
 	...new Set(
-		git(DOCS, 'ls-files', 'docs/assets/images/meet', 'docs/assets/videos/meet')
+		git(DOCS, 'ls-files', 'docs/assets/images/meet', 'docs/assets/videos/meet', 'docs/media/meet')
 			.split('\n')
 			.filter(Boolean)
 			.map(assetKey)
@@ -174,7 +182,7 @@ for (const [tool, script, opt] of [
 		.split('\n')
 		.filter(Boolean)) {
 		const [id, outputs = ''] = line.split('\t');
-		for (const out of outputs.split(',').filter(Boolean)) producers.set(out, { tool, script, opt, id });
+		for (const out of outputs.split(',').filter(Boolean)) producers.set(assetKey(out), { tool, script, opt, id });
 	}
 }
 
@@ -223,8 +231,9 @@ for (const { producer } of stale.filter((s) => s.producer)) {
 if (byTool.size) {
 	console.log('\nTo recapture them (after ./meet.sh stack up docs, from the main checkout):');
 	for (const [script, { opt, ids }] of byTool) {
+		const out = join(DOCS, script.startsWith('meet-videos') ? 'docs' : 'docs/assets');
 		console.log(
-			`  ./meet.sh stack run docs -- node .claude/skills/${script} ${opt} ${[...ids].join(',')} --out ${join(DOCS, 'docs/assets')}`
+			`  ./meet.sh stack run docs -- node .claude/skills/${script} ${opt} ${[...ids].join(',')} --out ${out}`
 		);
 	}
 }

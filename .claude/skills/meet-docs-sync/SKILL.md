@@ -5,10 +5,15 @@ description: Bring the OpenVidu Meet screenshots and videos of openvidu.io up to
 
 # Sync the openvidu.io Meet assets
 
-The assets live in `<openvidu.io>/docs/assets/{images,videos}/meet/`, one `-light` and one `-dark` file each.
-Every flow of `meet-videos/record.mjs` and every openvidu.io scene of `meet-screenshots/capture.mjs` is named
-after the asset it writes and uses the asset's folder as output, so `--out <openvidu.io>/docs/assets`
-overwrites the published file and `git` in openvidu.io holds the old one.
+The images live in `<openvidu.io>/docs/assets/images/meet/` and the videos in `<openvidu.io>/docs/media/meet/`,
+one `-light` and one `-dark` file each. Every flow of `meet-videos/record.mjs` and every openvidu.io scene of
+`meet-screenshots/capture.mjs` is named after the asset it writes and uses the asset's folder as output:
+`record.mjs --out <openvidu.io>/docs` and `capture.mjs --out <openvidu.io>/docs/assets` overwrite the file and
+`git` in openvidu.io holds the old one.
+
+A video that openvidu.io has already published never changes (`contributing/authoring.md`, "Videos"): when
+`git -C <openvidu.io> ls-tree origin/gh-pages -- media/<path>` lists it, save the new take under a new name
+(`-v2`) and point the pages at it.
 
 ## Steps
 
@@ -25,8 +30,8 @@ overwrites the published file and `git` in openvidu.io holds the old one.
    line `frontend-bundle`): `./meet.sh stack up docs`. Flows that seed data refuse a backend with rooms or
    extra users, because the lists in the clips must show only what they seed.
 4. **Recapture**: run the commands `stale.mjs` prints, reduced to the agreed assets. They have the form
-   `./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows a,b --out <openvidu.io>/docs/assets`
-   (and `capture.mjs --scenes ...`). A failure prints the failing line and the path of a screenshot taken then.
+   `./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows a,b --crf 23 --out <openvidu.io>/docs`
+   (and `capture.mjs --scenes ... --out <openvidu.io>/docs/assets`). A failure prints the failing line and the path of a screenshot taken then.
 5. **An agreed asset with no producer yet**: add a flow or scene named after it (see "Adding a producer").
 6. **Compare**: `node .claude/skills/meet-docs-sync/compare.mjs` prints old -> new resolution, size, length
    and unique frames per second, flags `WORSE?` (smaller, or under 90% of the old fluidity) and writes a
@@ -34,7 +39,7 @@ overwrites the published file and `git` in openvidu.io holds the old one.
    recapture with `git -C <openvidu.io> restore <path>`, unless the published asset shows a screen that no
    longer exists; then keep the new one and tell the user what is worse.
 7. **Commit in openvidu.io on `next`** (no worktree there), staging only the asset folders:
-   `git -C <openvidu.io> add docs/assets/images/meet docs/assets/videos/meet`, message `meet: ...` ending in
+   `git -C <openvidu.io> add docs/assets/images/meet docs/media/meet`, message `meet: ...` ending in
    `Assisted-by: Claude`. Then `./meet.sh stack down docs`.
 8. **Report**: what was recaptured, what was discarded and why, and the openvidu.io pages whose text still
    describes the old screen (this task changes assets only; release notes are written on release day).

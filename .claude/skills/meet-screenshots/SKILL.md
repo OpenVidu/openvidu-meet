@@ -126,6 +126,9 @@ retries up to 3× with backoff (data-heavy pages occasionally stall late in a lo
 | `participants-panel` | images/meet/meetings/{moderation,role-management} (png) | Emma (moderator) with David and Sarah (speakers, Sarah's camera off): full page with the panel, then 397x395 crops of David's menu with the green arrow on Promote and on Downgrade | anon | **own room** | `ov-participants-panel` |
 | `room-members-list` | images/meet/room-members/management (png) | `/rooms/:id?tab=members` of "Weekly Team Sync": David Lee and Sarah Johnson (users), Bob Martin and Alice Turner (identified guests) | admin | **own room and users** | `[id^="members-actions-cell-"]` |
 | `copy-member-link` | images/meet/room-members/management (png) | same room, 184x198 crop of David's actions cell with the "Copy access link" tooltip and the green arrow on the button | admin | **own room and users** | `.mat-mdc-tooltip` |
+| `edit-room` | images/meet/rooms/management (png) | crop of a room row's edit button with its tooltip and the green arrow | admin | **own room** | `.mat-mdc-tooltip` |
+| `room-wizard-{hand,reactions,captions,virtual-bg,e2ee,chat,broadcast,locked-room}`, `room-auto-deletion` | the folder of each feature page | one wizard step or block with a green frame on the setting (`scenes/wizard.mjs`) | admin | — | per scene |
+| `chat` | images/meet/meetings/chat | live meeting: mention notice, chat panel, moderators chat and chat list (`scenes/chat.mjs`) | anon | **own room** | per shot |
 
 ## Full UI route map (source: `domains/<domain>/routes/*.routes.ts`)
 

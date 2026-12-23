@@ -3,15 +3,15 @@
  * meet-videos — record cursor-guided demo videos of the OpenVidu Meet frontend for openvidu.io.
  *
  * Each flow writes <out>/<flow.out>/<flow.id>-<theme>.mp4. Docs flows use the openvidu.io asset path
- * as flow.out and the asset name as flow.id, so `--out <openvidu.io>/docs/assets` overwrites the
- * published asset in place (see the meet-docs-sync skill).
+ * as flow.out and the asset name as flow.id, so `--out <openvidu.io>/docs` overwrites the asset in
+ * place (see the meet-docs-sync skill).
  *
  * A synthetic DOM cursor (installCursor) follows real mouse events, because Playwright video does not
  * record the OS pointer. Playwright writes WebM per page; ffmpeg transcodes it (mp4 by default).
  *
  * Run from the repo root, against an isolated, empty stack:
  *   ./meet.sh stack up docs
- *   ./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows delete-room --out ../openvidu.io/docs/assets
+ *   ./meet.sh stack run docs -- node .claude/skills/meet-videos/record.mjs --flows delete-room --out ../openvidu.io/docs
  *
  * SAFETY: flows with seeded data refuse to run unless the backend has no rooms and only the admin user,
  * and every run removes only the rooms and users that appeared during it.
@@ -54,7 +54,7 @@ const HEADED = has('headed');
 // transcodes to the chosen format. PACE scales every move/pause (>1 slower, <1 faster).
 const FORMAT = String(flag('format', 'mp4')).toLowerCase();
 const EXT = { mp4: 'mp4', webm: 'webm', gif: 'gif', webp: 'webp' }[FORMAT] || 'mp4';
-const CRF = Number(flag('crf', 21)); // mp4/webm quality (lower = better/larger)
+const CRF = Number(flag('crf', 23)); // mp4/webm quality (lower = better/larger)
 const QUALITY = Number(flag('quality', 80)); // gif/webp quality
 const FPS = Number(flag('fps', 30));
 const GIFW = Number(flag('gif-width', 1000)); // downscale width for gif/webp (full res is huge)
@@ -95,30 +95,39 @@ const DEMO_ROOM_NAMES = ['Sales Sync', 'Engineering Standup', 'Design Review'];
 // UI flows run in a shared logged-in browser (reused storageState); live flows spin up their own
 // per-participant fake-camera browsers. drive() is the cursor-guided script for the recorded page.
 const ALL_FLOWS = [
-	// --- openvidu.io assets: out = asset folder under docs/assets, id = asset name ---
-	{ id: 'login', kind: 'ui', anon: true, out: 'videos/meet/users/overview', drive: driveLogin },
-	{ id: 'create-room-basic', kind: 'ui', out: 'videos/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: DEMO_ROOM_NAMES }), drive: driveCreateRoom },
-	{ id: 'create-room-wizard', kind: 'ui', out: 'videos/meet/rooms/management', pace: 0.85, seed: () => seed({ rooms: DEMO_ROOM_NAMES }), drive: driveCreateRoomWizard },
-	{ id: 'delete-room', kind: 'ui', out: 'videos/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: ['Old Project Room'] }), drive: driveDeleteRoom },
-	{ id: 'update-room-status', kind: 'ui', out: 'videos/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: ['Product Demo'] }), drive: driveUpdateRoomStatus },
-	{ id: 'share-link', kind: 'ui', out: 'videos/meet/rooms/access', pace: 0.6, seed: () => seed({ rooms: ['Product Demo'] }), drive: driveShareLink },
-	{ id: 'remove-member', kind: 'ui', out: 'videos/meet/room-members/management', pace: 0.6,
+	// --- openvidu.io assets: out = asset folder under docs, id = asset name ---
+	{ id: 'login', kind: 'ui', anon: true, out: 'media/meet/users/overview', pace: 0.6, drive: driveLogin },
+	{ id: 'create-room-basic', kind: 'ui', out: 'media/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: DEMO_ROOM_NAMES }), drive: driveCreateRoom },
+	{ id: 'create-room-wizard', kind: 'ui', out: 'media/meet/rooms/management', pace: 0.85, seed: () => seed({ rooms: DEMO_ROOM_NAMES }), drive: driveCreateRoomWizard },
+	{ id: 'delete-room', kind: 'ui', out: 'media/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: ['Old Project Room'] }), drive: driveDeleteRoom },
+	{ id: 'update-room-status', kind: 'ui', out: 'media/meet/rooms/management', pace: 0.6, seed: () => seed({ rooms: ['Product Demo'] }), drive: driveUpdateRoomStatus },
+	{ id: 'share-link', kind: 'ui', out: 'media/meet/rooms/access', pace: 0.6, seed: () => seed({ rooms: ['Product Demo'] }), drive: driveShareLink },
+	{ id: 'remove-member', kind: 'ui', out: 'media/meet/room-members/management', pace: 0.6,
 		seed: () => seed({ rooms: ['Weekly Team Sync'], members: [{ name: 'Bob Martin', baseRole: 'moderator' }, { name: 'Alice Turner', baseRole: 'speaker' }] }),
 		drive: driveRemoveMember },
-	{ id: 'create-user', kind: 'ui', out: 'videos/meet/users/management', pace: 0.6, seed: () => seed({}), drive: driveCreateUser },
-	{ id: 'delete-user', kind: 'ui', out: 'videos/meet/users/management', pace: 0.6, seed: () => seed({ users: [['ava_morgan', 'Ava Morgan']] }), drive: driveDeleteUser },
-	{ id: 'reset-user-password', kind: 'ui', out: 'videos/meet/users/management', pace: 0.6, seed: () => seed({ users: [['noah_bennett', 'Noah Bennett']] }), drive: driveResetUserPassword },
-	{ id: 'update-user-role', kind: 'ui', out: 'videos/meet/users/management', pace: 0.6, seed: () => seed({ users: [['liam_walker', 'Liam Walker']] }), drive: driveUpdateUserRole },
-	{ id: 'join-meeting', kind: 'live', out: 'videos/meet/getting-started', pace: 0.6, roomName: 'Weekly Sync', count: 3, drive: driveJoinMeeting },
+	{ id: 'create-user', kind: 'ui', out: 'media/meet/users/management', pace: 0.6, seed: () => seed({}), drive: driveCreateUser },
+	{ id: 'delete-user', kind: 'ui', out: 'media/meet/users/management', pace: 0.6, seed: () => seed({ users: [['ava_morgan', 'Ava Morgan']] }), drive: driveDeleteUser },
+	{ id: 'reset-user-password', kind: 'ui', out: 'media/meet/users/management', pace: 0.6, seed: () => seed({ users: [['noah_bennett', 'Noah Bennett']] }), drive: driveResetUserPassword },
+	{ id: 'update-user-role', kind: 'ui', out: 'media/meet/users/management', pace: 0.6, seed: () => seed({ users: [['liam_walker', 'Liam Walker']] }), drive: driveUpdateUserRole },
+	{ id: 'join-meeting', kind: 'live', out: 'media/meet/getting-started', pace: 0.6, roomName: 'Weekly Sync', count: 3, drive: driveJoinMeeting },
 	// The logged-in admin opens a room from the list while David is already in its meeting.
-	{ id: 'access-room', kind: 'live', authed: true, out: 'videos/meet/meetings/overview', pace: 0.6, roomName: 'Product Demo', count: 2, drive: driveAccessRoom },
+	{ id: 'access-room', kind: 'live', authed: true, out: 'media/meet/meetings/overview', pace: 0.6, roomName: 'Product Demo', count: 2, drive: driveAccessRoom },
 	// Live captions are gated by MEET_CAPTIONS_ENABLED: the room enables them, the filmed page stubs the captions
 	// endpoints (like the e2e mockCaptionsBackend) and caption text is injected through window.ng, so this flow
 	// needs the non-optimized development build on the backend.
-	{ id: 'enable-captions', kind: 'live', out: 'videos/meet/meetings/live-captions', roomName: 'Live Captions Demo', count: 2,
+	{ id: 'enable-captions', kind: 'live', out: 'media/meet/meetings/live-captions', roomName: 'Live Captions Demo', count: 2,
 		roomConfig: { captions: { enabled: true } }, drive: driveEnableCaptions },
 	// Starts inside the meeting and zooms onto More options and Start recording.
-	{ id: 'start-recording', kind: 'live', out: 'videos/meet/recordings/management', roomName: 'Product Demo', count: 2, drive: driveStartRecording },
+	{ id: 'start-recording', kind: 'live', out: 'media/meet/recordings/management', roomName: 'Product Demo', count: 2, drive: driveStartRecording },
+	{ id: 'add-member', kind: 'ui', out: 'media/meet/room-members/management', pace: 0.6,
+		seed: () => seed({ rooms: ['Weekly Team Sync'], members: [{ name: 'Bob Martin', baseRole: 'moderator' }] }),
+		drive: driveAddMember },
+	{ id: 'generate-api-key', kind: 'ui', out: 'media/meet/embedded/reference', pace: 0.6, seed: () => freshEmbeddedPage(), drive: driveGenerateApiKey },
+	// One file for both site themes, cropped to the request panel of the API reference.
+	{ id: 'rest-api-test', kind: 'ui', anon: true, themeless: true, out: 'media/meet/embedded/reference', pace: 0.6, seed: () => seed({}), drive: driveRestApiTest },
+	// A link of a web page opens the room in a tab of its own; the browser bar is drawn over the take.
+	{ id: 'embed-url', kind: 'ui', anon: true, themeless: true, theme: 'dark', out: 'media/meet/embedded', pace: 0.6, seed: () => seed({ rooms: ['Daily'] }),
+		viewport: { width: 1918, height: 994 }, drive: driveEmbedUrl },
 
 	// --- demo clips no openvidu.io page uses ---
 	{ id: 'live-meeting', kind: 'live', out: 'extra/meeting', roomName: 'Team Standup', count: 4, drive: driveLiveMeeting },
@@ -488,31 +497,22 @@ async function setCaptions(page, captions) {
 		return true;
 	}, captions);
 }
-const mkCaption = (id, text, isFinal, name, color) => ({
-	id, participantIdentity: name, participantName: name, participantColor: color,
-	text, isFinal, trackId: 'demo-track', timestamp: 0
-});
-// Plays a scripted monologue as if one participant were speaking: each sentence is revealed
-// word-by-word as an interim caption, then finalized, while the previously finalized sentence stays
-// on screen above it (so at most two captions show, oldest on top — the natural reading order).
+// Plays a scripted monologue as if one participant were speaking: each sentence is revealed word by word
+// as the interim segment of the speaker's caption, then finalized, as the captions service does.
 async function playCaptionScript(page, sentences, speakerName, color) {
-	let prevFinal = null;
-	for (let s = 0; s < sentences.length; s++) {
-		const id = `cap-${s}`;
-		const words = sentences[s].split(' ');
+	const speaker = { id: 'demo-caption', participantIdentity: speakerName, participantName: speakerName, participantColor: color, trackId: 'demo-track' };
+	const segments = [];
+	const show = (segment) => setCaptions(page, [{ ...speaker, segments: [...segments, segment] }]);
+	for (const [s, sentence] of sentences.entries()) {
+		const words = sentence.split(' ');
 		for (let w = 1; w <= words.length; w++) {
-			const caps = [];
-			if (prevFinal) caps.push(mkCaption(prevFinal.id, prevFinal.text, true, speakerName, color));
-			caps.push(mkCaption(id, words.slice(0, w).join(' '), false, speakerName, color));
-			await setCaptions(page, caps);
+			await show({ id: `segment-${s}`, text: words.slice(0, w).join(' '), isFinal: false });
 			await page.waitForTimeout(P(150));
 		}
-		const finalCaps = [];
-		if (prevFinal) finalCaps.push(mkCaption(prevFinal.id, prevFinal.text, true, speakerName, color));
-		finalCaps.push(mkCaption(id, sentences[s], true, speakerName, color));
-		await setCaptions(page, finalCaps);
+		const segment = { id: `segment-${s}`, text: sentence, isFinal: true };
+		await show(segment);
+		segments.push(segment);
 		await page.waitForTimeout(P(1100));
-		prevFinal = { id, text: sentences[s] };
 	}
 }
 
@@ -544,11 +544,12 @@ function spansFromClicks(clicks, trimStart) {
 // overlap). Each span fades a blurred copy of the frame in everywhere except a feathered window on
 // its box, so the target stays sharp, and eases the zoom with the same smoothstep ramp, so the two
 // move together. Times in the filters are seconds into the trimmed clip.
-function renderFocusVideo(src, outPath, trimStart, spans) {
-	const encode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(CRF), '-pix_fmt', 'yuv420p',
+function renderFocusVideo(src, outPath, trimStart, spans, crop) {
+	const encode = ['-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-crf', String(CRF), '-pix_fmt', 'yuv420p',
 		'-r', String(FPS), '-movflags', '+faststart', '-an'];
 	if (!spans.length) {
-		execFileSync('ffmpeg', ['-y', '-ss', String(trimStart), '-i', src, '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', ...encode, outPath], { stdio: 'ignore' });
+		const vf = crop ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}` : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+		execFileSync('ffmpeg', ['-y', '-ss', String(trimStart), '-i', src, '-vf', vf, ...encode, outPath], { stdio: 'ignore' });
 		return;
 	}
 	spans = [...spans].sort((a, b) => a.start - b.start);
@@ -594,10 +595,10 @@ function renderFocusVideo(src, outPath, trimStart, spans) {
 }
 
 // ---------- ffmpeg transcode (WebM -> requested format) ----------
-function transcodeVideo(srcWebm, relNoExt, { trimStart = 0, clicks = [] } = {}) {
+function transcodeVideo(srcWebm, relNoExt, { trimStart = 0, clicks = [], crop } = {}) {
 	const outPath = `${OUT}/${relNoExt}.${EXT}`;
-	if (FORMAT === 'mp4' && (trimStart > 0 || clicks.length)) {
-		renderFocusVideo(srcWebm, outPath, trimStart, spansFromClicks(clicks, trimStart));
+	if (FORMAT === 'mp4' && (trimStart > 0 || clicks.length || crop)) {
+		renderFocusVideo(srcWebm, outPath, trimStart, spansFromClicks(clicks, trimStart), crop);
 		return `${relNoExt}.${EXT}`;
 	}
 	let args;
@@ -611,7 +612,7 @@ function transcodeVideo(srcWebm, relNoExt, { trimStart = 0, clicks = [] } = {}) 
 		args = ['-y', '-i', srcWebm, '-vf', `fps=${FPS},scale=${GIFW}:-1:flags=lanczos`, '-c:v', 'libwebp_anim', '-loop', '0', '-q:v', String(QUALITY), '-an', outPath];
 	} else {
 		// mp4 (H.264): yuv420p + even dimensions + faststart = plays inline everywhere.
-		args = ['-y', '-i', srcWebm, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(CRF),
+		args = ['-y', '-i', srcWebm, '-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-crf', String(CRF),
 			'-pix_fmt', 'yuv420p', '-r', String(FPS), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-movflags', '+faststart', '-an', outPath];
 	}
 	execFileSync('ffmpeg', args, { stdio: 'ignore' });
@@ -661,6 +662,21 @@ async function seed({ rooms = [], users = [], members = [] }) {
 		});
 		if (!res.ok) throw new Error(`createUser failed: ${res.status} ${await res.text()}`);
 	}
+}
+async function createApiKey() {
+	const res = await fetch(`${INTERNAL}/api-keys`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+	if (!res.ok) throw new Error(`createApiKey failed: ${res.status}`);
+	return (await res.json()).key;
+}
+async function deleteApiKeys() {
+	await fetch(`${INTERNAL}/api-keys`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+}
+// The Embedded page of a new install: no API key and no webhook.
+async function freshEmbeddedPage() {
+	await deleteApiKeys();
+	const headers = { Authorization: `Bearer ${token}` };
+	const { webhooks } = await (await fetch(`${API}/webhooks`, { headers })).json();
+	for (const { webhookId } of webhooks) await fetch(`${API}/webhooks/${webhookId}`, { method: 'DELETE', headers });
 }
 async function openRowMenu(page, optionSelector) {
 	await clickSelector(page, '[id^="more-actions-btn-"]');
@@ -781,6 +797,176 @@ async function driveUpdateUserRole(page) {
 }
 
 // ---------- Flow drivers (the cursor-guided scripts) ----------
+async function driveAddMember(page) {
+	const [room] = await listRooms(token);
+	await page.goto(`${APP}/rooms/${room.roomId}`, { waitUntil: 'domcontentloaded' });
+	await page.waitForSelector('[role="tab"]:has-text("Room Members")', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(800));
+	startVideoHere(0.2);
+	await parkCursor(page);
+	await page.waitForTimeout(P(900));
+	await clickSelector(page, '[role="tab"]:has-text("Room Members")');
+	await page.waitForSelector('#members-table', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(900));
+	await clickSelector(page, 'ov-room-members-list button:has-text("Add Member")');
+	await page.waitForSelector('mat-radio-button[value="identified_guest"]', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(900));
+	await clickSelector(page, 'mat-radio-button[value="identified_guest"]');
+	await page.waitForTimeout(P(700));
+	await typeText(page, 'input[formcontrolname="memberName"]', 'Alice Turner');
+	await page.waitForTimeout(P(600));
+	await clickSelector(page, 'mat-select[formcontrolname="role"]');
+	await page.waitForSelector('mat-option', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(600));
+	await clickSelector(page, 'mat-option:has-text("Speaker")');
+	await page.waitForTimeout(P(1000));
+	await clickSelector(page, 'button.submit-button');
+	await page.waitForSelector('#members-table', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(3000));
+}
+async function driveGenerateApiKey(page) {
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.goto(`${APP}/embedded`, { waitUntil: 'domcontentloaded' });
+	const generate = 'button:has-text("Generate API Key")';
+	await page.waitForSelector(generate, { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(600));
+	startVideoHere(0.2);
+	await parkCursor(page);
+	await page.waitForTimeout(P(600));
+	await clickSelector(page, generate);
+	await page.waitForSelector('#revoke-key-btn', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(1400));
+	await clickSelector(page, 'button:has-text("Copy")');
+	await page.waitForTimeout(P(2000));
+}
+// Sends "Create a room" from the API reference served by the deployment, with the key typed as
+// 'meet-api-key' and swapped for a real one on the way out. Returns the crop around the request panel.
+async function driveRestApiTest(page) {
+	const key = await createApiKey();
+	await page.route('**/api/v1/rooms', (route) =>
+		route.continue({ headers: { ...route.request().headers(), 'x-api-key': key } })
+	);
+	await page.goto(`${APP}/api/v1/docs/#/operations/roomCreate`, { waitUntil: 'domcontentloaded' });
+	const send = page.locator('button:has-text("Send API Request")').first();
+	await send.waitFor({ state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(3000);
+	// The request editor holds the reference's generated example; broadcast is switched off in it, as the
+	// example enables it without a destination.
+	const body = page.locator('textarea').first();
+	const options = JSON.parse(await body.inputValue());
+	if (options.config?.broadcast) options.config.broadcast = { enabled: false };
+	await body.fill(JSON.stringify(options, null, 2));
+	await body.evaluate((editor) => editor.blur());
+	await page.locator('text="Parameters"').first().click(); // collapsed, to leave room for the response
+	await page.addStyleTag({ content: '[class*="search"], [class*="Search"] { display: none !important; }' });
+	const auth = await send.evaluate((button) => {
+		let panel = button;
+		while (panel && !panel.textContent.includes('X-API-KEY')) panel = panel.parentElement;
+		panel.scrollIntoView({ block: 'start' });
+		window.scrollBy(0, -40);
+		const { x, y, width } = panel.getBoundingClientRect();
+		return { x, y, width };
+	});
+	await page.waitForTimeout(800);
+	const crop = { x: Math.round(auth.x - 33), y: Math.max(0, Math.round(auth.y - 40)), width: 566, height: 644 };
+	startVideoHere(0.1);
+	await moveCursor(page, auth.x + 260, auth.y - 15, { duration: 1 });
+	await page.waitForTimeout(P(600));
+	await typeText(page, 'input[aria-label="X-API-KEY"]', 'meet-api-key');
+	await page.waitForTimeout(P(600));
+	await clickSelector(page, 'button:has-text("Send API Request")');
+	await page.waitForSelector('text=201 Created', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(2400));
+	await deleteApiKeys();
+	return { crop };
+}
+// The browser window around the page: tab strip and address bar, as an image.
+async function browserBar(browser, tabs, url) {
+	const context = await browser.newContext({ viewport: { width: 1918, height: 87 } });
+	const page = await context.newPage();
+	const favicon = `data:image/svg+xml;base64,${Buffer.from(
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#9aa0a6"><circle cx="12" cy="12" r="10"/></svg>'
+	).toString('base64')}`;
+	const meetLogo = await fetch(`${APP}/favicon.ico`).then(async (r) =>
+		r.ok && r.headers.get('content-type')?.startsWith('image/') ? `data:${r.headers.get('content-type')};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` : favicon
+	);
+	const tab = ({ title, meet }, i) => `
+		<div class="tab ${i === tabs.length - 1 ? 'active' : ''}" style="left:${38 + i * 238}px">
+			<img src="${meet ? meetLogo : favicon}"><span>${title}</span><b>✕</b>
+		</div>`;
+	const [host, ...rest] = url.split('/');
+	await page.setContent(`<style>
+		body { margin:0; width:1918px; height:87px; background:#1f1f20; font:14px Ubuntu, sans-serif; color:#e3e3e3; overflow:hidden; position:relative; }
+		div, span, b, img { position:absolute; white-space:nowrap; }
+		.bar { left:0; top:40px; width:1918px; height:47px; background:#3c3c3c; }
+		.tab { top:6px; width:231px; height:34px; border-radius:10px 10px 0 0; }
+		.tab.active { background:#3c3c3c; }
+		.tab img { left:16px; top:9px; width:16px; height:16px; }
+		.tab span { left:40px; top:9px; }
+		.tab b { right:10px; top:9px; font-weight:400; font-size:12px; }
+		.omni { left:118px; top:46px; width:1645px; height:34px; border-radius:17px; background:#282828; }
+		.icon { top:52px; font-size:19px; }
+	</style>
+	<div style="left:4px;top:6px;width:28px;height:28px;border-radius:9px;background:#333;text-align:center;line-height:26px">⌄</div>
+	${tabs.map(tab).join('')}
+	<div style="left:${44 + tabs.length * 238}px;top:8px;font-size:22px">+</div>
+	<div style="left:1828px;top:10px">▁</div><div style="left:1861px;top:12px">❐</div><div style="left:1894px;top:10px">✕</div>
+	<div class="bar"></div><div class="omni"></div>
+	<div class="icon" style="left:12px">←</div><div class="icon" style="left:49px;color:#777">→</div><div class="icon" style="left:84px">⟳</div>
+	<div style="left:128px;top:55px;width:14px;height:14px;border:1px solid #ccc;border-radius:50%;text-align:center;line-height:14px;font-size:11px">i</div>
+	<div style="left:155px;top:55px">${host}<span style="position:static;color:#a0a0a0">/${rest.join('/')}</span></div>
+	<div class="icon" style="left:1733px">☆</div>
+	<div style="left:1773px;top:47px;width:101px;height:32px;border-radius:16px;background:#2b2b2b;line-height:32px;text-align:center">🕶 Incognito</div>
+	<div class="icon" style="left:1891px">⋮</div>`);
+	const png = `${VIDEO_TMP}/bar-${tabs.length}.png`;
+	await page.screenshot({ path: png });
+	await context.close();
+	return png;
+}
+async function driveEmbedUrl(page) {
+	const [room] = await listRooms(token);
+	const full = await getRoom(token, room.roomId);
+	const url = full.access.anonymous.speaker.url;
+	await page.route('http://localhost:8080/main.html', (route) =>
+		route.fulfill({
+			contentType: 'text/html',
+			body: `<title>Join Meeting</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#f5f5f5">
+				<a href="${url}" style="font:600 23px sans-serif;color:#fff;background:#4a45dd;border-radius:8px;padding:19px 56px;text-decoration:none;box-shadow:0 3px 10px #0002">Join Meeting</a>`
+		})
+	);
+	// The lobby at the 125 % browser zoom the clip has always had.
+	await page.addInitScript((port) => {
+		if (location.port === port) document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.zoom = '1.25'));
+	}, new URL(APP).port);
+	await page.goto('http://localhost:8080/main.html');
+	await page.waitForTimeout(400);
+	startVideoHere(0.1);
+	await moveCursor(page, 964, 720, { duration: 1 });
+	await page.waitForTimeout(P(1100));
+	await page.locator('a').hover({ trial: true });
+	const box = await page.locator('a').boundingBox();
+	await moveCursor(page, box.x + box.width / 2, box.y + box.height / 2);
+	await page.waitForTimeout(P(300));
+	const openedAt = elapsed();
+	await page.click('a');
+	await page.waitForSelector('#participant-name-input', { state: 'visible', timeout: TIMEOUT });
+	await moveCursor(page, 945, 858, { duration: 300 });
+	await page.waitForTimeout(P(2600));
+	const browser = page.context().browser();
+	const tabs = [{ title: 'Join Meeting' }, { title: 'OpenVidu Meet', meet: true }];
+	const before = await browserBar(browser, tabs.slice(0, 1), 'localhost:8080/main.html');
+	const after = await browserBar(browser, tabs, `localhost:9080${new URL(url).pathname}`);
+	return {
+		compose(src, outPath, trimStart) {
+			const at = openedAt - trimStart;
+			execFileSync('ffmpeg', ['-y', '-ss', String(trimStart), '-i', src, '-i', before, '-i', after, '-filter_complex',
+				`[0:v]fps=${FPS},setpts=PTS-STARTPTS,crop=1918:993:0:0,pad=1918:1080:0:87[v];[v][1:v]overlay=0:0:enable='lt(t,${at})'[a];[a][2:v]overlay=0:0:enable='gte(t,${at})'`,
+				'-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-crf', String(CRF), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', outPath],
+				{ stdio: 'ignore' });
+		}
+	};
+}
+
 // Login (anon flow): the cursor fills the login form and signs in, landing on the console.
 async function driveLogin(page) {
 	await page.goto(`${APP}/login`, { waitUntil: 'domcontentloaded' });
@@ -936,6 +1122,7 @@ async function driveEnableCaptions(page, url, roster) {
 	await joinMeeting(page, url, { name: roster[0].name });
 	await remoteTiles(page, 1); // the single remote participant (the "speaker")
 	await parkCursor(page);
+	startVideoHere(0.1);
 	await page.waitForTimeout(P(1400));
 	// Turn captions on. The captions button is a direct toolbar button for moderators; on a narrow
 	// layout it can live inside the more-options menu, so fall back to that.
@@ -1044,7 +1231,7 @@ function splitSegments(webm, segments) {
 		const outPath = `${OUT}/${seg.file}.${EXT}`;
 		const window = seg.end != null ? ['-t', String(Math.max(0.1, seg.end - seg.start))] : [];
 		const args = ['-y', '-i', webm, '-ss', String(Math.max(0, seg.start)), ...window,
-			'-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(CRF), '-pix_fmt', 'yuv420p',
+			'-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-crf', String(CRF), '-pix_fmt', 'yuv420p',
 			'-r', String(FPS), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-movflags', '+faststart', '-an', outPath];
 		execFileSync('ffmpeg', args, { stdio: 'ignore' });
 		written.push(`${seg.file}.${EXT}`);
@@ -1079,17 +1266,17 @@ async function describeFailure(e, page, rel) {
 }
 
 async function runUiFlow(browser, flow, theme) {
-	const rel = `${flow.out}/${flow.id}-${theme}`;
+	const rel = `${flow.out}/${flow.id}${flow.themeless ? '' : `-${theme}`}`;
 	flowPace = flow.pace ?? 1;
 	const ATTEMPTS = 2;
 	for (let a = 1; a <= ATTEMPTS; a++) {
 		console.log(`[${theme}] ${flow.id}${a > 1 ? ` — retry ${a}` : ''}`);
 		if (flow.seed) { await resetBackend(); await flow.seed(); }
 		const context = await browser.newContext({
-			viewport: { width: WIDTH, height: HEIGHT },
+			viewport: flow.viewport ?? { width: WIDTH, height: HEIGHT },
 			deviceScaleFactor: SCALE,
 			colorScheme: theme,
-			recordVideo: { dir: VIDEO_TMP, size: { width: WIDTH, height: HEIGHT } },
+			recordVideo: { dir: VIDEO_TMP, size: flow.viewport ?? { width: WIDTH, height: HEIGHT } },
 			...(!flow.anon && storageState ? { storageState } : {}) // anon flows (login) start logged out
 		});
 		await context.addInitScript((t) => { try { localStorage.setItem('ovMeet-theme', t); } catch {} }, theme);
@@ -1100,9 +1287,11 @@ async function runUiFlow(browser, flow, theme) {
 		const video = page.video();
 		try {
 			cursorPos = { x: Math.round(WIDTH / 2), y: Math.round(HEIGHT / 2) };
-			await flow.drive(page);
+			const post = await flow.drive(page);
 			await context.close(); // finalizes the video file
-			const out = transcodeVideo(await video.path(), rel, { trimStart: videoTrimStart });
+			let out = `${rel}.${EXT}`;
+			if (post?.compose) post.compose(await video.path(), `${OUT}/${out}`, videoTrimStart);
+			else out = transcodeVideo(await video.path(), rel, { trimStart: videoTrimStart, crop: post?.crop });
 			try { unlinkSync(await video.path()); } catch {}
 			written.push(out);
 			console.log(`  ✓ ${out}`);
@@ -1256,7 +1445,7 @@ try {
 	if (uiFlows.length) {
 		const browser = await chromium.launch({ headless: !HEADED });
 		try {
-			for (const flow of uiFlows) for (const theme of THEMES) await runUiFlow(browser, flow, theme);
+			for (const flow of uiFlows) for (const theme of flow.themeless ? [flow.theme ?? 'light'] : THEMES) await runUiFlow(browser, flow, theme);
 		} finally {
 			await browser.close();
 		}

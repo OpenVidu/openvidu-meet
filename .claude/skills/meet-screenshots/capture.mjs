@@ -22,10 +22,13 @@
  */
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import wizardScenes from './scenes/wizard.mjs';
+import chatScenes from './scenes/chat.mjs';
 
 // ---------- CLI args ----------
 const argv = process.argv.slice(2);
@@ -156,8 +159,28 @@ const ALL_SCENES = [
 		outputs: ['images/meet/meetings/moderation/participants-panel', 'images/meet/meetings/role-management/promote-moderator', 'images/meet/meetings/role-management/demote-moderator']
 	},
 	{ id: 'room-members-list', scripted: captureRoomMembersList, outputs: ['images/meet/room-members/management/room-members-list'] },
-	{ id: 'copy-member-link', scripted: captureCopyMemberLink, outputs: ['images/meet/room-members/management/copy-member-link'] }
+	{ id: 'copy-member-link', scripted: captureCopyMemberLink, outputs: ['images/meet/room-members/management/copy-member-link'] },
+	{ id: 'edit-room', scripted: captureEditRoom, outputs: ['images/meet/rooms/management/edit-room'] },
+	...wizardScenes(kit()),
+	...chatScenes(kit())
 ];
+// What the scene modules of scenes/ build on. A function, so ALL_SCENES can use it before the helpers exist.
+function kit() {
+	return {
+		get APP() {
+			return APP;
+		},
+		TIMEOUT,
+		newThemedPage: (theme, options, authenticated = true) => newThemedPage(browser, theme, authenticated, options),
+		withRoom: (...args) => withRoom(...args),
+		newParticipant: (...args) => newParticipant(...args),
+		joinMeeting: (...args) => joinMeeting(...args),
+		openChatPanel: (...args) => openChatPanel(...args),
+		sendChatMessage: (...args) => sendChatMessage(...args),
+		shotTo: (...args) => shotTo(...args),
+		highlight: (...args) => highlight(...args)
+	};
+}
 const outputsOf = (scene) => scene.outputs ?? (scene.shots ?? []).map((sh) => `${sh.domain}/${sh.base}`);
 
 if (has('list')) {
@@ -247,11 +270,42 @@ async function uiLogin(page) {
 	await page.click('#login-button');
 	await page.waitForURL((url) => !url.pathname.includes('/login'), { timeout: 30000 });
 }
+// A stack serves on a port of its own, while published shots show the links of a default deployment.
+const DOCS_HOST = 'localhost:6080';
+const showHost = (page, host) =>
+	page.evaluate(
+		({ from, to }) => {
+			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node; node = walker.nextNode())
+				if (node.nodeValue.includes(from)) node.nodeValue = node.nodeValue.replaceAll(from, to);
+			for (const input of document.querySelectorAll('input'))
+				if (input.value.includes(from)) input.value = input.value.replaceAll(from, to);
+		},
+		{ from: new URL(APP).host, to: host }
+	);
+// The docs green frame around everything `selector` matches; it replaces the previous one.
+const highlight = (page, selector) =>
+	page.evaluate((selector) => {
+		document.getElementById('docs-highlight')?.remove();
+		const boxes = [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+		const [left, top] = [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top))];
+		const [right, bottom] = [Math.max(...boxes.map((b) => b.right)), Math.max(...boxes.map((b) => b.bottom))];
+		const frame = document.createElement('div');
+		frame.id = 'docs-highlight';
+		// A popover: the app's overlays are in the top layer, above any z-index.
+		frame.popover = 'manual';
+		frame.style.cssText =
+			`position:fixed;inset:auto;left:${left - 6}px;top:${top - 4}px;width:${right - left + 12}px;height:${bottom - top + 8}px;` +
+			'margin:0;padding:0;background:none;border:4px solid #00ff00;border-radius:10px;box-sizing:border-box;pointer-events:none';
+		document.body.appendChild(frame);
+		frame.showPopover();
+	}, selector);
 // Saves a screenshot of `target` (a Page or Locator) to `<OUT>/<relNoExt>.<ext>` in the chosen
 // FORMAT and returns the written relative path. WebP/JPEG are quality-compressed for much smaller
 // files than PNG; webp is transcoded from a throwaway PNG via ffmpeg (Playwright can't write webp).
 // `format` overrides --format for a docs asset published as png; `clip` crops the page.
-async function saveShot(target, relNoExt, { format = FORMAT, clip } = {}) {
+async function saveShot(target, relNoExt, { format = FORMAT, clip, host = DOCS_HOST } = {}) {
+	await showHost(target.page?.() ?? target, host);
 	await mkdir(dirname(`${OUT}/${relNoExt}`), { recursive: true });
 	if (format === 'png') {
 		await target.screenshot({ path: `${OUT}/${relNoExt}.png`, clip });
@@ -304,10 +358,10 @@ async function bootstrapAuth(browser) {
 	storageState = await context.storageState(); // localStorage tokens + cookies
 	await context.close();
 }
-async function newThemedPage(browser, theme, authenticated) {
+async function newThemedPage(browser, theme, authenticated, { viewport = { width: WIDTH, height: HEIGHT }, scale = SCALE } = {}) {
 	const context = await browser.newContext({
-		viewport: { width: WIDTH, height: HEIGHT },
-		deviceScaleFactor: SCALE,
+		viewport,
+		deviceScaleFactor: scale,
 		colorScheme: theme,
 		...(authenticated && storageState ? { storageState } : {})
 	});
@@ -364,10 +418,10 @@ async function launchCamBrowser(file, { gpu = false } = {}) {
 	return chromium.launch({ headless: !HEADED, args });
 }
 // Opens a themed page in its own browser+context for one participant with the given sample.
-async function newParticipant(theme, file, { gpu = false, viewport = { width: WIDTH, height: HEIGHT } } = {}) {
+async function newParticipant(theme, file, { gpu = false, viewport = { width: WIDTH, height: HEIGHT }, scale = SCALE } = {}) {
 	const browser = await launchCamBrowser(file, { gpu });
 	const context = await browser.newContext({
-		viewport, deviceScaleFactor: SCALE,
+		viewport, deviceScaleFactor: scale,
 		colorScheme: theme, permissions: ['camera', 'microphone']
 	});
 	await context.addInitScript((t) => { try { localStorage.setItem('ovMeet-theme', t); } catch {} }, theme);
@@ -395,6 +449,8 @@ async function openChatPanel(page) {
 		await page.locator('#chat-panel-btn').click();
 	}
 	await page.waitForSelector('#chat-container', { state: 'visible', timeout: TIMEOUT });
+	// A moderator has two chats, listed first.
+	if (await page.locator('#chat-row-all').isVisible()) await page.click('#chat-row-all');
 	await page.waitForSelector('#chat-input', { state: 'visible', timeout: TIMEOUT });
 }
 async function sendChatMessage(page, message) {
@@ -453,7 +509,7 @@ async function captureE2eeWrongKey(token, shot) {
 				// shows the mismatch warning with zero readable messages.
 				await intruder.waitForFunction(() => document.querySelectorAll('.encryption-error-poster').length >= 2, null, { timeout: TIMEOUT });
 				await openChatPanel(intruder);
-				await intruder.waitForSelector('.encryption-warning', { state: 'visible', timeout: TIMEOUT });
+				await intruder.waitForSelector('.chat-notice', { state: 'visible', timeout: TIMEOUT });
 				await intruder.waitForTimeout(2000); // settle video frames + layout
 				if ((await intruder.locator('.chat-message').count()) !== 0) {
 					throw new Error('intruder unexpectedly received chat messages');
@@ -551,12 +607,15 @@ const captureLayoutGrid = (token, shot) =>
 
 // A six-minute meeting enters its last five minutes one minute after it starts, when the notice
 // appears for everyone already in it. The notice stays 12 s, so the shot is taken as soon as it shows.
+// `stack up` runs the backend with .env.test, where a minute of the duration limit is shorter than a real one.
+const limitMinuteSeconds = () =>
+	Number(/^MEETING_DURATION_MINUTE=(\d+)s$/m.exec(readFileSync('meet-ce/backend/.env.test', 'utf8'))?.[1] ?? 60);
 const captureMeetingEndingSoon = (token, shot) =>
 	captureLayoutScene(token, shot, {
 		count: 3,
-		config: { maxDurationMinutes: 6 },
+		config: { maxDurationMinutes: (6 * 60) / limitMinuteSeconds() },
 		afterJoin: async (viewer) => {
-			await viewer.getByText('Meeting ending soon').waitFor({ state: 'visible', timeout: 90_000 });
+			await viewer.getByText('about 5 minutes').waitFor({ state: 'visible', timeout: 90_000 });
 			await viewer.waitForSelector('.ending-soon-chip', { state: 'visible', timeout: TIMEOUT });
 		}
 	});
@@ -665,16 +724,13 @@ async function captureRoomWizard(token, theme) {
 		await page.click('#recording-trigger-manual');
 		await page.waitForTimeout(400);
 
-		const box = await page.locator('#recording-anonymous-access').boundingBox();
-		await page.evaluate((b) => {
-			const frame = document.createElement('div');
-			frame.id = 'docs-highlight';
-			frame.style.cssText = `position:fixed;left:${b.x - 6}px;top:${b.y - 4}px;width:${b.width + 12}px;height:${b.height + 8}px;` +
-				'border:4px solid #00ff00;border-radius:10px;box-sizing:border-box;pointer-events:none;z-index:2147483647';
-			document.body.appendChild(frame);
-		}, box);
+		await page.mouse.wheel(0, 2000);
+		await page.waitForTimeout(800);
+		await highlight(page, '#recording-anonymous-access');
 		await shotTo(page, recording('-anonymous'), { format: 'png' });
 		await page.evaluate(() => document.getElementById('docs-highlight')?.remove());
+		await page.mouse.wheel(0, -2000);
+		await page.waitForTimeout(800);
 
 		await page.click('#recording-layout-section .layout-tile:has-text("Speaker")');
 		await away();
@@ -790,17 +846,37 @@ async function captureRoomMembersList(token, theme) {
 
 // The actions cell of the first member, with its "Copy access link" tooltip and the arrow on the button.
 async function captureCopyMemberLink(token, theme) {
-	await withMembersTab(token, theme, async (page) => {
-		const button = page.locator('[id^="copy-member-link-btn-"]').first();
-		await button.hover();
-		await page.locator('.mat-mdc-tooltip').waitFor({ state: 'visible', timeout: TIMEOUT });
-		await page.waitForTimeout(600);
-		const box = await button.boundingBox();
-		const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-		await drawArrow(page, { x: center.x - 1, y: center.y - 20 }, 45);
-		const clip = { x: center.x - 104, y: center.y - 122, width: 184, height: 198 };
-		await shotTo(page, `images/meet/room-members/management/copy-member-link-${theme}`, { format: 'png', clip });
-	});
+	await withMembersTab(token, theme, (page) =>
+		shotActionTooltip(page, '[id^="copy-member-link-btn-"]', `images/meet/room-members/management/copy-member-link-${theme}`, 184)
+	);
+}
+
+// The cell around a table action, with the action's tooltip and the arrow on its button.
+async function shotActionTooltip(page, selector, rel, width = 189) {
+	const button = page.locator(selector).first();
+	await button.hover();
+	await page.locator('.mat-mdc-tooltip').waitFor({ state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(600);
+	const box = await button.boundingBox();
+	const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	await drawArrow(page, { x: center.x - 1, y: center.y - 20 }, 45);
+	const clip = { x: center.x - 104, y: center.y - 122, width, height: 198 };
+	await shotTo(page, rel, { format: 'png', clip });
+}
+
+// The actions cell of the newest room, with its "Edit room settings" tooltip and the arrow on the button.
+async function captureEditRoom(token, theme) {
+	await withRoom(token, 'Sales Sync', () =>
+		withRoom(token, 'Design Review', async (room) => {
+			const { context, page } = await newThemedPage(browser, theme, true);
+			try {
+				await page.goto(`${APP}/rooms`, { waitUntil: 'domcontentloaded' });
+				await shotActionTooltip(page, `#edit-room-btn-${room.roomId}`, `images/meet/rooms/management/edit-room-${theme}`);
+			} finally {
+				await context.close();
+			}
+		})
+	);
 }
 
 // ---------- Main ----------
