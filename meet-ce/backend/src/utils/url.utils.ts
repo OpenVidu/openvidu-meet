@@ -3,33 +3,41 @@ import { getBasePath } from './html-dynamic-base-path.utils.js';
 import { getCurrentRequestOrigin } from './request-context.utils.js';
 
 /**
- * Returns the base URL for the application, including the configured base path.
+ * Returns the address Meet is reached at, with the configured base path and no trailing slash: `MEET_BASE_URL`
+ * (without default ports) when set, otherwise the origin the current request was addressed to.
  *
- * If the global `BASE_URL` variable is defined, it returns its value,
- * ensuring there is no trailing slash and removing default ports (443 for HTTPS, 80 for HTTP).
- * Otherwise, it uses the origin (scheme and host) the current request was addressed to, falling back
- * to this server's local address outside a request (schedulers, LiveKit webhooks).
- *
- * The configured BASE_PATH is appended to the URL (without trailing slash).
- *
- * @returns The base URL as a string (e.g., 'https://example.com/meet').
+ * @returns The public base URL (e.g., 'https://example.com/meet'), undefined outside a request without `MEET_BASE_URL`
  */
-export const getBaseUrl = (): string => {
+const getPublicBaseUrl = (): string | undefined => {
 	const hostUrl = MEET_ENV.BASE_URL
 		? MEET_ENV.BASE_URL.replace(/\/$/, '')
 				.replace(/^(https:\/\/[^/]+):443(?=\/|$)/, '$1')
 				.replace(/^(http:\/\/[^/]+):80(?=\/|$)/, '$1')
-		: (getCurrentRequestOrigin() ?? `http://localhost:${MEET_ENV.SERVER_PORT}`);
+		: getCurrentRequestOrigin();
 
-	// Append the base path (without trailing slash)
+	return hostUrl === undefined ? undefined : withBasePath(hostUrl);
+};
+
+/**
+ * Returns the base URL for the application: the public one, or this server's local address outside a request
+ * without `MEET_BASE_URL` (schedulers, LiveKit webhooks).
+ *
+ * @returns The base URL as a string (e.g., 'https://example.com/meet').
+ */
+export const getBaseUrl = (): string => getPublicBaseUrl() ?? withBasePath(`http://localhost:${MEET_ENV.SERVER_PORT}`);
+
+/**
+ * Combines the public base URL with the provided path, or gives the path after the base path alone when Meet does not
+ * know its public address.
+ *
+ * @param path - An absolute path (e.g., '/recording/abc')
+ * @returns The URL or the path (e.g., 'https://example.com/meet/recording/abc' or '/meet/recording/abc')
+ */
+export const getPublicUrlOrPath = (path: string): string => `${getPublicBaseUrl() ?? withBasePath('')}${path}`;
+
+const withBasePath = (hostUrl: string): string => {
 	const basePath = getBasePath();
-
-	if (basePath === '/') {
-		return hostUrl;
-	}
-
-	// Remove trailing slash from base path for the final URL
-	return `${hostUrl}${basePath.slice(0, -1)}`;
+	return basePath === '/' ? hostUrl : `${hostUrl}${basePath.slice(0, -1)}`;
 };
 
 /**

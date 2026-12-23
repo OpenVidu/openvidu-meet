@@ -517,7 +517,11 @@ describe('RecordingService.startAutoRecordingIfNeeded (who counts towards the th
 describe('RecordingService.finishRecording', () => {
 	const ended = { recordingId: 'room-1--EG_1--uid', roomId: 'room-1', status: MeetRecordingStatus.ABORTED };
 
-	const buildFinishService = ({ stored = true, livekit = new FakeLiveKitService([]) } = {}) => {
+	const buildFinishService = ({
+		stored = true,
+		livekit = new FakeLiveKitService([]),
+		announce = async (_recording: MeetRecordingInfo) => {}
+	} = {}) => {
 		let status = stored ? MeetRecordingStatus.ACTIVE : undefined;
 		const repository = {
 			replaceInProgress: async (recording: MeetRecordingInfo) => {
@@ -551,7 +555,15 @@ describe('RecordingService.finishRecording', () => {
 				frontendEvents,
 				{},
 				webhookDispatcher,
-				noopLogger
+				noopLogger,
+				{},
+				{},
+				{
+					announceRecording: async (recording: MeetRecordingInfo) => {
+						events.push(['announce', recording]);
+						await announce(recording);
+					}
+				}
 			] as unknown as ConstructorParameters<typeof RecordingService>)
 		);
 		return { service, events };
@@ -585,6 +597,53 @@ describe('RecordingService.finishRecording', () => {
 		expect(await service.finishRecording(ended as MeetRecordingInfo)).toBe(false);
 
 		expect(events).toEqual([['release', expect.stringContaining('room-1')]]);
+	});
+
+	it('announces a complete recording in the chat after reporting its end', async () => {
+		const { service, events } = buildFinishService();
+		const complete = { ...ended, status: MeetRecordingStatus.COMPLETE } as MeetRecordingInfo;
+
+		await service.finishRecording(complete);
+
+		expect(events.slice(1)).toEqual([
+			['webhook', complete],
+			['signal', 'room-1', complete],
+			['announce', complete]
+		]);
+	});
+
+	it.each([MeetRecordingStatus.FAILED, MeetRecordingStatus.ABORTED, MeetRecordingStatus.LIMIT_REACHED])(
+		'does not announce a recording that ends %s',
+		async (status) => {
+			const { service, events } = buildFinishService();
+
+			await service.finishRecording({ ...ended, status } as MeetRecordingInfo);
+
+			expect(events.map(([kind]) => kind)).not.toContain('announce');
+		}
+	);
+
+	it('announces a complete recording once when its end is reported again', async () => {
+		const { service, events } = buildFinishService();
+		const complete = { ...ended, status: MeetRecordingStatus.COMPLETE } as MeetRecordingInfo;
+
+		await service.finishRecording(complete);
+		await service.finishRecording(complete);
+
+		expect(events.filter(([kind]) => kind === 'announce')).toHaveLength(1);
+	});
+
+	it('still ends the recording when the notice fails', async () => {
+		const { service, events } = buildFinishService({
+			announce: async () => {
+				throw new Error('storage unavailable');
+			}
+		});
+		const complete = { ...ended, status: MeetRecordingStatus.COMPLETE } as MeetRecordingInfo;
+
+		expect(await service.finishRecording(complete)).toBe(true);
+
+		expect(events.map(([kind]) => kind)).toEqual(['release', 'webhook', 'signal', 'announce']);
 	});
 
 	it('still reports the end when the room hold cannot be checked', async () => {

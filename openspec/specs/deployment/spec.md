@@ -368,7 +368,7 @@ When `MEET_BASE_URL` is set, every absolute URL Meet returns (`Location` headers
 
 ### Requirement: Public URLs without MEET_BASE_URL
 
-When `MEET_BASE_URL` is unset, a URL Meet builds while answering a request SHALL use the scheme and host that request was addressed to, and a URL built outside any request (webhook payloads, scheduled tasks) SHALL use `http://localhost:<SERVER_PORT>`, both followed by the base path.
+When `MEET_BASE_URL` is unset, a URL Meet builds while answering a request SHALL use the scheme and host that request was addressed to, and a URL built outside any request (webhook payloads, scheduled tasks) SHALL use `http://localhost:<SERVER_PORT>`, both followed by the base path. The link of the notice of a finished recording (`meeting-chat`), built outside any request, SHALL instead be the path alone, starting with the base path.
 
 #### Scenario: URL follows the requested host
 
@@ -381,6 +381,13 @@ When `MEET_BASE_URL` is unset, a URL Meet builds while answering a request SHALL
 - **GIVEN** `MEET_BASE_URL` is unset
 - **WHEN** concurrent requests for rooms arrive addressed to the hosts `h1.test` and `h2.test`
 - **THEN** each response carries access URLs on the host its own request was addressed to
+
+#### Scenario: Notice of a finished recording without MEET_BASE_URL
+
+- **GIVEN** `MEET_BASE_URL` is unset and `MEET_BASE_PATH` is `/meet`
+- **WHEN** a recording ends `complete` during its meeting
+- **THEN** the notice reads `Recording finished: /meet/recording/<recordingId>`
+- **AND** with `MEET_BASE_URL=https://example.com` it reads `Recording finished: https://example.com/meet/recording/<recordingId>`
 
 ### Requirement: LiveKit webhook endpoint
 Meet SHALL receive LiveKit webhooks at `/livekit/webhook`, outside the base path, SHALL verify each one against `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and SHALL answer `200` to every delivery whose body is within the size limit, including ones it ignores or fails to process, so LiveKit never retries or accumulates connections.
