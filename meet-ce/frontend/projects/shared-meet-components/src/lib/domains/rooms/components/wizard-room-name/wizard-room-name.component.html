@@ -4,6 +4,7 @@
 	<label class="room-name-field" for="wizard-room-name-input">
 		<span class="room-name-sizer" aria-hidden="true">{{ shown() || ' ' }}</span>
 		<input
+			#input
 			id="wizard-room-name-input"
 			type="text"
 			class="room-name-input"
@@ -13,9 +14,9 @@
 			[attr.aria-label]="'ROOMS.WIZARD.SETTINGS.ROOM_NAME' | translate"
 			[value]="shown()"
 			(input)="type($any($event.target).value)"
-			(blur)="keep()"
-			(keydown.enter)="keep()"
-			(keydown.escape)="revert()"
+			(blur)="keep(input)"
+			(keydown.enter)="keep(input)"
+			(keydown.escape)="revert(input)"
 		/>
 		<mat-icon class="room-name-edit-icon">edit</mat-icon>
 	</label>

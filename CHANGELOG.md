@@ -62,7 +62,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat panel:** Shows whether messages are saved, warns about participants with a different encryption key and keeps the reading position when new messages arrive.
 - **Live captions:** Captions roll up in a three-line band, grouped by speaker.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
-- **Room wizard:** Redesigned the room creation wizard.
+- **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
 
 ### Fixed
@@ -71,6 +71,7 @@ moderators, reactions, replies, mentions and emoji.
 
 - **Meeting lifecycle:** Fixed missing `meetingStarted` and `meetingEnded` webhooks and rooms left in `active_meeting` after their meeting ended.
 - **Participants:** Fixed errors and duplicated names on simultaneous joins and reconnections, and very long names blocking anonymous participants.
+- **Screen sharing:** Fixed `mediaScreenShareStatusChanged` not being sent, and the audio of the shared screen still being sent, when a share is stopped as soon as it starts.
 - **Raise hand:** Fixed a room member token of another room being able to change a participant's hand, and unreported hand changes.
 - **Recordings:** With S3, a recording deletion refused by the storage is now answered with an error.
 
@@ -79,6 +80,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
 - **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
 - **Console menu:** Fixed the console menu covering part of the page on phones.
+- **Live broadcasting:** Fixed the server upload estimate of the room wizard and the meeting, which assumed 720p; it now follows the room's broadcast encoding.
 
 ## 3.10.0
 

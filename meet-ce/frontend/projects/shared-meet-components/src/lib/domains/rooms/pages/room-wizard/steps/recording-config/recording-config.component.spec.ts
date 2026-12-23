@@ -62,6 +62,38 @@ describe('RecordingConfigComponent (layouts)', () => {
 
 		expect(layouts()).toEqual([...DEFAULT_TITLES, 'EXTRA.TITLE']);
 	});
+
+	it('hides format and quality while the selected layout is not encoded', async () => {
+		configure([{ ...extra, encoded: false }]);
+		await render();
+
+		const format = () => fixture.nativeElement.querySelector('#recording-encoding-section');
+		const tiles = fixture.nativeElement.querySelectorAll('ov-layout-picker .layout-radio');
+
+		expect(format()).not.toBeNull();
+
+		tiles[3].click();
+		await fixture.whenStable();
+		expect(format()).toBeNull();
+
+		tiles[0].click();
+		await fixture.whenStable();
+		expect(format()).not.toBeNull();
+	});
+
+	it('leaves format and quality out of the off preview while the selected layout is not encoded', async () => {
+		configure([{ ...extra, encoded: false }]);
+		await render();
+
+		const previewsFormat = () =>
+			fixture.componentInstance.offPreview.some(({ titleKey }) => titleKey === 'ROOMS.WIZARD.ENCODING.TITLE');
+
+		expect(previewsFormat()).toBeTrue();
+
+		fixture.nativeElement.querySelectorAll('ov-layout-picker .layout-radio')[3].click();
+		await fixture.whenStable();
+		expect(previewsFormat()).toBeFalse();
+	});
 });
 
 describe('RecordingConfigComponent (trigger cards)', () => {
@@ -144,7 +176,7 @@ describe('RecordingConfigComponent (trigger cards)', () => {
 		await fixture.whenStable();
 
 		expect(preview()).not.toBeNull();
-		expect(preview().querySelectorAll('.off-preview-item').length).toBe(3);
+		expect(preview().querySelectorAll('.off-preview-item').length).toBe(4);
 		expect(fixture.nativeElement.querySelector('#recording-trigger-section')).toBeNull();
 
 		fixture.componentInstance.recordingForm.controls.recordingEnabled.setValue(true);

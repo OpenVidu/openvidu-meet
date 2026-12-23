@@ -20,11 +20,25 @@ export class ScreenShareService {
 		() => this.participantService.localParticipant()?.isScreenShareEnabled ?? false
 	);
 
+	private starting: Promise<unknown> = Promise.resolve();
+
 	/**
-	 * Share or unshare the local participant screen.
+	 * Share or unshare the local participant screen. The screen's video and audio are published separately and
+	 * LiveKit unpublishes only what is already published, so a stop waits for the start in progress.
 	 * @param enabled: true to share the screen, false to unshare it
 	 */
 	async setEnabled(enabled: boolean): Promise<void> {
+		if (!enabled) {
+			await this.starting;
+			return this.applyEnabled(false);
+		}
+
+		const start = this.applyEnabled(true);
+		this.starting = Promise.allSettled([this.starting, start]);
+		return start;
+	}
+
+	private async applyEnabled(enabled: boolean): Promise<void> {
 		const localParticipant = this.participantService.localParticipant();
 		const options = this.captureOptions();
 		const track = await localParticipant?.setScreenShareEnabled(enabled, options);

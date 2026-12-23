@@ -13,12 +13,14 @@ import {
 	MeetRoomOptions,
 	minParticipantsForAutoStart
 } from '@openvidu-meet/typings';
+import { DEFAULT_ENCODING, EncodingSetting } from '../../../shared/models/broadcast.model';
 import { TranslateParams, TranslateService } from '../../../shared/services/i18n/translate.service';
 import { deepMerge, DeepPartial } from '../../../shared/utils/object.utils';
 import {
 	DEFAULT_LAYOUT_OPTIONS,
 	E2EE_EXCLUSIVE_FEATURES,
 	E2EEExclusiveFeature,
+	isLayoutEncoded,
 	RECORDING_LAYOUT_OPTIONS,
 	WIZARD_WARNINGS,
 	WizardBlockingReason,
@@ -41,6 +43,7 @@ import {
 	RoomSettingsFormGroup,
 	RoomSettingsFormValue
 } from '../models/wizard-forms.model';
+import { splitEncodingPreset } from '../utils/encoding.utils';
 
 export const DEFAULT_ROOM_NAME = 'Room';
 export const MAX_ROOM_NAME_LENGTH = 50;
@@ -108,9 +111,10 @@ export const DEFAULT_SPEAKER_PERMISSIONS: MeetRoomMemberPermissions = {
 const DEFAULT_CONFIG: MeetRoomConfig = {
 	recording: {
 		enabled: true,
-		layout: MeetRecordingLayout.GRID
+		layout: MeetRecordingLayout.GRID,
+		encoding: DEFAULT_ENCODING
 	},
-	broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
+	broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID, encoding: DEFAULT_ENCODING },
 	chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 	file: { enabled: true },
 	virtualBackground: { enabled: true },
@@ -386,6 +390,9 @@ export class RoomWizardStateService {
 					layout: this.formBuilder.nonNullable.control(
 						initialRoomOptions.config!.recording!.layout ?? MeetRecordingLayout.GRID
 					),
+					encoding: this.formBuilder.nonNullable.control<EncodingSetting>(
+						initialRoomOptions.config!.recording!.encoding!
+					),
 					anonymousRecordingEnabled: this.formBuilder.nonNullable.control(
 						initialRoomOptions.access!.anonymous!.recording!.enabled
 					)
@@ -405,6 +412,9 @@ export class RoomWizardStateService {
 						),
 						layout: this.formBuilder.nonNullable.control(
 							initialRoomOptions.config!.broadcast!.layout ?? MeetRecordingLayout.GRID
+						),
+						encoding: this.formBuilder.nonNullable.control<EncodingSetting>(
+							initialRoomOptions.config!.broadcast!.encoding!
 						)
 					},
 					{ validators: [broadcastDestinationsValidator] }
@@ -632,7 +642,9 @@ export class RoomWizardStateService {
 					? [
 							this.text('SUMMARY.ON'),
 							this.triggerTitle(recording.autoStart ?? 'manual'),
-							this.layoutTitle(recording.layout)
+							this.layoutTitle(recording.layout),
+							isLayoutEncoded(this.layoutOptions, recording.layout) &&
+								this.formatTitle(recording.encoding)
 						]
 					: [this.text('SUMMARY.OFF')];
 				break;
@@ -640,7 +652,8 @@ export class RoomWizardStateService {
 				parts = broadcast?.enabled
 					? [
 							this.text('SUMMARY.DESTINATIONS', { count: broadcast.destinations?.length ?? 0 }),
-							this.layoutTitle(broadcast.layout)
+							this.layoutTitle(broadcast.layout),
+							this.formatTitle(broadcast.encoding)
 						]
 					: [this.text('SUMMARY.OFF')];
 				break;
@@ -677,6 +690,20 @@ export class RoomWizardStateService {
 		const option = this.layoutOptions.find(({ value }) => value === layout);
 
 		return option ? this.translateService.translate(option.titleKey) : (layout ?? '');
+	}
+
+	/** The format of an encoding, unless it is the default one. */
+	private formatTitle(encoding: EncodingSetting = DEFAULT_ENCODING): string | false {
+		if (typeof encoding !== 'string') return this.text('SUMMARY.CUSTOM_FORMAT');
+
+		if (encoding === DEFAULT_ENCODING) return false;
+
+		const { orientation, resolution, frameRate } = splitEncodingPreset(encoding);
+
+		return this.text(orientation === 'portrait' ? 'SUMMARY.PORTRAIT_FORMAT' : 'SUMMARY.FORMAT', {
+			resolution,
+			frameRate
+		});
 	}
 
 	/**

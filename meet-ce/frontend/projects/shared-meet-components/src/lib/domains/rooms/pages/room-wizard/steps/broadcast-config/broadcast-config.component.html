@@ -119,12 +119,12 @@
 
 						@if (destinations().length > 0) {
 							<div class="cost-note" id="broadcast-cost-note">
-								<mat-icon class="cost-note-icon">network_check</mat-icon>
+								<mat-icon>network_check</mat-icon>
 								<span>{{
 									'ROOMS.WIZARD.BROADCAST.COST_NOTE'
 										| translate
 											: {
-													mbps: mbpsPerDestination,
+													mbps: mbpsPerDestination(),
 													count: destinations().length,
 													total: estimatedMbps()
 											  }
@@ -146,6 +146,14 @@
 
 					<ov-layout-picker [control]="broadcastForm.controls.layout" />
 				</section>
+
+				<!-- ── Format & quality ─────────────────────── -->
+				<ov-wizard-encoding
+					class="settings-section fade-in"
+					id="broadcast-encoding-section"
+					context="broadcast"
+					[control]="broadcastForm.controls.encoding"
+				/>
 
 				<p class="permissions-hint">
 					<mat-icon class="permissions-hint-icon">manage_accounts</mat-icon>

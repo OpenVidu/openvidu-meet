@@ -1,0 +1,165 @@
+@use '_design-tokens.scss';
+@use '../../pages/room-wizard/steps/wizard-step';
+
+:host {
+	@include wizard-step.section-header;
+	@include wizard-step.settings-group;
+}
+
+.segmented {
+	display: flex;
+	flex-shrink: 0;
+	overflow: hidden;
+	border: 1px solid var(--ov-meet-border-color-strong);
+	border-radius: var(--ov-meet-radius-sm);
+}
+
+.segment {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--ov-meet-spacing-xs);
+	position: relative;
+	min-height: 40px;
+	padding: 0 var(--ov-meet-spacing-md);
+	font-size: var(--ov-meet-font-size-sm);
+	font-weight: var(--ov-meet-font-weight-medium);
+	color: var(--ov-meet-text-secondary);
+	cursor: pointer;
+
+	& + .segment {
+		border-left: 1px solid var(--ov-meet-border-color-strong);
+	}
+
+	&.selected {
+		background: color-mix(in srgb, var(--ov-meet-color-primary) 12%, transparent);
+		color: var(--ov-meet-color-primary);
+	}
+
+	&:has(input:focus-visible) {
+		outline: 2px solid var(--ov-meet-color-primary);
+		outline-offset: -2px;
+	}
+
+	input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+
+.orientation-glyph {
+	width: 18px;
+	height: 11px;
+	border: 2px solid currentColor;
+	border-radius: 2px;
+
+	&.portrait {
+		width: 11px;
+		height: 18px;
+	}
+}
+
+.encoding-note {
+	@include wizard-step.note(var(--ov-meet-color-info), 10%);
+	margin: 0;
+}
+
+.custom-header {
+	display: flex;
+	gap: var(--ov-meet-spacing-sm);
+	padding: var(--ov-meet-spacing-md);
+
+	.custom-icon {
+		@include design-tokens.ov-icon(md);
+		flex-shrink: 0;
+		color: var(--ov-meet-color-primary);
+	}
+
+	.custom-title {
+		margin: 0;
+		font-size: var(--ov-meet-font-size-md);
+		font-weight: var(--ov-meet-font-weight-medium);
+		color: var(--ov-meet-text-primary);
+	}
+
+	.custom-description {
+		margin: 0;
+		font-size: var(--ov-meet-font-size-sm);
+		color: var(--ov-meet-text-secondary);
+		line-height: var(--ov-meet-line-height-normal);
+	}
+}
+
+.custom-values {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ov-meet-spacing-md);
+	padding: var(--ov-meet-spacing-md);
+	font-size: var(--ov-meet-font-size-sm);
+
+	.custom-caption {
+		margin: 0 0 var(--ov-meet-spacing-sm);
+		font-size: var(--ov-meet-font-size-xs);
+		font-weight: var(--ov-meet-font-weight-semibold);
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--ov-meet-text-hint);
+	}
+
+	dl {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-md);
+		margin: 0;
+	}
+
+	dt {
+		color: var(--ov-meet-text-secondary);
+	}
+
+	dd {
+		margin: 0;
+		font-weight: var(--ov-meet-font-weight-medium);
+		color: var(--ov-meet-text-primary);
+	}
+}
+
+.custom-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ov-meet-spacing-sm);
+	padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+	background: var(--ov-meet-surface-variant);
+
+	.custom-estimate {
+		font-size: var(--ov-meet-font-size-sm);
+		color: var(--ov-meet-text-secondary);
+	}
+
+	.use-preset {
+		@include design-tokens.ov-button-base;
+		margin-left: auto;
+	}
+}
+
+@include design-tokens.ov-tablet-down {
+	.feature-row {
+		flex-wrap: wrap;
+	}
+
+	.segmented {
+		width: 100%;
+	}
+
+	.segment {
+		flex: 1;
+	}
+}
+
+@include design-tokens.ov-mobile-down {
+	.custom-values {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

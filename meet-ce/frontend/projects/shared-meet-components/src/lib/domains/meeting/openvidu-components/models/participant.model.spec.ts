@@ -213,17 +213,16 @@ describe('ParticipantModel', () => {
 			expect(screenStream.streamId).toBe('TR_screen');
 		});
 
-		it('produces a screen stream from a lone screen-audio publication (audio-only tab share)', () => {
-			const screenAudio = screenAudioPublication();
-			const participant = modelFor(fakeLiveKitParticipant({ identity: 'bob', publications: [screenAudio] }));
+		it('produces no screen stream until the screen video is published, even with its audio already there', () => {
+			const fake = fakeLiveKitParticipant({ publications: [screenAudioPublication()] });
+			const participant = modelFor(fake);
 
-			const streams = participant.streams();
+			expect(participant.streams().some((stream) => stream.isScreenStream)).toBeFalse();
 
-			expect(streams.length).toBe(2);
-			expect(streams[1].isScreenStream).toBeTrue();
-			expect(streams[1].videoTrack).toBeUndefined();
-			expect(streams[1].audioTrack).toBe(screenAudio);
-			expect(streams[1].streamId).toBe('screen-bob');
+			fake.publications = [screenAudioPublication(), screenPublication()];
+			participant.bump();
+
+			expect(participant.streams().some((stream) => stream.isScreenStream)).toBeTrue();
 		});
 
 		it('caches the computed streams until bump() signals a LiveKit mutation', () => {
