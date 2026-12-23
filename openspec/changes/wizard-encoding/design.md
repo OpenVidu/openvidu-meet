@@ -1,0 +1,14 @@
+# Design
+
+Frontend only, in `shared-meet-components`. No typings, backend, OpenAPI or persisted data change, so nothing depends on the number of Meet replicas: the wizard sends values `roomCreate` and `roomUpdateConfig` already accept.
+
+## Approach
+
+- `shared/models/broadcast.model.ts` (shared because the meeting uses it too): `BROADCAST_MBPS_PER_DESTINATION` gives way to an upload function of an encoding, a `MeetRecordingEncodingPreset` (its nominal video bitrate plus 128 kbps of audio) or `MeetRecordingEncodingOptions` (`video.bitrate + audio.bitrate`), and `broadcastUploadMbps()` takes the encoding and the number of destinations, summing before rounding to one decimal.
+- `domains/rooms/utils/encoding.utils.ts`: split a preset into orientation, resolution and frame rate and join them back; the closest preset to an options object; the bytes an hour of recording takes, shown with the console's recording size format (`formatBytes` of `shared/utils/format.utils.ts`, which the recordings list uses through `RecordingUiUtils.formatFileSize`). Unit tested.
+- `domains/rooms/components/wizard-encoding/`: one standalone component used by both steps, with a `context` input (`recording` or `broadcast`) and a form control holding the encoding. It draws the three choices with the choice style of the steps (segmented, single-select, a radio group for the keyboard), the recording size note, and the read-only custom card with "Use a preset instead". The broadcast upload stays the destinations section's existing note (`ROOMS.WIZARD.BROADCAST.COST_NOTE`, without "at 720p" in every locale), now priced at the chosen encoding. Below 768 px each choice takes the full width.
+- `wizard-state.service.ts`: an `encoding` control in the recording and broadcast forms, loaded from the room in edit mode (default `H264_720P_30`). A custom object stays in the control and is written back unchanged while untouched; choosing a preset replaces it with the preset string. The overview summary appends the format.
+- Extension seam: `LayoutOption` (`layout-option.model.ts`) gains an optional `encoded` flag, true when absent. While the selected layout sets it to false, the step hides Format and quality and the summary leaves the format out. CE layouts leave it unset.
+- Steps `recording-config` and `broadcast-config`: Format and quality after the layout, inside the block shown while the feature is allowed.
+- Meeting: `broadcast-activity.component.ts` prices the chosen destinations at `MeetingContextService.broadcastConfig()` encoding before going live and the live ones at the `encoding` each live broadcast reports; its `COST_NOTE`, `COST_NOTE_ONE` and `UPLOAD_ESTIMATE` strings name no resolution.
+- Translations in the ten languages of the rooms bundle (`ROOMS.WIZARD.ENCODING.*`), and the new icons in `icons/rooms-material-symbols.ts`.
