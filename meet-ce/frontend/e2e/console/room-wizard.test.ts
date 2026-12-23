@@ -230,7 +230,7 @@ test.describe('Room wizard E2E Tests', () => {
 	// ── Sharing files ───────────────────────────────────────────────────────────
 
 	test('files: "Share files" starts on in a new room and sits under the chat', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await expect(page.locator('#room-feature-files')).toContainText('Share files');
 		await expect(page.locator('#room-feature-files button')).toHaveAttribute('aria-checked', 'true');
@@ -239,7 +239,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('files turned off: fileShare is disabled for both roles and keeps its value', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-files', false);
 		await gotoRoomAccess(page);
 
@@ -261,7 +261,7 @@ test.describe('Room wizard E2E Tests', () => {
 	});
 
 	test('chat turned off: "Share files" and fileShare are disabled, keeping their values', async ({ page }) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await setFeature(page, 'room-feature-chat', false);
 
 		await expect(page.locator('#room-feature-files button')).toBeDisabled();
@@ -278,7 +278,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('encryption on: "Share files" and fileShare stay available, and the restrictions list the files', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 
 		await setFeature(page, 'room-feature-e2ee', true);
 
@@ -311,7 +311,7 @@ test.describe('Room wizard E2E Tests', () => {
 	test('fileShare needs both chatRead and chatWrite: it is disabled while either is off, keeping its value', async ({
 		page
 	}) => {
-		await openWizardAtMeeting(page);
+		await openAdvancedWizard(page);
 		await gotoRoomAccess(page);
 		await openRolePermissions(page, 'speaker');
 
@@ -328,7 +328,7 @@ test.describe('Room wizard E2E Tests', () => {
 
 	test('files: what is chosen reaches the created room, with fileShare in both roles', async ({ page }) => {
 		await openAdvancedWizard(page);
-		await page.locator('input[formcontrolname="roomName"]').fill('wizard-files-create');
+		await setRoomName(page, 'wizard-files-create');
 		await gotoMeeting(page);
 		await setFeature(page, 'room-feature-files', false);
 
