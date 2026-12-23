@@ -15,8 +15,10 @@ import {
 } from '@openvidu-meet/typings';
 import { PlatformIconComponent } from '../../../../../../../shared/components/platform-icon/platform-icon.component';
 import {
-	BROADCAST_MBPS_PER_DESTINATION,
-	broadcastUploadMbps
+	broadcastUploadMbps,
+	DEFAULT_ENCODING,
+	encodingKbps,
+	toMbps
 } from '../../../../../../../shared/models/broadcast.model';
 import { DestinationEditor } from '../../../../../../../shared/utils/broadcast-destination-editor';
 import {
@@ -146,8 +148,6 @@ export class BroadcastActivityComponent {
 	 */
 	onBroadcastRequested = output<BroadcastRequestedEvent>();
 
-	readonly mbpsPerDestination = BROADCAST_MBPS_PER_DESTINATION;
-
 	readonly elapsed = this.broadcastState.elapsed;
 	readonly showControls = this.uiConfig.broadcastActivityControlsSignal;
 	private readonly pendingRequests = this.broadcastState.pendingRequests;
@@ -182,7 +182,9 @@ export class BroadcastActivityComponent {
 
 	readonly liveCount = this.broadcastState.liveDestinationCount;
 	readonly failedCount = computed(() => this.broadcastState.failed().length);
-	readonly liveMbps = computed(() => broadcastUploadMbps(this.liveCount()));
+	readonly liveMbps = computed(() =>
+		toMbps(this.broadcastState.live().reduce((kbps, { encoding }) => kbps + encodingKbps(encoding), 0))
+	);
 	readonly failure = computed(() => {
 		const [failed] = this.broadcastState.failed();
 		return this.requestError() || failed?.error || failed?.details;
@@ -255,7 +257,9 @@ export class BroadcastActivityComponent {
 	readonly streamingCount = computed(
 		() => this.rows().filter(({ status }) => STREAMING_ROW_STATUSES.includes(status)).length
 	);
-	readonly plannedMbps = computed(() => broadcastUploadMbps(this.selectedCount()));
+	private readonly roomEncoding = computed(() => this.meetingContext.broadcastConfig()?.encoding ?? DEFAULT_ENCODING);
+	readonly mbpsPerDestination = computed(() => broadcastUploadMbps(this.roomEncoding()));
+	readonly plannedMbps = computed(() => broadcastUploadMbps(this.roomEncoding(), this.selectedCount()));
 	readonly canAddDestination = computed(() => this.showAddDestinations() && !this.editorOpen());
 
 	readonly hasRoomTracksPublished = this.participantService.hasRoomTracksPublished;

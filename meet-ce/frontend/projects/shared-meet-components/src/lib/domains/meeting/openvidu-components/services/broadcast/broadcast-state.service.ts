@@ -70,10 +70,9 @@ export class BroadcastStateService {
 	readonly isInProgress = computed(() => this.isStarting() || this.isLive() || this.isEnding());
 	/** Nothing streams and something failed: what the activity reports as a failure to go live. */
 	readonly hasFailed = computed(() => this.inProgress().length === 0 && this.failed().length > 0);
-	/** The destinations media has reached, not those still connecting. */
-	readonly liveDestinationCount = computed(
-		() => this._broadcasts().filter(({ status }) => status === MeetBroadcastStatus.ACTIVE).length
-	);
+	/** The broadcasts whose destination media has reached, not those still connecting. */
+	readonly live = computed(() => this._broadcasts().filter(({ status }) => status === MeetBroadcastStatus.ACTIVE));
+	readonly liveDestinationCount = computed(() => this.live().length);
 
 	/**
 	 * Takes what the server reports of one broadcast. A new attempt at a destination replaces the

@@ -52,7 +52,7 @@ describe('BroadcastConfigComponent (layouts)', () => {
 		const preview = () => fixture.nativeElement.querySelector('#broadcast-off-preview');
 
 		expect(preview()).not.toBeNull();
-		expect(preview().querySelectorAll('.off-preview-item').length).toBe(2);
+		expect(preview().querySelectorAll('.off-preview-item').length).toBe(3);
 		expect(fixture.nativeElement.querySelector('ov-layout-picker')).toBeNull();
 
 		fixture.componentInstance.broadcastForm.controls.broadcastEnabled.setValue(true);

@@ -1,0 +1,145 @@
+@let encoding = control().value;
+
+<div class="section-header">
+	<mat-icon class="section-icon">high_quality</mat-icon>
+	<div class="section-text">
+		<h4 class="section-title">{{ 'ROOMS.WIZARD.ENCODING.TITLE' | translate }}</h4>
+		<p class="section-description">{{ contextKeyPrefix() + '_DESC' | translate }}</p>
+	</div>
+</div>
+
+@if (typeof encoding === 'object') {
+	<div class="settings-group custom-encoding">
+		<div class="custom-header">
+			<mat-icon class="custom-icon">tune</mat-icon>
+			<div>
+				<h5 class="custom-title">{{ 'ROOMS.WIZARD.ENCODING.CUSTOM_TITLE' | translate }}</h5>
+				<p class="custom-description">{{ 'ROOMS.WIZARD.ENCODING.CUSTOM_DESC' | translate }}</p>
+			</div>
+		</div>
+
+		<div class="custom-values">
+			<div class="custom-column">
+				<p class="custom-caption">{{ 'ROOMS.WIZARD.ENCODING.VIDEO' | translate }}</p>
+				<dl>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.RESOLUTION' | translate }}</dt>
+					<dd>
+						{{ encoding.video.width }}×{{ encoding.video.height }} ·
+						{{
+							(encoding.video.width >= encoding.video.height
+								? 'ROOMS.WIZARD.ENCODING.LANDSCAPE'
+								: 'ROOMS.WIZARD.ENCODING.PORTRAIT'
+							) | translate
+						}}
+					</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.FRAME_RATE' | translate }}</dt>
+					<dd>
+						{{ 'ROOMS.WIZARD.ENCODING.FRAME_RATE_VALUE' | translate: { value: encoding.video.framerate } }}
+					</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.CODEC' | translate }}</dt>
+					<dd>
+						{{
+							videoCodecNames[encoding.video.codec] || ('ROOMS.WIZARD.ENCODING.DEFAULT_CODEC' | translate)
+						}}
+					</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.BITRATE' | translate }}</dt>
+					<dd>{{ 'ROOMS.WIZARD.ENCODING.BITRATE_VALUE' | translate: { value: encoding.video.bitrate } }}</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.KEYFRAME_INTERVAL' | translate }}</dt>
+					<dd>
+						{{
+							'ROOMS.WIZARD.ENCODING.SECONDS_VALUE'
+								| translate: { value: encoding.video.keyFrameInterval }
+						}}
+					</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.DEPTH' | translate }}</dt>
+					<dd>{{ 'ROOMS.WIZARD.ENCODING.DEPTH_VALUE' | translate: { value: encoding.video.depth } }}</dd>
+				</dl>
+			</div>
+			<div class="custom-column">
+				<p class="custom-caption">{{ 'ROOMS.WIZARD.ENCODING.AUDIO' | translate }}</p>
+				<dl>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.CODEC' | translate }}</dt>
+					<dd>
+						{{
+							audioCodecNames[encoding.audio.codec] || ('ROOMS.WIZARD.ENCODING.DEFAULT_CODEC' | translate)
+						}}
+					</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.BITRATE' | translate }}</dt>
+					<dd>{{ 'ROOMS.WIZARD.ENCODING.BITRATE_VALUE' | translate: { value: encoding.audio.bitrate } }}</dd>
+					<dt>{{ 'ROOMS.WIZARD.ENCODING.SAMPLE_RATE' | translate }}</dt>
+					<dd>
+						{{
+							'ROOMS.WIZARD.ENCODING.SAMPLE_RATE_VALUE'
+								| translate: { value: encoding.audio.frequency / 1000 }
+						}}
+					</dd>
+				</dl>
+			</div>
+		</div>
+
+		<div class="custom-footer">
+			<!-- A broadcast has its estimate in the upload note of its destinations -->
+			@if (context() === 'recording') {
+				<span class="custom-estimate">
+					{{ 'ROOMS.WIZARD.ENCODING.SIZE_PER_HOUR' | translate: { size: sizePerHour(encoding) } }}
+				</span>
+			}
+			<button mat-stroked-button type="button" class="use-preset" (click)="usePreset(encoding)">
+				{{ 'ROOMS.WIZARD.ENCODING.USE_PRESET' | translate }}
+			</button>
+		</div>
+	</div>
+} @else {
+	@let format = splitEncodingPreset(encoding);
+
+	<div class="settings-group">
+		@for (choice of choices(); track choice.key) {
+			@let labelId = context() + '-encoding-' + choice.key + '-label';
+
+			<div class="feature-row" [id]="context() + '-encoding-' + choice.key">
+				<div class="feature-info">
+					<mat-icon class="feature-icon">{{ choice.icon }}</mat-icon>
+					<div class="feature-text">
+						<span class="feature-label" [id]="labelId">{{ choice.titleKey | translate }}</span>
+						<span class="feature-description">{{ choice.descriptionKey | translate }}</span>
+					</div>
+				</div>
+				<div class="segmented" role="radiogroup" [attr.aria-labelledby]="labelId">
+					@for (option of choice.options; track option.value) {
+						<label class="segment" [class.selected]="option.value === format[choice.key]">
+							<input
+								type="radio"
+								[name]="context() + '-' + choice.key"
+								[value]="option.value"
+								[checked]="option.value === format[choice.key]"
+								(change)="choose(encoding, choice, option.value)"
+							/>
+							@if (choice.key === 'orientation') {
+								<span class="orientation-glyph" [class.portrait]="option.value === 'portrait'"></span>
+							}
+							{{ option.labelKey | translate: { value: option.value } }}
+						</label>
+					}
+				</div>
+			</div>
+		}
+	</div>
+
+	@if (context() === 'recording') {
+		@let dimensions = encodingDimensions(format);
+
+		<p class="encoding-note" id="recording-size-note">
+			<mat-icon>info</mat-icon>
+			<span>{{
+				'ROOMS.WIZARD.ENCODING.RECORDING_NOTE'
+					| translate
+						: {
+								width: dimensions.width,
+								height: dimensions.height,
+								frameRate: format.frameRate,
+								size: sizePerHour(encoding)
+						  }
+			}}</span>
+		</p>
+	}
+}

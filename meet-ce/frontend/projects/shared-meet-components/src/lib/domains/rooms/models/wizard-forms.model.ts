@@ -8,6 +8,7 @@ import {
 	MeetRoomDeletionPolicyWithRecordings,
 	MeetRoomMemberPermissions
 } from '@openvidu-meet/typings';
+import { EncodingSetting } from '../../../shared/models/broadcast.model';
 import { RoomsMaterialSymbol } from '../icons/rooms-material-symbols';
 import { WizardStep, WizardStepId } from './wizard.model';
 
@@ -149,6 +150,7 @@ export interface RecordingFormValue {
 	recordingEnabled: boolean;
 	trigger: RecordingTrigger;
 	layout: MeetRecordingLayout;
+	encoding: EncodingSetting;
 	anonymousRecordingEnabled: boolean;
 }
 
@@ -156,6 +158,7 @@ export type RecordingFormGroup = FormGroup<{
 	recordingEnabled: FormControl<boolean>;
 	trigger: FormControl<RecordingTrigger>;
 	layout: FormControl<MeetRecordingLayout>;
+	encoding: FormControl<EncodingSetting>;
 	anonymousRecordingEnabled: FormControl<boolean>;
 }>;
 
@@ -165,12 +168,14 @@ export interface BroadcastFormValue {
 	broadcastEnabled: boolean;
 	destinations: MeetBroadcastDestination[];
 	layout: MeetRecordingLayout;
+	encoding: EncodingSetting;
 }
 
 export type BroadcastFormGroup = FormGroup<{
 	broadcastEnabled: FormControl<boolean>;
 	destinations: FormControl<MeetBroadcastDestination[]>;
 	layout: FormControl<MeetRecordingLayout>;
+	encoding: FormControl<EncodingSetting>;
 }>;
 
 /**

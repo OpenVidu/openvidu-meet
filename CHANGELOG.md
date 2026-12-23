@@ -62,7 +62,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat panel:** Shows whether messages are saved, warns about participants with a different encryption key and keeps the reading position when new messages arrive.
 - **Live captions:** Captions roll up in a three-line band, grouped by speaker.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
-- **Room wizard:** Redesigned the room creation wizard.
+- **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
 
 ### Fixed
@@ -79,6 +79,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
 - **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
 - **Console menu:** Fixed the console menu covering part of the page on phones.
+- **Live broadcasting:** Fixed the server upload estimate of the room wizard and the meeting, which assumed 720p; it now follows the room's broadcast encoding.
 
 ## 3.10.0
 

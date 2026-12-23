@@ -1,11 +1,14 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import {
+	MeetBroadcastConfig,
 	MeetBroadcastDestination,
 	MeetBroadcastInfo,
 	MeetBroadcastStatus,
+	MeetRecordingAudioCodec,
 	MeetRecordingEncodingPreset,
-	MeetRecordingLayout
+	MeetRecordingLayout,
+	MeetRecordingVideoCodec
 } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { MeetingContextService } from '../../../../../services/meeting-context.service';
@@ -36,10 +39,12 @@ describe('BroadcastActivityComponent', () => {
 	const createActivity = () => TestBed.runInInjectionContext(() => new BroadcastActivityComponent());
 	let hasRoomTracksPublished: WritableSignal<boolean>;
 	let addDestinations: WritableSignal<boolean>;
+	let broadcastConfig: WritableSignal<Partial<MeetBroadcastConfig>>;
 
 	beforeEach(() => {
 		hasRoomTracksPublished = signal(true);
 		addDestinations = signal(true);
+		broadcastConfig = signal({ destinations: ROOM_DESTINATIONS });
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
@@ -56,7 +61,7 @@ describe('BroadcastActivityComponent', () => {
 				},
 				{
 					provide: MeetingContextService,
-					useValue: { broadcastConfig: signal({ destinations: ROOM_DESTINATIONS }) }
+					useValue: { broadcastConfig }
 				},
 				{ provide: ParticipantService, useValue: { hasRoomTracksPublished } },
 				{ provide: MeetingLiveKitService, useValue: { getRoomName: () => 'room1' } }
@@ -133,6 +138,37 @@ describe('BroadcastActivityComponent', () => {
 
 			expect((find('#go-live-btn') as HTMLButtonElement).disabled).toBeTrue();
 			expect(find('.activity-actions .activity-hint')!.textContent).toContain('PANEL.BROADCAST.NO_TRACKS');
+		});
+
+		it('shows the upload at the encoding of the room, and while live at the one the broadcasts report', async () => {
+			const translate = spyOn(TestBed.inject(TranslateService), 'translate').and.callThrough();
+
+			broadcastConfig.set({
+				destinations: ROOM_DESTINATIONS,
+				encoding: MeetRecordingEncodingPreset.H264_1080P_60
+			});
+			await render();
+
+			expect(translate).toHaveBeenCalledWith('PANEL.BROADCAST.COST_NOTE', { mbps: 6.1, count: 2, total: 12.3 });
+
+			TestBed.inject(BroadcastStateService).setBroadcast({
+				...broadcastTo(destinationA, MeetBroadcastStatus.ACTIVE),
+				encoding: {
+					video: {
+						width: 1920,
+						height: 1080,
+						framerate: 30,
+						codec: MeetRecordingVideoCodec.H264_HIGH,
+						bitrate: 8000,
+						keyFrameInterval: 2,
+						depth: 24
+					},
+					audio: { codec: MeetRecordingAudioCodec.OPUS, bitrate: 128, frequency: 48000 }
+				}
+			});
+			await render();
+
+			expect(translate).toHaveBeenCalledWith('PANEL.BROADCAST.UPLOAD_ESTIMATE', { mbps: 8.1 });
 		});
 
 		it('offers to add a destination only with the permission to edit them', async () => {

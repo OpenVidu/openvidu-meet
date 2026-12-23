@@ -3,8 +3,12 @@ import { TestBed } from '@angular/core/testing';
 import {
 	MEET_PERMISSION_KEYS,
 	MeetChatHistory,
+	MeetRecordingAudioCodec,
 	MeetRecordingAutoStartMode,
+	MeetRecordingEncodingOptions,
+	MeetRecordingEncodingPreset,
 	MeetRecordingLayout,
+	MeetRecordingVideoCodec,
 	MeetRoomDeletionPolicyWithMeeting,
 	MeetRoomDeletionPolicyWithRecordings,
 	MeetRoomMemberPermissions
@@ -14,8 +18,22 @@ import { LanguageService } from '../../../shared/services/i18n/language.service'
 import { TranslateService } from '../../../shared/services/i18n/translate.service';
 import { MeetStorageService } from '../../../shared/services/storage.service';
 import { ROOMS_TRANSLATIONS } from '../lang/rooms-translations';
+import { RECORDING_LAYOUT_OPTIONS } from '../models/layout-option.model';
 import { WizardStepId } from '../models/wizard.model';
 import { RoomWizardStateService } from './wizard-state.service';
+
+const CUSTOM_ENCODING: MeetRecordingEncodingOptions = {
+	video: {
+		width: 1920,
+		height: 1080,
+		framerate: 25,
+		codec: MeetRecordingVideoCodec.H264_HIGH,
+		bitrate: 5000,
+		keyFrameInterval: 2,
+		depth: 24
+	},
+	audio: { codec: MeetRecordingAudioCodec.OPUS, bitrate: 128, frequency: 48000 }
+};
 
 /**
  * RoomWizardStateService is a root singleton with no reset on every wizard entry — only on Cancel
@@ -289,6 +307,7 @@ describe('RoomWizardStateService.initializeWizard (steps)', () => {
 			recordingEnabled: true,
 			trigger: MeetRecordingAutoStartMode.WHEN_MODERATOR_JOINS,
 			layout: MeetRecordingLayout.SPEAKER,
+			encoding: MeetRecordingEncodingPreset.H264_720P_30,
 			anonymousRecordingEnabled: false
 		});
 	});
@@ -336,8 +355,25 @@ describe('RoomWizardStateService.initializeWizard (steps)', () => {
 		expect(service.getStepById(WizardStepId.BROADCAST)!.formGroup.getRawValue()).toEqual({
 			broadcastEnabled: true,
 			destinations,
-			layout: MeetRecordingLayout.SPEAKER
+			layout: MeetRecordingLayout.SPEAKER,
+			encoding: MeetRecordingEncodingPreset.H264_720P_30
 		});
+	});
+
+	it('prefills the format of each step from the edited room, custom options kept as they are', () => {
+		service.initializeWizard(true, {
+			roomName: 'Existing room',
+			config: {
+				recording: { enabled: true, encoding: CUSTOM_ENCODING },
+				broadcast: { enabled: true, destinations: [], encoding: MeetRecordingEncodingPreset.H264_1080P_30 }
+			}
+		});
+
+		expect(service.getStepById(WizardStepId.RECORDING)!.formGroup.controls.encoding.value).toEqual(CUSTOM_ENCODING);
+		expect(service.roomOptions().config?.recording?.encoding).toEqual(CUSTOM_ENCODING);
+		expect(service.getStepById(WizardStepId.BROADCAST)!.formGroup.controls.encoding.value).toBe(
+			MeetRecordingEncodingPreset.H264_1080P_30
+		);
 	});
 });
 
@@ -666,8 +702,17 @@ describe('RoomWizardStateService.initializeWizard (the room it proposes)', () =>
 
 	it('proposes recording, chat, captions and virtual backgrounds on, and live broadcast and end-to-end encryption off', () => {
 		expect(service.roomOptions().config).toEqual({
-			recording: { enabled: true, layout: MeetRecordingLayout.GRID },
-			broadcast: { enabled: false, destinations: [], layout: MeetRecordingLayout.GRID },
+			recording: {
+				enabled: true,
+				layout: MeetRecordingLayout.GRID,
+				encoding: MeetRecordingEncodingPreset.H264_720P_30
+			},
+			broadcast: {
+				enabled: false,
+				destinations: [],
+				layout: MeetRecordingLayout.GRID,
+				encoding: MeetRecordingEncodingPreset.H264_720P_30
+			},
 			chat: { enabled: true, persist: true, history: MeetChatHistory.CURRENT_MEETING },
 			file: { enabled: true },
 			virtualBackground: { enabled: true },
@@ -834,6 +879,28 @@ describe('RoomWizardStateService.stepSummaries (the overview of the steps)', () 
 		expect(summary(WizardStepId.MEETING)).toEqual({ text: 'Up to 5 people · No time limit', warning: false });
 	});
 
+	it('names the format of a recording and of a broadcast only when it is not the default one', () => {
+		const setEncoding = (encoding: MeetRecordingEncodingPreset) =>
+			service.updateStepData({ config: { recording: { encoding }, broadcast: { enabled: true, encoding } } });
+
+		setEncoding(MeetRecordingEncodingPreset.PORTRAIT_H264_720P_60);
+		expect(text(WizardStepId.RECORDING)).toBe('On · Manually · Grid Layout · Portrait 720p 60 fps');
+		expect(text(WizardStepId.BROADCAST)).toBe('0 destinations · Grid Layout · Portrait 720p 60 fps');
+
+		setEncoding(MeetRecordingEncodingPreset.H264_1080P_30);
+		expect(text(WizardStepId.RECORDING)).toBe('On · Manually · Grid Layout · 1080p 30 fps');
+
+		setEncoding(MeetRecordingEncodingPreset.H264_720P_30);
+		expect(text(WizardStepId.RECORDING)).toBe('On · Manually · Grid Layout');
+		expect(text(WizardStepId.BROADCAST)).toBe('0 destinations · Grid Layout');
+	});
+
+	it('reads "Custom" for encoding options', () => {
+		service.updateStepData({ config: { recording: { encoding: CUSTOM_ENCODING } } });
+
+		expect(text(WizardStepId.RECORDING)).toBe('On · Manually · Grid Layout · Custom');
+	});
+
 	describe('blockingReason (what the action bar says blocks Save and Finish)', () => {
 		const allowBroadcastWithoutDestination = () => {
 			broadcastForm().patchValue({ broadcastEnabled: true });
@@ -905,6 +972,33 @@ describe('RoomWizardStateService.stepSummaries (the overview of the steps)', () 
  * Save and Finish is the navigation config's `showSkipAndFinish` action: it finishes the wizard from any
  * step but the last, where Finish does the same.
  */
+describe('RoomWizardStateService.stepSummaries (a layout that is not encoded)', () => {
+	it('leaves the format of the recording out', () => {
+		TestBed.configureTestingModule({
+			providers: [
+				provideZonelessChangeDetection(),
+				RoomWizardStateService,
+				{
+					provide: TranslateService,
+					useValue: { translationsLoaded: () => 0, translate: (key: string) => key }
+				},
+				{
+					provide: RECORDING_LAYOUT_OPTIONS,
+					useValue: [{ value: 'raw', titleKey: 'RAW', descriptionKey: 'D', image: {}, encoded: false }]
+				}
+			]
+		});
+		const service = TestBed.inject(RoomWizardStateService);
+		service.initializeWizard(false);
+
+		service.updateStepData({ config: { recording: { encoding: MeetRecordingEncodingPreset.H264_1080P_30 } } });
+		expect(service.stepSummaries()[WizardStepId.RECORDING].text).toContain('ROOMS.WIZARD.SUMMARY.FORMAT');
+
+		service.updateStepData({ config: { recording: { layout: 'raw' as MeetRecordingLayout } } });
+		expect(service.stepSummaries()[WizardStepId.RECORDING].text).not.toContain('FORMAT');
+	});
+});
+
 describe('RoomWizardStateService.getNavigationConfig (Save and Finish)', () => {
 	let service: RoomWizardStateService;
 
