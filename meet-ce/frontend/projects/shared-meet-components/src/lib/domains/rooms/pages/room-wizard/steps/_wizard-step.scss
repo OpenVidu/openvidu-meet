@@ -153,7 +153,6 @@
 
 		&.sub-feature-row {
 			margin-left: 28px;
-			border-left: 2px solid var(--ov-meet-border-color);
 		}
 
 		&.history-row {
@@ -164,7 +163,7 @@
 	// A numeric limit: a compact field with its unit, empty meaning unlimited
 	.limit-field {
 		flex-shrink: 0;
-		width: 140px;
+		width: 200px;
 		--mat-form-field-container-height: 40px;
 		--mat-form-field-container-vertical-padding: 8px;
 

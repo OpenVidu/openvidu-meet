@@ -33,6 +33,8 @@ describe('WizardRoomSettingsComponent', () => {
 		wizard = TestBed.inject(RoomWizardStateService);
 		wizard.initializeWizard(editMode, existing);
 		fixture = TestBed.createComponent(WizardRoomSettingsComponent);
+		// The panel closes on scroll: keep it in the viewport so focusing a control never scrolls the runner page
+		Object.assign(fixture.nativeElement.style, { position: 'fixed', top: '0', left: '0' });
 		await fixture.whenStable();
 	};
 
