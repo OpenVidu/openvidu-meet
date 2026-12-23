@@ -40,14 +40,13 @@ Its route `meetings/{roomId}/chat/messages` stays.
 sends `chatMessageDeleted` and, when a meeting of the room runs, a new `MeetSignalType` per chat (`chat.all.systemDelete`,
 `chat.moderators.systemDelete`, beside the system message signals, so the check that browsers accept those only from
 the server covers them) carrying the deleted message; browsers apply it as
-they apply a deletion received from another browser. A message already deleted matches nothing: the route reads it and
-answers 200 without a webhook or signal. A missing message answers 404.
+they apply a deletion received from another browser. A message already deleted answers 200 without a webhook or signal; a missing one 404.
 
 The filter of `markDeleted` needs the sender's identity, which the `messageId` already carries (`A message id names one
 message of the room`): the part before the colon, or none for a system message's bare UUID, which the update matches by
-`sender.type` `system` with `sender.participantIdentity` absent. The route runs `markDeleted` directly on the unique
-index `{ roomId, sender.participantIdentity, messageId }`; only when it matches nothing does it read the message, to answer
-200 (already deleted) or 404. `deleteDate` is the server's time (`One date per message`).
+`sender.type` `system` with `sender.participantIdentity` absent. The route first reads the message by that key: a missing one answers 404 before
+its files are touched, an already deleted one answers 200 as it is, and only then does it run `markDeleted` on the
+unique index `{ roomId, sender.participantIdentity, messageId }`. `deleteDate` is the server's time (`One date per message`).
 
 ### Files: routes only
 

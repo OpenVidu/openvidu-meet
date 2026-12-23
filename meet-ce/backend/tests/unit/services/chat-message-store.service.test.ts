@@ -76,7 +76,7 @@ describe('ChatMessageStoreService', () => {
 			messageId: MESSAGE_ID,
 			channel: 'all' as const,
 			text: 'hello',
-			participant: alice
+			sender: alice
 		};
 		expect(chatMessageRepository.save).toHaveBeenCalledWith(message);
 		expect(webhooksSent()).toEqual([{ ...message, sendDate: 9000 }]);
@@ -231,13 +231,13 @@ describe('ChatMessageStoreService', () => {
 		const storeMentions = (mentions: unknown) =>
 			service.store(meeting, alice, {
 				messageId: MESSAGE_ID,
-				text: '@meeting @Sara Díaz',
+				text: '@all @Sara Díaz',
 				mentions: mentions as MeetChatMessage['mentions']
 			});
 		const savedMessage = () => chatMessageRepository.save.mock.calls[0][0] as { mentions?: unknown };
 
 		it('stores the participant and the meeting it mentions, and sends them in the webhook', async () => {
-			const mentions = [{ type: 'meeting' }, sara];
+			const mentions = [{ type: 'all' }, sara];
 
 			await expect(storeMentions(mentions)).resolves.toBe(true);
 
@@ -249,11 +249,11 @@ describe('ChatMessageStoreService', () => {
 			await storeMentions([
 				{ participantName: 'Sara Díaz', participantIdentity: 'sara', type: 'participant', extra: 1 },
 				sara,
-				{ type: 'meeting', participantIdentity: 'sara' },
-				{ type: 'meeting' }
+				{ type: 'all', participantIdentity: 'sara' },
+				{ type: 'all' }
 			]);
 
-			expect(JSON.stringify(savedMessage().mentions)).toBe(JSON.stringify([sara, { type: 'meeting' }]));
+			expect(JSON.stringify(savedMessage().mentions)).toBe(JSON.stringify([sara, { type: 'all' }]));
 		});
 
 		it('stores the well-formed entries of a list and drops the malformed ones', async () => {
@@ -298,7 +298,7 @@ describe('ChatMessageStoreService', () => {
 			],
 			['a list of malformed entries', [{ type: 'participant' }]],
 			['an empty list', []],
-			['mentions that are not a list', { type: 'meeting' }],
+			['mentions that are not a list', { type: 'all' }],
 			['no mentions', undefined]
 		])('stores the message without mentions for %s, and confirms it', async (_, mentions) => {
 			await expect(storeMentions(mentions)).resolves.toBe(true);
@@ -365,10 +365,10 @@ describe('ChatMessageStoreService', () => {
 			fileId,
 			roomId: 'room-1',
 			meetingId: 'RM_meeting-1',
-			participant: alice,
+			sender: alice,
 			name,
 			mimeType: 'application/pdf',
-			sizeBytes: 10,
+			size: 10,
 			messageId: MESSAGE_ID,
 			channel: 'all',
 			kept: false
@@ -377,7 +377,7 @@ describe('ChatMessageStoreService', () => {
 			fileId,
 			name,
 			mimeType: 'application/pdf',
-			sizeBytes: 10
+			size: 10
 		});
 		const storeFiles = (fileIds: unknown, text = 'here they are', channel: unknown = 'all') =>
 			service.store(meeting, alice, {

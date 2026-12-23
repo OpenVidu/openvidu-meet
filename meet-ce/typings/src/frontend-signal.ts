@@ -46,7 +46,11 @@ export enum MeetSignalType {
 	/** Emitted to the participants holding `chatRead` with a system message: one sent through the REST API or the notice of a finished recording */
 	MEET_CHAT_SYSTEM_MESSAGE = 'chat.all.system',
 	/** Emitted to the participants who read the moderators chat with a system message sent to it through the REST API */
-	MEET_CHAT_MODERATORS_SYSTEM_MESSAGE = 'chat.moderators.system'
+	MEET_CHAT_MODERATORS_SYSTEM_MESSAGE = 'chat.moderators.system',
+	/** Emitted to the participants holding `chatRead` with a message of the chat with everyone deleted by the API */
+	MEET_CHAT_SYSTEM_DELETE = 'chat.all.systemDelete',
+	/** Emitted to the participants who read the moderators chat with a message of it deleted through the REST API */
+	MEET_CHAT_MODERATORS_SYSTEM_DELETE = 'chat.moderators.systemDelete'
 }
 
 /**
@@ -150,8 +154,8 @@ export interface MeetWaitingParticipantStatusChangedSignalPayload extends Omit<
  * It can be either a {@link MeetRecordingUpdatedPayload}, {@link MeetBroadcastUpdatedPayload},
  * {@link MeetParticipantPermissionsUpdatedPayload}, {@link MeetParticipantMediaMutedPayload},
  * {@link MeetParticipantReactionSentPayload}, {@link MeetWaitingParticipantListUpdatedPayload},
- * {@link MeetWaitingParticipantStatusChangedSignalPayload} or
- * {@link MeetChatMessage} (for MEET_CHAT_SYSTEM_MESSAGE and MEET_CHAT_MODERATORS_SYSTEM_MESSAGE), depending on the signal type.
+ * {@link MeetWaitingParticipantStatusChangedSignalPayload} or {@link MeetChatMessage} (for the system message and
+ * system deletion signals of both chats), depending on the signal type.
  */
 export type MeetSignalPayload =
 	| MeetRecordingUpdatedPayload

@@ -12,7 +12,7 @@ import {
 	chatMessageUpdatedLocator,
 	chatPanelRow,
 	chatReplyQuote,
-	chatReactToMessageCommand,
+	chatAddReactionCommand,
 	chatSendMessageCommand,
 	CommandFile,
 	commandResultLocator,
@@ -215,7 +215,7 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 				expect.objectContaining({
 					messageId: await eventPayloadField(received, 'messageId'),
 					text: 'hello',
-					participant: expect.objectContaining({ participantName: 'Host' })
+					sender: expect.objectContaining({ participantName: 'Host' })
 				})
 			);
 
@@ -398,8 +398,8 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			const asReply = await resultOf(page, 'chatSendMessage', () =>
 				chatSendMessageCommand(page, 'noted', system.messageId)
 			);
-			const asReaction = await resultOf(page, 'chatReactToMessage', () =>
-				chatReactToMessageCommand(page, system.messageId, 'thumbs_up')
+			const asReaction = await resultOf(page, 'chatAddReaction', () =>
+				chatAddReactionCommand(page, system.messageId, 'thumbs_up')
 			);
 
 			expect(asReply).toEqual(failure(INVALID_PARAMETERS));
@@ -408,7 +408,7 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			await reader.context.close();
 		});
 
-		test('should resolve chatReactToMessage and chatEditMessage with their codes, changing nothing on a refusal', async ({
+		test('should resolve chatAddReaction and chatEditMessage with their codes, changing nothing on a refusal', async ({
 			page,
 			browser
 		}) => {
@@ -417,12 +417,12 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			const readerMessageId = await chatMessageId(page, 'ready?');
 
 			expect(
-				await resultOf(page, 'chatReactToMessage', () =>
-					chatReactToMessageCommand(page, readerMessageId, 'thumbs_up')
+				await resultOf(page, 'chatAddReaction', () =>
+					chatAddReactionCommand(page, readerMessageId, 'thumbs_up')
 				)
 			).toEqual({ success: true });
 			expect(
-				await resultOf(page, 'chatReactToMessage', () => chatReactToMessageCommand(page, readerMessageId, '👍'))
+				await resultOf(page, 'chatAddReaction', () => chatAddReactionCommand(page, readerMessageId, '👍'))
 			).toEqual(failure(INVALID_PARAMETERS));
 			expect(
 				await resultOf(page, 'chatEditMessage', () => chatEditMessageCommand(page, readerMessageId, 'changed'))
@@ -443,12 +443,12 @@ test.describe('Command results E2E Tests [webcomponent]', () => {
 			await sendChatFromPanel(reader.page, 'webcomponent', 'ready?');
 			const messageId = await chatMessageId(page, 'ready?');
 
-			const first = await resultOf(page, 'chatReactToMessage', () =>
-				chatReactToMessageCommand(page, messageId, 'thumbs_up')
+			const first = await resultOf(page, 'chatAddReaction', () =>
+				chatAddReactionCommand(page, messageId, 'thumbs_up')
 			);
 			await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
-			const second = await resultOf(page, 'chatReactToMessage', () =>
-				chatReactToMessageCommand(page, messageId, 'thumbs_up')
+			const second = await resultOf(page, 'chatAddReaction', () =>
+				chatAddReactionCommand(page, messageId, 'thumbs_up')
 			);
 
 			expect(first).toEqual({ success: true });

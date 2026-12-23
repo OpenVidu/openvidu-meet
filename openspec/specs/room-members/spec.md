@@ -26,7 +26,7 @@ The server SHALL add a member to a room through `roomAddMember` as either a user
 
 #### Scenario: Invalid fields
 
-- **WHEN** `name` is empty, longer than 50 characters or `meeting` in any case, a reserved word of the chat, `userId` holds characters other than lowercase letters, digits and underscores, or `baseRole` is missing or unknown
+- **WHEN** `name` is empty, longer than 50 characters or `all` in any case, a reserved word of the chat, `userId` holds characters other than lowercase letters, digits and underscores, or `baseRole` is missing or unknown
 - **THEN** the server answers `422`
 
 #### Scenario: Room does not exist
@@ -37,7 +37,7 @@ The server SHALL add a member to a room through `roomAddMember` as either a user
 #### Scenario: Reserved name
 
 - **GIVEN** a room the caller manages
-- **WHEN** the caller calls `roomAddMember` with `name` "Meeting" and `baseRole` `speaker`
+- **WHEN** the caller calls `roomAddMember` with `name` "All" and `baseRole` `speaker`
 - **THEN** the server answers `422` naming `name` and adds no member
 
 ### Requirement: User members

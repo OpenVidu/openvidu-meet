@@ -76,7 +76,7 @@ describe('ChatConversationComponent', () => {
 	let toggleReaction: jasmine.Spy;
 	let edits: WritableSignal<Record<string, { text: string; editedAt: number }>>;
 	let editMessage: jasmine.Spy;
-	let deletions: WritableSignal<Record<string, 'author' | 'moderator'>>;
+	let deletions: WritableSignal<Record<string, 'author' | 'moderator' | 'system'>>;
 	let canDelete: boolean;
 	let deleteMessage: jasmine.Spy;
 	let hasEarlier: WritableSignal<boolean>;
@@ -222,11 +222,13 @@ describe('ChatConversationComponent', () => {
 						deletionTextKeyOf: ({ messageId }: ChatMessage) => {
 							const by = deletions()[messageId!];
 
-							return by === undefined
-								? undefined
-								: by === 'author'
-									? 'PANEL.CHAT.DELETED'
-									: 'PANEL.CHAT.DELETED_BY_MODERATOR';
+							const keys: Record<string, string> = {
+								author: 'PANEL.CHAT.DELETED',
+								moderator: 'PANEL.CHAT.DELETED_BY_MODERATOR',
+								system: 'PANEL.CHAT.DELETED_BY_SYSTEM'
+							};
+
+							return by === undefined ? undefined : keys[by];
 						},
 						canDelete: ({ messageId }: ChatMessage) => canDelete && !deletions()[messageId!],
 						delete: deleteMessage,
@@ -266,7 +268,7 @@ describe('ChatConversationComponent', () => {
 							!isLocal &&
 							!deletions()[messageId!] &&
 							(mentions()[messageId!] ?? []).some(
-								(mention) => mention.type === 'meeting' || mention.participantIdentity === 'me'
+								(mention) => mention.type === 'all' || mention.participantIdentity === 'me'
 							),
 						canReplyTo: ({ messageId, identity }: ChatMessage) =>
 							canWrite() && messageId !== undefined && identity !== undefined && !deletions()[messageId],
@@ -690,7 +692,7 @@ describe('ChatConversationComponent', () => {
 				[...fixture.nativeElement.querySelectorAll('.mention-option-name')].map((name) =>
 					(name as HTMLElement).textContent!.trim()
 				)
-			).toEqual(['@meeting', 'Ana']);
+			).toEqual(['@all', 'Ana']);
 		});
 
 		it('offers the speakers to mention in the chat with everyone', async () => {
@@ -706,7 +708,7 @@ describe('ChatConversationComponent', () => {
 				[...fixture.nativeElement.querySelectorAll('.mention-option-name')].map((name) =>
 					(name as HTMLElement).textContent!.trim()
 				)
-			).toEqual(['@meeting', 'Ana', 'Lucia']);
+			).toEqual(['@all', 'Ana', 'Lucia']);
 		});
 
 		it('is read only for a moderator who may not write in it', async () => {
@@ -1039,11 +1041,11 @@ describe('ChatConversationComponent', () => {
 
 		it('says it for the whole meeting too, and drops it when the mentioning message is deleted', async () => {
 			container().scrollTop = 0;
-			mentions.set({ n2: [{ type: 'meeting' }] });
+			mentions.set({ n2: [{ type: 'all' }] });
 			messages.update((shown) => [
 				...shown,
 				message('message-31', { messageId: 'n1', identity: 'alice' }),
-				message('@meeting message-32', { messageId: 'n2', identity: 'alice' })
+				message('@all message-32', { messageId: 'n2', identity: 'alice' })
 			]);
 			await render();
 			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES_MENTIONED 2');
@@ -1060,7 +1062,7 @@ describe('ChatConversationComponent', () => {
 			messages.update((shown) => [...shown, message('message-31', { messageId: 'n1', identity: 'alice' })]);
 			await render();
 
-			mentions.set({ n1: [{ type: 'meeting' }] });
+			mentions.set({ n1: [{ type: 'all' }] });
 			await render();
 
 			expect(newMessagesButton().textContent).toContain('PANEL.CHAT.NEW_MESSAGES 1');
@@ -2273,6 +2275,28 @@ describe('ChatConversationComponent', () => {
 			expect(element('.deleted-message').textContent).toContain('PANEL.CHAT.DELETED_BY_MODERATOR');
 		});
 
+		it('says a message the integrator deleted was deleted, keeping its sender and time', async () => {
+			deletions.set({ a2: 'system' });
+			create();
+			await render();
+			const row = fixture.nativeElement.querySelectorAll('.message')[2] as HTMLElement;
+
+			expect(row.querySelector('.deleted-message')!.textContent).toContain('PANEL.CHAT.DELETED_BY_SYSTEM');
+			expect(row.querySelector('.participant-name-container p')!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+				'Alice \u00b7 17:40'
+			);
+		});
+
+		it('shows a deleted system message as deleted, in place of its text', async () => {
+			messages.set([message('Recording will start shortly', { messageId: 's1', system: true })]);
+			deletions.set({ s1: 'system' });
+			create();
+			await render();
+
+			expect(element('.system-message').textContent).toContain('PANEL.CHAT.DELETED_BY_SYSTEM');
+			expect(element('.system-message').textContent).not.toContain('Recording will start shortly');
+		});
+
 		it('offers no actions on a deleted message', async () => {
 			deletions.set({ o1: 'author' });
 			create();
@@ -2363,14 +2387,14 @@ describe('ChatConversationComponent', () => {
 		});
 
 		describe('the list', () => {
-			it('opens with an @ and shows @meeting first, then the participants who can read the chat', async () => {
+			it('opens with an @ and shows @all first, then the participants who can read the chat', async () => {
 				create();
 				await render();
 
 				await typeText('@');
 
-				expect(optionNames()).toEqual(['@meeting', 'Luis Gil', 'Sara Díaz']);
-				expect(optionDetail(0)).toBe('PANEL.CHAT.MENTION_MEETING_HINT');
+				expect(optionNames()).toEqual(['@all', 'Luis Gil', 'Sara Díaz']);
+				expect(optionDetail(0)).toBe('PANEL.CHAT.MENTION_ALL_HINT');
 			});
 
 			it('leaves out the participants whose name or identity is over 256 characters, which no mention can carry', async () => {
@@ -2384,7 +2408,7 @@ describe('ChatConversationComponent', () => {
 
 				await typeText('@');
 
-				expect(optionNames()).toEqual(['@meeting', 'Luis Gil', 'Sara Díaz']);
+				expect(optionNames()).toEqual(['@all', 'Luis Gil', 'Sara Díaz']);
 			});
 
 			it('opens for an @ after a space, and not for one that follows a letter', async () => {
@@ -2411,8 +2435,8 @@ describe('ChatConversationComponent', () => {
 				await typeText('@lu');
 				expect(optionNames()).toEqual(['Luis Gil']);
 
-				await typeText('@meet');
-				expect(optionNames()).toEqual(['@meeting']);
+				await typeText('@al');
+				expect(optionNames()).toEqual(['@all']);
 			});
 
 			it('closes when what follows the @ matches nobody', async () => {
@@ -2511,7 +2535,7 @@ describe('ChatConversationComponent', () => {
 				remoteParticipants.update((participants) => participants.filter(({ identity }) => identity !== 'luis'));
 				await render();
 
-				expect(optionNames()).toEqual(['@meeting', 'Sara Díaz']);
+				expect(optionNames()).toEqual(['@all', 'Sara Díaz']);
 			});
 
 			it('inserts the option chosen with Tab, which the browser would use to leave the input', async () => {
@@ -2619,7 +2643,7 @@ describe('ChatConversationComponent', () => {
 				await render();
 				await typeText('@');
 				await press('Enter');
-				expect(input().value).toBe('@meeting ');
+				expect(input().value).toBe('@all ');
 
 				await typeText('@');
 
@@ -2783,19 +2807,19 @@ describe('ChatConversationComponent', () => {
 				expect(sendMessage).toHaveBeenCalledOnceWith('hello ', undefined, [], 'all');
 			});
 
-			it('mentions the whole meeting when the text holds @meeting, inserted or typed', async () => {
+			it('mentions the whole meeting when the text holds @all, inserted or typed', async () => {
 				create();
 				await render();
 				await typeText('@');
 				await press('Enter');
-				await typeText('@meeting we start in 5 minutes');
+				await typeText('@all we start in 5 minutes');
 
 				await send();
 
 				expect(sendMessage).toHaveBeenCalledOnceWith(
-					'@meeting we start in 5 minutes',
+					'@all we start in 5 minutes',
 					undefined,
-					[{ type: 'meeting' }],
+					[{ type: 'all' }],
 					'all'
 				);
 			});
@@ -2913,14 +2937,14 @@ describe('ChatConversationComponent', () => {
 				expect(marked(bubbles()[0])).toEqual(['@Sara Díaz']);
 			});
 
-			it('highlights the message for the whole meeting, and the @meeting of its text', async () => {
-				messages.set([message('@meeting we start', { messageId: 'a1', identity: 'alice' })]);
-				mentions.set({ a1: [{ type: 'meeting' }] });
+			it('highlights the message for the whole meeting, and the @all of its text', async () => {
+				messages.set([message('@all we start', { messageId: 'a1', identity: 'alice' })]);
+				mentions.set({ a1: [{ type: 'all' }] });
 				create();
 				await render();
 
 				expect(bubbles()[0].classList).toContain('mentioned');
-				expect(marked(bubbles()[0])).toEqual(['@meeting']);
+				expect(marked(bubbles()[0])).toEqual(['@all']);
 			});
 
 			it('highlights nothing for a text that names someone the message does not mention', async () => {
@@ -3796,7 +3820,7 @@ describe('ChatConversationComponent', () => {
 				await open();
 				filesIn().set([
 					draft('demo.mov', 'refused', {
-						reason: { kind: 'too-large', sizeBytes: 180 * 1024 * 1024, limitBytes: 50 * 1024 * 1024 }
+						reason: { kind: 'too-large', size: 180 * 1024 * 1024, limitBytes: 50 * 1024 * 1024 }
 					}),
 					draft('installer.exe', 'refused', { reason: { kind: 'type' } }),
 					draft('slides.pdf', 'failed', { reason: { kind: 'failed' } })
@@ -4043,8 +4067,8 @@ describe('ChatConversationComponent', () => {
 
 		describe('a message with files', () => {
 			const files = [
-				{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 },
-				{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 }
+				{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 },
+				{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', size: 4096 }
 			];
 			const fileViews = () => [...fixture.nativeElement.querySelectorAll('ov-chat-file')] as HTMLElement[];
 			const bubbles = () => [...fixture.nativeElement.querySelectorAll('.chat-message')] as HTMLElement[];
@@ -4071,9 +4095,7 @@ describe('ChatConversationComponent', () => {
 					message('', {
 						messageId: 'a1',
 						identity: 'alice',
-						files: [
-							{ fileId: 'f9', name: 'contract.docx', mimeType: 'application/msword', sizeBytes: 2048 }
-						]
+						files: [{ fileId: 'f9', name: 'contract.docx', mimeType: 'application/msword', size: 2048 }]
 					})
 				]);
 				await open();

@@ -17,7 +17,7 @@ describe('CsvViewerComponent', () => {
 			fileId: 'f1',
 			name: 'sales.csv',
 			mimeType: 'text/csv',
-			sizeBytes: csv.length
+			size: csv.length
 		});
 		fixture.componentRef.setInput('url', '/files/f1');
 		fixture.detectChanges();

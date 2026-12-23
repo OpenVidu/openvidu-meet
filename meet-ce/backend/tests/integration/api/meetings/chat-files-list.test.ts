@@ -98,12 +98,12 @@ describe('Chat Files List Tests', () => {
 			meetingStartDate: MEETING_START,
 			sendDate,
 			text: '',
-			participant: sender,
+			sender,
 			files: names.map((name) => ({
 				fileId: randomUUID(),
 				name,
 				mimeType: mimeTypeOfExtension(fileExtensionOf(name)),
-				sizeBytes: 10
+				size: 10
 			}))
 		};
 		await chatMessageRepository.save(message);
@@ -145,7 +145,7 @@ describe('Chat Files List Tests', () => {
 				channel: 'all',
 				meetingStartDate: MEETING_START,
 				text: 'only text',
-				participant: marcos
+				sender: marcos
 			});
 
 			const response = await listChatFiles(roomData.room.roomId, reader.token);
@@ -166,7 +166,7 @@ describe('Chat Files List Tests', () => {
 					channel: 'all',
 					meetingStartDate: MEETING_START,
 					text: `hello ${index}`,
-					participant: marcos
+					sender: marcos
 				});
 			}
 

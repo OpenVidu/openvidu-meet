@@ -75,7 +75,7 @@ export abstract class TextFileRenderer extends FileRenderer implements OnInit {
 	}
 
 	async ngOnInit(): Promise<void> {
-		if (this.file().sizeBytes > MAX_VIEWED_TEXT_BYTES) {
+		if (this.file().size > MAX_VIEWED_TEXT_BYTES) {
 			this.failed.emit('too-large');
 			return;
 		}

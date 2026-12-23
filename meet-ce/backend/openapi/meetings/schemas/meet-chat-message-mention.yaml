@@ -1,17 +1,17 @@
 description: >
-    Someone a chat message mentions: the whole meeting, or one participant. More types may be added.
+    Someone a chat message mentions: everyone, or one participant. More types may be added.
 oneOf:
     - type: object
-      title: Meeting
-      description: The whole meeting (`@meeting`).
+      title: Everyone
+      description: Everyone who reads the chat (`@all`).
       required:
           - type
       properties:
           type:
               type: string
               enum:
-                  - meeting
-              example: meeting
+                  - all
+              example: all
     - type: object
       title: Participant
       description: One participant.

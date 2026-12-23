@@ -209,12 +209,12 @@ export const downloadFromList = (page: Page, name: string): Promise<{ filename: 
 	savedBy(page, () => listedFile(page, name).locator('.file-download').click());
 
 const roomFilesUrl = (roomId: string, path = '') =>
-	`${MEET_BASE_URL}/internal-api/v1/rooms/${encodeURIComponent(roomId)}/files${path}`;
+	`${MEET_BASE_URL}/internal-api/v1/meetings/${encodeURIComponent(roomId)}/chat/files${path}`;
 
 /** Asks the public operation `fileDownload` for a file as the chat does, and gives the answer. */
 export const requestFile = (roomId: string, fileId: string, token: string, range?: string): Promise<Response> =>
 	fetch(
-		`${MEET_BASE_URL}/api/v1/rooms/${encodeURIComponent(roomId)}/files/${encodeURIComponent(fileId)}?${new URLSearchParams({ roomMemberToken: token })}`,
+		`${MEET_BASE_URL}/api/v1/rooms/${encodeURIComponent(roomId)}/chat/files/${encodeURIComponent(fileId)}?${new URLSearchParams({ roomMemberToken: token })}`,
 		{ headers: range ? { Range: range } : {} }
 	);
 

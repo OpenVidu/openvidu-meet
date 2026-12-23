@@ -17,7 +17,7 @@ const message = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 	...overrides
 });
 
-const FILE: MeetChatFile = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
+const FILE: MeetChatFile = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 };
 
 describe('ChatMessageActionsComponent', () => {
 	let fixture: ComponentFixture<ChatMessageActionsComponent>;

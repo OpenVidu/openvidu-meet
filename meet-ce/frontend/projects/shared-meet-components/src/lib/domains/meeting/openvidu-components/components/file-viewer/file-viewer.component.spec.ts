@@ -39,11 +39,11 @@ class StageHostComponent {
 }
 
 const MB = 1024 * 1024;
-const file = (name: string, sizeBytes = 100): MeetChatFile => ({
+const file = (name: string, size = 100): MeetChatFile => ({
 	fileId: `id-${name}`,
 	name,
 	mimeType: 'application/octet-stream',
-	sizeBytes
+	size
 });
 
 describe('FileViewerComponent', () => {

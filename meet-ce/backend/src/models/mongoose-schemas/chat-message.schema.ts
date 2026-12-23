@@ -40,6 +40,8 @@ export const MEET_CHAT_MESSAGE_DOCUMENT_ONLY_FIELDS = [
 	'reactionEntries'
 ] as const satisfies readonly MeetChatMessageDocumentOnlyField[];
 
+const SENDER_TYPES = [...Object.values(MeetParticipantType), 'system'];
+
 const MeetChatMessageReactionEntrySchema = new Schema<MeetChatMessageReactionEntry>(
 	{
 		reaction: {
@@ -63,7 +65,7 @@ const MeetChatMessageMentionSchema = new Schema<MeetChatMessageMention>(
 	{
 		type: {
 			type: String,
-			enum: ['meeting', 'participant'],
+			enum: ['all', 'participant'],
 			required: true
 		},
 		participantIdentity: {
@@ -83,7 +85,7 @@ const MeetChatFileSchema = new Schema<MeetChatFile>(
 		fileId: { type: String, required: true },
 		name: { type: String, required: true },
 		mimeType: { type: String, required: true },
-		sizeBytes: { type: Number, required: true }
+		size: { type: Number, required: true }
 	},
 	{ _id: false }
 );
@@ -143,7 +145,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			},
 			type: {
 				type: String,
-				enum: Object.values(MeetParticipantType),
+				enum: SENDER_TYPES,
 				required: false
 			}
 		},
@@ -173,7 +175,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			type: String,
 			required: true
 		},
-		participant: {
+		sender: {
 			participantIdentity: {
 				type: String,
 				required: false
@@ -184,7 +186,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 			},
 			type: {
 				type: String,
-				enum: [...Object.values(MeetParticipantType), 'system'],
+				enum: SENDER_TYPES,
 				required: true
 			}
 		},
@@ -199,7 +201,7 @@ const MeetChatMessageSchema = new Schema<MeetChatMessageDocument>(
 );
 
 // A message is stored once per sender and message id, however many times its sender sends it
-MeetChatMessageSchema.index({ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true });
+MeetChatMessageSchema.index({ roomId: 1, 'sender.participantIdentity': 1, messageId: 1 }, { unique: true });
 // The history of a chat of a meeting, paged by when the messages were stored
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 });
 // The history of a chat of a room across its meetings

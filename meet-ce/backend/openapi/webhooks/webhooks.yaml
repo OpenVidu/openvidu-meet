@@ -311,9 +311,9 @@ chatMessageReceived:
         summary: Chat message received
         description: |
             Triggered at most once for every chat message the server stores, whoever sent it: a participant or the
-            [`chatSendMessage`](#/operations/chatSendMessage) REST operation or the server itself, which announces in the
+            [`chatSendSystemMessage`](#/operations/chatSendSystemMessage) REST operation or the server itself, which announces in the
             chat with everyone each recording that ends `complete` during its meeting with the text
-            `Recording finished: <link>` (both `participant.type` `system`). It is sent
+            `Recording finished: <link>` (both `sender.type` `system`). It is sent
             once the message is stored, and not again when a participant's browser sends it again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
@@ -352,7 +352,7 @@ chatMessageReceived:
                             sendDate: 1620000060000
                             meetingStartDate: 1619999000000
                             text: 'Hello everyone, @Sara Díaz please join'
-                            participant:
+                            sender:
                                 participantIdentity: 'alice_smith'
                                 participantName: 'Alice Smith'
                                 type: user
@@ -372,17 +372,20 @@ chatMessageReactionsChanged:
         summary: Chat message reactions changed
         description: |
             Triggered at most once for every change of the reactions of a chat message the server stores: a
-            participant adds one of the eight reactions or removes their own. It carries the whole state of the
-            message's reactions after the change, with the `sendDate` its sender's browser stamped, and is not sent
-            again when a participant's browser sends the same change again.
+            participant adds one of the eight reactions or removes their own. It carries the message as stored after
+            the change, with the whole state of its `reactions` (absent when the last one was removed) and the
+            `sendDate` its sender's browser stamped, and is not sent again when a participant's browser sends the same
+            change again.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
             > meeting started) stores reactions, so a room that does not save sends no webhook. Two changes of one
             > message stored at once by two replicas of Meet may be delivered in either order, each with the state
             > after its own change. The delivery is not retried if the server stops between storing the change and
             > sending it. The reactions to a message of the moderators chat are sent too, with `channel`
-            > `moderators`: filter by it before showing the chat to everyone. `messageId` ties it to the
-            > `chatMessageReactionsChanged` embedded event.
+            > `moderators`: filter by it before showing the chat to everyone.
+            >
+            > The payload is the [`MeetChatMessage`](#/schemas/MeetChatMessage) entity, of the meeting the message
+            > was sent in. `messageId` ties it to the `chatMessageReactionsChanged` embedded event.
         operationId: chatMessageReactionsChangedWebhook
         parameters:
             - $ref: ./parameters/x-timestamp.yaml
@@ -399,7 +402,7 @@ chatMessageReactionsChanged:
                                   event:
                                       example: chatMessageReactionsChanged
                                   data:
-                                      $ref: ./schemas/meet-chat-message-reactions-changed-event.yaml
+                                      $ref: ../meetings/schemas/meet-chat-message.yaml
                     example:
                         creationDate: 1620000120000
                         event: chatMessageReactionsChanged
@@ -408,6 +411,13 @@ chatMessageReactionsChanged:
                             meetingId: 'RM_a1B2c3D4e5F6'
                             messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
                             channel: all
+                            sendDate: 1620000060000
+                            meetingStartDate: 1619999000000
+                            text: 'Hello everyone'
+                            sender:
+                                participantIdentity: 'alice_smith'
+                                participantName: 'Alice Smith'
+                                type: user
                             reactions:
                                 - reaction: thumbs_up
                                   participants:
@@ -463,7 +473,7 @@ chatMessageUpdated:
                             editDate: 1620000300000
                             meetingStartDate: 1619999000000
                             text: 'Hello, everyone, @Sara Díaz please join'
-                            participant:
+                            sender:
                                 participantIdentity: 'alice_smith'
                                 participantName: 'Alice Smith'
                                 type: user
@@ -483,9 +493,10 @@ chatMessageDeleted:
         summary: Chat message deleted
         description: |
             Triggered at most once for every deletion of a chat message the server stores: the participant who sent
-            the message, or one holding `chatAdmin`, deletes it. It carries the message as stored after the
-            deletion: its `text` is empty, it has a `deleteDate`, the time the deleting browser stamped, and a `deletedBy` and neither `reactions`,
-            `editDate`, `replyTo` nor `mentions`. It is not sent again when a participant's browser sends the same deletion again, and a
+            the message, or one holding `chatAdmin`, deletes it, or the `chatDeleteMessage` REST operation does. It
+            carries the message as stored after the deletion: its `text` is empty, it has a `deleteDate` and a
+            `deletedBy` (`{ "type": "system" }` for the REST operation) and neither `reactions`, `editDate`,
+            `replyTo` nor `mentions`. It is not sent again when a participant's browser sends the same deletion again, and a
             deletion sends no `chatMessageReactionsChanged` or `chatMessageUpdated` webhook.
 
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
@@ -526,7 +537,7 @@ chatMessageDeleted:
                             deleteDate: 1620000600000
                             meetingStartDate: 1619999000000
                             text: ''
-                            participant:
+                            sender:
                                 participantIdentity: 'alice_smith'
                                 participantName: 'Alice Smith'
                                 type: user

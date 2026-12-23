@@ -49,10 +49,10 @@ const file = (fields: Partial<MeetFile> = {}): MeetFile => ({
 	fileId: 'file-1',
 	roomId: 'room-1',
 	meetingId: 'RM_now',
-	participant: { participantIdentity: 'alice', participantName: 'Alice' },
+	sender: { participantIdentity: 'alice', participantName: 'Alice' },
 	name: 'plan.pdf',
 	mimeType: 'application/pdf',
-	sizeBytes: PDF.length,
+	size: PDF.length,
 	kept: false,
 	messageId: 'alice:m1',
 	channel: 'all',
@@ -185,14 +185,14 @@ describe('FileService', () => {
 				fileId: expect.any(String),
 				name: 'informe año.PDF',
 				mimeType: 'application/pdf',
-				sizeBytes: PDF.length
+				size: PDF.length
 			});
 			expect(fileRepository.create).toHaveBeenCalledWith(
 				expect.objectContaining({
 					fileId: result.fileId,
 					roomId: 'room-1',
 					meetingId: 'RM_now',
-					participant: { participantIdentity: 'alice', participantName: 'Alice' },
+					sender: { participantIdentity: 'alice', participantName: 'Alice' },
 					kept: false
 				})
 			);
@@ -376,7 +376,7 @@ describe('FileService', () => {
 				fileId: expect.any(String),
 				name: result.fileId,
 				mimeType: 'application/octet-stream',
-				sizeBytes: encryptedLimit
+				size: encryptedLimit
 			});
 			expect(blobStorage.putFile).toHaveBeenCalledWith(
 				'room-1',
@@ -553,7 +553,7 @@ describe('FileService', () => {
 				['one that does not exist', null],
 				[
 					'one of another participant',
-					file({ participant: { participantIdentity: 'bob', participantName: 'Bob' } })
+					file({ sender: { participantIdentity: 'bob', participantName: 'Bob' } })
 				],
 				['one of another meeting', file({ meetingId: 'RM_before' })],
 				['one of another room', file({ roomId: 'room-2' })]
@@ -770,7 +770,7 @@ describe('FileService', () => {
 				"the file is another participant's",
 				() =>
 					fileRepository.findByFileId.mockResolvedValue(
-						uploaded({ participant: { participantIdentity: 'bob', participantName: 'Bob' } })
+						uploaded({ sender: { participantIdentity: 'bob', participantName: 'Bob' } })
 					),
 				403
 			],
@@ -942,7 +942,7 @@ describe('FileService', () => {
 				file({
 					messageId: undefined,
 					uploadDate: 1,
-					participant: { participantIdentity: 'bob', participantName: 'Bob' }
+					sender: { participantIdentity: 'bob', participantName: 'Bob' }
 				})
 			);
 

@@ -6,7 +6,7 @@ import { ChatFilesService, FileReadError } from '../../../services/chat/chat-fil
 import { TextViewerComponent } from './text-viewer.component';
 
 const MB = 1024 * 1024;
-const log = (sizeBytes: number): MeetChatFile => ({ fileId: 'f1', name: 'log.txt', mimeType: 'text/plain', sizeBytes });
+const log = (size: number): MeetChatFile => ({ fileId: 'f1', name: 'log.txt', mimeType: 'text/plain', size });
 
 describe('TextViewerComponent', () => {
 	let fixture: ComponentFixture<TextViewerComponent>;

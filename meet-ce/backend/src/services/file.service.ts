@@ -52,6 +52,7 @@ import {
 	OpenViduMeetError
 } from '../models/error.model.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import type { MeetFileMessage } from '../repositories/file.repository.js';
 import { FileRepository } from '../repositories/file.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
@@ -161,10 +162,10 @@ export class FileService {
 			fileId,
 			roomId,
 			meetingId: meeting.meetingId,
-			participant: { participantIdentity, participantName: meeting.participantName },
+			sender: { participantIdentity, participantName: meeting.participantName },
 			name,
 			mimeType: encrypted ? ENCRYPTED_FILE_MIME_TYPE : mimeTypeOfExtension(extension),
-			sizeBytes: contentLength,
+			size: contentLength,
 			kept: false
 		};
 
@@ -328,7 +329,7 @@ export class FileService {
 		if (
 			file?.roomId !== roomId ||
 			file.meetingId !== meetingId ||
-			file.participant.participantIdentity !== participantIdentity
+			file.sender.participantIdentity !== participantIdentity
 		) {
 			return;
 		}
@@ -357,9 +358,9 @@ export class FileService {
 		const message = { roomId, meetingId: meeting.meetingId, messageId };
 		const files = await this.available(() => this.fileRepository.findSentOfMessage(message));
 
-		for (const { channel, participant } of files) {
+		for (const { channel, sender } of files) {
 			await this.requireWrite(roomId, participantIdentity, channel!, errorFileDeletionNotAllowed, {
-				chatAdmin: participant.participantIdentity !== participantIdentity
+				chatAdmin: sender.participantIdentity !== participantIdentity
 			});
 		}
 
@@ -370,12 +371,7 @@ export class FileService {
 	 * Marks the files of a stored message that is being deleted as no longer served. Their content is deleted by
 	 * {@link removeFiles}, once the message is marked.
 	 */
-	markDeletingOfStoredMessage(message: {
-		roomId: string;
-		messageId: string;
-		channel: MeetChatChannel;
-		sender: string;
-	}): Promise<MeetFile[]> {
+	markDeletingOfStoredMessage(message: MeetFileMessage): Promise<MeetFile[]> {
 		return this.fileRepository.markDeletingOfMessage(message);
 	}
 
@@ -473,8 +469,7 @@ export class FileService {
 
 			if (!room) return await this.deleteOfRoom(roomId);
 
-			const { chat, e2ee } = room.config;
-			const onlyUnsent = chat.enabled && chat.persist && !e2ee.enabled;
+			const onlyUnsent = MeetRoomHelper.savesChat(room.config);
 			await this.removeFiles(await this.fileRepository.markDeletingOfMeeting(roomId, meetingId, onlyUnsent));
 		} catch (error) {
 			this.logger.warn(`Error deleting the files of the meeting '${meetingId}' of room '${roomId}':`, error);
@@ -565,12 +560,12 @@ export class FileService {
 		await this.fileRepository.deleteByFileIds([file.fileId]);
 	}
 
-	protected async isListedInStoredMessage({ roomId, participant, messageId, fileId }: MeetFile): Promise<boolean> {
+	protected async isListedInStoredMessage({ roomId, sender, messageId, fileId }: MeetFile): Promise<boolean> {
 		return (
 			messageId !== undefined &&
-			(
-				await this.chatMessageRepository.fileIdsOfMessage(roomId, participant.participantIdentity, messageId)
-			).includes(fileId)
+			(await this.chatMessageRepository.fileIdsOfMessage(roomId, sender.participantIdentity, messageId)).includes(
+				fileId
+			)
 		);
 	}
 
@@ -664,7 +659,7 @@ export class FileService {
 
 		if (file?.roomId !== owner.roomId || file.deleting) throw errorFileNotFound(fileId);
 
-		if (file.meetingId !== owner.meetingId || file.participant.participantIdentity !== owner.participantIdentity) {
+		if (file.meetingId !== owner.meetingId || file.sender.participantIdentity !== owner.participantIdentity) {
 			throw errorInsufficientPermissions();
 		}
 

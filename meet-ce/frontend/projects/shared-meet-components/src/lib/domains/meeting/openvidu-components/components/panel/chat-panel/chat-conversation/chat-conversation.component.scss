@@ -196,6 +196,10 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 		line-height: 18px;
 	}
 
+	.deleted-text {
+		font-style: italic;
+	}
+
 	.message-time {
 		font-size: 11px;
 	}
@@ -286,7 +290,7 @@ $error-text: color-mix(in srgb, var(--ov-error-color) 70%, var(--ov-text-surface
 	}
 }
 
-.mention-meeting-icon {
+.mention-all-icon {
 	display: flex;
 	align-items: center;
 	justify-content: center;

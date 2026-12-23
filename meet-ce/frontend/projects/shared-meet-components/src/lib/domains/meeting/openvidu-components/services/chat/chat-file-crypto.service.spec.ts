@@ -33,7 +33,7 @@ describe('ChatFileCryptoService', () => {
 	const meta = (content: Uint8Array): EncryptedFileMeta => ({
 		name: 'plan.pdf',
 		mimeType: 'application/pdf',
-		sizeBytes: content.length
+		size: content.length
 	});
 	const seal = async (content: Uint8Array<ArrayBuffer>, info = meta(content), kind: EncryptedFileKind = 'file') =>
 		bytesOf(await service.encrypt(new Blob([content]), info, kind));
@@ -129,7 +129,7 @@ describe('ChatFileCryptoService', () => {
 			const cut = stored.subarray(0, encryptedChunkOffset(2));
 
 			await fails(open(cut, meta(content)));
-			await fails(open(cut, { ...meta(content), sizeBytes: 2 * CHUNK }));
+			await fails(open(cut, { ...meta(content), size: 2 * CHUNK }));
 		});
 
 		it('a preview cut after a chunk', async () => {
@@ -185,7 +185,7 @@ describe('ChatFileCryptoService', () => {
 		});
 
 		it('a file whose length is not the one its message says', async () => {
-			await fails(open(stored, { ...meta(content), sizeBytes: content.length + 1 }));
+			await fails(open(stored, { ...meta(content), size: content.length + 1 }));
 		});
 
 		it('the same bytes under another passphrase', async () => {
@@ -227,7 +227,7 @@ describe('ChatFileCryptoService', () => {
 			passphrase.set(undefined);
 
 			expect(service.enabled()).toBeFalse();
-			await fails(service.encrypt(new Blob(['x']), { name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 1 }));
+			await fails(service.encrypt(new Blob(['x']), { name: 'a.pdf', mimeType: 'application/pdf', size: 1 }));
 		});
 	});
 });

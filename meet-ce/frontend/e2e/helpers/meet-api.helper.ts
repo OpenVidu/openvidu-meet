@@ -230,6 +230,16 @@ export const getChatHistory = async (
 	return (JSON.parse(responseText) as { items: MeetChatMessage[] }).items;
 };
 
+/** Deletes a stored chat message the way an integrator does, with the API key. */
+export const deleteChatMessage = async (roomId: string, messageId: string): Promise<void> => {
+	const response = await fetch(
+		withApiPath(`/rooms/${encodeURIComponent(roomId)}/chat/messages/${encodeURIComponent(messageId)}`),
+		{ method: 'DELETE', headers: { 'x-api-key': API_KEY } }
+	);
+
+	assertOk(response, await response.text(), 'delete chat message');
+};
+
 /**
  * Sends a system message to the room's meeting the way an integrator does, with the API key.
  */

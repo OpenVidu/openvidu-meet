@@ -27,11 +27,11 @@ const savingMetadata = metadataWith({ enabled: true, persist: true });
 const message = {
 	messageId: 'm-1',
 	text: 'hello',
-	participant: { type: 'anonymous', participantIdentity: 'anon' }
+	sender: { type: 'anonymous', participantIdentity: 'anon' }
 } as MeetChatMessage;
 
 const entry = {
-	file: { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 10 },
+	file: { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', size: 10 },
 	messageId: 'm-1',
 	participantIdentity: 'bob',
 	participantName: 'Bob',
@@ -66,15 +66,10 @@ const buildService = ({
 		...(Array(9).fill({}) as [never, never, never, never, never, never, never, never, never])
 	);
 	const items = stored ?? [message];
-	const findByMeeting = jest.fn(async (_roomId: string, _meetingId: string, _channel: string, _page: object) => ({
-		items,
-		isTruncated: false
-	}));
-	const findByRoom = jest.fn(async (_roomId: string, _channel: string, _page: object) => ({
-		items,
-		isTruncated: true,
-		nextPageToken: 't'
-	}));
+	const findPage = jest.fn(
+		async ({ meetingId }: { roomId: string; meetingId?: string; channel?: string }, _page: object) =>
+			meetingId ? { items, isTruncated: false } : { items, isTruncated: true, nextPageToken: 't' }
+	);
 	const findFiles = jest.fn(async (_window: object, _page: object) => ({
 		items: [entry],
 		isTruncated: true,
@@ -91,12 +86,12 @@ const buildService = ({
 		meetingService,
 		livekitService,
 		{ getMeetRoom } as unknown as RoomService,
-		{ findByMeeting, findByRoom, findFiles } as unknown as ChatMessageRepository,
+		{ findPage, findFiles } as unknown as ChatMessageRepository,
 		{ findByRoomAndMemberIds } as unknown as RoomMemberRepository,
 		{ findByUserIds } as unknown as UserRepository
 	);
 
-	return { service, findByMeeting, findByRoom, findFiles, findByRoomAndMemberIds, findByUserIds, getMeetRoom };
+	return { service, findPage, findFiles, findByRoomAndMemberIds, findByUserIds, getMeetRoom };
 };
 
 /** The service of a participant who is in the meeting `RM_1`, which saves its chat with the history given. */
@@ -119,7 +114,7 @@ describe('ChatHistoryService.listMessages', () => {
 	const page = { maxItems: 20 };
 
 	it('answers 503 when the media server refuses the connection while looking for the participant', async () => {
-		const { service, findByMeeting } = buildService({
+		const { service, findPage } = buildService({
 			room: {
 				getParticipant: async () => {
 					throw refused();
@@ -131,11 +126,11 @@ describe('ChatHistoryService.listMessages', () => {
 		expect(await outcome(service.listMessages(ROOM_ID, IDENTITY, 'all', page))).toBe(
 			'503 LiveKit is not available'
 		);
-		expect(findByMeeting).not.toHaveBeenCalled();
+		expect(findPage).not.toHaveBeenCalled();
 	});
 
 	it('answers 503 when the media server refuses the connection while reading the meeting room', async () => {
-		const { service, findByMeeting } = buildService({
+		const { service, findPage } = buildService({
 			room: {
 				getParticipant: async () => standardParticipant,
 				listRooms: async () => {
@@ -147,7 +142,7 @@ describe('ChatHistoryService.listMessages', () => {
 		expect(await outcome(service.listMessages(ROOM_ID, IDENTITY, 'all', page))).toBe(
 			'503 LiveKit is not available'
 		);
-		expect(findByMeeting).not.toHaveBeenCalled();
+		expect(findPage).not.toHaveBeenCalled();
 	});
 
 	it('answers 403 when the participant is in no meeting', async () => {
@@ -176,7 +171,7 @@ describe('ChatHistoryService.listMessages', () => {
 	});
 
 	it('reads the messages of the meeting the media server reports, by its sid', async () => {
-		const { service, findByMeeting } = buildService({
+		const { service, findPage } = buildService({
 			room: {
 				getParticipant: async () => standardParticipant,
 				listRooms: async () => [{ sid: 'RM_1', metadata: savingMetadata }]
@@ -186,12 +181,15 @@ describe('ChatHistoryService.listMessages', () => {
 		const result = await service.listMessages(ROOM_ID, IDENTITY, 'all', { maxItems: 5, nextPageToken: 'token' });
 
 		expect(result.items).toEqual([message]);
-		expect(findByMeeting).toHaveBeenCalledWith(ROOM_ID, 'RM_1', 'all', { maxItems: 5, nextPageToken: 'token' });
+		expect(findPage).toHaveBeenCalledWith(
+			{ roomId: ROOM_ID, meetingId: 'RM_1', channel: 'all' },
+			{ maxItems: 5, nextPageToken: 'token' }
+		);
 	});
 
 	it('answers an empty page, without reading the messages, for a meeting that does not save its chat', async () => {
 		const notSaving = metadataWith({ enabled: true, persist: false, history: 'all_meetings' });
-		const { service, findByMeeting } = buildService({
+		const { service, findPage } = buildService({
 			room: {
 				getParticipant: async () => standardParticipant,
 				listRooms: async () => [{ sid: 'RM_1', metadata: notSaving }]
@@ -199,19 +197,18 @@ describe('ChatHistoryService.listMessages', () => {
 		});
 
 		expect(await service.listMessages(ROOM_ID, IDENTITY, 'all', page)).toEqual({ items: [], isTruncated: false });
-		expect(findByMeeting).not.toHaveBeenCalled();
+		expect(findPage).not.toHaveBeenCalled();
 	});
 
 	it('answers an empty page, without reading the messages, with history none', async () => {
-		const { service, findByMeeting, findByRoom } = inMeeting('none');
+		const { service, findPage } = inMeeting('none');
 
 		expect(await service.listMessages(ROOM_ID, IDENTITY, 'all', page)).toEqual({ items: [], isTruncated: false });
-		expect(findByMeeting).not.toHaveBeenCalled();
-		expect(findByRoom).not.toHaveBeenCalled();
+		expect(findPage).not.toHaveBeenCalled();
 	});
 
 	it('reads only the meeting with history current_meeting and, in a meeting that started before the setting, by default', async () => {
-		const { service, findByMeeting, findByRoom } = inMeeting('current_meeting');
+		const { service, findPage } = inMeeting('current_meeting');
 		await service.listMessages(ROOM_ID, IDENTITY, 'all', page);
 		const legacy = buildService({
 			room: {
@@ -221,30 +218,32 @@ describe('ChatHistoryService.listMessages', () => {
 		});
 		await legacy.service.listMessages(ROOM_ID, IDENTITY, 'all', page);
 
-		expect(findByMeeting).toHaveBeenCalledWith(ROOM_ID, 'RM_1', 'all', page);
-		expect(legacy.findByMeeting).toHaveBeenCalledWith(ROOM_ID, 'RM_1', 'all', page);
-		expect(findByRoom).not.toHaveBeenCalled();
+		const ofTheMeeting = { roomId: ROOM_ID, meetingId: 'RM_1', channel: 'all' };
+		expect(findPage).toHaveBeenCalledWith(ofTheMeeting, page);
+		expect(legacy.findPage).toHaveBeenCalledWith(ofTheMeeting, page);
 	});
 
 	it('reads the messages of the whole room with history all_meetings and keeps its page token', async () => {
-		const { service, findByMeeting, findByRoom } = inMeeting('all_meetings');
+		const { service, findPage } = inMeeting('all_meetings');
 
 		const result = await service.listMessages(ROOM_ID, IDENTITY, 'all', { maxItems: 5, nextPageToken: 'token' });
 
-		expect(findByRoom).toHaveBeenCalledWith(ROOM_ID, 'all', { maxItems: 5, nextPageToken: 'token' });
-		expect(findByMeeting).not.toHaveBeenCalled();
+		expect(findPage).toHaveBeenCalledWith(
+			{ roomId: ROOM_ID, meetingId: undefined, channel: 'all' },
+			{ maxItems: 5, nextPageToken: 'token' }
+		);
 		expect(result).toMatchObject({ items: [message], isTruncated: true, nextPageToken: 't' });
 	});
 
 	it.each([
-		['current_meeting', 'findByMeeting', [ROOM_ID, 'RM_1', 'moderators', page]],
-		['all_meetings', 'findByRoom', [ROOM_ID, 'moderators', page]]
-	] as const)('reads the moderators chat apart from the other with history %s', async (history, read, args) => {
-		const collaborators = inMeeting(history);
+		['current_meeting', 'RM_1'],
+		['all_meetings', undefined]
+	] as const)('reads the moderators chat apart from the other with history %s', async (history, meetingId) => {
+		const { service, findPage } = inMeeting(history);
 
-		await collaborators.service.listMessages(ROOM_ID, IDENTITY, 'moderators', page);
+		await service.listMessages(ROOM_ID, IDENTITY, 'moderators', page);
 
-		expect(collaborators[read]).toHaveBeenCalledWith(...args);
+		expect(findPage).toHaveBeenCalledWith({ roomId: ROOM_ID, meetingId, channel: 'moderators' }, page);
 	});
 
 	describe('former members', () => {
@@ -252,13 +251,13 @@ describe('ChatHistoryService.listMessages', () => {
 			({
 				messageId: `m-${type}-${identity}`,
 				text: 'hi',
-				participant: { type, participantIdentity: identity, participantName: 'Sender' }
+				sender: { type, participantIdentity: identity, participantName: 'Sender' }
 			}) as MeetChatMessage;
 		const formerMemberOf = async (stored: MeetChatMessage, extra: Partial<Collaborators> = {}) => {
 			const { service } = inMeeting('all_meetings', { stored: [stored], ...extra });
 			const { items } = await service.listMessages(ROOM_ID, IDENTITY, 'all', page);
 
-			return items[0].participant.formerMember;
+			return items[0].sender.formerMember;
 		};
 
 		it('labels an identified guest whose member was removed and not one who is still a member', async () => {
@@ -303,7 +302,7 @@ describe('ChatHistoryService.listMessages', () => {
 
 			const { items } = await service.listMessages(ROOM_ID, IDENTITY, 'all', page);
 
-			expect(items.map((item) => item.participant.formerMember)).toEqual([undefined, undefined]);
+			expect(items.map((item) => item.sender.formerMember)).toEqual([undefined, undefined]);
 			expect(findByRoomAndMemberIds).not.toHaveBeenCalled();
 			expect(findByUserIds).not.toHaveBeenCalled();
 			expect(getMeetRoom).not.toHaveBeenCalled();
@@ -326,7 +325,7 @@ describe('ChatHistoryService.listMessages', () => {
 			const stored = sent('identified_guest', 'guest-1');
 			await formerMemberOf(stored);
 
-			expect(stored.participant).not.toHaveProperty('formerMember');
+			expect(stored.sender).not.toHaveProperty('formerMember');
 		});
 	});
 });

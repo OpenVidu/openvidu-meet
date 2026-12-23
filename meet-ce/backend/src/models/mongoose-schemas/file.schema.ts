@@ -32,13 +32,13 @@ const MeetFileSchema = new Schema<MeetFileDocument>(
 		fileId: { type: String, required: true },
 		roomId: { type: String, required: true },
 		meetingId: { type: String, required: true },
-		participant: {
+		sender: {
 			participantIdentity: { type: String, required: true },
 			participantName: { type: String, required: true }
 		},
 		name: { type: String, required: true },
 		mimeType: { type: String, required: true },
-		sizeBytes: { type: Number, required: true },
+		size: { type: Number, required: true },
 		uploadDate: { type: Number, required: false },
 		messageId: { type: String, required: false },
 		channel: { type: String, enum: MEET_CHAT_CHANNELS, required: false },

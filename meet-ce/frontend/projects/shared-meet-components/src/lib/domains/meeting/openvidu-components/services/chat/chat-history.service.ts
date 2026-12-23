@@ -106,50 +106,40 @@ export class ChatHistoryService {
 			reactions: new Map(
 				items
 					.filter(({ reactions }) => reactions?.length)
-					.map(({ participant, messageId, reactions }) => [
-						messageKey(participant.participantIdentity, messageId),
+					.map(({ sender, messageId, reactions }) => [
+						messageKey(sender.participantIdentity, messageId),
 						reactions!
 					])
 			),
 			edits: new Map(
 				items
 					.filter(({ editDate }) => editDate !== undefined)
-					.map(({ participant, messageId, text, mentions, editDate }) => [
-						messageKey(participant.participantIdentity, messageId),
+					.map(({ sender, messageId, text, mentions, editDate }) => [
+						messageKey(sender.participantIdentity, messageId),
 						{ text, editedAt: editDate!, ...(mentions && mentions.length > 0 && { mentions }) }
 					])
 			),
 			deletions: new Map(
 				items
 					.filter(({ deleteDate, deletedBy }) => deleteDate !== undefined && deletedBy)
-					.map(({ participant, messageId, deleteDate, deletedBy }) => [
-						messageKey(participant.participantIdentity, messageId),
+					.map(({ sender, messageId, deleteDate, deletedBy }) => [
+						messageKey(sender.participantIdentity, messageId),
 						{ deletedAt: deleteDate!, deletedBy: deletedBy! }
 					])
 			),
 			messages: items.map(
-				({
-					participant,
-					messageId,
-					text,
-					sendDate,
-					meetingId,
-					meetingStartDate,
-					replyTo,
-					mentions,
-					files
-				}) => ({
+				({ sender, messageId, text, sendDate, meetingId, meetingStartDate, replyTo, mentions, files }) => ({
 					isLocal:
-						participant.participantIdentity === myIdentity ||
-						sent.has(messageKey(participant.participantIdentity, messageId)),
-					participantName: participant.participantName ?? '',
+						sender.participantIdentity === myIdentity ||
+						sent.has(messageKey(sender.participantIdentity, messageId)),
+					participantName: sender.participantName ?? '',
 					message: text,
 					sentAt: sendDate,
 					...withChannel(channel),
 					messageId,
-					identity: participant.participantIdentity,
-					...(participant.type === 'system' ? { system: true as const } : { type: participant.type }),
-					...(participant.formerMember && { formerMember: true }),
+					identity: sender.participantIdentity,
+					...(sender.type === 'system' ? { system: true as const } : { type: sender.type }),
+					...(sender.formerMember && { formerMember: true }),
 					...(replyTo && { replyTo }),
 					...(mentions && mentions.length > 0 && { mentions }),
 					...(files && files.length > 0 && { files }),

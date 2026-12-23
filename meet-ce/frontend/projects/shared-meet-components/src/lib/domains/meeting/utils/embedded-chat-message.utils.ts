@@ -14,18 +14,18 @@ export const toEmbeddedChatMessage = async (
 	roomId: string | undefined,
 	meetingStartDate: number | undefined
 ): Promise<MeetChatMessage | undefined> => {
-	const sender = [room?.localParticipant, ...(room?.remoteParticipants.values() ?? [])].find(
+	const author = [room?.localParticipant, ...(room?.remoteParticipants.values() ?? [])].find(
 		(participant) => participant?.identity === identity
 	);
-	const participant = sender
+	const sender = author
 		? {
-				participantIdentity: sender.identity,
-				participantName: sender.name,
-				type: participantTypeOf(parseParticipantMetadata(sender.metadata) ?? {})
+				participantIdentity: author.identity,
+				participantName: author.name,
+				type: participantTypeOf(parseParticipantMetadata(author.metadata) ?? {})
 			}
 		: system && { type: 'system' as const };
 
-	if (!room || !messageId || !participant || meetingStartDate === undefined) return undefined;
+	if (!room || !messageId || !sender || meetingStartDate === undefined) return undefined;
 
 	return {
 		messageId,
@@ -35,7 +35,7 @@ export const toEmbeddedChatMessage = async (
 		sendDate: sentAt,
 		meetingStartDate,
 		text: message,
-		participant,
+		sender,
 		...(replyTo && { replyTo }),
 		...(mentions && { mentions }),
 		...(files && { files })

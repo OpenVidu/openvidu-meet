@@ -61,7 +61,7 @@ describe('PdfViewerComponent', () => {
 			fileId: 'f1',
 			name: 'plan.pdf',
 			mimeType: 'application/pdf',
-			sizeBytes: 40
+			size: 40
 		});
 		fixture.componentRef.setInput('url', '/files/f1');
 		fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));
@@ -227,7 +227,7 @@ describe('PdfViewerComponent', () => {
 				fileId: 'f1',
 				name: 'plan.pdf',
 				mimeType: 'application/pdf',
-				sizeBytes: 40
+				size: 40
 			});
 			fixture.componentRef.setInput('url', '/files/f1');
 			emissions.push(spyOn(fixture.componentInstance.failed, 'emit'));
@@ -266,7 +266,7 @@ describe('PdfViewerComponent', () => {
 					fileId: 'f1',
 					name: 'plan.pdf',
 					mimeType: 'application/pdf',
-					sizeBytes: 40
+					size: 40
 				});
 				fixture.componentRef.setInput('url', '/files/f1');
 				fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));

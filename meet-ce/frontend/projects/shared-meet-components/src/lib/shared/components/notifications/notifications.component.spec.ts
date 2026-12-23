@@ -164,10 +164,10 @@ describe('NotificationsComponent', () => {
 		notificationService.showNotification({
 			kind: 'chat-mention',
 			icon: 'chat',
-			message: '<b>@Sara Díaz</b> & @meeting, @Sara Díaz <img src=x onerror=alert(1)>',
+			message: '<b>@Sara Díaz</b> & @all, @Sara Díaz <img src=x onerror=alert(1)>',
 			mentions: [
 				{ type: 'participant', participantIdentity: 'sara', participantName: 'Sara Díaz' },
-				{ type: 'meeting' }
+				{ type: 'all' }
 			],
 			placement: 'pinned'
 		});
@@ -177,11 +177,11 @@ describe('NotificationsComponent', () => {
 
 		expect(Array.from(message.querySelectorAll('.mention')).map(({ textContent }) => textContent)).toEqual([
 			'@Sara Díaz',
-			'@meeting',
+			'@all',
 			'@Sara Díaz'
 		]);
 		expect(message.querySelector('img, b')).toBeNull();
-		expect(message.textContent).toBe('<b>@Sara Díaz</b> & @meeting, @Sara Díaz <img src=x onerror=alert(1)>');
+		expect(message.textContent).toBe('<b>@Sara Díaz</b> & @all, @Sara Díaz <img src=x onerror=alert(1)>');
 	});
 
 	describe('with a field to reply', () => {

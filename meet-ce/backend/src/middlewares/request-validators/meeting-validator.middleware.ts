@@ -3,10 +3,12 @@ import type { NextFunction, Request, Response } from 'express';
 import { mergeFieldsHeaderIntoQuery } from '../../models/zod-schemas/field-selection.schema.js';
 import {
 	BulkRejectWaitingParticipantsReqSchema,
+	ChatMessageParamsSchema,
 	WaitingParticipantLeaveReqSchema,
 	GetMeetingQuerySchema,
 	ListChatFilesQuerySchema,
 	ListChatMessagesQuerySchema,
+	ListRoomChatMessagesQuerySchema,
 	LowerAllHandsReqSchema,
 	MuteParticipantMediaReqSchema,
 	SendChatFilesReqSchema,
@@ -39,6 +41,28 @@ export const validateListChatMessagesReq = (req: Request, res: Response, next: N
 	}
 
 	res.locals.validatedQuery = data;
+	next();
+};
+
+export const validateListRoomChatMessagesReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ListRoomChatMessagesQuerySchema.safeParse(req.query);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.validatedQuery = data;
+	next();
+};
+
+export const validateChatMessageId = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ChatMessageParamsSchema.safeParse(req.params);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.chatMessage = data.messageId;
 	next();
 };
 
