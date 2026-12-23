@@ -26,17 +26,22 @@ export class WizardRoomNameComponent {
 		this.typed.set(value);
 	}
 
-	/** Keeps what is typed, or the default name when it is empty. */
-	protected keep(): void {
+	/**
+	 * Keeps what is typed, or the default name when it is empty. The field is written here too: the
+	 * binding sees no change when the kept name equals the one rendered before the typing.
+	 */
+	protected keep(input: HTMLInputElement): void {
 		const typed = this.typed()?.trim();
 
 		if (typed === undefined) return;
 
 		this.control.setValue(typed || DEFAULT_ROOM_NAME);
 		this.typed.set(null);
+		input.value = this.name();
 	}
 
-	protected revert(): void {
+	protected revert(input: HTMLInputElement): void {
 		this.typed.set(null);
+		input.value = this.name();
 	}
 }

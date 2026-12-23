@@ -963,7 +963,7 @@ test.describe('Room wizard E2E Tests', () => {
 		expect((await bar.boundingBox())!.width).toBe((await container.boundingBox())!.width);
 		const barBox = (await bar.boundingBox())!;
 		const navFooterTop = (await page.locator('#nav-separator').boundingBox())!.y;
-		expect(barBox.height).toBe(64);
+		expect(barBox.height).toBe(60);
 		expect(barBox.y).toBe(navFooterTop);
 		const step = (await page.locator('.wizard-step').boundingBox())!;
 		const content = (await page.locator('.wizard-content').boundingBox())!;
@@ -990,7 +990,7 @@ test.describe('Room wizard E2E Tests', () => {
 		await expect(header).toBeVisible();
 		await expect(page.locator('.steps-nav')).toHaveCount(0);
 		const barBox = (await page.locator('.wizard-actions').boundingBox())!;
-		expect(barBox.height).toBe(64);
+		expect(barBox.height).toBe(60);
 		expect(barBox.y).toBe((await page.locator('#nav-separator').boundingBox())!.y);
 
 		await scrollPageToEnd(page);
