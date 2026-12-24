@@ -33,9 +33,10 @@ const message = {
 const entry = {
 	file: { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', size: 10 },
 	messageId: 'm-1',
-	participantIdentity: 'bob',
-	participantName: 'Bob',
-	sendDate: 1000
+	meetingId: 'RM_1',
+	channel: 'all',
+	sendDate: 1000,
+	sender: { type: 'identified_guest', participantIdentity: 'bob', participantName: 'Bob' }
 };
 
 type Collaborators = {
@@ -400,7 +401,11 @@ describe('ChatHistoryService.listFiles', () => {
 		});
 
 		expect(findFiles).toHaveBeenCalledWith(window, { type: 'images', maxItems: 5, nextPageToken: 'token' });
-		expect(result).toEqual({ items: [entry], isTruncated: true, nextPageToken: 'f' });
+		expect(result).toEqual({
+			items: [{ ...entry, sender: { ...entry.sender, formerMember: true } }],
+			isTruncated: true,
+			nextPageToken: 'f'
+		});
 	});
 
 	it('reads the files of the moderators chat apart from the other', async () => {

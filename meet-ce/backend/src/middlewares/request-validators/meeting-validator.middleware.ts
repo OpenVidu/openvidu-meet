@@ -1,5 +1,6 @@
 import { MEET_MEETING_EXTRA_FIELDS } from '@openvidu-meet/typings';
 import type { NextFunction, Request, Response } from 'express';
+import { ChatFileIdsQuerySchema, ListRoomChatFilesQuerySchema } from '../../models/zod-schemas/chat-file.schema.js';
 import { mergeFieldsHeaderIntoQuery } from '../../models/zod-schemas/field-selection.schema.js';
 import {
 	BulkRejectWaitingParticipantsReqSchema,
@@ -68,6 +69,28 @@ export const validateChatMessageId = (req: Request, res: Response, next: NextFun
 
 export const validateListChatFilesReq = (req: Request, res: Response, next: NextFunction) => {
 	const { success, error, data } = ListChatFilesQuerySchema.safeParse(req.query);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.validatedQuery = data;
+	next();
+};
+
+export const validateListRoomChatFilesReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ListRoomChatFilesQuerySchema.safeParse(req.query);
+
+	if (!success) {
+		return rejectUnprocessableRequest(res, error);
+	}
+
+	res.locals.validatedQuery = data;
+	next();
+};
+
+export const validateChatFileIdsReq = (req: Request, res: Response, next: NextFunction) => {
+	const { success, error, data } = ChatFileIdsQuerySchema.safeParse(req.query);
 
 	if (!success) {
 		return rejectUnprocessableRequest(res, error);

@@ -12,6 +12,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'auto_delete',
 	'autorenew',
 	'background_replace',
+	'block',
 	'bolt',
 	'chat',
 	'check',
@@ -26,11 +27,13 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'dashboard',
 	'delete',
 	'done',
+	'download',
 	'edit',
 	'expand_more',
 	'filter_alt_off',
 	'first_page',
 	'format_quote',
+	'forum',
 	'front_hand',
 	'group',
 	'group_remove',
@@ -38,6 +41,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'handyman',
 	'high_quality',
 	'history',
+	'history_toggle_off',
 	'hourglass_bottom',
 	'hub',
 	'info',
@@ -76,6 +80,7 @@ export const ROOMS_MATERIAL_SYMBOLS = [
 	'video_chat',
 	'video_library',
 	'videocam',
+	'visibility',
 	'warning'
 ] as const;
 

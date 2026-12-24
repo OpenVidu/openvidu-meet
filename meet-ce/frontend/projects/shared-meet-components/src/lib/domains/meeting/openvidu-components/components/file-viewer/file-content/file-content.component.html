@@ -1,0 +1,58 @@
+@if (problem(); as problem) {
+	<ng-container *ngTemplateOutlet="problemPanel; context: { $implicit: problemKeys[problem] }" />
+} @else {
+	@switch (kind()) {
+		@case ('image') {
+			@defer (on immediate) {
+				<ov-image-viewer [file]="file()" [url]="url()" (failed)="problem.set($event)" />
+			} @error {
+				<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+			}
+		}
+		@case ('pdf') {
+			@defer (on immediate) {
+				<ov-pdf-viewer [file]="file()" [url]="url()" (failed)="problem.set($event)" />
+			} @error {
+				<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+			}
+		}
+		@case ('markdown') {
+			@defer (on immediate) {
+				<ov-markdown-viewer [file]="file()" [url]="url()" (failed)="problem.set($event)" />
+			} @error {
+				<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+			}
+		}
+		@case ('text') {
+			@defer (on immediate) {
+				<ov-text-viewer [file]="file()" [url]="url()" (failed)="problem.set($event)" />
+			} @error {
+				<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+			}
+		}
+		@case ('csv') {
+			@defer (on immediate) {
+				<ov-csv-viewer
+					[file]="file()"
+					[url]="url()"
+					(failed)="problem.set($event)"
+					(downloadRequested)="downloadRequested.emit()"
+				/>
+			} @error {
+				<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
+			}
+		}
+	}
+}
+<ng-template #problemPanel let-key>
+	<div class="viewer-problem" role="status">
+		<mat-icon class="material-symbols-outlined">error</mat-icon>
+		<p>{{ key | translate }}</p>
+		@if (key !== problemKeys.unavailable && key !== problemKeys.undecryptable) {
+			<button type="button" class="problem-download" (click)="downloadRequested.emit()">
+				<mat-icon class="material-symbols-outlined">download</mat-icon>
+				{{ 'PANEL.CHAT.DOWNLOAD' | translate }}
+			</button>
+		}
+	</div>
+</ng-template>

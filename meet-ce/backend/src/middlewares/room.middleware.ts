@@ -205,6 +205,17 @@ export const authorizeRoomManagement = async (req: Request, res: Response, next:
 	}
 };
 
+const checkChatReadPermission = withRoomPermission('chatRead');
+
+/**
+ * Authorizes the download of a chat file: a room member token needs `chatRead`, and the other credentials need to
+ * manage the room.
+ */
+export const authorizeChatFileDownload = (req: Request, res: Response, next: NextFunction) =>
+	container.get(RequestSessionService).getRoomIdFromMember() === undefined
+		? authorizeRoomManagement(req, res, next)
+		: checkChatReadPermission(req, res, next);
+
 /**
  * Middleware to partition roomIds for bulk delete into processable and failed entries.
  *

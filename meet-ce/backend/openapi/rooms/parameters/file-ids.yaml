@@ -1,0 +1,9 @@
+name: fileIds
+in: query
+required: true
+description: >
+    A comma-separated list of file IDs, at most 100 distinct ones per request. Duplicates are ignored, and an empty
+    list or one with more than 100 IDs is answered with `422`.
+schema:
+    type: string
+example: '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10,9c1d7e40-82b3-4f65-a0d9-1b3e5f7a2c64'

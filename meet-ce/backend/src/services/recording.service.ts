@@ -11,9 +11,6 @@ import type {
 	ProjectedMeetRoom
 } from '@openvidu-meet/typings';
 import { MeetRecordingStatus } from '@openvidu-meet/typings';
-import type { Archiver } from 'archiver';
-import { ZipArchive } from 'archiver';
-import { once } from 'events';
 import { inject, injectable } from 'inversify';
 import type { EgressInfo, ParticipantInfo, Room } from 'livekit-server-sdk';
 import {
@@ -61,6 +58,8 @@ import type {
 import { runConcurrently } from '../utils/concurrency.utils.js';
 import { parseRangeHeader } from '../utils/http-range.utils.js';
 import { getBaseUrl } from '../utils/url.utils.js';
+import type { ZipEntries, ZipEntry } from '../utils/zip.utils.js';
+import { writeZip } from '../utils/zip.utils.js';
 import { ChatSystemMessageService } from './chat-system-message.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
 import { LiveKitService } from './livekit.service.js';
@@ -100,11 +99,7 @@ export type RecordingStream = {
 /** What a recording needs to name the entries it contributes to a ZIP. */
 export type ZipRecording = Pick<BulkRecording, 'recordingId' | 'status' | 'filename' | 'size' | 'layout'>;
 
-/** An entry of a ZIP: its name and how to open its content. */
-export type ZipEntry = { name: string; open: () => Promise<Readable> };
-
-/** The entries of a ZIP, produced one at a time, possibly after reading something to know them. */
-export type ZipEntries = Iterable<ZipEntry> | AsyncIterable<ZipEntry>;
+export type { ZipEntries, ZipEntry };
 
 @injectable()
 export class RecordingService {
@@ -485,33 +480,9 @@ export class RecordingService {
 		return { deleted, failed };
 	}
 
-	/**
-	 * Writes a ZIP of the given entries into `output`, opening each entry only once the previous one is
-	 * written, so a ZIP holds at most one storage stream whatever its size. Aborting `signal` destroys
-	 * the stream being read and opens no other one. An entry that cannot be opened is left out of the ZIP.
-	 */
-	async writeRecordingsZip(entries: ZipEntries, output: Writable, signal: AbortSignal): Promise<void> {
-		const archive = new ZipArchive({ zlib: { level: 0 } });
-		// Every archive error also rejects the entry or the finalize being awaited, which reports it.
-		archive.on('error', () => {});
-		archive.pipe(output);
-
-		try {
-			for await (const entry of entries) {
-				signal.throwIfAborted();
-				const stream = await this.openZipEntry(entry);
-
-				if (stream) {
-					await this.appendToZip(archive, { name: entry.name, stream }, signal);
-				}
-			}
-
-			await archive.finalize();
-		} catch (error) {
-			archive.unpipe(output);
-			archive.abort();
-			throw error;
-		}
+	/** Writes a ZIP of the given entries into `output` (see `writeZip`). */
+	writeRecordingsZip(entries: ZipEntries, output: Writable, signal: AbortSignal): Promise<void> {
+		return writeZip(entries, output, signal, this.logger);
 	}
 
 	/**
@@ -534,28 +505,6 @@ export class RecordingService {
 	async *zipEntriesOfRecordings(recordings: readonly ZipRecording[]): AsyncIterable<ZipEntry> {
 		for (const recording of recordings) {
 			yield* this.zipEntriesOf(recording);
-		}
-	}
-
-	protected async openZipEntry({ name, open }: ZipEntry): Promise<Readable | undefined> {
-		try {
-			return await open();
-		} catch (error) {
-			this.logger.warn(`Error adding '${name}' to ZIP`, error);
-			return undefined;
-		}
-	}
-
-	protected async appendToZip(
-		archive: Archiver,
-		{ name, stream }: { name: string; stream: Readable },
-		signal: AbortSignal
-	): Promise<void> {
-		try {
-			archive.append(stream, { name });
-			await once(archive, 'entry', { signal });
-		} finally {
-			stream.destroy();
 		}
 	}
 

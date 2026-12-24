@@ -232,12 +232,20 @@ On the console lists of rooms, users and recordings, the search text, its match 
 - **THEN** the list is sorted by its default field
 
 ### Requirement: Room detail keeps its tab in the URL
-The console room detail page SHALL keep the selected tab (recordings or room members) in the URL query string, so that a reload or a return from another page opens the same tab.
+
+The console room detail page SHALL keep the selected tab (recordings, room members or shared files) in the URL query string, so that a reload or a return from another page opens the same tab.
 
 #### Scenario: Returning to the members tab
+
 - **GIVEN** a room manager on the Room Members tab of a room
 - **WHEN** they open a member's edit page and go back
 - **THEN** the Room Members tab is selected
+
+#### Scenario: Reloading on the shared files tab
+
+- **GIVEN** a room manager on the Shared files tab of a room
+- **WHEN** they reload the page
+- **THEN** the Shared files tab is selected
 
 ### Requirement: Console lists keep their rows while they reload
 A console list that reloads, because of a search, a sort, a refresh or loading more rows, SHALL keep the rows it shows, dimmed and not clickable, until the new rows arrive, and SHALL show placeholder rows instead of a spinner when it has no rows to keep.

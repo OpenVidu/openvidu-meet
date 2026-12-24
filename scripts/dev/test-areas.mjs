@@ -61,19 +61,25 @@ export const AREAS = {
 			`${BACKEND}**/file.*`,
 			`${BACKEND}**/file-*`,
 			`${BACKEND}**/*chat*`,
+			`${BACKEND}utils/zip.utils.ts`,
+			`${BACKEND}controllers/media-response.ts`,
 			`${BACKEND}helpers/room.helper.ts`,
 			`${MEETING}**/*chat*`,
 			`${MEETING}**/*file*`,
 			`${LIBRARY}shared/services/file-download*`,
 			`${TYPINGS}**/chat*`,
 			`${DOMAINS}rooms/**/*feature*`,
+			`${DOMAINS}rooms/**/*file*`,
 			`${DOMAINS}rooms/pages/room-wizard/**`,
 			`${DOMAINS}room-members/**`
 		],
-		backend: ['api/rooms/files.test.ts', 'api/global-config/files.test.ts'],
+		backend: ['api/rooms/files.test.ts', 'api/rooms/chat-files.test.ts', 'api/global-config/files.test.ts'],
 		frontend: ['chat-files.test.ts', ['e2ee.test.ts', 'encrypted meeting']],
-		console: [['room-wizard.test.ts', 'files|fileShare']],
-		wc: ['chat-file-viewer.test.ts', ['events.test.ts', 'message with files|file of the chat']]
+		console: [['room-wizard.test.ts', 'files|fileShare'], 'room-files.test.ts'],
+		wc: [
+			'chat-file-viewer.test.ts',
+			['events.test.ts', 'message with files|file of the chat|file the integrator deleted']
+		]
 	},
 	console: {
 		paths: [
@@ -299,6 +305,8 @@ export const AREAS = {
 		paths: [
 			`${BACKEND}**/*recording*`,
 			`${BACKEND}**/*egress*`,
+			`${BACKEND}utils/zip.utils.ts`,
+			`${BACKEND}controllers/media-response.ts`,
 			`${BACKEND}services/storage/**`,
 			`${BACKEND}**/storage-key*`,
 			`${BACKEND}**/encoding-converter*`,

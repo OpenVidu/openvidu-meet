@@ -67,82 +67,14 @@
 			</button>
 		</header>
 		<div class="viewer-body">
-			@if (problem(); as problem) {
-				<ng-container *ngTemplateOutlet="problemPanel; context: { $implicit: problemKeys[problem] }" />
-			} @else {
-				@for (shownFile of shown(); track shownFile.fileId) {
-					@switch (kind()) {
-						@case ('image') {
-							@defer (on immediate) {
-								<ov-image-viewer
-									[file]="shownFile"
-									[url]="url(shownFile)"
-									(failed)="problem.set($event)"
-								/>
-							} @error {
-								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
-							}
-						}
-						@case ('pdf') {
-							@defer (on immediate) {
-								<ov-pdf-viewer
-									[file]="shownFile"
-									[url]="url(shownFile)"
-									(failed)="problem.set($event)"
-								/>
-							} @error {
-								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
-							}
-						}
-						@case ('markdown') {
-							@defer (on immediate) {
-								<ov-markdown-viewer
-									[file]="shownFile"
-									[url]="url(shownFile)"
-									(failed)="problem.set($event)"
-								/>
-							} @error {
-								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
-							}
-						}
-						@case ('text') {
-							@defer (on immediate) {
-								<ov-text-viewer
-									[file]="shownFile"
-									[url]="url(shownFile)"
-									(failed)="problem.set($event)"
-								/>
-							} @error {
-								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
-							}
-						}
-						@case ('csv') {
-							@defer (on immediate) {
-								<ov-csv-viewer
-									[file]="shownFile"
-									[url]="url(shownFile)"
-									(failed)="problem.set($event)"
-									(downloadRequested)="download(shownFile)"
-								/>
-							} @error {
-								<ng-container *ngTemplateOutlet="problemPanel; context: unreadable" />
-							}
-						}
-					}
-				}
+			@for (shownFile of shown(); track shownFile.fileId) {
+				<ov-file-content
+					[file]="shownFile"
+					[url]="url(shownFile)"
+					[(problem)]="problem"
+					(downloadRequested)="download(shownFile)"
+				/>
 			}
 		</div>
-		<ng-template #problemPanel let-key>
-			<div class="viewer-problem" role="status">
-				<mat-icon class="material-symbols-outlined">error</mat-icon>
-				<p>{{ key | translate }}</p>
-				@if (key !== problemKeys.unavailable && key !== problemKeys.undecryptable) {
-					<button type="button" class="problem-download" (click)="download(file)">
-						<mat-icon class="material-symbols-outlined">download</mat-icon>
-						{{ 'PANEL.CHAT.DOWNLOAD' | translate }}
-					</button>
-				}
-			</div>
-		</ng-template>
 	</section>
 }

@@ -95,12 +95,13 @@
                 $ref: '../../shared/responses/errors/service-unavailable.yaml'
 /meetings/{roomId}/chat/files:
     get:
-        operationId: chatListFiles
+        operationId: chatListMeetingFiles
         summary: List the saved files of the chat of the meeting
         description: >
             Returns the files of the chat messages that `chatListMeetingMessages` shows, one entry per file, newest message
             first and the files of a message in the order its sender attached them, so the list of shared files of
-            the chat panel holds the files of messages the panel has not loaded. A deleted message has no files.
+            the chat panel holds the files of messages the panel has not loaded. A deleted message has no files, and a
+            deleted file is not listed. A sender who no longer has access to the room carries `sender.formerMember`.
 
             It follows the rules of `chatListMeetingMessages`: the `channel` parameter picks the chat (`all`, the default, or
             `moderators`, served only to a moderator), the history is the one `config.chat.history` allows (the
@@ -118,7 +119,7 @@
         parameters:
             - $ref: '../../rooms/parameters/room-id-path.yaml'
             - $ref: './parameters/chat-channel.yaml'
-            - $ref: './parameters/chat-file-type.yaml'
+            - $ref: '../parameters/chat-file-type.yaml'
             - $ref: './parameters/chat-files-max-items.yaml'
             - $ref: '../../shared/parameters/next-page-token.yaml'
         responses:

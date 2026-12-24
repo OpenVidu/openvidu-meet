@@ -185,6 +185,7 @@
 			"FILE_TOO_LARGE": "{size}। सीमा {limit} है",
 			"FILE_TOO_LARGE_SHORT": "{size}। यह फ़ाइल बहुत बड़ी है",
 			"FILE_TYPE_NOT_ALLOWED": "इस प्रकार की फ़ाइल की अनुमति नहीं है",
+			"FILE_DELETED": "फ़ाइल हटा दी गई",
 			"FILE_UNAVAILABLE": "यह फ़ाइल अब उपलब्ध नहीं है",
 			"FILE_UNDECRYPTABLE": "यह फ़ाइल डिक्रिप्ट नहीं की जा सकी",
 			"FILE_UPLOAD_FAILED": "अपलोड नहीं हो सका",

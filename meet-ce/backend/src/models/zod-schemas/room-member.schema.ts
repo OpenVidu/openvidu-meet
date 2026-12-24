@@ -165,6 +165,20 @@ export const RoomMemberOptionsSchema: z.ZodType<MeetRoomMemberOptions> = z
 		}
 	);
 
+/** Refuses a regular expression `name` the datastore cannot take. */
+export function checkNamePattern(
+	{ name, nameMatchMode }: { name?: string; nameMatchMode?: TextMatchMode },
+	ctx: z.RefinementCtx
+): void {
+	if (nameMatchMode === TextMatchMode.REGEX && name) {
+		const reason = invalidRegexPatternReason(name);
+
+		if (reason) {
+			ctx.addIssue({ code: 'custom', path: ['name'], message: reason });
+		}
+	}
+}
+
 export const RoomMemberFiltersSchema = z
 	.object({
 		name: z.string().optional(),
@@ -187,15 +201,7 @@ export const RoomMemberFiltersSchema = z
 		sortField: z.enum(MEET_ROOM_MEMBER_SORT_FIELDS).optional().default('membershipDate'),
 		sortOrder: z.enum(SortOrder).optional().default(SortOrder.DESC)
 	})
-	.superRefine((data, ctx) => {
-		if (data.nameMatchMode === TextMatchMode.REGEX && data.name) {
-			const reason = invalidRegexPatternReason(data.name);
-
-			if (reason) {
-				ctx.addIssue({ code: 'custom', path: ['name'], message: reason });
-			}
-		}
-	});
+	.superRefine(checkNamePattern);
 
 /**
  * Schema for validating fields/extraFields query params on single-member operations

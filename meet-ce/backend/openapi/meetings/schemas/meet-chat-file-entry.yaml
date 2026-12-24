@@ -1,0 +1,27 @@
+type: object
+description: A file of a list of chat files, with the message that carries it.
+required:
+    - file
+    - messageId
+    - meetingId
+    - channel
+    - sendDate
+    - sender
+properties:
+    file:
+        $ref: ./meet-chat-file.yaml
+    messageId:
+        type: string
+        example: 'ben_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        description: The `messageId` of the message that carries the file.
+    meetingId:
+        $ref: './meet-chat-message.yaml#/properties/meetingId'
+    channel:
+        $ref: './meet-chat-message.yaml#/properties/channel'
+    sendDate:
+        type: integer
+        format: int64
+        example: 1620000060000
+        description: Timestamp when the sender's browser sent the message (milliseconds since epoch).
+    sender:
+        $ref: './meet-chat-history-sender.yaml'

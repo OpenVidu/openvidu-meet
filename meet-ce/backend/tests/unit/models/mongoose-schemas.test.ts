@@ -238,7 +238,8 @@ const chatMessagePaths = {
 	'files.fileId': 'String required',
 	'files.name': 'String required',
 	'files.mimeType': 'String required',
-	'files.size': 'Number required'
+	'files.size': 'Number required',
+	'files.deleteDate': 'Number'
 };
 
 const filePaths = {
@@ -338,6 +339,7 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 				{ roomId: 1, channel: 1, storedDate: -1, _id: -1 },
 				{ partialFilterExpression: { 'files.0': { $exists: true } } }
 			],
+			[{ roomId: 1, 'files.fileId': 1 }, { partialFilterExpression: { 'files.0': { $exists: true } } }],
 			[{ schemaVersion: 1 }, {}]
 		]
 	],

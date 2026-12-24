@@ -1,13 +1,25 @@
-import type { MeetChatFilesSendRequest, MeetChatFilesSendResponse } from '@openvidu-meet/typings';
+import type {
+	MeetChatFilesBulkDeleteResponse,
+	MeetChatFilesPage,
+	MeetChatFilesSendRequest,
+	MeetChatFilesSendResponse
+} from '@openvidu-meet/typings';
 import { MEET_FILE_NAME_HEADER } from '@openvidu-meet/typings';
 import type { Request, Response } from 'express';
 import { container } from '../config/dependency-injector.config.js';
 import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
-import { errorFileContentTypeNotSupported, errorInsufficientPermissions } from '../models/error.model.js';
+import {
+	errorFileContentTypeNotSupported,
+	errorFilesZipEmpty,
+	errorInsufficientPermissions
+} from '../models/error.model.js';
+import { ChatChangeStoreService } from '../services/chat-change-store.service.js';
+import { ChatHistoryService } from '../services/chat-history.service.js';
 import { FileService } from '../services/file.service.js';
 import { LoggerService } from '../services/logger.service.js';
 import { RequestSessionService } from '../services/request-session.service.js';
-import { sendStoredMedia } from './media-response.js';
+import { writeZip } from '../utils/zip.utils.js';
+import { sendStoredMedia, sendZip } from './media-response.js';
 
 /**
  * The participant the request's token belongs to, or the answer that refuses the request when it names none.
@@ -231,4 +243,73 @@ export const downloadFilePreview = async (req: Request, res: Response) => {
 			}
 		};
 	});
+};
+
+export const listRoomChatFiles = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const query = res.locals.validatedQuery as Parameters<ChatHistoryService['listRoomFiles']>[1];
+
+	try {
+		const { items, isTruncated, nextPageToken } = await container
+			.get(ChatHistoryService)
+			.listRoomFiles(roomId, query);
+		const page: MeetChatFilesPage = {
+			items,
+			pagination: { isTruncated, nextPageToken, maxItems: query.maxItems }
+		};
+		return res.status(200).json(page);
+	} catch (error) {
+		handleError(res, error, `listing the files of room '${roomId}'`);
+	}
+};
+
+export const deleteRoomChatFile = async (req: Request, res: Response) => {
+	const { roomId, fileId } = req.params as Record<string, string>;
+
+	try {
+		const message = await container.get(ChatChangeStoreService).deleteFileAsSystem(roomId, fileId);
+		return res.status(200).json(message);
+	} catch (error) {
+		handleError(res, error, `deleting file '${fileId}' of room '${roomId}'`);
+	}
+};
+
+export const bulkDeleteRoomChatFiles = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const { fileIds } = res.locals.validatedQuery as { fileIds: string[] };
+
+	try {
+		const { deleted, failed } = await container
+			.get(ChatChangeStoreService)
+			.bulkDeleteFilesAsSystem(roomId, fileIds);
+		const response: MeetChatFilesBulkDeleteResponse = {
+			message:
+				failed.length === 0
+					? 'All files deleted successfully'
+					: `${failed.length} file(s) could not be deleted`,
+			deleted,
+			failed
+		};
+		return res.status(failed.length === 0 ? 200 : 400).json(response);
+	} catch (error) {
+		handleError(res, error, `deleting files of room '${roomId}'`);
+	}
+};
+
+export const bulkDownloadRoomChatFiles = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const { fileIds } = res.locals.validatedQuery as { fileIds: string[] };
+
+	try {
+		const fileService = container.get(FileService);
+		const files = await fileService.findDownloadableWithApiKey(roomId, fileIds);
+
+		if (files.length === 0) throw errorFilesZipEmpty();
+
+		await sendZip(res, 'files.zip', (signal) =>
+			writeZip(fileService.zipEntriesOf(files), res, signal, container.get(LoggerService))
+		);
+	} catch (error) {
+		handleError(res, error, `downloading files of room '${roomId}' as a ZIP`);
+	}
 };

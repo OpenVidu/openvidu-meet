@@ -37,7 +37,7 @@ export class ImageViewerComponent extends FileRenderer {
 		super();
 
 		effect((onCleanup) => {
-			if (!this.chatFiles.encrypted()) {
+			if (!this.contentSource.encrypted()) {
 				this.src.set(this.url());
 				return;
 			}
@@ -45,7 +45,7 @@ export class ImageViewerComponent extends FileRenderer {
 			const abort = new AbortController();
 
 			onCleanup(() => abort.abort());
-			this.chatFiles.decryptedBlob(this.file(), undefined, abort.signal).then(
+			this.contentSource.decryptedBlob(this.file(), undefined, abort.signal).then(
 				(blob) => this.src.set(this.objectUrl(blob)),
 				(error) => {
 					if (!abort.signal.aborted) this.failed.emit(this.problemOf(error));
@@ -109,6 +109,6 @@ export class ImageViewerComponent extends FileRenderer {
 
 	/** The browser cannot say why it did not draw the image, so the server is asked whether the file is still there. */
 	protected async onError(): Promise<void> {
-		this.failed.emit((await this.chatFiles.isAvailable(this.file().fileId)) ? 'unreadable' : 'unavailable');
+		this.failed.emit((await this.contentSource.isAvailable(this.file().fileId)) ? 'unreadable' : 'unavailable');
 	}
 }

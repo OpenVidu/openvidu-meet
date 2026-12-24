@@ -179,7 +179,7 @@ export class MeetingEventHandlerService {
 				(change) => void this.emitChatMessageChanged(EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED, change)
 			);
 
-		this.chatService.messageEdited$
+		this.chatService.messageUpdated$
 			.pipe(takeUntilDestroyed())
 			.subscribe((change) => void this.emitChatMessageChanged(EmbeddedEventName.CHAT_MESSAGE_UPDATED, change));
 
@@ -752,13 +752,13 @@ export class MeetingEventHandlerService {
 	}
 
 	/**
-	 * Tells the host a chat message was edited or its reactions changed (embedded modes only).
+	 * Tells the host a chat message was edited, lost a file or changed its reactions (embedded modes only).
 	 */
 	private async emitChatMessageChanged(
 		event: EmbeddedEventName.CHAT_MESSAGE_UPDATED | EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED,
-		{ message, text, mentions, editedAt, reactions }: ChatMessageChanged
+		{ message, text, files, mentions, editedAt, reactions }: ChatMessageChanged
 	): Promise<void> {
-		const stored = await this.storedChatMessageOf(message, text, message.files);
+		const stored = await this.storedChatMessageOf(message, text, files);
 
 		if (!stored) return;
 

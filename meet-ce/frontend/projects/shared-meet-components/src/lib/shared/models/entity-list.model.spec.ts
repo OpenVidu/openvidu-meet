@@ -129,6 +129,39 @@ describe('EntityListState', () => {
 			await slowLoad;
 		});
 
+		it('discards the answer of an earlier filter that arrives last, leaving the newer load as it is', async () => {
+			const images = deferred<EntityListPage<TestItem>>();
+			const multimedia = deferred<EntityListPage<TestItem>>();
+			const moreMultimedia = deferred<EntityListPage<TestItem>>();
+			const audio = deferred<EntityListPage<TestItem>>();
+			fetchPage.and.returnValues(images.promise, multimedia.promise, moreMultimedia.promise, audio.promise);
+
+			const first = list.refresh({ name: 'images' });
+			const second = list.refresh({ name: 'multimedia' });
+			multimedia.resolve(page(['video'], 'multimedia-2'));
+			await second;
+			images.resolve(page(['photo']));
+			await first;
+
+			expect(ids()).toEqual(['video']);
+			expect(list.hasMore()).toBeTrue();
+
+			const third = list.loadMore({ name: 'multimedia' });
+			const fourth = list.refresh({ name: 'audio' });
+			jasmine.clock().tick(200);
+			moreMultimedia.reject(new Error('offline'));
+			await third;
+
+			expect(onLoadError).not.toHaveBeenCalled();
+			expect(list.isLoading()).toBeTrue();
+
+			audio.resolve(page(['song']));
+			await fourth;
+
+			expect(ids()).toEqual(['song']);
+			expect(list.isLoading()).toBeFalse();
+		});
+
 		it('initialize dismisses the initial loader only after beforeReveal finishes', async () => {
 			fetchPage.and.resolveTo(page(['a']));
 			const reveal = deferred<void>();

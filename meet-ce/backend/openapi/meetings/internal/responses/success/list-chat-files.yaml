@@ -11,10 +11,10 @@ content:
                     type: array
                     description: >
                         The files of the page, one entry per file, the files of the newest message first and those of
-                        a message in the order its sender attached them. A deleted message has none. Empty when the
+                        a message in the order its sender attached them. A deleted message and a deleted file have none. Empty when the
                         meeting does not save its chat or its room's `config.chat.history` is `none`.
                     items:
-                        $ref: '../../schemas/meet-chat-file-entry.yaml'
+                        $ref: '../../../schemas/meet-chat-file-entry.yaml'
                 pagination:
                     $ref: '../../../../shared/schemas/meet-pagination.yaml'
         example:
@@ -25,18 +25,27 @@ content:
                       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                       size: 319488
                   messageId: 'diego_ruiz:5a9e1c07-2d4b-4c83-b6f1-7e0a3d9c2b58'
-                  participantIdentity: 'diego_ruiz'
-                  participantName: 'Diego Ruiz'
+                  meetingId: 'RM_a1B2c3D4e5F6'
+                  channel: all
                   sendDate: 1620000900000
+                  sender:
+                      participantIdentity: 'diego_ruiz'
+                      participantName: 'Diego Ruiz'
+                      type: user
                 - file:
                       fileId: '9c1d7e40-82b3-4f65-a0d9-1b3e5f7a2c64'
                       name: 'boceto.png'
                       mimeType: 'image/png'
                       size: 204800
                   messageId: 'marcos_gil:e0c8d7a1-3b2f-4a6e-8c15-9d4f2b7a6e30'
-                  participantIdentity: 'marcos_gil'
-                  participantName: 'Marcos Gil'
+                  meetingId: 'RM_a1B2c3D4e5F6'
+                  channel: all
                   sendDate: 1620000300000
+                  sender:
+                      participantIdentity: 'marcos_gil'
+                      participantName: 'Marcos Gil'
+                      type: identified_guest
+                      formerMember: true
             pagination:
                 isTruncated: false
                 maxItems: 30

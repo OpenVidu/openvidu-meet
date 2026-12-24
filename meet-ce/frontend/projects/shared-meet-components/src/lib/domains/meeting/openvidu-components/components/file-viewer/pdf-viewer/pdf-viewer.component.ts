@@ -105,8 +105,8 @@ export class PdfViewerComponent extends FileRenderer implements OnInit {
 
 	/** Where pdf.js reads the PDF from: its URL, or in an encrypted meeting the chunks it decrypts as it needs them. */
 	private source(): PdfSource {
-		return this.chatFiles.encrypted()
-			? { range: this.chatFiles.pdfRange(this.file(), (error) => this.fail(this.problemOf(error))) }
+		return this.contentSource.encrypted()
+			? { range: this.contentSource.pdfRange(this.file(), (error) => this.fail(this.problemOf(error))) }
 			: { url: this.url() };
 	}
 
