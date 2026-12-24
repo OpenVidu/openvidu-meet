@@ -2659,6 +2659,16 @@ describe('ChatService', () => {
 				});
 
 				describe('replying from the notice', () => {
+					it('leaves a reply that could not be sent to the log of the send', async () => {
+						arrives([me]);
+						sendText.and.rejectWith(new Error('no data channel'));
+
+						mentionNotice().reply!.send('on it');
+						await settle();
+
+						expect(sendText).toHaveBeenCalledTimes(1);
+					});
+
 					it('sends the text as a reply to that message, closes the mark and the notice and counts that message as read', async () => {
 						arrives([me]);
 						expect(service.unreadMessages()).toBe(1);

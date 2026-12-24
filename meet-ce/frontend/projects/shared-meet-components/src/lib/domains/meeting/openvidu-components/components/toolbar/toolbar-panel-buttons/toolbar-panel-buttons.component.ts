@@ -34,7 +34,6 @@ export class ToolbarPanelButtonsComponent {
 	showActivitiesPanelButton = input<boolean>(true);
 	showParticipantsPanelButton = input<boolean>(true);
 	showChatPanelButton = input<boolean>(true);
-	recordingStatus = input<any>();
 	toolbarAdditionalPanelButtonsTemplate = input<TemplateRef<any> | undefined>();
 	totalParticipants = input<number>(0);
 	/** People asking to join, which the participants button flags with a dot. */

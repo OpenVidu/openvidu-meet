@@ -55,17 +55,17 @@ export class DeviceService implements OnDestroy {
 		this.log = this.loggerSrv.get('DeviceService');
 	}
 
-	/**
-	 * Cleanup when service is destroyed
-	 */
 	ngOnDestroy(): void {
-		// Cancel any pending debounced refresh
+		this.stopFollowingDevices();
+	}
+
+	/** Drops the device change listener and the refresh it may have pending. */
+	private stopFollowingDevices(): void {
 		if (this.deviceChangeDebounceTimer) {
 			clearTimeout(this.deviceChangeDebounceTimer);
 			this.deviceChangeDebounceTimer = null;
 		}
 
-		// Remove device change listener
 		if (this.deviceChangeHandler && navigator.mediaDevices?.removeEventListener) {
 			navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
 			this.deviceChangeHandler = null;
@@ -264,10 +264,7 @@ export class DeviceService implements OnDestroy {
 			return;
 		}
 
-		// Remove existing listener if any
-		if (this.deviceChangeHandler) {
-			navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
-		}
+		this.stopFollowingDevices();
 
 		// Create new handler: debounce so a burst of `devicechange` events triggers a single refresh
 		this.deviceChangeHandler = () => {
@@ -278,7 +275,7 @@ export class DeviceService implements OnDestroy {
 			this.deviceChangeDebounceTimer = setTimeout(() => {
 				this.deviceChangeDebounceTimer = null;
 				this.log.d('Device change detected, refreshing device list');
-				void this.refreshDevices();
+				this.refreshDevices().catch((error) => this.log.w('Failed to refresh the device list:', error));
 			}, this.DEVICE_CHANGE_DEBOUNCE_MS);
 		};
 
@@ -320,9 +317,10 @@ export class DeviceService implements OnDestroy {
 	}
 
 	/**
-	 * Clear all device data
+	 * Clear all device data and stop following device changes
 	 */
 	clear(): void {
+		this.stopFollowingDevices();
 		this.cameras.set([]);
 		this.microphones.set([]);
 		this.cameraSelected.set(undefined);

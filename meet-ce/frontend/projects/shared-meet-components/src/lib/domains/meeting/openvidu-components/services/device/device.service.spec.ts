@@ -170,6 +170,19 @@ describe('DeviceService', () => {
 			expect(livekitSdkService.getLocalDevices).not.toHaveBeenCalled();
 		});
 
+		it('stops following them once the devices are cleared', async () => {
+			await service.initializeDevices();
+			livekitSdkService.getLocalDevices.calls.reset();
+
+			navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+			service.clear();
+			navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+			await delay(500);
+
+			expect(livekitSdkService.getLocalDevices).not.toHaveBeenCalled();
+			expect(service.cameras()).toEqual([]);
+		});
+
 		it('drops a refresh that was still pending when the meeting ended', async () => {
 			await service.initializeDevices();
 			livekitSdkService.getLocalDevices.calls.reset();

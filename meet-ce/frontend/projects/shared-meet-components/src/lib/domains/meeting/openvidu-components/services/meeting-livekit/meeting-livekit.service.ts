@@ -220,6 +220,8 @@ export class MeetingLiveKitService {
 				}
 			}
 
+			if (this.room !== room) throw new Error('The room was released while its encryption was being set up');
+
 			await this.livekitSdkService.connectRoom(room, this.livekitUrl, this.livekitToken);
 			this.log.d(`Successfully connected to room ${room.name}`);
 		} catch (error) {

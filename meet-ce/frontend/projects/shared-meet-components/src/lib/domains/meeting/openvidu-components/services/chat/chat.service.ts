@@ -165,7 +165,7 @@ export class ChatService {
 		this.participantService,
 		{
 			open: (channel) => this.showChat(channel),
-			reply: (message, text) => void this.replyFromMentionNotice(message, text),
+			reply: (message, text) => void this.replyFromMentionNotice(message, text).catch(() => undefined),
 			typing: (channel, text) => this.typed(channel, text)
 		}
 	);

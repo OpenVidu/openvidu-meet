@@ -410,9 +410,16 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		const badgeKeyOf = (reader: ParticipantModel) =>
 			RoomMemberUiUtils.getParticipantBadgeTooltip(reader.getBadge());
 
+		const sameName = new Map<string, ParticipantModel[]>();
+
+		for (const reader of readers) {
+			const key = folded(reader.name!);
+			sameName.set(key, [...(sameName.get(key) ?? []), reader]);
+		}
+
 		return readers.map((reader): MentionOption => {
 			const name = reader.name!;
-			const equal = readers.filter((other) => folded(other.name!) === folded(name));
+			const equal = sameName.get(folded(name))!;
 			const roleTellsApart = new Set(equal.map(badgeKeyOf)).size > 1 && badgeKeyOf(reader) !== '';
 
 			return {
@@ -631,10 +638,33 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 		});
 	});
 
+	/**
+	 * Scrolling fires once per frame, and a template listener would check every message of the list each time:
+	 * what these handlers change reaches the view through signals.
+	 */
+	private readonly scrollListenersEffect = effect((onCleanup) => {
+		const chatScroll = this.chatScroll()?.nativeElement as HTMLElement | undefined;
+
+		if (!chatScroll) return;
+
+		const onScroll = () => this.onScroll();
+		const stopSeeking = () => this.stopSeeking();
+
+		chatScroll.addEventListener('scroll', onScroll, { passive: true });
+		chatScroll.addEventListener('wheel', stopSeeking, { passive: true });
+		chatScroll.addEventListener('touchmove', stopSeeking, { passive: true });
+		onCleanup(() => {
+			chatScroll.removeEventListener('scroll', onScroll);
+			chatScroll.removeEventListener('wheel', stopSeeking);
+			chatScroll.removeEventListener('touchmove', stopSeeking);
+		});
+	});
+
 	constructor() {
 		this.destroyRef.onDestroy(() => {
 			this.keepDraft();
 			this.chatService.stopTyping(this.channel());
+			clearTimeout(this.highlightTimer);
 		});
 	}
 
@@ -1148,7 +1178,7 @@ export class ChatConversationComponent implements OnInit, AfterViewInit {
 			void this.chatService.loadEarlier(this.state());
 		}
 
-		if (this.isAtEnd()) this.arrivedBelow.set([]);
+		if (this.arrivedBelow().length > 0 && this.isAtEnd()) this.arrivedBelow.set([]);
 	}
 
 	/**

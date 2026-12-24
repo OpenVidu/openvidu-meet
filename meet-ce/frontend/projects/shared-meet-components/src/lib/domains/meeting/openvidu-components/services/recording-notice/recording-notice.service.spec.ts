@@ -12,7 +12,7 @@ describe('RecordingNoticeService', () => {
 	const NOTICE_DURATION_MS = 10_000;
 
 	let notificationService: NotificationService;
-	let recordingStatus: WritableSignal<RecordingStateInfo>;
+	let recordingState: WritableSignal<RecordingStateInfo>;
 	/** A room that has media to record, which is the only one the toolbar lets you record. */
 	let hasRoomTracksPublished: boolean;
 
@@ -34,7 +34,7 @@ describe('RecordingNoticeService', () => {
 
 	/** Drives the service the only way the app does: by moving the recording state. */
 	const moveTo = (status: RecordingState) => {
-		recordingStatus.set({ status });
+		recordingState.set({ status });
 		TestBed.tick();
 	};
 
@@ -42,7 +42,7 @@ describe('RecordingNoticeService', () => {
 		jasmine.clock().install();
 		jasmine.clock().mockDate();
 
-		recordingStatus = signal<RecordingStateInfo>({ status: RecordingState.STOPPED });
+		recordingState = signal<RecordingStateInfo>({ status: RecordingState.STOPPED });
 		hasRoomTracksPublished = true;
 
 		TestBed.configureTestingModule({
@@ -50,7 +50,7 @@ describe('RecordingNoticeService', () => {
 				provideZonelessChangeDetection(),
 				RecordingNoticeService,
 				NotificationService,
-				{ provide: RecordingService, useValue: { recordingStatus } },
+				{ provide: RecordingService, useValue: { recordingState } },
 				{
 					provide: MeetingLiveKitService,
 					useValue: {

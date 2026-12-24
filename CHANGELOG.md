@@ -81,6 +81,7 @@ moderators, reactions, replies, mentions and emoji.
 #### UI
 
 - **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
+- **Leaving a meeting:** Fixed a connection error shown after leaving a meeting that was still starting, and the warning of a meeting about to reach its duration limit sounding after leaving it.
 - **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
 - **Console menu:** Fixed the console menu covering part of the page on phones.
 - **Recording details:** Fixed the video covering the recording page of the console on phones.

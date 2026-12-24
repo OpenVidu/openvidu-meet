@@ -85,7 +85,7 @@
 						(change)="toggleSelected(row.key, $event.checked)"
 					>
 						<span class="destination-pick-body">
-							<ov-platform-icon [platform]="platformOf(row.url)" [size]="28" />
+							<ov-platform-icon [platform]="row.platform" [size]="28" />
 							<span class="destination-text">
 								<span class="destination-name">
 									{{ row.name }}
@@ -93,7 +93,7 @@
 										<span class="pill">{{ 'PANEL.BROADCAST.THIS_MEETING' | translate }}</span>
 									}
 								</span>
-								<span class="destination-detail">{{ hostOf(row.url) }}</span>
+								<span class="destination-detail">{{ row.host }}</span>
 							</span>
 						</span>
 					</mat-checkbox>
@@ -163,7 +163,7 @@
 					[attr.id]="'broadcast-destination-' + row.key"
 					[attr.data-status]="row.status"
 				>
-					<ov-platform-icon [platform]="platformOf(row.url)" [size]="28" />
+					<ov-platform-icon [platform]="row.platform" [size]="28" />
 					<span class="destination-text">
 						<span class="destination-name" [class.muted]="row.status === 'stopped'">
 							{{ row.name }}

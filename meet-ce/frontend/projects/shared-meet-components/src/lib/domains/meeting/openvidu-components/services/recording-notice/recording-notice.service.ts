@@ -63,7 +63,7 @@ export class RecordingNoticeService {
 	private shownId: number | undefined;
 
 	private readonly announceEffect = effect(() => {
-		const { status } = this.recordingService.recordingStatus();
+		const { status } = this.recordingService.recordingState();
 		// A recording that is stopping is still capturing, and a start that never made it does not
 		// count as one, so neither edge announces anything on its own.
 		const isRecording = status === RecordingState.STARTED || status === RecordingState.STOPPING;
