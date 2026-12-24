@@ -1,7 +1,7 @@
 <div class="video-player-wrapper" [class.mobile]="viewportService.isMobileView()">
 	<!-- Video Player -->
 	@if (recordingUrl() && !hasVideoError()) {
-		<div class="video-container" [class.mobile]="viewportService.isMobileView()">
+		<div class="video-container">
 			<video
 				#videoPlayer
 				[src]="recordingUrl()"

@@ -24,11 +24,6 @@
 	border-radius: var(--ov-meet-radius-lg);
 	overflow: hidden;
 
-	&.mobile {
-		position: unset;
-		padding-top: 0;
-	}
-
 	// Desktop/Tablet: add shadow
 	.video-player-wrapper:not(.mobile) & {
 		box-shadow: var(--ov-meet-shadow-md);

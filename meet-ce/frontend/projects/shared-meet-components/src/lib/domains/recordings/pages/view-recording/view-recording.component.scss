@@ -13,6 +13,12 @@
 	@include design-tokens.ov-tablet-up {
 		display: none; // Hide on tablet and desktop
 	}
+
+	// The player fills the screen behind the toolbar instead of keeping its 16:9 box
+	::ng-deep .video-container {
+		position: static;
+		padding-top: 0;
+	}
 }
 
 // === MOBILE HEADER TOOLBAR ===

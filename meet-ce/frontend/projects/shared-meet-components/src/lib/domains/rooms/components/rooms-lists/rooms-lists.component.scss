@@ -36,13 +36,6 @@
 	margin-top: 0;
 }
 
-.rooms-toolbar + .table-container {
-	border-top-left-radius: 0;
-	border-top-right-radius: 0;
-	border-top: none;
-	box-shadow: var(--ov-meet-shadow-sm);
-}
-
 :host:not(:has(.rooms-toolbar)) .table-container {
 	margin-top: var(--ov-meet-spacing-md);
 }
