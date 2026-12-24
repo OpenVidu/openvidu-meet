@@ -1,5 +1,7 @@
 import {
 	MeetChatChannel,
+	MeetChatFileEntry,
+	MeetChatFilesPage,
 	MeetChatMessage,
 	MeetDeprecatedPermissionKey,
 	MeetPermissionKey,
@@ -228,6 +230,28 @@ export const getChatHistory = async (
 	assertOk(response, responseText, 'get chat history');
 
 	return (JSON.parse(responseText) as { items: MeetChatMessage[] }).items;
+};
+
+/** Lists the files of the room's stored messages the way an integrator does, with the API key. */
+export const getChatFiles = async (roomId: string): Promise<MeetChatFileEntry[]> => {
+	const response = await fetch(withApiPath(`/rooms/${encodeURIComponent(roomId)}/chat/files?maxItems=100`), {
+		headers: { 'x-api-key': API_KEY }
+	});
+
+	const responseText = await response.text();
+	assertOk(response, responseText, 'list chat files');
+
+	return (JSON.parse(responseText) as MeetChatFilesPage).items;
+};
+
+/** Deletes one file of a stored message the way an integrator does, with the API key. */
+export const deleteChatFile = async (roomId: string, fileId: string): Promise<void> => {
+	const response = await fetch(
+		withApiPath(`/rooms/${encodeURIComponent(roomId)}/chat/files/${encodeURIComponent(fileId)}`),
+		{ method: 'DELETE', headers: { 'x-api-key': API_KEY } }
+	);
+
+	assertOk(response, await response.text(), 'delete chat file');
 };
 
 /** Deletes a stored chat message the way an integrator does, with the API key. */

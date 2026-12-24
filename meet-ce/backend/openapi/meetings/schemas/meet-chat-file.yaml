@@ -1,5 +1,8 @@
 type: object
-description: A file shared in a chat message. Its content is served by the `fileDownload` operation.
+description: >
+    A file shared in a chat message. Its content is served by the `fileDownload` operation. A file deleted on its own
+    (`chatDeleteFile`, `chatBulkDeleteFiles`) keeps its entry, with its `fileId`, a `deleteDate`, an empty `name` and
+    `mimeType` and a `size` of 0.
 required:
     - fileId
     - name
@@ -13,15 +16,22 @@ properties:
     name:
         type: string
         example: 'Quarterly report.pdf'
-        description: Name of the file, with its extension.
+        description: Name of the file, with its extension. Empty once the file is deleted.
     mimeType:
         type: string
         example: 'application/pdf'
         description: >
             MIME type of the file, the one its extension names, or `application/octet-stream` when OpenVidu Meet
-            does not know the extension.
+            does not know the extension. Empty once the file is deleted.
     size:
         type: integer
         format: int64
         example: 204800
-        description: Size of the file in bytes.
+        description: Size of the file in bytes, 0 once it is deleted.
+    deleteDate:
+        type: integer
+        format: int64
+        example: 1620000900000
+        description: >
+            When the file was deleted on its own (milliseconds since epoch), by the server's clock. Absent while it is
+            not deleted.

@@ -78,6 +78,7 @@ export class ChatMessageComponent {
 
 	protected readonly text = computed(() => this.chatService.textOf(this.message()));
 	protected readonly mentions = computed(() => this.chatService.mentionsOf(this.message()));
+	protected readonly files = computed(() => this.chatService.filesOf(this.message()));
 	protected readonly mentionsMe = computed(() => this.chatService.mentionsMe(this.message()));
 	protected readonly onlyEmoji = computed(() => isOnlyEmoji(this.text()));
 	protected readonly editedAt = computed(() => this.chatService.editedAtOf(this.message()));

@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MeetChatFile, MeetChatFileEntry, MeetChatFileType } from '@openvidu-meet/typings';
+import { MeetChatFile, MeetChatFileEntry, MeetChatFileType, MeetParticipantType } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import { ChatFileListService } from '../../../../services/chat/chat-file-list.service';
 import { ChatFilesService, FileDownloadResult } from '../../../../services/chat/chat-files.service';
@@ -28,7 +28,14 @@ const entry = (
 	sendDate = todayAt(10, 15),
 	participantName = 'Diego',
 	messageId = `m-${chatFile.name}`
-): MeetChatFileEntry => ({ file: chatFile, messageId, participantIdentity: 'diego', participantName, sendDate });
+): MeetChatFileEntry => ({
+	file: chatFile,
+	messageId,
+	meetingId: 'meeting-1',
+	channel: 'all',
+	sendDate,
+	sender: { participantIdentity: 'diego', participantName, type: MeetParticipantType.ANONYMOUS }
+});
 
 describe('ChatFileListComponent', () => {
 	let fixture: ComponentFixture<ChatFileListComponent>;

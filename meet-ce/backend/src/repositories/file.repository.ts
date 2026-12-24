@@ -169,6 +169,10 @@ export class FileRepository extends BaseRepository<MeetFile, MeetFileDocument> {
 		return this.markDeleting(messageFilter(message));
 	}
 
+	markDeletingByFileId(roomId: string, fileId: string): Promise<MeetFile[]> {
+		return this.markDeleting({ roomId, fileId });
+	}
+
 	/**
 	 * Marks as being deleted the files of the meeting that no stored message keeps, or only the unsent ones.
 	 */

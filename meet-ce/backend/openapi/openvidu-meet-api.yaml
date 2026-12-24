@@ -33,6 +33,10 @@ paths:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1messages'
     /rooms/{roomId}/chat/messages/{messageId}:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1messages~1{messageId}'
+    /rooms/{roomId}/chat/files:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1files'
+    /rooms/{roomId}/chat/files/download:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1files~1download'
     /rooms/{roomId}/chat/files/{fileId}:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1files~1{fileId}'
     /rooms/{roomId}/members:
@@ -111,6 +115,8 @@ components:
             $ref: ./meetings/schemas/meet-meeting-info.yaml
         MeetChatFile:
             $ref: ./meetings/schemas/meet-chat-file.yaml
+        MeetChatFileEntry:
+            $ref: ./meetings/schemas/meet-chat-file-entry.yaml
         MeetChatMessage:
             $ref: ./meetings/schemas/meet-chat-message.yaml
         MeetParticipantInfo:

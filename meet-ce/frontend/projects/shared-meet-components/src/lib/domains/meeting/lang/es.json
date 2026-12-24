@@ -185,6 +185,7 @@
 			"FILE_TOO_LARGE": "{size}. El límite es {limit}",
 			"FILE_TOO_LARGE_SHORT": "{size}. Este archivo es demasiado grande",
 			"FILE_TYPE_NOT_ALLOWED": "Este tipo de archivo no está permitido",
+			"FILE_DELETED": "Archivo eliminado",
 			"FILE_UNAVAILABLE": "Este archivo ya no está disponible",
 			"FILE_UNDECRYPTABLE": "No se pudo descifrar este archivo",
 			"FILE_UPLOAD_FAILED": "No se pudo subir",

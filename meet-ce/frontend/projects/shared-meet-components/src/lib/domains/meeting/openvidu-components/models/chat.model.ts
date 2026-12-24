@@ -523,17 +523,28 @@ export const chatFilePlayerOf = ({ mimeType }: Pick<MeetChatFile, 'mimeType'>): 
 	mimeType.startsWith('video/') ? 'video' : mimeType.startsWith('audio/') ? 'audio' : undefined;
 
 /**
- * What stands for a message with no text where its text does: the name of its first file and how many more it has;
- * empty when it has no file.
+ * The files of a message that are still there: those not deleted on their own.
+ * @internal
+ */
+export const presentFilesOf = (files: readonly MeetChatFile[] | undefined): MeetChatFile[] =>
+	(files ?? []).filter(({ deleteDate }) => deleteDate === undefined);
+
+/**
+ * What stands for a message with no text where its text does: the name of the first file it still has and how many more,
+ * or that the file was deleted when it has none left; empty when it never had a file.
  * @internal
  */
 export const filesSummaryOf = (
 	files: readonly MeetChatFile[] | undefined,
-	translate: (key: string, params: Record<string, string | number>) => string
+	translate: (key: string, params?: Record<string, string | number>) => string
 ): string => {
 	if (!files?.length) return '';
 
-	return files.length === 1
-		? files[0].name
-		: translate('PANEL.CHAT.FILES_SUMMARY', { name: files[0].name, count: files.length - 1 });
+	const [first, ...others] = presentFilesOf(files);
+
+	if (!first) return translate('PANEL.CHAT.FILE_DELETED');
+
+	return others.length === 0
+		? first.name
+		: translate('PANEL.CHAT.FILES_SUMMARY', { name: first.name, count: others.length });
 };

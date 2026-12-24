@@ -1,6 +1,12 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { MeetChatChannel, MeetChatFile, MeetChatFileEntry, MeetChatFilesPage } from '@openvidu-meet/typings';
+import {
+	MeetChatChannel,
+	MeetChatFile,
+	MeetChatFileEntry,
+	MeetChatFilesPage,
+	MeetParticipantType
+} from '@openvidu-meet/typings';
 import { Subject } from 'rxjs';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { ChatMessage } from '../../models/chat.model';
@@ -17,8 +23,9 @@ const file = (name: string, mimeType = PDF): MeetChatFile => ({ fileId: `id-${na
 const entry = (name: string, sendDate: number, mimeType = PDF, messageId = `m-${name}`): MeetChatFileEntry => ({
 	file: file(name, mimeType),
 	messageId,
-	participantIdentity: 'alice',
-	participantName: 'Alice',
+	meetingId: 'meeting-1',
+	channel: 'all',
+	sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.ANONYMOUS },
 	sendDate
 });
 const message = (name: string, sentAt: number, mimeType = PDF): ChatMessage => ({
@@ -40,6 +47,7 @@ describe('ChatFileListService', () => {
 	let state: ChatChannelState;
 	let showsHistory: ReturnType<typeof signal<boolean>>;
 	let deletionReceived: Subject<{ channel: MeetChatChannel; key: string }>;
+	let fileDeletionReceived: Subject<{ channel: MeetChatChannel; fileId: string }>;
 	let newMessage: Subject<ChatMessage>;
 	let fetchFilesPage: jasmine.Spy;
 
@@ -59,6 +67,7 @@ describe('ChatFileListService', () => {
 		state = new ChatChannelState('all');
 		showsHistory = signal(true);
 		deletionReceived = new Subject();
+		fileDeletionReceived = new Subject();
 		newMessage = new Subject();
 		fetchFilesPage = jasmine.createSpy('fetchFilesPage');
 		TestBed.configureTestingModule({
@@ -70,6 +79,7 @@ describe('ChatFileListService', () => {
 						showsHistory,
 						stateOf: (channel: MeetChatChannel) => (channel === 'all' ? state : undefined),
 						deletionReceived$: deletionReceived.asObservable(),
+						fileDeletionReceived$: fileDeletionReceived.asObservable(),
 						newMessage$: newMessage.asObservable()
 					}
 				},
@@ -179,6 +189,27 @@ describe('ChatFileListService', () => {
 			deletionReceived.next({ channel: 'moderators', key: messageKey('alice', 'm-plan') });
 
 			expect(names()).toEqual(['plan.pdf']);
+		});
+
+		it('drops a file deleted on its own, of a message the chat has not loaded, and keeps the others of it', async () => {
+			await openSaved(page([entry('plan.pdf', 300, PDF, 'm-old'), entry('notes.md', 300, PDF, 'm-old')]));
+
+			fileDeletionReceived.next({ channel: 'moderators', fileId: 'id-plan.pdf' });
+
+			expect(names()).toEqual(['plan.pdf', 'notes.md']);
+
+			fileDeletionReceived.next({ channel: 'all', fileId: 'id-plan.pdf' });
+
+			expect(names()).toEqual(['notes.md']);
+		});
+
+		it('leaves out the deleted files of the messages the chat shows', async () => {
+			await openSaved(page([]));
+
+			state.append({ ...message('new.pdf', 400), files: [file('new.pdf'), file('gone.pdf'), file('kept.pdf')] });
+			state.setFileDeletion('id-gone.pdf', 500);
+
+			expect(names()).toEqual(['new.pdf', 'kept.pdf']);
 		});
 
 		it('drops the file of a deleted message the chat shows', async () => {

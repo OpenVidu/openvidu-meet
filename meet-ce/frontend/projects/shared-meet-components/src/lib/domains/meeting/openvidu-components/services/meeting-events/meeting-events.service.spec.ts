@@ -41,6 +41,7 @@ const chatServiceSpy = () =>
 		'addRemoteTyping',
 		'addSystemMessage',
 		'addSystemDelete',
+		'addSystemFileDelete',
 		'forwardUnconfirmedTo',
 		'forgetHeldOfUnlistedChats',
 		'connectionLost',
@@ -360,6 +361,31 @@ describe('MeetingEventsService', () => {
 			expect(chatService.addSystemDelete).not.toHaveBeenCalled();
 		});
 	});
+
+	[MeetSignalType.MEET_CHAT_SYSTEM_FILE_DELETE, MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE].forEach(
+		(topic) => {
+			const deleted = {
+				roomId: 'room1',
+				messageId: 'alice:m1',
+				channel: 'all',
+				sender: { participantIdentity: 'alice', participantName: 'Alice', type: 'user' },
+				fileId: 'f1',
+				deleteDate: 2
+			};
+
+			it(`hands the chat a file deletion the server sends on ${topic}`, async () => {
+				await receive(topic, deleted);
+
+				expect(chatService.addSystemFileDelete).toHaveBeenCalledOnceWith(deleted as never);
+			});
+
+			it(`ignores a file deletion on ${topic} relayed from a participant`, async () => {
+				await receive(topic, deleted, fromListedParticipant);
+
+				expect(chatService.addSystemFileDelete).not.toHaveBeenCalled();
+			});
+		}
+	);
 
 	describe('chat stream', () => {
 		const streamWith = (attributes: Record<string, string> | undefined, ...chunks: string[]): ChatStream => ({

@@ -14,7 +14,7 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MeetChatChannel, MeetChatFileEntry, MeetChatFileType } from '@openvidu-meet/typings';
+import { MeetChatChannel, MeetChatFileType } from '@openvidu-meet/typings';
 import { TranslateService } from '../../../../../../../shared/services/i18n/translate.service';
 import {
 	daysUntil,
@@ -24,7 +24,11 @@ import {
 } from '../../../../../../../shared/utils/format.utils';
 import { chatFileKindOf, chatFileViewKindOf } from '../../../../models/chat.model';
 import { TranslatePipe } from '../../../../pipes/translate.pipe';
-import { ChatFileListService, fileEntryKeyOf } from '../../../../services/chat/chat-file-list.service';
+import {
+	ChatFileListService,
+	fileEntryKeyOf,
+	type ListedChatFile
+} from '../../../../services/chat/chat-file-list.service';
 import { ChatFilesService } from '../../../../services/chat/chat-files.service';
 import { ChatService } from '../../../../services/chat/chat.service';
 import { FileViewerService } from '../../../../services/file-viewer/file-viewer.service';
@@ -74,7 +78,7 @@ export class ChatFileListComponent {
 			entry,
 			kind: chatFileKindOf(entry.file),
 			canOpen: chatFileViewKindOf(entry.file) !== undefined,
-			details: `${entry.participantName} · ${this.whenOf(entry.sendDate)} · ${formatFileSize(entry.file.size, this.translate.locale)}`
+			details: `${entry.sender.participantName ?? ''} · ${this.whenOf(entry.sendDate)} · ${formatFileSize(entry.file.size, this.translate.locale)}`
 		}));
 	});
 
@@ -100,11 +104,11 @@ export class ChatFileListComponent {
 		if (scrollHeight - scrollTop - clientHeight <= LOAD_MORE_DISTANCE_PX) this.list.loadMore();
 	}
 
-	protected open(entry: MeetChatFileEntry): void {
+	protected open(entry: ListedChatFile): void {
 		this.viewer.openListed(entry.file, fileEntryKeyOf(entry), this.channel());
 	}
 
-	protected async download({ file }: MeetChatFileEntry): Promise<void> {
+	protected async download({ file }: ListedChatFile): Promise<void> {
 		this.problems.update((problems) => new Map([...problems].filter(([fileId]) => fileId !== file.fileId)));
 
 		const result = await this.chatFiles.download(file);

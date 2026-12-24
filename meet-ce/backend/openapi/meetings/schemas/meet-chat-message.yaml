@@ -157,7 +157,8 @@ properties:
             The files the message carries, in the order the sender attached them. Absent when it carries none, and
             once the message is deleted; a message of a room that saves its chat carries them in the chat history
             and in the [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) webhook. A participant who is in
-            the meeting downloads each one with `fileDownload`. The `chatSendSystemMessage` operation sends none.
+            the meeting downloads each one with `fileDownload`. The `chatSendSystemMessage` operation sends none. A file
+            deleted on its own keeps its entry, with its `deleteDate`.
         items:
             $ref: ./meet-chat-file.yaml
     sender:

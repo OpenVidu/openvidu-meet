@@ -4,6 +4,7 @@ import {
 	MeetBroadcastUpdatedPayload,
 	MeetChatChannel,
 	MeetChatMessage,
+	MeetChatSystemFileDeletePayload,
 	MeetChatStreamAttribute,
 	MeetRecordingStatus,
 	MeetRecordingUpdatedPayload,
@@ -499,6 +500,11 @@ export class MeetingEventsService {
 			topic === MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE
 		) {
 			this.chatService.addSystemDelete(event as MeetChatMessage);
+		} else if (
+			topic === MeetSignalType.MEET_CHAT_SYSTEM_FILE_DELETE ||
+			topic === MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE
+		) {
+			this.chatService.addSystemFileDelete(event as MeetChatSystemFileDeletePayload);
 		}
 
 		this.meetSignals.next({ topic, payload: event as MeetSignalPayload });

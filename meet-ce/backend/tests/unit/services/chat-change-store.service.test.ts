@@ -629,4 +629,115 @@ describe('ChatChangeStoreService', () => {
 			expect(sendChatSystemDeleteSignal).toHaveBeenCalledWith(deleted);
 		});
 	});
+
+	describe('deleteFileAsSystem', () => {
+		const savingRoom = { config: { chat: { enabled: true, persist: true }, e2ee: { enabled: false } } };
+		const file = { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', size: 10 };
+		const deletedFile = { fileId: 'f-1', name: '', mimeType: '', size: 0, deleteDate: 9800 };
+		const carrying = { ...message, files: [file] } as MeetChatMessage;
+		const withoutIt = { ...message, files: [deletedFile] } as MeetChatMessage;
+		const records = [{ fileId: 'f-1' }];
+		let calls: string[];
+		let findByRoomId: jest.Mock<(...args: unknown[]) => Promise<unknown>>;
+		let findMessageByFile: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
+		let markFileDeleted: jest.Mock<(...args: unknown[]) => Promise<MeetChatMessage | undefined>>;
+		let markDeletingOfStoredFile: jest.Mock<(...args: unknown[]) => Promise<unknown[]>>;
+		let sendChatSystemFileDeleteSignal: jest.Mock<(...args: unknown[]) => Promise<void>>;
+		let fileDeletion: ChatChangeStoreService;
+
+		beforeEach(() => {
+			calls = [];
+			findByRoomId = jest.fn(async () => savingRoom);
+			findMessageByFile = jest.fn(async () => carrying);
+			markDeletingOfStoredFile = jest.fn(async () => {
+				calls.push('stop serving');
+				return records;
+			});
+			markFileDeleted = jest.fn(async () => {
+				calls.push('store');
+				return withoutIt;
+			});
+			sendChatSystemFileDeleteSignal = jest.fn(async () => undefined);
+			fileDeletion = new ChatChangeStoreService(
+				logger as unknown as LoggerService,
+				{ findMessageByFile, markFileDeleted } as never,
+				webhookDispatcher as never,
+				new ChatAccessService(logger as unknown as LoggerService, livekitService as never),
+				{ ...fileService, markDeletingOfStoredFile } as never,
+				{ findByRoomId } as never,
+				{ sendChatSystemFileDeleteSignal } as never
+			);
+		});
+
+		const expectNothingDone = () => {
+			expect(markDeletingOfStoredFile).not.toHaveBeenCalled();
+			expect(markFileDeleted).not.toHaveBeenCalled();
+			expect(fileService.removeFiles).not.toHaveBeenCalled();
+			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
+			expect(sendChatSystemFileDeleteSignal).not.toHaveBeenCalled();
+		};
+
+		it('stops serving the file before it stores the deletion, then removes it and tells the integrator and the meeting', async () => {
+			await expect(fileDeletion.deleteFileAsSystem('room-1', 'f-1')).resolves.toBe(withoutIt);
+
+			expect(calls).toEqual(['stop serving', 'store']);
+			expect(fileService.removeFiles).toHaveBeenCalledWith(records);
+			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).toHaveBeenCalledWith(withoutIt);
+			expect(sendChatSystemFileDeleteSignal).toHaveBeenCalledWith(withoutIt, 'f-1');
+		});
+
+		it.each([
+			['a room that does not exist', () => findByRoomId.mockResolvedValue(null)],
+			[
+				'a room that does not save its chat',
+				() => findByRoomId.mockResolvedValue({ config: { chat: { enabled: true, persist: false } } })
+			],
+			['a file no stored message carries', () => findMessageByFile.mockResolvedValue(undefined)]
+		])('answers 404 for %s without touching the file', async (_, given) => {
+			given();
+
+			await expect(fileDeletion.deleteFileAsSystem('room-1', 'f-1')).rejects.toMatchObject({ statusCode: 404 });
+			expectNothingDone();
+		});
+
+		it('answers the message of a file already deleted as it is, and does nothing else', async () => {
+			findMessageByFile.mockResolvedValue(withoutIt);
+
+			await expect(fileDeletion.deleteFileAsSystem('room-1', 'f-1')).resolves.toBe(withoutIt);
+			expectNothingDone();
+		});
+
+		it('answers the message as another call stored the deletion meanwhile, without a webhook or signal', async () => {
+			markFileDeleted.mockResolvedValue(undefined);
+			findMessageByFile.mockResolvedValueOnce(carrying).mockResolvedValueOnce(withoutIt);
+
+			await expect(fileDeletion.deleteFileAsSystem('room-1', 'f-1')).resolves.toBe(withoutIt);
+			expect(webhookDispatcher.sendChatMessageUpdatedWebhook).not.toHaveBeenCalled();
+			expect(sendChatSystemFileDeleteSignal).not.toHaveBeenCalled();
+		});
+
+		it('answers 404 when the message was deleted meanwhile', async () => {
+			markFileDeleted.mockResolvedValue(undefined);
+			findMessageByFile.mockResolvedValueOnce(carrying).mockResolvedValueOnce(undefined);
+
+			await expect(fileDeletion.deleteFileAsSystem('room-1', 'f-1')).rejects.toMatchObject({ statusCode: 404 });
+		});
+
+		it('deletes the others when one file fails, and says why it did', async () => {
+			findMessageByFile.mockImplementation(async (_, fileId) => (fileId === 'f-1' ? carrying : undefined));
+			markDeletingOfStoredFile.mockRejectedValueOnce(new Error('database down'));
+
+			await expect(fileDeletion.bulkDeleteFilesAsSystem('room-1', ['f-1', 'missing'])).resolves.toEqual({
+				deleted: [],
+				failed: [
+					{ fileId: 'f-1', error: "Unexpected error while deleting file 'f-1'" },
+					{ fileId: 'missing', error: "File 'missing' does not exist" }
+				]
+			});
+			await expect(fileDeletion.bulkDeleteFilesAsSystem('room-1', ['f-1'])).resolves.toEqual({
+				deleted: ['f-1'],
+				failed: []
+			});
+		});
+	});
 });

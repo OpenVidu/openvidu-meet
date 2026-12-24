@@ -1,7 +1,7 @@
 import { computed, effect, inject, Service, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MeetChatChannel, MeetChatFile } from '@openvidu-meet/typings';
-import { ChatMessage } from '../../models/chat.model';
+import { ChatMessage, presentFilesOf } from '../../models/chat.model';
 import { keyOf } from '../chat/chat-channel-state';
 import { ChatService } from '../chat/chat.service';
 import { channelOf } from '../chat/chat-wire';
@@ -13,15 +13,13 @@ const MIN_COLUMN_WIDTH = 180;
 const MAX_COLUMN_WIDTH = 280;
 
 /**
- * The files the participant has open in the viewer and which of them it shows: those of the message that opened it, or
- * the one file of the list of shared files, with the key of its message and its chat.
+ * The file the participant has open in the viewer, and where it was opened from: its message, whose other files the viewer
+ * moves between, or the list of shared files, with the key of its message and its chat.
  */
-interface OpenFile {
-	files: readonly MeetChatFile[];
-	index: number;
-	message?: ChatMessage;
-	listed?: { key: string; channel: MeetChatChannel };
-}
+type OpenFile = { fileId: string } & (
+	| { message: ChatMessage; listed?: never }
+	| { message?: never; listed: { file: MeetChatFile; key: string; channel: MeetChatChannel } }
+);
 
 /**
  * The file the participant has open in the viewer, for themselves alone. Opened from a message it closes when the message
@@ -36,10 +34,19 @@ export class FileViewerService {
 
 	private readonly opened = signal<OpenFile | undefined>(undefined);
 
-	/** The files of the message that opened the viewer, or the one file the list opened. */
-	readonly files = computed<readonly MeetChatFile[]>(() => this.opened()?.files ?? []);
+	/** The files still there of the message that opened the viewer, or the one file the list opened. */
+	readonly files = computed<readonly MeetChatFile[]>(() => {
+		const { message, listed } = this.opened() ?? {};
+
+		return message ? presentFilesOf(this.chat.filesOf(message)) : listed ? [listed.file] : [];
+	});
 	/** The position of the file on show among {@link files}. */
-	readonly index = computed(() => this.opened()?.index ?? 0);
+	readonly index = computed(() =>
+		Math.max(
+			this.files().findIndex(({ fileId }) => fileId === this.opened()?.fileId),
+			0
+		)
+	);
 	/** The file on show, `undefined` while the viewer is closed. */
 	readonly file = computed(() => this.files()[this.index()]);
 
@@ -73,15 +80,21 @@ export class FileViewerService {
 		this.chat.deletionReceived$.pipe(takeUntilDestroyed()).subscribe(({ key }) => {
 			if (this.opened()?.listed?.key === key) this.close();
 		});
+		this.chat.fileDeletionReceived$.pipe(takeUntilDestroyed()).subscribe(({ fileId }) => {
+			if (this.opened()?.fileId === fileId) this.close();
+		});
 	}
 
+	/** Opens the file of the message at that position among all it carries. */
 	open(message: ChatMessage, index: number): void {
-		if (message.files?.[index]) this.opened.set({ files: message.files, index, message });
+		const fileId = message.files?.[index]?.fileId;
+
+		if (fileId) this.opened.set({ fileId, message });
 	}
 
 	/** Opens the file of the list of shared files alone, which is held by the message with `key` of the chat `channel`. */
 	openListed(file: MeetChatFile, key: string, channel: MeetChatChannel): void {
-		this.opened.set({ files: [file], index: 0, listed: { key, channel } });
+		this.opened.set({ fileId: file.fileId, listed: { file, key, channel } });
 	}
 
 	/** Whether there is a file `step` places from the one on show: after it when 1, before it when -1. */
@@ -93,7 +106,11 @@ export class FileViewerService {
 
 	/** Moves to the file that follows the one on show, or the one before when `step` is negative; it stops at the ends. */
 	move(step: 1 | -1): void {
-		if (this.hasFile(step)) this.opened.update((opened) => ({ ...opened!, index: opened!.index + step }));
+		if (!this.hasFile(step)) return;
+
+		const { fileId } = this.files()[this.index() + step];
+
+		this.opened.update((opened) => ({ ...opened!, fileId }));
 	}
 
 	close(): void {

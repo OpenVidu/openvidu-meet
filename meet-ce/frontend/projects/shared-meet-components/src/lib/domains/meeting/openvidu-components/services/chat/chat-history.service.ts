@@ -61,6 +61,7 @@ export class ChatHistoryService {
 		const reactions = new Map<string, readonly MeetChatMessageReaction[]>();
 		const edits = new Map<string, MessageEdit>();
 		const deletions = new Map<string, MessageDeletion>();
+		const fileDeletions = new Map<string, number>();
 		let token: string | undefined;
 
 		do {
@@ -72,13 +73,14 @@ export class ChatHistoryService {
 			page.reactions.forEach((served, key) => reactions.set(key, served));
 			page.edits.forEach((edit, key) => edits.set(key, edit));
 			page.deletions.forEach((deletion, key) => deletions.set(key, deletion));
+			page.fileDeletions.forEach((deleteDate, fileId) => fileDeletions.set(fileId, deleteDate));
 
 			if (known !== -1) break;
 
 			token = page.next;
 		} while (token !== undefined && shown.size > 0);
 
-		return { missed, fetched, served: { reactions, edits, deletions } };
+		return { missed, fetched, served: { reactions, edits, deletions, fileDeletions } };
 	}
 
 	async fetchPage(channel: MeetChatChannel, pageToken?: string): Promise<LoadedPage> {
@@ -126,6 +128,12 @@ export class ChatHistoryService {
 						messageKey(sender.participantIdentity, messageId),
 						{ deletedAt: deleteDate!, deletedBy: deletedBy! }
 					])
+			),
+			fileDeletions: new Map(
+				items
+					.flatMap(({ files }) => files ?? [])
+					.filter(({ deleteDate }) => deleteDate !== undefined)
+					.map(({ fileId, deleteDate }) => [fileId, deleteDate!])
 			),
 			messages: items.map(
 				({ sender, messageId, text, sendDate, meetingId, meetingStartDate, replyTo, mentions, files }) => ({

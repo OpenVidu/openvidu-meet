@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { MeetChatMessage } from '@openvidu-meet/typings';
-import { MEET_CHAT_FILE_TYPE_MIME_TYPES, MeetParticipantType, MeetReaction } from '@openvidu-meet/typings';
+import {
+	MEET_CHAT_FILE_TYPE_MIME_TYPES,
+	MeetParticipantType,
+	MeetReaction,
+	TextMatchMode
+} from '@openvidu-meet/typings';
 import { Types } from 'mongoose';
 import { MeetChatMessageModel } from '../../../src/models/mongoose-schemas/chat-message.schema.js';
 import { ChatMessageRepository } from '../../../src/repositories/chat-message.repository.js';
@@ -490,8 +495,9 @@ describe('ChatMessageRepository.findFiles', () => {
 		fileIndex,
 		file: { ...file, fileId: `f-${index}-${fileIndex}` },
 		messageId: `id-${index}`,
-		participantIdentity: 'alice',
-		participantName: 'Alice',
+		meetingId: 'RM_1',
+		channel: 'all',
+		sender,
 		sendDate: 8000 - index
 	});
 
@@ -524,7 +530,7 @@ describe('ChatMessageRepository.findFiles', () => {
 		});
 		expect(sort.$sort).toEqual({ storedDate: -1, _id: -1 });
 		expect(unwind.$unwind).toEqual({ path: '$files', includeArrayIndex: 'fileIndex' });
-		expect(typeAndCursor.$match).toEqual({});
+		expect(typeAndCursor.$match).toEqual({ 'files.deleteDate': { $exists: false } });
 		expect(limit.$limit).toBe(31);
 	});
 
@@ -548,12 +554,35 @@ describe('ChatMessageRepository.findFiles', () => {
 		});
 	});
 
+	it('reads both chats of the room when it names none', async () => {
+		await repository.findFiles({ roomId: 'room-1' }, { maxItems: 30 });
+
+		expect(pipelineRead()[0].$match).toEqual({
+			roomId: 'room-1',
+			channel: { $in: ['all', 'moderators'] },
+			'files.0': { $exists: true }
+		});
+		expect(hint.mock.calls[0]).toEqual([{ roomId: 1, channel: 1, storedDate: -1, _id: -1 }]);
+	});
+
 	it.each(['documents', 'images', 'multimedia'] as const)('keeps the files of the %s mime types', async (type) => {
 		await repository.findFiles(window, { type, maxItems: 30 });
 
 		expect(pipelineRead()[3].$match).toEqual({
+			'files.deleteDate': { $exists: false },
 			'files.mimeType': { $in: MEET_CHAT_FILE_TYPE_MIME_TYPES[type] }
 		});
+	});
+
+	it('keeps the files whose name matches as the match mode and the case say', async () => {
+		await repository.findFiles(window, {
+			name: 'ruta',
+			nameMatchMode: TextMatchMode.PARTIAL,
+			nameCaseInsensitive: true,
+			maxItems: 30
+		});
+
+		expect(pipelineRead()[3].$match['files.name']).toEqual(/ruta/i);
 	});
 
 	it('serves the entries of a page without its position, and no token when nothing follows', async () => {
@@ -568,8 +597,9 @@ describe('ChatMessageRepository.findFiles', () => {
 		expect(page.items[0]).toEqual({
 			file: { ...file, fileId: 'f-0-0' },
 			messageId: 'id-0',
-			participantIdentity: 'alice',
-			participantName: 'Alice',
+			meetingId: 'RM_1',
+			channel: 'all',
+			sender,
 			sendDate: 8000
 		});
 		expect(page).toMatchObject({ isTruncated: false, nextPageToken: undefined });
@@ -653,5 +683,44 @@ describe('ChatMessageRepository.fileIdsOfMessage', () => {
 		const repository = new ChatMessageRepository(logger as unknown as LoggerService);
 
 		await expect(repository.fileIdsOfMessage('room-1', 'alice', 'msg-1')).resolves.toEqual([]);
+	});
+});
+
+describe('ChatMessageRepository.markFileDeleted', () => {
+	let findOneAndUpdate: jest.SpiedFunction<typeof MeetChatMessageModel.findOneAndUpdate>;
+	let repository: ChatMessageRepository;
+
+	beforeEach(() => {
+		findOneAndUpdate = jest.spyOn(MeetChatMessageModel, 'findOneAndUpdate');
+		findOneAndUpdate.mockReturnValue({ exec: async () => null } as never);
+		repository = new ChatMessageRepository(logger as unknown as LoggerService);
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('empties that one file, on the message of the room that carries it and neither it nor the file deleted', async () => {
+		jest.spyOn(Date, 'now').mockReturnValue(9800);
+
+		await expect(repository.markFileDeleted('room-1', 'f-1')).resolves.toBeUndefined();
+
+		const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+		expect(filter).toEqual({
+			roomId: 'room-1',
+			'files.fileId': 'f-1',
+			'files.0': { $exists: true },
+			deleteDate: { $exists: false },
+			files: { $elemMatch: { fileId: 'f-1', deleteDate: { $exists: false } } }
+		});
+		expect(update).toEqual({
+			$set: {
+				'files.$[file].deleteDate': 9800,
+				'files.$[file].name': '',
+				'files.$[file].mimeType': '',
+				'files.$[file].size': 0
+			}
+		});
+		expect(options).toMatchObject({ arrayFilters: [{ 'file.fileId': 'f-1' }] });
 	});
 });

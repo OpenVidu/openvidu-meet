@@ -1,48 +1,25 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, ElementRef, inject, linkedSignal, OnDestroy, viewChild } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MeetChatFile } from '@openvidu-meet/typings';
-import { chatFileViewKindOf } from '../../models/chat.model';
+import { FILE_CONTENT_SOURCE } from '../../models/file-content-source.model';
 import { TranslatePipe } from '../../pipes/translate.pipe';
 import { ChatFilesService } from '../../services/chat/chat-files.service';
 import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
+import { FileContentComponent } from './file-content/file-content.component';
 import { FileViewerProblem, focusUnlessElsewhere } from './file-renderer';
-import { CsvViewerComponent } from './csv-viewer/csv-viewer.component';
-import { ImageViewerComponent } from './image-viewer/image-viewer.component';
-import { MarkdownViewerComponent } from './markdown-viewer/markdown-viewer.component';
-import { PdfViewerComponent } from './pdf-viewer/pdf-viewer.component';
-import { TextViewerComponent } from './text-viewer/text-viewer.component';
-
-/** What the viewer tells of each problem, by translation key. */
-const PROBLEM_KEYS: Record<FileViewerProblem, string> = {
-	unavailable: 'PANEL.CHAT.FILE_UNAVAILABLE',
-	'too-large': 'FILE_VIEWER.TOO_LARGE',
-	unreadable: 'FILE_VIEWER.CANNOT_SHOW',
-	undecryptable: 'PANEL.CHAT.FILE_UNDECRYPTABLE'
-};
 
 /**
  * The viewer of the files of the chat, in the area of the video of the meeting (beside the column the videos are left in,
- * or over them) and for the participant who opened it alone. Each renderer is loaded the first time a file of its type is
- * shown.
+ * or over them) and for the participant who opened it alone.
  * @internal
  */
 @Component({
 	selector: 'ov-file-viewer',
-	imports: [
-		MatIconModule,
-		MatTooltipModule,
-		NgTemplateOutlet,
-		TranslatePipe,
-		CsvViewerComponent,
-		ImageViewerComponent,
-		MarkdownViewerComponent,
-		PdfViewerComponent,
-		TextViewerComponent
-	],
+	imports: [MatIconModule, MatTooltipModule, TranslatePipe, FileContentComponent],
 	templateUrl: './file-viewer.component.html',
-	styleUrl: './file-viewer.component.scss'
+	styleUrl: './file-viewer.component.scss',
+	providers: [{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService }]
 })
 export class FileViewerComponent implements OnDestroy {
 	protected readonly viewer = inject(FileViewerService);
@@ -60,14 +37,11 @@ export class FileViewerComponent implements OnDestroy {
 
 		return file ? [file] : [];
 	});
-	protected readonly kind = computed(() => (this.file() ? chatFileViewKindOf(this.file()!) : undefined));
 	/** What kept the file on show from being shown; forgotten when another file is shown. */
 	protected readonly problem = linkedSignal<MeetChatFile | undefined, FileViewerProblem | undefined>({
 		source: this.file,
 		computation: () => undefined
 	});
-	protected readonly problemKeys = PROBLEM_KEYS;
-	protected readonly unreadable = { $implicit: PROBLEM_KEYS.unreadable };
 	protected readonly downloadFailed = linkedSignal<MeetChatFile | undefined, boolean>({
 		source: this.file,
 		computation: () => false

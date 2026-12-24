@@ -89,4 +89,13 @@ describe('ListSelection', () => {
 		expect(ids()).toEqual(['b', 'c']);
 		expect(selection.count()).toBe(2);
 	});
+
+	it('unticks every row when cleared', () => {
+		selection.toggle(items()[0]);
+		selection.toggle(items()[1]);
+
+		selection.clear();
+
+		expect(selection.count()).toBe(0);
+	});
 });

@@ -1,0 +1,29 @@
+type: object
+required:
+    - message
+    - deleted
+    - failed
+properties:
+    message:
+        type: string
+        description: Summary of the outcome.
+    deleted:
+        type: array
+        description: Identifiers of the files deleted.
+        items:
+            type: string
+    failed:
+        type: array
+        description: The files not deleted. Empty when all were.
+        items:
+            type: object
+            required:
+                - fileId
+                - error
+            properties:
+                fileId:
+                    type: string
+                    description: Identifier of the file not deleted.
+                error:
+                    type: string
+                    description: Why the file was not deleted.

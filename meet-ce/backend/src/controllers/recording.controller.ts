@@ -12,7 +12,7 @@ import { LoggerService } from '../services/logger.service.js';
 import type { RecordingMedia, RecordingStream } from '../services/recording.service.js';
 import { RecordingService } from '../services/recording.service.js';
 import { getBaseUrl } from '../utils/url.utils.js';
-import { sendStoredMedia } from './media-response.js';
+import { sendStoredMedia, sendZip } from './media-response.js';
 
 export const startRecording = async (req: Request, res: Response) => {
 	const logger = container.get(LoggerService);
@@ -267,23 +267,7 @@ export const downloadRecordingsZip = async (req: Request, res: Response) => {
 		return;
 	}
 
-	res.setHeader('Content-Type', 'application/zip');
-	res.setHeader('Content-Disposition', 'attachment; filename="recordings.zip"');
-
-	const download = new AbortController();
-	res.on('close', () => download.abort());
-
-	try {
-		await recordingService.writeRecordingsZip(
-			recordingService.zipEntriesOfRecordings(accessible),
-			res,
-			download.signal
-		);
-	} catch (error) {
-		if (!download.signal.aborted) {
-			logger.error('Error writing recordings ZIP', error);
-		}
-
-		res.destroy();
-	}
+	await sendZip(res, 'recordings.zip', (signal) =>
+		recordingService.writeRecordingsZip(recordingService.zipEntriesOfRecordings(accessible), res, signal)
+	);
 };

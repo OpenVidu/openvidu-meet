@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
 import { TextFileRenderer } from '../file-renderer';
+import { FILE_CONTENT_SOURCE } from '../../../models/file-content-source.model';
 import { ChatFilesService } from '../../../services/chat/chat-files.service';
 import { CsvViewerComponent } from './csv-viewer.component';
 
@@ -35,6 +36,7 @@ describe('CsvViewerComponent', () => {
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: ChatFilesService, useValue: chatFiles },
+				{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService },
 				{
 					provide: TranslateService,
 					useValue: { translate: (key: string) => key, translationsLoaded: signal(0), locale: 'en' }

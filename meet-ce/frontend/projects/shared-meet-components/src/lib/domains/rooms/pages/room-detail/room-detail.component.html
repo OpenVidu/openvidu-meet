@@ -185,7 +185,9 @@
 									<mat-icon class="deletion-icon material-symbols-outlined">{{
 										RoomUiUtils.getAutoDeletionIcon(room()!)
 									}}</mat-icon>
-									<span class="deletion-text">{{ RoomUiUtils.getAutoDeletionStatus(room()!) | translate }}</span>
+									<span class="deletion-text">{{
+										RoomUiUtils.getAutoDeletionStatus(room()!) | translate
+									}}</span>
 								</div>
 
 								@if (RoomUiUtils.hasAutoDeletion(room()!)) {
@@ -206,7 +208,7 @@
 				</mat-card-content>
 			</mat-card>
 
-			<!-- Tabs for Recordings and Room Members -->
+			<!-- Tabs for Recordings, Room Members and Shared Files -->
 			<mat-card class="tabs-card">
 				<mat-tab-group
 					[selectedIndex]="selectedTabIndex()"
@@ -226,7 +228,7 @@
 								<ov-recording-lists
 									[recordings]="recordingList.items()"
 									[canDeleteRecordings]="canDeleteRecordings()"
-					[canDownloadRecordings]="canDownloadRecordings()"
+									[canDownloadRecordings]="canDownloadRecordings()"
 									[canPlayRecordings]="canPlayRecordings()"
 									[loading]="recordingList.isLoading()"
 									[showSearchBox]="false"
@@ -273,6 +275,34 @@
 									(loadMore)="memberList.loadMore($event)"
 									(refresh)="memberList.refresh($event)"
 									(filterChange)="memberList.refresh($event)"
+								/>
+							</div>
+						</mat-tab>
+					}
+
+					<!-- Shared Files Tab -->
+					@if (canManageRoom()) {
+						<mat-tab>
+							<ng-template mat-tab-label>
+								<mat-icon class="tab-icon">attach_file</mat-icon>
+								<span>{{ 'ROOMS.DETAIL.TAB_SHARED_FILES' | translate }}</span>
+								<span class="tab-count">{{ fileList.items().length }}</span>
+							</ng-template>
+
+							<div class="tab-content">
+								<ov-room-files-list
+									[roomId]="roomId()"
+									[files]="fileList.items()"
+									[filters]="fileFilters()"
+									[config]="roomConfig()"
+									[loading]="fileList.isLoading()"
+									[showLoadMore]="fileList.hasMore()"
+									[canEditRoom]="RoomUiUtils.canEditRoom(room()!)"
+									(filtersChange)="filterFiles($event)"
+									(loadMore)="fileList.loadMore(fileFilters())"
+									(refresh)="fileList.refresh(fileFilters())"
+									(deleted)="removeFiles($event)"
+									(editRoom)="editRoom()"
 								/>
 							</div>
 						</mat-tab>
