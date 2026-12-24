@@ -245,7 +245,7 @@ describe('Chat saver Tests', () => {
 				messageId,
 				channel: 'all',
 				text: 'hello',
-				participant: {
+				sender: {
 					participantIdentity: client.identity,
 					participantName: 'Sender',
 					type: MeetParticipantType.ANONYMOUS
@@ -265,7 +265,7 @@ describe('Chat saver Tests', () => {
 				Buffer.alloc(100)
 			]);
 			const filesPath = (roomId: string, suffix = '') =>
-				getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
+				getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/meetings/${roomId}/chat/files${suffix}`);
 
 			/** Uploads a file as the participant and gives it to the message, as the chat does before it sends it. */
 			const attach = async (
@@ -297,7 +297,7 @@ describe('Chat saver Tests', () => {
 					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
 					.send({ messageId, channel: 'all', fileIds: [uploaded.body.fileId] })
 					.expect(200);
-				return uploaded.body as { fileId: string; name: string; mimeType: string; sizeBytes: number };
+				return uploaded.body as { fileId: string; name: string; mimeType: string; size: number };
 			};
 
 			it('stores the files of a message as the server recorded them, whatever the client says of them, and keeps them', async () => {
@@ -316,7 +316,7 @@ describe('Chat saver Tests', () => {
 								fileId: file.fileId,
 								name: 'evil.exe',
 								mimeType: 'application/x-msdownload',
-								sizeBytes: 1
+								size: 1
 							}
 						]
 					}
@@ -415,7 +415,7 @@ describe('Chat saver Tests', () => {
 				const [message] = await stored(roomId);
 				expect(message.files).toBeUndefined();
 				await request(app)
-					.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${file.fileId}`))
+					.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/chat/files/${file.fileId}`))
 					.set(INTERNAL_CONFIG.ROOM_MEMBER_TOKEN_HEADER, token)
 					.expect(404);
 			});
@@ -482,7 +482,7 @@ describe('Chat saver Tests', () => {
 					channel: 'all',
 					sendDate: message.sendDate,
 					text: 'hello',
-					participant: {
+					sender: {
 						participantIdentity: client.identity,
 						participantName: 'Sender',
 						type: MeetParticipantType.ANONYMOUS
@@ -507,7 +507,7 @@ describe('Chat saver Tests', () => {
 					}
 				);
 				expect(webhook.body.data).toEqual(response.body);
-				expect((webhook.body.data as MeetChatMessage).participant).toEqual({ type: 'system' });
+				expect((webhook.body.data as MeetChatMessage).sender).toEqual({ type: 'system' });
 				expect(chatWebhooksOf(roomId)).toHaveLength(1);
 			});
 
@@ -743,7 +743,7 @@ describe('Chat saver Tests', () => {
 					messageId: earlier,
 					channel: 'all',
 					text: 'hello',
-					participant: {
+					sender: {
 						participantIdentity: 'dave',
 						participantName: 'Dave',
 						type: MeetParticipantType.USER
@@ -811,7 +811,7 @@ describe('Chat saver Tests', () => {
 				}
 			);
 
-			it('sends one webhook with the whole state of the reactions for each change stored, and none for a change sent again', async () => {
+			it('sends one webhook with the message and the whole state of its reactions for each change stored, and none for a change sent again', async () => {
 				const { roomId, alice, bob, messageId } = await startConversation();
 				const sender = alice.client.identity;
 				const reactor = { participantIdentity: bob.client.identity, participantName: 'Bob' };
@@ -830,31 +830,27 @@ describe('Chat saver Tests', () => {
 				);
 
 				const alicesReaction = { participantIdentity: sender, participantName: 'Alice' };
+				const [{ sendDate, meetingStartDate, text }] = await stored(roomId);
+				const sent = {
+					roomId,
+					meetingId,
+					meetingStartDate,
+					messageId,
+					channel: 'all',
+					sendDate,
+					text,
+					sender: { ...alicesReaction, type: MeetParticipantType.ANONYMOUS }
+				};
 				expect(reactionWebhooksOf(roomId).map(({ body }) => body.data)).toEqual([
+					{ ...sent, reactions: [{ reaction: 'red_heart', participants: [reactor] }] },
 					{
-						roomId,
-						meetingId,
-						messageId,
-						channel: 'all',
-						reactions: [{ reaction: 'red_heart', participants: [reactor] }]
-					},
-					{
-						roomId,
-						meetingId,
-						messageId,
-						channel: 'all',
+						...sent,
 						reactions: [
 							{ reaction: 'red_heart', participants: [reactor] },
 							{ reaction: 'thumbs_up', participants: [alicesReaction] }
 						]
 					},
-					{
-						roomId,
-						meetingId,
-						messageId,
-						channel: 'all',
-						reactions: [{ reaction: 'thumbs_up', participants: [alicesReaction] }]
-					}
+					{ ...sent, reactions: [{ reaction: 'thumbs_up', participants: [alicesReaction] }] }
 				]);
 			});
 
@@ -950,7 +946,7 @@ describe('Chat saver Tests', () => {
 					messageId: earlier,
 					channel: 'all',
 					text: 'figures soon',
-					participant: {
+					sender: {
 						participantIdentity: bob.client.identity,
 						participantName: 'Bob',
 						type: MeetParticipantType.ANONYMOUS
@@ -1040,7 +1036,7 @@ describe('Chat saver Tests', () => {
 						sendDate: message.sendDate,
 						editDate: message.editDate,
 						text: 'see you at 6',
-						participant: {
+						sender: {
 							participantIdentity: alice.client.identity,
 							participantName: 'Alice',
 							type: MeetParticipantType.ANONYMOUS
@@ -1079,7 +1075,7 @@ describe('Chat saver Tests', () => {
 		});
 
 		describe('mentions', () => {
-			const meeting = { type: 'meeting' } as const;
+			const everyone = { type: 'all' } as const;
 			const mentionOf = (client: ChatClient, participantName: string) =>
 				({ type: 'participant', participantIdentity: client.identity, participantName }) as const;
 
@@ -1094,9 +1090,9 @@ describe('Chat saver Tests', () => {
 
 			it('sends the mentions of a message in its webhook and serves them in the history of whoever joins later', async () => {
 				const { room, roomId, alice, bob } = await startConversation();
-				const mentions = [mentionOf(bob.client, 'Bob'), meeting];
+				const mentions = [mentionOf(bob.client, 'Bob'), everyone];
 
-				const messageId = await sendMentioning(alice, '@Bob @meeting hurry', mentions);
+				const messageId = await sendMentioning(alice, '@Bob @all hurry', mentions);
 				const carol = await joinMeeting(room, 'Carol');
 
 				await waitForWebhookCount(
@@ -1105,7 +1101,7 @@ describe('Chat saver Tests', () => {
 					1
 				);
 				expect(webhooksOf(roomId, MeetWebhookEventType.CHAT_MESSAGE_RECEIVED).at(-1)!.body.data).toMatchObject({
-					text: '@Bob @meeting hurry',
+					text: '@Bob @all hurry',
 					mentions
 				});
 				const history = await historyOf(roomId, carol.token);
@@ -1121,7 +1117,7 @@ describe('Chat saver Tests', () => {
 				const second = await sendMentioning(
 					alice,
 					'two',
-					Array.from({ length: 51 }, () => meeting)
+					Array.from({ length: 51 }, () => everyone)
 				);
 
 				const documents = await stored(roomId);
@@ -1177,13 +1173,13 @@ describe('Chat saver Tests', () => {
 
 				it('stores an edit that only changes the mentions, marks the message edited, and sends no second webhook for it sent again', async () => {
 					const { roomId, alice, luis, messageId } = await startMentioning();
-					const everyone = [luis, meeting];
+					const mentions = [luis, everyone];
 
 					const changeId = await alice.client.editUntilConfirmed(messageId, '@Bob look', {
-						mentions: everyone
+						mentions
 					});
-					await alice.client.editUntilConfirmed(messageId, '@Bob look', { changeId, mentions: everyone });
-					await alice.client.editUntilConfirmed(messageId, '@Bob look', { mentions: everyone });
+					await alice.client.editUntilConfirmed(messageId, '@Bob look', { changeId, mentions });
+					await alice.client.editUntilConfirmed(messageId, '@Bob look', { mentions });
 					await alice.client.editUntilConfirmed(messageId, '@Bob look now');
 
 					await waitForWebhookCount(
@@ -1192,7 +1188,7 @@ describe('Chat saver Tests', () => {
 						2
 					);
 					expect(mentionsOfWebhook(roomId, MeetWebhookEventType.CHAT_MESSAGE_UPDATED)).toEqual([
-						everyone,
+						mentions,
 						undefined
 					]);
 					const message = (await stored(roomId)).find((item) => item.messageId === messageId)!;
@@ -1268,7 +1264,7 @@ describe('Chat saver Tests', () => {
 					participantName: 'Alice',
 					type: MeetParticipantType.ANONYMOUS
 				};
-				expect(message).toMatchObject({ messageId, text: '', participant: alicePart, deletedBy: alicePart });
+				expect(message).toMatchObject({ messageId, text: '', sender: alicePart, deletedBy: alicePart });
 				expect(message.deleteDate).toBeGreaterThanOrEqual(message.sendDate);
 				expect(message).not.toHaveProperty('reactions');
 				expect(message).not.toHaveProperty('editDate');
@@ -1290,7 +1286,7 @@ describe('Chat saver Tests', () => {
 					messageId: earlier,
 					channel: 'all',
 					text: 'spam',
-					participant: {
+					sender: {
 						participantIdentity: 'mallory-left',
 						participantName: 'Mallory',
 						type: MeetParticipantType.ANONYMOUS
@@ -1305,7 +1301,7 @@ describe('Chat saver Tests', () => {
 					messageId: earlier,
 					meetingId: 'RM_earlier',
 					text: '',
-					participant: { participantIdentity: 'mallory-left', participantName: 'Mallory' },
+					sender: { participantIdentity: 'mallory-left', participantName: 'Mallory' },
 					deletedBy: {
 						participantIdentity: moderator.client.identity,
 						participantName: 'Mia',
@@ -1393,7 +1389,7 @@ describe('Chat saver Tests', () => {
 						sendDate: message.sendDate,
 						deleteDate: message.deleteDate,
 						text: '',
-						participant: {
+						sender: {
 							participantIdentity: alice.client.identity,
 							participantName: 'Alice',
 							type: MeetParticipantType.ANONYMOUS
@@ -1508,7 +1504,7 @@ describe('Chat saver Tests', () => {
 					channel: 'all',
 					sendDate: expect.any(Number),
 					text: 'yes, at ten',
-					participant: {
+					sender: {
 						participantIdentity: bob.client.identity,
 						participantName: 'Bob',
 						type: MeetParticipantType.ANONYMOUS
@@ -2222,7 +2218,7 @@ describe('Chat saver Tests', () => {
 			expect(messages).toHaveLength(1);
 			expect(messages[0]).toMatchObject({
 				text: '$5 off',
-				participant: { participantIdentity: 'ana', participantName: '$$ROOT' },
+				sender: { participantIdentity: 'ana', participantName: '$$ROOT' },
 				meetingId: (await livekitService.getRoom(roomId)).sid,
 				meetingStartDate: MEETING_START
 			});
@@ -2263,7 +2259,7 @@ describe('Chat saver Tests', () => {
 			expect(attempts).not.toContain('fake');
 			expect(mallory.confirmed).not.toContain(messageId);
 			const messages = await stored(roomId);
-			expect(messages.map(({ text, participant }) => [text, participant.participantIdentity])).toEqual([
+			expect(messages.map(({ text, sender }) => [text, sender.participantIdentity])).toEqual([
 				['hello', 'alice'],
 				['sentinel', 'mallory']
 			]);
@@ -2282,9 +2278,7 @@ describe('Chat saver Tests', () => {
 				attributes: { sender: 'alice', identity: 'alice', 'lk.sender_identity': 'alice' }
 			});
 
-			expect((await stored(roomId)).map(({ participant }) => participant.participantIdentity)).toEqual([
-				'mallory'
-			]);
+			expect((await stored(roomId)).map(({ sender }) => sender.participantIdentity)).toEqual(['mallory']);
 		});
 
 		it('confirms a message over 500 characters and a blank one without storing them, and stores the next', async () => {
@@ -2404,12 +2398,10 @@ describe('Chat saver Tests', () => {
 				});
 
 				const messages = await stored(roomId);
-				const ofMallory = messages.filter(({ participant }) => participant.participantIdentity === 'mallory');
+				const ofMallory = messages.filter(({ sender }) => sender.participantIdentity === 'mallory');
 				expect(ofMallory.length).toBeGreaterThan(0);
 				expect(ofMallory.length).toBeLessThanOrEqual(BURST);
-				expect(messages.filter(({ participant }) => participant.participantIdentity === 'alice')).toHaveLength(
-					1
-				);
+				expect(messages.filter(({ sender }) => sender.participantIdentity === 'alice')).toHaveLength(1);
 				expect(mallory.confirmed.length).toBeLessThanOrEqual(BURST);
 				expect(webhooksOfRoom(roomId)).toHaveLength(messages.length);
 			});
@@ -2540,7 +2532,7 @@ describe('Chat saver Tests', () => {
 					for (let index = 0; index < 10; index++) {
 						expect(
 							messages
-								.filter(({ participant }) => participant.participantIdentity === `sender-${index}`)
+								.filter(({ sender }) => sender.participantIdentity === `sender-${index}`)
 								.map(({ text }) => text)
 						).toEqual([0, 1, 2, 3, 4].map((sent) => `message ${sent}`));
 					}
@@ -2972,9 +2964,7 @@ describe('Chat saver Tests', () => {
 				await alice.sendUntilConfirmed('one');
 				await bob.sendUntilConfirmed('two');
 
-				expect(
-					(await stored(roomId)).map(({ text, participant }) => [text, participant.participantIdentity])
-				).toEqual([
+				expect((await stored(roomId)).map(({ text, sender }) => [text, sender.participantIdentity])).toEqual([
 					['one', 'alice'],
 					['two', 'bob']
 				]);

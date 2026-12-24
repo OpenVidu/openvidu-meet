@@ -1,4 +1,4 @@
-import type { MeetChatMessageParticipant, MeetChatSaveRequest } from '@openvidu-meet/typings';
+import type { MeetChatMessageSender, MeetChatSaveRequest } from '@openvidu-meet/typings';
 import {
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetChatSaveMessageType,
@@ -27,7 +27,7 @@ import { WebSocketService } from './websocket.service.js';
 export interface ChatSaveContext {
 	token: string;
 	meeting: ChatMeeting;
-	participant: MeetChatMessageParticipant;
+	participant: MeetChatMessageSender;
 	nextCheckAt: number;
 }
 

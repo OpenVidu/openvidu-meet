@@ -20,12 +20,12 @@ export interface MeetFileMessage {
 const ownerFilter = ({ roomId, meetingId, participantIdentity }: MeetFileOwner): QueryFilter<MeetFileDocument> => ({
 	roomId,
 	meetingId,
-	'participant.participantIdentity': participantIdentity
+	'sender.participantIdentity': participantIdentity
 });
 
 const messageFilter = ({ sender, ...message }: MeetFileMessage): QueryFilter<MeetFileDocument> => ({
 	...message,
-	...(sender && { 'participant.participantIdentity': sender })
+	...(sender && { 'sender.participantIdentity': sender })
 });
 
 /**

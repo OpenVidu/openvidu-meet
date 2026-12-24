@@ -8,9 +8,9 @@ import { MeetParticipantType } from '../response/participant-response.js';
 export type MeetChatChannel = 'all' | 'moderators';
 
 /**
- * Who sent a chat message.
+ * Who sent a chat message, or who deleted one.
  */
-export interface MeetChatMessageParticipant {
+export interface MeetChatMessageSender {
 	/**
 	 * Identity the sender had in the meeting. Absent for a message no participant sent.
 	 */
@@ -20,16 +20,16 @@ export interface MeetChatMessageParticipant {
 	 */
 	participantName?: string;
 	/**
-	 * How the sender joined the meeting, or `system` for a message no participant sent.
-	 * See {@link MeetParticipantType}.
+	 * How the sender joined the meeting, or `system` for a message no participant sent and a deletion made through
+	 * the `chatDeleteMessage` REST operation. See {@link MeetParticipantType}.
 	 */
 	type: MeetParticipantType | 'system';
 }
 
 /**
- * A chat message of a meeting, saved or not, as integrators receive it: in the response of the
- * `chatSendMessage` REST operation, the `chatMessageReceived` webhook and the `chatMessageReceived`
- * embedded event. The server saves it when the room's `config.chat.persist` is on.
+ * A chat message of a meeting, saved or not, as integrators receive it: in the responses of the
+ * `chatSendSystemMessage`, `chatListMessages` and `chatDeleteMessage` REST operations, and in the chat webhooks
+ * and embedded events. The server saves it when the room's `config.chat.persist` is on.
  */
 export interface MeetChatMessage {
 	/**
@@ -66,15 +66,17 @@ export interface MeetChatMessage {
 	editDate?: number;
 	/**
 	 * Timestamp of the deletion (milliseconds since epoch), absent while the message is not deleted: the time the
-	 * deleting browser stamped, bounded like `sendDate` but from the message's `sendDate`. A deleted message has
+	 * deleting browser stamped, bounded like `sendDate` but from the message's `sendDate`, or the server's time for a
+	 * deletion through the `chatDeleteMessage` REST operation. A deleted message has
 	 * `text` `""` and no `reactions`, `files` or `editDate`.
 	 */
 	deleteDate?: number;
 	/**
-	 * Who deleted the message, its sender or a participant holding `chatAdmin`; present only when it is
-	 * deleted. See {@link MeetChatMessageParticipant}.
+	 * Who deleted the message: its sender, a participant holding `chatAdmin`, or `{ type: 'system' }` for a deletion
+	 * through the `chatDeleteMessage` REST operation; present only when it is deleted.
+	 * See {@link MeetChatMessageSender}.
 	 */
-	deletedBy?: MeetChatMessageParticipant;
+	deletedBy?: MeetChatMessageSender;
 	/**
 	 * The message this one replies to, absent when it replies to none and once it is deleted. It names the
 	 * original only, never copies it: the original may be edited, deleted or never stored. See
@@ -96,9 +98,9 @@ export interface MeetChatMessage {
 	 */
 	text: string;
 	/**
-	 * Who sent the message. See {@link MeetChatMessageParticipant}.
+	 * Who sent the message. See {@link MeetChatMessageSender}.
 	 */
-	participant: MeetChatMessageParticipant;
+	sender: MeetChatMessageSender;
 	/**
 	 * Reactions of the participants to the message, one entry per reaction in the order each was first
 	 * added. Absent when the message has none. See {@link MeetChatMessageReaction}.
@@ -131,7 +133,7 @@ export interface MeetChatFile {
 	/**
 	 * Size of the file in bytes.
 	 */
-	sizeBytes: number;
+	size: number;
 }
 
 /**
@@ -149,13 +151,13 @@ export interface MeetChatMessageReaction {
 }
 
 /**
- * Someone a chat message mentions: the whole meeting (`@meeting`), or one participant, named as they were when
- * the message was sent.
+ * Someone a chat message mentions: everyone in its chat (`@all`), or one participant, named as they were when the
+ * message was sent.
  */
 export type MeetChatMessageMention =
 	| {
-			/** Every participant of the meeting */
-			type: 'meeting';
+			/** Everyone in the message's chat */
+			type: 'all';
 	  }
 	| {
 			/** One participant */
@@ -200,15 +202,15 @@ export interface MeetChatMessageReactionParticipant {
  */
 export interface MeetChatHistoryMessage extends MeetChatMessage {
 	/**
-	 * Who sent the message. See {@link MeetChatHistoryMessageParticipant}.
+	 * Who sent the message. See {@link MeetChatHistoryMessageSender}.
 	 */
-	participant: MeetChatHistoryMessageParticipant;
+	sender: MeetChatHistoryMessageSender;
 }
 
 /**
  * Who sent a served chat message, with whether they still have access to the room.
  */
-export interface MeetChatHistoryMessageParticipant extends MeetChatMessageParticipant {
+export interface MeetChatHistoryMessageSender extends MeetChatMessageSender {
 	/**
 	 * Present when the sender no longer has access to the room.
 	 */

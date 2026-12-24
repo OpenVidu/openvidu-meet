@@ -285,8 +285,8 @@ describe('Room Members API Tests', () => {
 			expectValidationError(response, 'name', 'cannot be empty');
 		});
 
-		it.each(['meeting', 'Meeting'])(
-			'should fail when name is the reserved word meeting as %s and add no member',
+		it.each(['all', 'All'])(
+			'should fail when name is the reserved word all as %s and add no member',
 			async (name) => {
 				const response = await createRoomMember(roomId, { name, baseRole: MeetRoomMemberRole.SPEAKER });
 

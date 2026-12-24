@@ -391,10 +391,16 @@ export class App {
 		return this.commandService.chatSendMessage(message);
 	}
 
-	chatReactToMessage(
-		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+	chatAddReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
 	): Promise<EmbeddedCommandResult> {
-		return this.commandService.chatReactToMessage(options);
+		return this.commandService.chatAddReaction(options);
+	}
+
+	chatRemoveReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>
+	): Promise<EmbeddedCommandResult> {
+		return this.commandService.chatRemoveReaction(options);
 	}
 
 	chatEditMessage(

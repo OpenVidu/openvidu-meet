@@ -58,12 +58,10 @@ export class MeetCommandsService {
 	readonly chatReplyMessageId = signal('');
 	/** Files `chatSendMessage()` sends with the text; none sends no files. */
 	readonly chatFiles = signal<File[]>([]);
-	/** Message `chatReactToMessage()` reacts to, by its `messageId`. */
+	/** Message `chatAddReaction()` and `chatRemoveReaction()` name, by its `messageId`. */
 	readonly chatReactMessageId = signal('');
-	/** Reaction `chatReactToMessage()` adds or removes, typed freely so a value that is not one can be sent. */
+	/** Reaction `chatAddReaction()` adds and `chatRemoveReaction()` removes, typed freely so a value that is not one can be sent. */
 	readonly chatReaction = signal<string>(MeetReaction.THUMBS_UP);
-	/** Whether `chatReactToMessage()` removes the reaction instead of adding it. */
-	readonly chatReactRemove = signal(false);
 	/** Message `chatEditMessage()` edits, by its `messageId`. */
 	readonly chatEditMessageId = signal('');
 	/** New text `chatEditMessage()` gives the message. */
@@ -357,19 +355,26 @@ export class MeetCommandsService {
 		);
 	}
 
-	chatReactToMessage(): void {
-		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE> = {
+	chatAddReaction(): void {
+		this.sendReactionCommand('chatAddReaction');
+	}
+
+	chatRemoveReaction(): void {
+		this.sendReactionCommand('chatRemoveReaction');
+	}
+
+	private sendReactionCommand(command: 'chatAddReaction' | 'chatRemoveReaction'): void {
+		const options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION> = {
 			messageId: this.chatReactMessageId(),
-			reaction: this.chatReaction() as MeetReaction,
-			remove: this.chatReactRemove()
+			reaction: this.chatReaction() as MeetReaction
 		};
 
 		this.dispatch(
-			'chatReactToMessage',
-			() => this.iframeHost.chatReactToMessage(options),
-			(element) => element.chatReactToMessage(options)
+			command,
+			() => this.iframeHost[command](options),
+			(element) => element[command](options)
 		);
-		this.log.command('chatReactToMessage', `(${JSON.stringify(options)})`);
+		this.log.command(command, `(${JSON.stringify(options)})`);
 	}
 
 	chatEditMessage(): void {

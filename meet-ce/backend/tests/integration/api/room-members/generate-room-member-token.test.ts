@@ -1082,7 +1082,7 @@ describe('Room Members API Tests', () => {
 			expect(tokenService.getClaimsIgnoringExpiration(getRawToken(token)).name).toBe('encrypted-name');
 		});
 
-		it('should name a participant who joins as the reserved word meeting with the suffix a taken name gets', async () => {
+		it('should name a participant who joins as the reserved word all with the suffix a taken name gets', async () => {
 			const { room, speakerSecret } = await setupSingleRoom();
 			const joinAs = async (participantName: string) =>
 				tokenService.getClaimsIgnoringExpiration(
@@ -1095,36 +1095,33 @@ describe('Room Members API Tests', () => {
 					)
 				).name;
 
-			expect(await joinAs('Meeting')).toBe('Meeting_1');
-			expect(await joinAs('meeting')).toBe('meeting_2');
+			expect(await joinAs('All')).toBe('All_1');
+			expect(await joinAs('all')).toBe('all_2');
 		});
 
-		it('should join a member stored as meeting before the word was reserved as meeting_1', async () => {
+		it('should join a member stored as all before the word was reserved as all_1', async () => {
 			const createResponse = await createRoomMember(roomId, {
 				name: 'Legacy Guest',
 				baseRole: MeetRoomMemberRole.SPEAKER
 			});
-			await MeetRoomMemberModel.updateOne(
-				{ roomId, memberId: createResponse.body.memberId },
-				{ name: 'meeting' }
-			);
+			await MeetRoomMemberModel.updateOne({ roomId, memberId: createResponse.body.memberId }, { name: 'all' });
 
 			const token = await generateRoomMemberToken(roomId, {
 				secret: guestSecretOf(createResponse.body),
 				joinMeeting: true
 			});
-			expect(tokenService.getClaimsIgnoringExpiration(getRawToken(token)).name).toBe('meeting_1');
+			expect(tokenService.getClaimsIgnoringExpiration(getRawToken(token)).name).toBe('all_1');
 		});
 
-		it('should let a participant of an encrypted room join as meeting, since its names are opaque', async () => {
+		it('should let a participant of an encrypted room join as all, since its names are opaque', async () => {
 			const { room, speakerSecret } = await setupSingleRoom(false, 'E2EE_ROOM', { e2ee: { enabled: true } });
 			const token = await generateRoomMemberToken(room.roomId, {
 				secret: speakerSecret,
 				joinMeeting: true,
-				participantName: 'meeting'
+				participantName: 'all'
 			});
 
-			expect(tokenService.getClaimsIgnoringExpiration(getRawToken(token)).name).toBe('meeting');
+			expect(tokenService.getClaimsIgnoringExpiration(getRawToken(token)).name).toBe('all');
 		});
 	});
 

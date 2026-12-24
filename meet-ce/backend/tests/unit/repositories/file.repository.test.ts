@@ -5,16 +5,16 @@ import type { LoggerService } from '../../../src/services/logger.service.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 const owner = { roomId: 'room-1', meetingId: 'RM_now', participantIdentity: 'alice' };
-const ownerFilter = { roomId: 'room-1', meetingId: 'RM_now', 'participant.participantIdentity': 'alice' };
+const ownerFilter = { roomId: 'room-1', meetingId: 'RM_now', 'sender.participantIdentity': 'alice' };
 const record = (fileId: string, fields: object = {}) => ({
 	schemaVersion: 1,
 	fileId,
 	roomId: 'room-1',
 	meetingId: 'RM_now',
-	participant: { participantIdentity: 'alice', participantName: 'Alice' },
+	sender: { participantIdentity: 'alice', participantName: 'Alice' },
 	name: `${fileId}.pdf`,
 	mimeType: 'application/pdf',
-	sizeBytes: 3,
+	size: 3,
 	uploadDate: 1,
 	kept: false,
 	...fields
@@ -194,7 +194,7 @@ describe('FileRepository', () => {
 				sender: 'alice'
 			});
 			expect(updateMany).toHaveBeenLastCalledWith(
-				{ roomId: 'room-1', messageId: 'alice:m', channel: 'all', 'participant.participantIdentity': 'alice' },
+				{ roomId: 'room-1', messageId: 'alice:m', channel: 'all', 'sender.participantIdentity': 'alice' },
 				mark
 			);
 

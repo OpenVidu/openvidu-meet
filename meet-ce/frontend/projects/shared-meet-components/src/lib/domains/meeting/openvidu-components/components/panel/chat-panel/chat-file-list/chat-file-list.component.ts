@@ -74,7 +74,7 @@ export class ChatFileListComponent {
 			entry,
 			kind: chatFileKindOf(entry.file),
 			canOpen: chatFileViewKindOf(entry.file) !== undefined,
-			details: `${entry.participantName} · ${this.whenOf(entry.sendDate)} · ${formatFileSize(entry.file.sizeBytes, this.translate.locale)}`
+			details: `${entry.participantName} · ${this.whenOf(entry.sendDate)} · ${formatFileSize(entry.file.size, this.translate.locale)}`
 		}));
 	});
 

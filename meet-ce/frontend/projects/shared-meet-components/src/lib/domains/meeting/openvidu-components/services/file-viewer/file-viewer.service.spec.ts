@@ -12,7 +12,7 @@ const file = (name: string): MeetChatFile => ({
 	fileId: `id-${name}`,
 	name,
 	mimeType: 'application/pdf',
-	sizeBytes: 10
+	size: 10
 });
 const files = [file('slides.pdf'), file('panel.png'), file('notes.md')];
 

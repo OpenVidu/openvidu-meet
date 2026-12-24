@@ -172,7 +172,7 @@ describe('Recording API Tests', () => {
 
 			const notices = async () =>
 				(await listChatMessages(room.roomId, token)).body.items.filter(
-					(item: { participant: { type: string } }) => item.participant.type === 'system'
+					(item: { sender: { type: string } }) => item.sender.type === 'system'
 				);
 			await pollUntil(async () => (await notices()).length > 0, {
 				errorMessage: 'The recording notice did not reach the chat history'
@@ -180,7 +180,7 @@ describe('Recording API Tests', () => {
 
 			const [notice, ...others] = await notices();
 			expect(others).toHaveLength(0);
-			expect(notice).toMatchObject({ channel: 'all', participant: { type: 'system' } });
+			expect(notice).toMatchObject({ channel: 'all', sender: { type: 'system' } });
 			expect(notice.text).toMatch(new RegExp(`^Recording finished: .*/recording/${body.recordingId}$`));
 		});
 	});

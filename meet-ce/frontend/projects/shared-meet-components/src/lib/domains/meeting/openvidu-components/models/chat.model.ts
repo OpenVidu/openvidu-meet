@@ -228,7 +228,7 @@ export function withReaction(
 
 /** The `@` and the name a mention is written with in a text. */
 const mentionTextOf = (mention: MeetChatMessageMention): string =>
-	mention.type === 'meeting' ? '@meeting' : `@${mention.participantName}`;
+	mention.type === 'all' ? '@all' : `@${mention.participantName}`;
 
 /** Letters, digits and the underscore, which a mention may not touch in a text. */
 const WORD_CHARACTER = '[\\p{L}\\p{N}_]';
@@ -264,7 +264,7 @@ export const isBoundedString = (value: unknown): value is string =>
 	typeof value === 'string' && value !== '' && value.length <= MAX_CHAT_PARTICIPANT_FIELD_LENGTH;
 
 /**
- * Whether the value is a mention as a message may carry it: the whole meeting, or a participant with their identity and
+ * Whether the value is a mention as a message may carry it: everyone in its chat, or a participant with their identity and
  * a name of at most {@link MAX_CHAT_PARTICIPANT_FIELD_LENGTH} characters each.
  * @internal
  */
@@ -272,7 +272,7 @@ export const isChatMention = (value: unknown): value is MeetChatMessageMention =
 	const { type, participantIdentity, participantName } = (value ?? {}) as Record<string, unknown>;
 
 	return (
-		type === 'meeting' ||
+		type === 'all' ||
 		(type === 'participant' && isBoundedString(participantIdentity) && isBoundedString(participantName))
 	);
 };
@@ -300,8 +300,8 @@ export const normalizeMentions = (mentions: readonly MeetChatMessageMention[] = 
 
 	for (const mention of mentions) {
 		const ordered: MeetChatMessageMention =
-			mention.type === 'meeting'
-				? { type: 'meeting' }
+			mention.type === 'all'
+				? { type: 'all' }
 				: {
 						type: 'participant',
 						participantIdentity: mention.participantIdentity,
@@ -358,7 +358,7 @@ const WRITTEN_MENTION = new RegExp(`(?<!${WORD_CHARACTER})@([a-z0-9_-]+)`, 'gu')
 
 /**
  * A text the identities after `@` of which are written as the names of the readers they belong to, with the mentions
- * the text holds: `@meeting` mentions the whole meeting and stays as written; an `@` that names no reader stays too.
+ * the text holds: `@all` mentions everyone in the chat and stays as written; an `@` that names no reader stays too.
  * @internal
  */
 export const writeMentions = (
@@ -368,8 +368,8 @@ export const writeMentions = (
 	const nameOf = new Map(readers.map(({ identity, name }) => [identity, name]));
 	const mentions: MeetChatMessageMention[] = [];
 	const written = text.replace(WRITTEN_MENTION, (mentioned, identity: string) => {
-		if (identity === 'meeting') {
-			mentions.push({ type: 'meeting' });
+		if (identity === 'all') {
+			mentions.push({ type: 'all' });
 
 			return mentioned;
 		}
@@ -416,15 +416,15 @@ export const highlightMentionsInText = (
  * @internal
  */
 export const isChatFile = (value: unknown): value is MeetChatFile => {
-	const { fileId, name, mimeType, sizeBytes } = (value ?? {}) as Record<string, unknown>;
+	const { fileId, name, mimeType, size } = (value ?? {}) as Record<string, unknown>;
 
 	return (
 		isBoundedString(fileId) &&
 		isBoundedString(name) &&
 		isBoundedString(mimeType) &&
-		typeof sizeBytes === 'number' &&
-		Number.isSafeInteger(sizeBytes) &&
-		sizeBytes >= 0
+		typeof size === 'number' &&
+		Number.isSafeInteger(size) &&
+		size >= 0
 	);
 };
 

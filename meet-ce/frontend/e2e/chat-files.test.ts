@@ -86,9 +86,9 @@ import {
 
 const MODERATOR = MeetRoomMemberRole.MODERATOR;
 const SPEAKER = MeetRoomMemberRole.SPEAKER;
-const UPLOADS = '**/internal-api/v1/rooms/*/files';
-const SENDS = '**/internal-api/v1/rooms/*/files/send';
-const FILE_DELETIONS = '**/internal-api/v1/rooms/*/files/messages/*';
+const UPLOADS = '**/internal-api/v1/meetings/*/chat/files';
+const SENDS = '**/internal-api/v1/meetings/*/chat/files/send';
+const FILE_DELETIONS = '**/internal-api/v1/meetings/*/chat/files/messages/*';
 const MB = 1024 * 1024;
 
 test.describe('Chat files E2E Tests', () => {

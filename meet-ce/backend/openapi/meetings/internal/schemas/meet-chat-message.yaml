@@ -10,7 +10,7 @@ required:
     - sendDate
     - meetingStartDate
     - text
-    - participant
+    - sender
 properties:
     messageId:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/messageId'
@@ -38,18 +38,18 @@ properties:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/text'
     reactions:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/reactions'
-    participant:
+    sender:
         type: object
         description: Who sent the message, as the media server reported them when the message was stored.
         required:
             - type
         properties:
             participantIdentity:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/participantIdentity'
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/participantIdentity'
             participantName:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/participantName'
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/participantName'
             type:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/participant/properties/type'
+                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/type'
             formerMember:
                 type: boolean
                 enum:

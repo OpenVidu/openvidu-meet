@@ -485,12 +485,12 @@ test.describe('Participants E2E Tests', () => {
 	});
 
 	test.describe('Reserved name', () => {
-		test('should show a participant who joins as Meeting as Meeting_1', async ({ browser }) => {
+		test('should show a participant who joins as All as All_1', async ({ browser }) => {
 			const { byName, removeAllParticipants } = await joinParticipants(browser, {
 				roomId,
 				accessUrl: room.access.anonymous.speaker.url,
 				mode: 'sequential',
-				participants: [{ name: moderatorName }, { name: 'Meeting' }]
+				participants: [{ name: moderatorName }, { name: 'All' }]
 			});
 
 			try {
@@ -498,8 +498,8 @@ test.describe('Participants E2E Tests', () => {
 				const participantRows = moderatorPage.locator('[data-participant-id]');
 				await toggleParticipantsPanel(moderatorPage);
 
-				await expect(participantRows.filter({ hasText: 'Meeting_1' })).toHaveCount(1);
-				await expect(participantRows.filter({ hasText: /^\s*Meeting\s*$/ })).toHaveCount(0);
+				await expect(participantRows.filter({ hasText: 'All_1' })).toHaveCount(1);
+				await expect(participantRows.filter({ hasText: /^\s*All\s*$/ })).toHaveCount(0);
 			} finally {
 				await removeAllParticipants();
 			}

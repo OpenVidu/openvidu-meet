@@ -9,10 +9,10 @@ export interface MeetFile {
 	roomId: string;
 	/** The LiveKit sid of the meeting it was uploaded in. */
 	meetingId: string;
-	participant: { participantIdentity: string; participantName: string };
+	sender: { participantIdentity: string; participantName: string };
 	name: string;
 	mimeType: string;
-	sizeBytes: number;
+	size: number;
 	/** Set when its content is stored. */
 	uploadDate?: number;
 	/** Set when it is sent in a message. */
@@ -32,9 +32,9 @@ export interface MeetFileOwner {
 }
 
 /** The file as a chat message lists it. */
-export const toChatFile = ({ fileId, name, mimeType, sizeBytes }: MeetFile): MeetChatFile => ({
+export const toChatFile = ({ fileId, name, mimeType, size }: MeetFile): MeetChatFile => ({
 	fileId,
 	name,
 	mimeType,
-	sizeBytes
+	size
 });

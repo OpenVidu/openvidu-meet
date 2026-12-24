@@ -8,7 +8,7 @@ import type { LoggerService } from '../../../src/services/logger.service.js';
 import { encodePaginationCursor } from '../../../src/utils/pagination-cursor.utils.js';
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
-const participant = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
+const sender = { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER };
 const messages = ['one', 'two', '$5 off'].map((text, index) => ({
 	roomId: 'room-1',
 	meetingId: 'RM_meeting-1',
@@ -16,7 +16,7 @@ const messages = ['one', 'two', '$5 off'].map((text, index) => ({
 	messageId: `id-${index}`,
 	channel: 'all' as const,
 	text,
-	participant
+	sender
 }));
 const DUPLICATE_KEY = 11000;
 const NOW = { $toLong: '$$NOW' };
@@ -67,7 +67,7 @@ describe('ChatMessageRepository.saveMany', () => {
 			updateOne: {
 				filter: {
 					roomId: 'room-1',
-					'participant.participantIdentity': 'alice',
+					'sender.participantIdentity': 'alice',
 					messageId: 'id-2',
 					sendDate: { $exists: false }
 				},
@@ -211,7 +211,7 @@ describe('ChatMessageRepository reactions', () => {
 		const [filter, update, options] = findOneAndUpdate.mock.calls[0];
 		expect(filter).toEqual({
 			roomId: 'room-1',
-			'participant.participantIdentity': 'alice',
+			'sender.participantIdentity': 'alice',
 			messageId: 'id-0',
 			channel: 'moderators',
 			deleteDate: { $exists: false },
@@ -237,7 +237,7 @@ describe('ChatMessageRepository reactions', () => {
 		const [filter, update] = findOneAndUpdate.mock.calls[0];
 		expect(filter).toEqual({
 			roomId: 'room-1',
-			'participant.participantIdentity': 'alice',
+			'sender.participantIdentity': 'alice',
 			messageId: 'id-0',
 			channel: 'moderators',
 			deleteDate: { $exists: false },
@@ -308,7 +308,7 @@ describe('ChatMessageRepository reactions', () => {
 		await expect(repository.messageExists(key)).resolves.toBe(expected);
 		expect(exists.mock.calls[0][0]).toEqual({
 			roomId: 'room-1',
-			'participant.participantIdentity': 'alice',
+			'sender.participantIdentity': 'alice',
 			messageId: 'id-0',
 			channel: 'moderators'
 		});
@@ -319,14 +319,14 @@ describe('ChatMessageRepository reactions', () => {
 		const sara = { type: 'participant' as const, participantIdentity: 'sara', participantName: 'Sara Díaz' };
 		const baseFilter = {
 			roomId: 'room-1',
-			'participant.participantIdentity': 'alice',
+			'sender.participantIdentity': 'alice',
 			messageId: 'id-0',
 			channel: 'moderators',
 			deleteDate: { $exists: false }
 		};
 
 		it("replaces the text and sets the mentions of the message of that sender with MongoDB's time as its edit date, only when the text or the mentions differ", async () => {
-			const mentions = [{ type: 'meeting' as const }, sara];
+			const mentions = [{ type: 'all' as const }, sara];
 			updated({ ...stored, text: '$5 more', editDate: 9500, mentions });
 
 			const message = await repository.updateContent(key, '$5 more', mentions);
@@ -407,7 +407,7 @@ describe('ChatMessageRepository reactions', () => {
 			expect(options).toEqual({ updatePipeline: true, ...servedAfter });
 			expect(filter).toEqual({
 				roomId: 'room-1',
-				'participant.participantIdentity': 'alice',
+				'sender.participantIdentity': 'alice',
 				messageId: 'id-0',
 				channel: 'moderators',
 				deleteDate: { $exists: false }
@@ -456,12 +456,18 @@ describe('ChatMessageRepository history', () => {
 			.mockResolvedValue({});
 		const sort = { sortField: 'storedDate', sortOrder: 'desc' };
 
-		await repository.findByMeeting('room-1', 'RM_1', 'moderators', { maxItems: 20 });
-		await repository.findByRoom('room-1', 'all', { maxItems: 20, nextPageToken: 'next' });
+		await repository.findPage({ roomId: 'room-1', meetingId: 'RM_1', channel: 'moderators' }, { maxItems: 20 });
+		await repository.findPage({ roomId: 'room-1', channel: 'all' }, { maxItems: 20, nextPageToken: 'next' });
+		await repository.findPage({ roomId: 'room-1' }, { maxItems: 20 });
 
 		expect(findMany).toHaveBeenNthCalledWith(
 			1,
 			{ roomId: 'room-1', meetingId: 'RM_1', channel: 'moderators' },
+			{ maxItems: 20, ...sort }
+		);
+		expect(findMany).toHaveBeenNthCalledWith(
+			3,
+			{ roomId: 'room-1', channel: { $in: ['all', 'moderators'] } },
 			{ maxItems: 20, ...sort }
 		);
 		expect(findMany).toHaveBeenNthCalledWith(
@@ -477,7 +483,7 @@ describe('ChatMessageRepository.findFiles', () => {
 	const hint = jest.fn();
 	let repository: ChatMessageRepository;
 	const window = { roomId: 'room-1', channel: 'all' as const };
-	const file = { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 10 };
+	const file = { fileId: 'f-1', name: 'plan.pdf', mimeType: 'application/pdf', size: 10 };
 	const row = (index: number, fileIndex = 0) => ({
 		_id: new Types.ObjectId(),
 		storedDate: 9000 - index,
@@ -633,7 +639,7 @@ describe('ChatMessageRepository.fileIdsOfMessage', () => {
 
 		expect(findOne).toHaveBeenCalledTimes(1);
 		expect(findOne.mock.calls[0]).toEqual([
-			{ roomId: 'room-1', 'participant.participantIdentity': 'alice', messageId: 'msg-1' },
+			{ roomId: 'room-1', 'sender.participantIdentity': 'alice', messageId: 'msg-1' },
 			{ _id: 0, 'files.fileId': 1 }
 		]);
 		expect(read).toHaveBeenCalledWith('primary');

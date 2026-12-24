@@ -100,10 +100,10 @@ const PREVIEW = pngOf(480, 270);
 const ZIP = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(300, 1)]);
 
 const internalPath = (roomId: string, suffix = '') =>
-	getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
+	getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/meetings/${roomId}/chat/files${suffix}`);
 const previewPath = (roomId: string, fileId: string) => internalPath(roomId, `/${fileId}/preview`);
 const downloadPath = (roomId: string, fileId: string) =>
-	getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${fileId}`);
+	getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/chat/files/${fileId}`);
 
 describe('Chat files Tests', () => {
 	let app: Express;
@@ -224,12 +224,12 @@ describe('Chat files Tests', () => {
 				fileId: expect.any(String),
 				name: 'informe año 🎉.pdf',
 				mimeType: 'application/pdf',
-				sizeBytes: PDF.length
+				size: PDF.length
 			});
 			expect(await records(room.room.roomId)).toMatchObject([
 				{
 					fileId: file.fileId,
-					participant: { participantIdentity: client.identity, participantName: 'Alice' },
+					sender: { participantIdentity: client.identity, participantName: 'Alice' },
 					kept: false,
 					uploadDate: expect.any(Number)
 				}
@@ -718,6 +718,25 @@ describe('Chat files Tests', () => {
 			expect(response.headers['content-range']).toBe(`bytes 0-99/${PDF.length}`);
 		});
 
+		it('answers 404 on the former path of a sent file, and on the former path of the upload', async () => {
+			const room = await plainRoom();
+			const { roomId } = room.room;
+			const { token, file } = await sentFile(room);
+
+			await request(app)
+				.get(getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${file.fileId}`))
+				.set(INTERNAL_CONFIG.API_KEY_HEADER, MEET_ENV.INITIAL_API_KEY)
+				.expect(404);
+			await withToken(
+				request(app).post(getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files`)),
+				token
+			)
+				.set(MEET_FILE_NAME_HEADER, 'plan.pdf')
+				.set('Content-Type', 'application/octet-stream')
+				.send(PDF)
+				.expect(404);
+		});
+
 		it('answers 404 for a file that is not sent and one that does not exist, and 401 to a user access token', async () => {
 			const room = await plainRoom();
 			const alice = await join(room, 'speaker', 'Alice');
@@ -752,8 +771,8 @@ describe('Chat files Tests', () => {
 					channel: 'all',
 					meetingStartDate: Date.now(),
 					text: '',
-					participant: { ...record.participant, type: MeetParticipantType.USER },
-					files: [{ fileId, name: record.name, mimeType: record.mimeType, sizeBytes: record.sizeBytes }]
+					sender: { ...record.sender, type: MeetParticipantType.USER },
+					files: [{ fileId, name: record.name, mimeType: record.mimeType, size: record.size }]
 				});
 			};
 
@@ -1419,10 +1438,10 @@ describe('Chat files Tests', () => {
 				fileId,
 				roomId,
 				meetingId,
-				participant: { participantIdentity: 'ghost', participantName: 'Ghost' },
+				sender: { participantIdentity: 'ghost', participantName: 'Ghost' },
 				name: 'old.pdf',
 				mimeType: 'application/pdf',
-				sizeBytes: 3,
+				size: 3,
 				uploadDate: Date.now(),
 				kept: false,
 				...fields
@@ -1536,7 +1555,7 @@ describe('Chat files Tests', () => {
 				fileId: file.fileId,
 				name: file.fileId,
 				mimeType: 'application/octet-stream',
-				sizeBytes: content.length
+				size: content.length
 			};
 			expect(file).toEqual(expected);
 			expect(sent.body.files).toEqual([expected]);

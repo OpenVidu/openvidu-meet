@@ -27,7 +27,7 @@ moderators, reactions, replies, mentions and emoji.
 #### Integration
 
 - **Saved chat:** Added support for saving the chat of a room's meetings, except in rooms with end-to-end encryption. Configured via `config.chat.persist` and `config.chat.history`. See the [Room configuration schema][3.11-room-config].
-- **Chat API and events:** Added the `chatSendMessage` REST operation to send system messages to a running meeting, the `chatMessageReceived`, `chatMessageUpdated`, `chatMessageDeleted` and `chatMessageReactionsChanged` webhooks and events, and commands such as `chatSendMessage` and `chatEditMessage`. See the [REST API reference][3.11-chat-send] and the [embedded API][3.11-embedded].
+- **Chat API and events:** Added REST operations to send system messages to a running meeting (`chatSendSystemMessage`), read the saved history (`chatListMessages`) and delete messages (`chatDeleteMessage`), the `chatMessageReceived`, `chatMessageUpdated`, `chatMessageDeleted` and `chatMessageReactionsChanged` webhooks and events, and commands such as `chatSendMessage` and `chatEditMessage`. See the [REST API reference][3.11-chat-send] and the [embedded API][3.11-embedded].
 - **Chat message features:** Added reactions, edits, deletions, replies and mentions to chat messages in the history, API, webhooks and events. The new `chatAdmin` permission, on for the moderator role, allows deleting other participants' messages.
 - **Chat files:** Added file sharing in the chat: `files` in chat messages, webhooks and events, `files` in the `chatSendMessage` command and the `fileDownload` REST operation. Configured via `config.file.enabled` (`false` in rooms created before the upgrade) and the `fileShare` permission. See the [REST API reference][3.11-file-download].
 - **Moderators chat:** Added a `channel` field (`all` or `moderators`) to chat messages, events, webhooks and message sending. Chat webhooks also carry the moderators' messages.
@@ -35,7 +35,7 @@ moderators, reactions, replies, mentions and emoji.
 #### UI
 
 - **Saved chat:** Added the history of the current or earlier meetings for people who join, and its settings in the room wizard.
-- **Chat message actions:** Added reactions, replies, editing and deletion of messages, and mentions of a participant or the whole meeting with `@`.
+- **Chat message actions:** Added reactions, replies, editing and deletion of messages, and mentions of a participant with `@` or of everyone with `@all`.
 - **Moderators chat:** Added a second chat that only moderators read and write.
 - **Chat files:** Added file attachments with previews, an in-meeting viewer and a list of the shared files of each chat, also in rooms with end-to-end encryption.
 - **Chat emoji:** Added a picker with every Unicode emoji, search, skin tones and favourites.
@@ -54,7 +54,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Meeting data:** The media server delivers chat, waiting room notices and live captions only to the participants entitled to them.
 - **Joining a meeting:** `meetingJoined` is emitted when the meeting shows, before camera and microphone are sent.
 - **Cross-origin access:** `Content-Disposition` and `ETag` are exposed to other origins, and `<openvidu-meet>` downloads recordings under the name the server gives them.
-- **Reserved name:** `meeting` is refused as a `userId` and as a room member name.
+- **Reserved name:** `all` is refused as a room member name, and a participant joining as `all` gets a numeric suffix.
 - **List response times:** Listing rooms, room members, recordings and users reads only the requested page from the database, so lists with more items than a page respond faster.
 
 #### UI
@@ -307,7 +307,7 @@ registered on both receives it twice.
 - The `openvidu/openvidu-meet` Docker image resolved its dependencies anew on every build instead of installing the versions in the lockfile. It now installs the locked versions.
 
 [3.11-room-config]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/schemas/MeetRoomConfig
-[3.11-chat-send]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/chatSendMessage
+[3.11-chat-send]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/chatSendSystemMessage
 [3.11-embedded]: https://openvidu.io/3.11/meet/embedded/reference/webcomponent.html
 [3.11-file-download]: https://openvidu.io/3.11/meet/embedded/reference/api.html#/operations/fileDownload
 [3.10-participant-list]: https://openvidu.io/3.10/meet/embedded/reference/api.html#/operations/participantList

@@ -305,16 +305,19 @@ export class IframeBridgeService {
 				break;
 			}
 
-			case EmbeddedCommandName.CHAT_REACT_TO_MESSAGE: {
-				const { messageId, reaction, remove } = (('payload' in message ? message.payload : undefined) ??
-					{}) as Partial<EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>>;
+			case EmbeddedCommandName.CHAT_ADD_REACTION: {
+				const options = this.extractReactionPayload(message);
 
-				if (!messageId || !reaction) {
-					this.log.e('chatReactToMessage command received without a messageId and a reaction');
-					return;
-				}
+				if (options) await commandService.chatAddReaction(options);
 
-				await commandService.chatReactToMessage({ messageId, reaction, remove });
+				break;
+			}
+
+			case EmbeddedCommandName.CHAT_REMOVE_REACTION: {
+				const options = this.extractReactionPayload(message);
+
+				if (options) await commandService.chatRemoveReaction(options);
+
 				break;
 			}
 
@@ -412,6 +415,21 @@ export class IframeBridgeService {
 		if (!participantIdentity) this.log.e(`${command} command received without a participantIdentity`);
 
 		return participantIdentity;
+	}
+
+	private extractReactionPayload(
+		message: EmbeddedCommand
+	): EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION> | undefined {
+		const { messageId, reaction } = (('payload' in message ? message.payload : undefined) ?? {}) as Partial<
+			EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
+		>;
+
+		if (!messageId || !reaction) {
+			this.log.e(`${message.command} command received without a messageId and a reaction`);
+			return undefined;
+		}
+
+		return { messageId, reaction };
 	}
 
 	/**

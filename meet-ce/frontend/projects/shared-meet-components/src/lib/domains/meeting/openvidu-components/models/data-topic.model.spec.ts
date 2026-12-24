@@ -32,7 +32,9 @@ describe('data topics', () => {
 			[MeetSignalType.MEET_WAITING_PARTICIPANT_LIST_UPDATED]: MeetDataTopicPrefix.WAITING_ADMINS,
 			[MeetSignalType.MEET_WAITING_PARTICIPANT_STATUS_CHANGED]: MeetDataTopicPrefix.WAITING_ADMINS,
 			[MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE]: MeetDataTopicPrefix.CHAT,
-			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE]: MeetDataTopicPrefix.CHAT_MODERATORS
+			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE]: MeetDataTopicPrefix.CHAT_MODERATORS,
+			[MeetSignalType.MEET_CHAT_SYSTEM_DELETE]: MeetDataTopicPrefix.CHAT,
+			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE]: MeetDataTopicPrefix.CHAT_MODERATORS
 		};
 
 		for (const topic of Object.values(MeetSignalType)) {

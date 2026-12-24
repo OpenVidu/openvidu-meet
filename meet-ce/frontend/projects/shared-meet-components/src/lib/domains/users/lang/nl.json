@@ -134,7 +134,6 @@
       "MIN_LENGTH": "Minimaal",
       "MIN_LENGTH_SUFFIX": "tekens vereist",
       "PATTERN": "Alleen kleine letters, cijfers en underscores toegestaan",
-      "RESERVED": "„meeting” is een gereserveerd woord en kan niet worden gebruikt",
       "MAX_LENGTH": "Maximaal",
       "MAX_LENGTH_SUFFIX": "tekens toegestaan",
       "CURRENT_PASSWORD_REQUIRED": "Huidig wachtwoord is vereist",

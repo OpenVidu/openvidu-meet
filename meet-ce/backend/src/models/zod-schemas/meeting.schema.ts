@@ -4,6 +4,8 @@ import type {
 	MeetParticipantReactionOptions
 } from '@openvidu-meet/typings';
 import {
+	isChatMessageIdOf,
+	isSenderlessChatMessageId,
 	MEET_CHAT_CHANNELS,
 	MEET_CHAT_FILE_TYPE_MIME_TYPES,
 	MEET_CHAT_MAX_FILES,
@@ -15,7 +17,7 @@ import {
 import { z } from 'zod';
 import { INTERNAL_CONFIG } from '../../config/internal-config.js';
 import { fieldListSchema } from './field-selection.schema.js';
-import { pageSizeSchema } from './pagination.schema.js';
+import { maxItemsSchema, pageSizeSchema } from './pagination.schema.js';
 
 export const GetMeetingQuerySchema = z.object({
 	extraFields: fieldListSchema(MEET_MEETING_EXTRA_FIELDS)
@@ -26,6 +28,30 @@ export const ListChatMessagesQuerySchema = z.object({
 	maxItems: pageSizeSchema.default(20),
 	nextPageToken: z.string().optional()
 });
+
+export const ListRoomChatMessagesQuerySchema = z.object({
+	channel: z.enum(MEET_CHAT_CHANNELS).optional(),
+	meetingId: z.string().min(1).optional(),
+	maxItems: maxItemsSchema,
+	nextPageToken: z.string().optional()
+});
+
+/** A `messageId` with the identity of its sender, which it carries: none for the bare UUID of a system message. */
+export const ChatMessageIdSchema = z.string().transform((messageId, context) => {
+	const separator = messageId.lastIndexOf(':');
+	const sender = separator === -1 ? undefined : messageId.slice(0, separator);
+	const valid =
+		sender === undefined ? isSenderlessChatMessageId(messageId) : !!sender && isChatMessageIdOf(messageId, sender);
+
+	if (!valid) {
+		context.addIssue({ code: 'custom', message: 'messageId is not the id of a chat message' });
+		return z.NEVER;
+	}
+
+	return { messageId, sender };
+});
+
+export const ChatMessageParamsSchema = z.object({ messageId: ChatMessageIdSchema });
 
 export const ListChatFilesQuerySchema = z.object({
 	channel: z.enum(MEET_CHAT_CHANNELS).default('all'),

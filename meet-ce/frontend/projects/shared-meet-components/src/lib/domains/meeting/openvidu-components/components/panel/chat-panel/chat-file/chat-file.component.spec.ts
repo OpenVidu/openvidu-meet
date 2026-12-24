@@ -11,7 +11,7 @@ const file = (name: string, mimeType: string, fileId = `id-${name}`): MeetChatFi
 	fileId,
 	name,
 	mimeType,
-	sizeBytes: 312 * 1024
+	size: 312 * 1024
 });
 
 const contract = file('contract.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');

@@ -209,22 +209,22 @@ test.describe('Moderators chat E2E Tests', () => {
 
 		await test.step('Mentioning in the moderators chat', async () => {
 			await typeInChat(ana.page, '@');
-			await expect(mentionOptionNames(ana.page)).toHaveText(['@meeting', 'marcos']);
-			await insertMention(ana.page, '', 'meeting');
+			await expect(mentionOptionNames(ana.page)).toHaveText(['@all', 'marcos']);
+			await insertMention(ana.page, '', 'all');
 			await chatInput(ana.page).pressSequentially(' two minutes left');
 			await ana.page.locator('#send-btn').click();
 
 			await expect(mentionNotice(marcos.page)).toBeVisible();
 			await expect(mentionNotice(marcos.page).locator('.notification-label')).toContainText(MODERATORS_ONLY);
-			await expectChatMessageTexts(ana.page, ['ping', '@meeting two minutes left']);
+			await expectChatMessageTexts(ana.page, ['ping', '@all two minutes left']);
 		});
 
 		await test.step('Replying from a mention notice', async () => {
 			await mentionNoticeReply(marcos.page).fill('on my way');
 			await mentionNoticeReply(marcos.page).press('Enter');
 
-			await expectChatMessageTexts(ana.page, ['ping', '@meeting two minutes left', 'on my way']);
-			await expectQuoteOf(ana.page, 'on my way', 'ana', '@meeting two minutes left');
+			await expectChatMessageTexts(ana.page, ['ping', '@all two minutes left', 'on my way']);
+			await expectQuoteOf(ana.page, 'on my way', 'ana', '@all two minutes left');
 		});
 
 		await test.step('Message between moderators, and one for everyone', async () => {
@@ -264,7 +264,7 @@ test.describe('Moderators chat E2E Tests', () => {
 			await expect(marcos.page.locator('#chat-container .unread-elsewhere')).toHaveText('1');
 			await expectChatMessageTexts(marcos.page, [
 				'ping',
-				'@meeting two minutes left',
+				'@all two minutes left',
 				'on my way',
 				'@marcos check the list'
 			]);
@@ -306,7 +306,7 @@ test.describe('Moderators chat E2E Tests', () => {
 			await sendChatMessage(ana.page, 'at ten');
 			await expectChatMessageTexts(marcos.page, [
 				'ping',
-				'@meeting two minutes left',
+				'@all two minutes left',
 				'on my way',
 				'@marcos check the list',
 				'ready',

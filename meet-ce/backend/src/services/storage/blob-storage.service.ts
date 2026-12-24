@@ -135,14 +135,14 @@ export class BlobStorageService {
 	 * @param range - Optional range specification for partial content
 	 */
 	async getFileMedia(
-		{ roomId, fileId, sizeBytes }: Pick<MeetFile, 'roomId' | 'fileId' | 'sizeBytes'>,
+		{ roomId, fileId, size }: Pick<MeetFile, 'roomId' | 'fileId' | 'size'>,
 		range?: { start: number; end: number }
 	): Promise<StoredMedia> {
 		const key = this.keyBuilder.buildFileKey(roomId, fileId);
 
 		try {
-			return await this.openMedia(key, sizeBytes, `file '${fileId}'`, range, () =>
-				errorFileRangeNotSatisfiable(fileId, sizeBytes)
+			return await this.openMedia(key, size, `file '${fileId}'`, range, () =>
+				errorFileRangeNotSatisfiable(fileId, size)
 			);
 		} catch (error) {
 			this.logger.warn(`Error getting file '${fileId}' of room '${roomId}':`, error);

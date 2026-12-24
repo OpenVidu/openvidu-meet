@@ -11,10 +11,10 @@ describe('MarkdownViewerComponent', () => {
 	let fetchSpy: jasmine.Spy;
 	let problems: FileViewerProblem[];
 
-	const render = async (markdown: string, sizeBytes = markdown.length) => {
+	const render = async (markdown: string, size = markdown.length) => {
 		fetchSpy.and.resolveTo(new Response(markdown));
 		fixture = TestBed.createComponent(MarkdownViewerComponent);
-		fixture.componentRef.setInput('file', { fileId: 'f1', name: 'notes.md', mimeType: 'text/markdown', sizeBytes });
+		fixture.componentRef.setInput('file', { fileId: 'f1', name: 'notes.md', mimeType: 'text/markdown', size });
 		fixture.componentRef.setInput('url', '/files/f1');
 		fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));
 		fixture.detectChanges();

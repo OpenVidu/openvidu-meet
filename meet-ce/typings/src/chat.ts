@@ -413,13 +413,13 @@ export const MEET_ENCRYPTED_FILE_CHUNK_BYTES = 65536;
 export const MEET_ENCRYPTED_FILE_TAG_BYTES = 16;
 
 /**
- * Size of a file of `sizeBytes` once encrypted: its header, its content and an authentication tag per chunk.
+ * Size of a file of `size` bytes once encrypted: its header, its content and an authentication tag per chunk.
  * @internal
  */
-export const encryptedFileSize = (sizeBytes: number): number =>
+export const encryptedFileSize = (size: number): number =>
 	MEET_ENCRYPTED_FILE_HEADER_BYTES +
-	sizeBytes +
-	MEET_ENCRYPTED_FILE_TAG_BYTES * Math.ceil(sizeBytes / MEET_ENCRYPTED_FILE_CHUNK_BYTES);
+	size +
+	MEET_ENCRYPTED_FILE_TAG_BYTES * Math.ceil(size / MEET_ENCRYPTED_FILE_CHUNK_BYTES);
 
 /**
  * The groups the list of a chat's files filters by.

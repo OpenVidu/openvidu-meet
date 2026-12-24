@@ -55,12 +55,7 @@ import {
 	RoomEvent,
 	Track
 } from '../openvidu-components';
-import {
-	ChatMessageDeleted,
-	ChatMessageEdited,
-	ChatReactionsChanged,
-	ChatService
-} from '../openvidu-components/services/chat/chat.service';
+import { ChatMessageDeleted, ChatMessageChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
 import { parseMeetingStartDate } from '../utils/room-metadata.utils';
 import {
 	MeetingEventsService,
@@ -85,8 +80,8 @@ interface MediaMutedHandler {
 }
 
 const FILES: MeetChatFile[] = [
-	{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 },
-	{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4096 }
+	{ fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 },
+	{ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', size: 4096 }
 ];
 
 describe('MeetingEventHandlerService', () => {
@@ -114,8 +109,8 @@ describe('MeetingEventHandlerService', () => {
 	let isEmbeddedMode: boolean;
 	let meetSignals: Subject<MeetSignal>;
 	let chatMessages: Subject<ChatMessage>;
-	let chatReactions: Subject<ChatReactionsChanged>;
-	let chatEdits: Subject<ChatMessageEdited>;
+	let chatReactions: Subject<ChatMessageChanged>;
+	let chatEdits: Subject<ChatMessageChanged>;
 	let chatDeletions: Subject<ChatMessageDeleted>;
 	let meetingContextStub: {
 		endedBySelf: () => boolean;
@@ -173,8 +168,8 @@ describe('MeetingEventHandlerService', () => {
 		isEmbeddedMode = true;
 		meetSignals = new Subject<MeetSignal>();
 		chatMessages = new Subject<ChatMessage>();
-		chatReactions = new Subject<ChatReactionsChanged>();
-		chatEdits = new Subject<ChatMessageEdited>();
+		chatReactions = new Subject<ChatMessageChanged>();
+		chatEdits = new Subject<ChatMessageChanged>();
 		chatDeletions = new Subject<ChatMessageDeleted>();
 		notSent = new Subject<Track.Kind[]>();
 		meetingContextStub = {
@@ -650,7 +645,7 @@ describe('MeetingEventHandlerService', () => {
 					sendDate: 5_000,
 					meetingStartDate: MEETING_START,
 					text: 'hello',
-					participant: {
+					sender: {
 						participantIdentity: 'bob',
 						participantName: 'Bob',
 						type: MeetParticipantType.IDENTIFIED_GUEST
@@ -679,11 +674,11 @@ describe('MeetingEventHandlerService', () => {
 
 		it('names who the message mentions, the meeting included', async () => {
 			const mentions: MeetChatMessageMention[] = [
-				{ type: 'meeting' },
+				{ type: 'all' },
 				{ type: 'participant', participantIdentity: 'alice', participantName: 'Alice' }
 			];
 
-			await arrive({ messageId: 'id-1', message: '@meeting @Alice', identity: 'bob', mentions });
+			await arrive({ messageId: 'id-1', message: '@all @Alice', identity: 'bob', mentions });
 
 			expect(chatEvents()).toEqual([jasmine.objectContaining({ mentions })]);
 		});
@@ -718,7 +713,7 @@ describe('MeetingEventHandlerService', () => {
 			expect(chatEvents()).toEqual([
 				jasmine.objectContaining({
 					text: 'mine',
-					participant: {
+					sender: {
 						participantIdentity: 'alice',
 						participantName: 'Alice',
 						type: MeetParticipantType.USER
@@ -732,7 +727,7 @@ describe('MeetingEventHandlerService', () => {
 
 			expect(chatEvents()).toEqual([
 				jasmine.objectContaining({
-					participant: jasmine.objectContaining({ type: MeetParticipantType.ANONYMOUS })
+					sender: jasmine.objectContaining({ type: MeetParticipantType.ANONYMOUS })
 				})
 			]);
 		});
@@ -744,7 +739,7 @@ describe('MeetingEventHandlerService', () => {
 				jasmine.objectContaining({
 					messageId: 's1',
 					text: 'Recording will start shortly',
-					participant: { type: 'system' }
+					sender: { type: 'system' }
 				})
 			]);
 		});
@@ -772,9 +767,29 @@ describe('MeetingEventHandlerService', () => {
 	});
 
 	describe('chat message reactions', () => {
+		const MEETING_START = 1_700_000_000_000;
 		const reactions = [
 			{ reaction: MeetReaction.THUMBS_UP, participants: [{ participantIdentity: 'bob', participantName: 'Bob' }] }
 		];
+
+		const changed = (
+			message: Partial<ChatMessage> = {},
+			extra: Partial<ChatMessageChanged> = {}
+		): ChatMessageChanged => ({
+			message: {
+				isLocal: false,
+				participantName: 'Alice',
+				message: 'ready?',
+				sentAt: 5_000,
+				messageId: 'id-1',
+				identity: 'alice',
+				type: MeetParticipantType.USER,
+				...message
+			},
+			text: 'ready?',
+			reactions,
+			...extra
+		});
 
 		const reactionEvents = () =>
 			eventBus
@@ -782,46 +797,66 @@ describe('MeetingEventHandlerService', () => {
 				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)
 				.map((event) => ('payload' in event ? event.payload : undefined));
 
-		const change = async (changed: ChatReactionsChanged): Promise<void> => {
-			chatReactions.next(changed);
+		const change = async (next: ChatMessageChanged): Promise<void> => {
+			chatReactions.next(next);
 			await Promise.resolve();
 			await Promise.resolve();
 		};
 
 		beforeEach(() => {
-			lkRoom.set({ getSid: () => Promise.resolve('RM_1') } as unknown as Room);
+			lkRoom.set({
+				metadata: JSON.stringify({ startDate: MEETING_START }),
+				getSid: () => Promise.resolve('RM_1'),
+				localParticipant: { identity: 'me', name: 'Me', metadata: undefined, attributes: {} },
+				remoteParticipants: new Map()
+			} as unknown as Room);
 		});
 
-		it('tells the host the whole state of the reactions of a message, in the room and the current meeting', async () => {
-			await change({ messageId: 'id-1', channel: 'all', reactions });
+		it('tells the host the whole message with all its reactions', async () => {
+			await change(changed());
 
 			expect(reactionEvents()).toEqual([
-				{ roomId: 'room1', meetingId: 'RM_1', messageId: 'id-1', channel: 'all', reactions }
+				{
+					messageId: 'id-1',
+					roomId: 'room1',
+					meetingId: 'RM_1',
+					channel: 'all',
+					sendDate: 5_000,
+					meetingStartDate: MEETING_START,
+					text: 'ready?',
+					sender: {
+						participantIdentity: 'alice',
+						participantName: 'Alice',
+						type: MeetParticipantType.USER
+					},
+					reactions
+				}
 			]);
 		});
 
 		it('names the chat the reactions of a message of the moderators chat changed in', async () => {
-			await change({ messageId: 'id-1', channel: 'moderators', reactions });
+			await change(changed({ channel: 'moderators' }));
 
 			expect(reactionEvents()).toEqual([jasmine.objectContaining({ channel: 'moderators' })]);
 		});
 
 		it('names the meeting a message of the history was sent in', async () => {
-			await change({ messageId: 'id-1', channel: 'all', meetingId: 'RM_0', reactions });
+			await change(changed({ meeting: { id: 'RM_0', startDate: 1_600_000_000_000 } }));
 
 			expect(reactionEvents()).toEqual([jasmine.objectContaining({ meetingId: 'RM_0' })]);
 		});
 
-		it('tells the host that the last reaction was removed with an empty list', async () => {
-			await change({ messageId: 'id-1', channel: 'all', reactions: [] });
+		it('tells the host the message with no reactions once the last one is removed', async () => {
+			await change(changed({}, { reactions: [] }));
 
-			expect(reactionEvents()).toEqual([jasmine.objectContaining({ messageId: 'id-1', reactions: [] })]);
+			expect(reactionEvents()).toEqual([jasmine.objectContaining({ messageId: 'id-1', text: 'ready?' })]);
+			expect(reactionEvents()[0]).not.toEqual(jasmine.objectContaining({ reactions: jasmine.anything() }));
 		});
 
 		it('tells no host outside the embedded modes', async () => {
 			isEmbeddedMode = false;
 
-			await change({ messageId: 'id-1', channel: 'all', reactions });
+			await change(changed());
 
 			expect(reactionEvents()).toEqual([]);
 		});
@@ -834,8 +869,8 @@ describe('MeetingEventHandlerService', () => {
 		];
 		const edited = (
 			message: Partial<ChatMessage> = {},
-			extra: Partial<ChatMessageEdited> = {}
-		): ChatMessageEdited => ({
+			extra: Partial<ChatMessageChanged> = {}
+		): ChatMessageChanged => ({
 			message: {
 				isLocal: false,
 				participantName: 'Alice',
@@ -858,7 +893,7 @@ describe('MeetingEventHandlerService', () => {
 				.filter((event) => event.event === EmbeddedEventName.CHAT_MESSAGE_UPDATED)
 				.map((event) => ('payload' in event ? event.payload : undefined));
 
-		const update = async (message: ChatMessageEdited): Promise<void> => {
+		const update = async (message: ChatMessageChanged): Promise<void> => {
 			chatEdits.next(message);
 			await Promise.resolve();
 			await Promise.resolve();
@@ -886,7 +921,7 @@ describe('MeetingEventHandlerService', () => {
 					editDate: 9_000,
 					meetingStartDate: MEETING_START,
 					text: 'see you at 6',
-					participant: {
+					sender: {
 						participantIdentity: 'alice',
 						participantName: 'Alice',
 						type: MeetParticipantType.USER
@@ -910,7 +945,7 @@ describe('MeetingEventHandlerService', () => {
 		});
 
 		it('carries the whole list of mentions after the edit, and none once the edit removed them', async () => {
-			const mentions: MeetChatMessageMention[] = [{ type: 'meeting' }];
+			const mentions: MeetChatMessageMention[] = [{ type: 'all' }];
 
 			await update(edited({}, { mentions }));
 			await update(edited());
@@ -932,7 +967,7 @@ describe('MeetingEventHandlerService', () => {
 
 			expect(updateEvents()).toEqual([
 				jasmine.objectContaining({
-					participant: {
+					sender: {
 						participantIdentity: 'gone',
 						participantName: 'Gone',
 						type: MeetParticipantType.ANONYMOUS
@@ -1006,6 +1041,29 @@ describe('MeetingEventHandlerService', () => {
 			} as unknown as Room);
 		});
 
+		it('tells the host about a system message the integrator deleted, with no identity of its sender', async () => {
+			await remove({
+				message: {
+					isLocal: false,
+					participantName: '',
+					message: '',
+					sentAt: 5_000,
+					messageId: 's1',
+					system: true
+				},
+				deletion: { deletedAt: 9_000, deletedBy: { type: 'system' } }
+			});
+
+			expect(deleteEvents()).toEqual([
+				jasmine.objectContaining({
+					messageId: 's1',
+					text: '',
+					sender: { type: 'system' },
+					deletedBy: { type: 'system' }
+				})
+			]);
+		});
+
 		it('names the moderators chat for a deleted message of it', async () => {
 			await remove(deletion({ channel: 'moderators' }));
 
@@ -1024,7 +1082,7 @@ describe('MeetingEventHandlerService', () => {
 					sendDate: 5_000,
 					meetingStartDate: MEETING_START,
 					text: '',
-					participant: {
+					sender: {
 						participantIdentity: 'alice',
 						participantName: 'Alice',
 						type: MeetParticipantType.USER
@@ -1052,7 +1110,7 @@ describe('MeetingEventHandlerService', () => {
 
 			expect(deleteEvents()).toEqual([
 				jasmine.objectContaining({
-					participant: {
+					sender: {
 						participantIdentity: 'gone',
 						participantName: 'Gone',
 						type: MeetParticipantType.ANONYMOUS

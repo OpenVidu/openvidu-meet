@@ -643,6 +643,7 @@ export const expectDeletedLines = async (page: Page, lines: string[]): Promise<v
 /** What a deleted message reads, when its sender deleted it and when a moderator did. */
 export const DELETED_BY_AUTHOR = 'This message was deleted';
 export const DELETED_BY_MODERATOR = 'A moderator deleted this message';
+export const DELETED_BY_SYSTEM = 'Message deleted';
 
 /** The text the browser's clipboard holds. */
 export const readClipboard = (page: Page): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
