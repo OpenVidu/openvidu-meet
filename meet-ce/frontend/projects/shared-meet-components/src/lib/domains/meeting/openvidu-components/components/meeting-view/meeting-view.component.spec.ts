@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LoggerService } from '../../../../../shared/services/logger.service';
 import { DialogService } from '../../../../../shared/services/dialog.service';
+import { MeetingConnectError } from '../../models/meeting-connect-error.model';
 import { MeetingConnectionError } from '../../models/meeting-view-state.model';
 import { ChatService } from '../../services/chat/chat.service';
 import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.service';
@@ -320,10 +321,26 @@ describe('MeetingViewComponent', () => {
 			await flush();
 
 			fixture.destroy();
-			cutShort(new Error('cancelled'));
+			cutShort(new MeetingConnectError('CANCELLED', 'cancelled'));
 			await flush();
 
 			expect(dialogService.showDialog).not.toHaveBeenCalled();
+		});
+
+		it('is still told that the meeting is full when the refusal closed the view first', async () => {
+			let refuse!: (error: Error) => void;
+			participantService.connect.and.returnValue(new Promise<void>((_, reject) => (refuse = reject)));
+			await startView();
+			component._onReadyToJoin();
+			await flush();
+
+			fixture.destroy();
+			refuse(new MeetingConnectError('MEETING_FULL', 'full'));
+			await flush();
+
+			expect(dialogService.showDialog).toHaveBeenCalledOnceWith(
+				jasmine.objectContaining({ message: 'ERRORS.MEETING_FULL' })
+			);
 		});
 	});
 
