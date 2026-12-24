@@ -50,6 +50,10 @@ export class ListSelection<TItem> {
 		this.ids.set(new Set(ids));
 	}
 
+	clear() {
+		this.ids.set(new Set());
+	}
+
 	private canSelect(item: TItem): boolean {
 		return this.options.canSelect?.(item) ?? true;
 	}

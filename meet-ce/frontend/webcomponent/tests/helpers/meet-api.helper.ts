@@ -168,6 +168,16 @@ export const sendChatSystemMessage = async (roomId: string, text: string): Promi
 	return JSON.parse(responseText) as MeetChatMessage;
 };
 
+/** Deletes one file of a stored message the way an integrator does, with the API key. */
+export const deleteChatFile = async (roomId: string, fileId: string): Promise<void> => {
+	const response = await fetch(
+		withApiPath(`/rooms/${encodeURIComponent(roomId)}/chat/files/${encodeURIComponent(fileId)}`),
+		{ method: 'DELETE', headers: { 'x-api-key': MEET_API_KEY } }
+	);
+
+	assertOk(response, await response.text(), 'delete chat file');
+};
+
 /**
  * Waits until the media server lists a participant with the given name, which happens as soon as
  * their client is admitted, before it has finished joining, and returns their identity.

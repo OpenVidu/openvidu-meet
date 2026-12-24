@@ -996,6 +996,34 @@ describe('ChatService', () => {
 				expect(getRequest.calls.mostRecent().args[0]).toContain('nextPageToken=40');
 			});
 
+			it('shows deleted a file whose deletion arrives while the older page with its message is loading', async () => {
+				const file = { fileId: 'f1', name: 'plan.pdf', mimeType: 'application/pdf', size: 2048 };
+				const updated: ChatMessageChanged[] = [];
+				store({ ...saved('old', alice, M1), files: [file] });
+
+				for (let i = 1; i <= 20; i++) store(saved(`message-${i}`, alice));
+
+				start(SAVES);
+				await settle();
+				service.messageUpdated$.subscribe((change) => updated.push(change));
+				const loading = service.loadEarlier(state());
+
+				service.addSystemFileDelete({
+					roomId: 'room1',
+					messageId: M1,
+					sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER },
+					channel: 'all',
+					fileId: 'f1',
+					deleteDate: 9_000
+				});
+				await loading;
+
+				expect(service.filesOf(chatMessages()[0])).toEqual([
+					{ fileId: 'f1', name: '', mimeType: '', size: 0, deleteDate: 9_000 }
+				]);
+				expect(updated).toEqual([]);
+			});
+
 			it('stamps a loaded message with the date the server stored it', async () => {
 				store({ ...saved('old', alice), sendDate: 1_700_000_000_000 });
 				start(SAVES);
@@ -2792,7 +2820,7 @@ describe('ChatService', () => {
 
 				beforeEach(() => {
 					edited = [];
-					service.messageEdited$.subscribe((message) => edited.push(message));
+					service.messageUpdated$.subscribe((message) => edited.push(message));
 					arrives([luis]);
 					notificationService.showNotification.calls.reset();
 				});
@@ -2923,7 +2951,7 @@ describe('ChatService', () => {
 
 				it('emits the mentions after the edit', async () => {
 					const edited: ChatMessageChanged[] = [];
-					service.messageEdited$.subscribe((message) => edited.push(message));
+					service.messageUpdated$.subscribe((message) => edited.push(message));
 
 					await service.edit(own(), '@Luis Gil hello', [everyone]);
 
@@ -3764,7 +3792,7 @@ describe('ChatService', () => {
 
 		const subscribe = () => {
 			edited = [];
-			service.messageEdited$.subscribe((message) => edited.push(message));
+			service.messageUpdated$.subscribe((message) => edited.push(message));
 		};
 
 		describe('in a meeting that does not save its chat', () => {
@@ -4667,7 +4695,7 @@ describe('ChatService', () => {
 				const reactions: ChatMessageChanged[] = [];
 				const edits: ChatMessageChanged[] = [];
 				service.reactionsChanged$.subscribe((change) => reactions.push(change));
-				service.messageEdited$.subscribe((edit) => edits.push(edit));
+				service.messageUpdated$.subscribe((edit) => edits.push(edit));
 
 				service.addRemoteEdit({ messageId: M1, text: 'ready!' }, alice);
 				service.addRemoteReaction(
@@ -5617,7 +5645,7 @@ describe('ChatService', () => {
 				await settle();
 				const events = { reacted: 0, edited: 0, deleted: 0 };
 				service.reactionsChanged$.subscribe(() => events.reacted++);
-				service.messageEdited$.subscribe(() => events.edited++);
+				service.messageUpdated$.subscribe(() => events.edited++);
 				service.messageDeleted$.subscribe(() => events.deleted++);
 				await service.react(shown(M1), MeetReaction.THUMBS_UP, false);
 				await service.edit(shown(M2), 'mine, edited');
@@ -5918,7 +5946,7 @@ describe('ChatService', () => {
 				saveSocket.serverAccepts();
 				saveSocket.serverConfirms(own().messageId!);
 				const edited: ChatMessageChanged[] = [];
-				service.messageEdited$.subscribe((edit) => edited.push(edit));
+				service.messageUpdated$.subscribe((edit) => edited.push(edit));
 				(Date.now as jasmine.Spy).and.returnValue(NOW + MINUTE);
 
 				await service.edit(own(), 'hello!');
@@ -8767,6 +8795,107 @@ describe('ChatService', () => {
 
 				expect(chatMessages().map(({ files: shown }) => shown)).toEqual([files, undefined]);
 			});
+		});
+	});
+
+	describe('a file deleted through the REST API', () => {
+		const pdf = { fileId: 'f1', name: 'plan.pdf', mimeType: 'application/pdf', size: 2048 };
+		const markdown = { fileId: 'f2', name: 'notes.md', mimeType: 'text/markdown', size: 10 };
+		const gone = { fileId: 'f1', name: '', mimeType: '', size: 0, deleteDate: 9_000 };
+
+		let updated: ChatMessageChanged[];
+		let fileDeletions: { channel: MeetChatChannel; fileId: string }[];
+
+		const signal = (fileId = 'f1', messageId: string = M1) => ({
+			roomId: 'room1',
+			messageId,
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER },
+			channel: 'all' as const,
+			fileId,
+			deleteDate: 9_000
+		});
+		const shown = () => chatMessages().find(({ messageId }) => messageId === M1)!;
+
+		const subscribe = () => {
+			updated = [];
+			fileDeletions = [];
+			service.messageUpdated$.subscribe((change) => updated.push(change));
+			service.fileDeletionReceived$.subscribe((change) => fileDeletions.push(change));
+		};
+
+		beforeEach(() => {
+			configure();
+			store({ ...saved('for today', alice, M1), files: [pdf, markdown] });
+			start(SAVES);
+			subscribe();
+		});
+
+		it('marks that file alone as deleted in the message the chat shows, and emits the message as it is now', async () => {
+			await settle();
+
+			service.addSystemFileDelete(signal());
+
+			expect(service.filesOf(shown())).toEqual([gone, markdown]);
+			expect(service.textOf(shown())).toBe('for today');
+			expect(service.editedAtOf(shown())).toBeUndefined();
+			expect(updated).toEqual([{ message: shown(), text: 'for today', files: [gone, markdown], reactions: [] }]);
+			expect(fileDeletions).toEqual([{ channel: 'all', fileId: 'f1' }]);
+		});
+
+		it('emits nothing for a file it already marked, and only tells of one of a message the chat does not hold', async () => {
+			await settle();
+			service.addSystemFileDelete(signal());
+
+			service.addSystemFileDelete(signal());
+			service.addSystemFileDelete(signal('f9', M2));
+
+			expect(updated.length).toBe(1);
+			expect(fileDeletions.map(({ fileId }) => fileId)).toEqual(['f1', 'f1', 'f9']);
+		});
+
+		it('keeps a signal received before the history until it is in place, and then applies it without emitting it', async () => {
+			service.addSystemFileDelete(signal());
+
+			await settle();
+
+			expect(service.filesOf(shown())).toEqual([gone, markdown]);
+			expect(updated).toEqual([]);
+		});
+
+		it('marks the file in a message already shown when a reload brings it deleted, without emitting it', async () => {
+			await settle();
+			service.connectionLost();
+			stored[0] = { ...stored[0], files: [gone, markdown] };
+
+			await service.connectionRestored();
+
+			expect(service.filesOf(shown())).toEqual([gone, markdown]);
+			expect(updated).toEqual([]);
+			expect(notificationService.showNotification).not.toHaveBeenCalled();
+			expect(fileDeletions).toEqual([{ channel: 'all', fileId: 'f1' }]);
+		});
+
+		it('keeps the file deleted in the message an edit of it emits', async () => {
+			await settle();
+			service.addSystemFileDelete(signal());
+
+			service.addRemoteEdit({ messageId: M1, text: 'for tomorrow' }, alice);
+
+			expect(updated.at(-1)!.files).toEqual([gone, markdown]);
+		});
+
+		it('stands for a message with no text by the files it still has, and says so when it has none', async () => {
+			await settle();
+			const message = { ...shown(), messageId: M2, message: '' };
+			state().append(message);
+
+			state().setFileDeletion('f1', 9_000);
+
+			expect(service.summaryOf(message)).toBe('notes.md');
+
+			state().setFileDeletion('f2', 9_000);
+
+			expect(service.summaryOf(message)).toBe('PANEL.CHAT.FILE_DELETED');
 		});
 	});
 });

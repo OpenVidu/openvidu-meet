@@ -48,14 +48,17 @@ import {
 	retryDraftFile,
 	rowOfFile,
 	sendError,
+	sendFiles,
 	settle,
 	shownFileNames,
+	deletedCards,
 	deleteFilesOfMessage,
 	type TestFile
 } from './helpers/chat-files.helper';
 import {
 	createRoom,
 	createRoomMember,
+	deleteChatFile,
 	deleteRooms,
 	endMeeting,
 	getChatHistory,
@@ -78,6 +81,7 @@ import { enableCaptions, mockCaptionsBackend } from './helpers/captions.helper';
 import { clickJoinMeeting, openMeeting, reopenPrejoin } from './helpers/meeting-navigation.helper';
 import { toggleParticipantsPanel } from './helpers/panels.helper';
 import {
+	cutNetwork,
 	disconnectAllBrowserFakeParticipants,
 	getParticipantIdByName,
 	makeParticipantModerator,
@@ -676,18 +680,6 @@ test.describe('Chat files E2E Tests', () => {
 	});
 
 	/** Attaches the files, sends them in a message and gives the id of the message and the ones of its files. */
-	const sendFiles = async (sender: Joined, files: TestFile[], text: string) => {
-		await attachFiles(sender.page, files);
-		await chatInput(sender.page).fill(text);
-		await expect(sender.page.locator('#send-btn')).toBeEnabled({ timeout: 60_000 });
-
-		const response = sender.page.waitForResponse((candidate) => candidate.url().endsWith('/files/send'));
-
-		await sender.page.locator('#send-btn').click();
-
-		return ((await (await response).json()) as { files: { fileId: string; name: string }[] }).files;
-	};
-
 	test('should show the preview of images and PDF and open the files of a message in a viewer of the one who opens it', async ({
 		browser
 	}) => {
@@ -726,7 +718,7 @@ test.describe('Chat files E2E Tests', () => {
 
 		await test.step('Everyone sees the preview of an image and of a PDF, and the card of a Markdown file', async () => {
 			await sendFiles(
-				alice,
+				alice.page,
 				[pdfOf('slides.pdf', 3), { name: 'panel.png', head: pngOf(), size: 0 }, textFile('notes.md', notes)],
 				'the files'
 			);
@@ -883,7 +875,7 @@ test.describe('Chat files E2E Tests', () => {
 
 		await test.step('Alice shares six files and the chat moves on by 24 messages', async () => {
 			await sendFiles(
-				alice,
+				alice.page,
 				[
 					pdfOf('hoja-de-ruta.pdf', 3),
 					{ name: 'entrevistas.zip', startsAs: 'docx' },
@@ -966,7 +958,7 @@ test.describe('Chat files E2E Tests', () => {
 		});
 
 		await test.step('A file sent while the list is open appears at its top', async () => {
-			await sendFiles(bob, [{ name: 'panel.png', head: pngOf(300, 200), size: 0 }], 'a new file');
+			await sendFiles(bob.page, [{ name: 'panel.png', head: pngOf(300, 200), size: 0 }], 'a new file');
 
 			await expect(listedNames(carol.page)).toHaveText(['panel.png', ...roadmap]);
 		});
@@ -984,7 +976,7 @@ test.describe('Chat files E2E Tests', () => {
 
 		await test.step('The moderators chat has its own list, and the chat with everyone does not hold it', async () => {
 			await openModeratorsChat(ana.page);
-			await sendFiles(ana, [textFile('secreto.md', '# Secret')], 'for the moderators');
+			await sendFiles(ana.page, [textFile('secreto.md', '# Secret')], 'for the moderators');
 			await openFileList(ana.page);
 
 			await expect(listedNames(ana.page)).toHaveText(['secreto.md']);
@@ -1006,6 +998,69 @@ test.describe('Chat files E2E Tests', () => {
 		});
 	});
 
+	test('should show a file the integrator deletes as deleted to everyone, take it out of the list and the viewer, and show it so to who joins or comes back later', async ({
+		browser
+	}) => {
+		test.setTimeout(180_000);
+
+		const room = await createChatRoom();
+		const [alice, bob, carol, ana] = await Promise.all([
+			join(browser, room.roomId, 'alice', SPEAKER),
+			join(browser, room.roomId, 'bob', SPEAKER),
+			join(browser, room.roomId, 'carol', SPEAKER),
+			join(browser, room.roomId, 'ana', MODERATOR)
+		]);
+		const [plan] = await sendFiles(
+			alice.page,
+			[pdfOf('plan.pdf', 2), textFile('notes.md', '# Notes')],
+			'for today'
+		);
+		await waitForChatStored(room.roomId, alice.roomMemberToken, ['for today']);
+		await expect(shownFileNames(carol.page)).toHaveText(['notes.md']);
+		await filePreview(bob.page, 'plan.pdf').click();
+		await expect(viewerName(bob.page)).toHaveText('plan.pdf');
+		await openFileList(ana.page);
+		await expect(listedNames(ana.page)).toHaveText(['plan.pdf', 'notes.md']);
+		const outage = await cutNetwork(carol.page);
+		await outage.clientResuming;
+
+		await test.step('The viewer closes, the message says so and the list loses it', async () => {
+			await deleteChatFile(room.roomId, plan.fileId);
+
+			await expect(viewer(bob.page)).toHaveCount(0);
+			await expect(deletedCards(bob.page)).toHaveText(['File deleted']);
+			await expect(shownFileNames(bob.page)).toHaveText(['notes.md']);
+			await expect(bob.page.locator('#chat-container .chat-message p')).toHaveText(['for today']);
+			await expect(bob.page.locator('#chat-container .edited-mark')).toHaveCount(0);
+			await expect(listedNames(ana.page)).toHaveText(['notes.md']);
+		});
+
+		await test.step('Who reconnects finds it deleted', async () => {
+			expect(await outage.restore()).toBe('reconnect');
+
+			await expect(deletedCards(carol.page)).toHaveText(['File deleted']);
+		});
+
+		await test.step('Who joins later finds it deleted and does not find it in the list', async () => {
+			const dave = await join(browser, room.roomId, 'dave', SPEAKER);
+
+			await expect(deletedCards(dave.page)).toHaveText(['File deleted']);
+			await openFileList(dave.page);
+			await expect(listedNames(dave.page)).toHaveText(['notes.md']);
+		});
+
+		await test.step('A file of the moderators chat deleted', async () => {
+			await ana.page.locator('#chat-container .panel-back-button').click();
+			await openModeratorsChat(ana.page);
+			const [secret] = await sendFiles(ana.page, [textFile('secreto.md', '# Secret')], 'for the moderators');
+			await waitForChatStored(room.roomId, ana.roomMemberToken, ['for the moderators'], 'moderators');
+
+			await deleteChatFile(room.roomId, secret.fileId);
+
+			await expect(deletedCards(ana.page)).toHaveText(['File deleted']);
+		});
+	});
+
 	test('should take the whole screen of a phone and go back to the chat with its arrow', async ({ browser }) => {
 		const room = await createChatRoom();
 		const PHONE = { width: 390, height: 844 };
@@ -1014,7 +1069,7 @@ test.describe('Chat files E2E Tests', () => {
 			join(browser, room.roomId, 'bob', SPEAKER)
 		]);
 
-		await sendFiles(alice, [pdfOf('plan.pdf', 3)], 'the plan');
+		await sendFiles(alice.page, [pdfOf('plan.pdf', 3)], 'the plan');
 		await bob.page.setViewportSize(PHONE);
 		await filePreview(bob.page, 'plan.pdf').click();
 
@@ -1041,7 +1096,7 @@ test.describe('Chat files E2E Tests', () => {
 		const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
 		const remoteTile = bob.page.locator('.remote-participant').first();
 
-		await sendFiles(alice, [pdfOf('plan.pdf', 3)], 'the plan');
+		await sendFiles(alice.page, [pdfOf('plan.pdf', 3)], 'the plan');
 		await enableCaptions(bob.page);
 
 		await test.step('The band runs under the column and the viewer, which do not cover it', async () => {
@@ -1078,7 +1133,7 @@ test.describe('Chat files E2E Tests', () => {
 			join(browser, room.roomId, 'bob', SPEAKER)
 		]);
 
-		await sendFiles(alice, [textFile('nested.md', `${'> '.repeat(5000)}text`)], 'nested');
+		await sendFiles(alice.page, [textFile('nested.md', `${'> '.repeat(5000)}text`)], 'nested');
 		await fileCard(bob.page, 'nested.md').locator('.file-open').click();
 
 		await expect(viewer(bob.page).locator('.viewer-problem')).toContainText('This file cannot be shown');
@@ -1096,7 +1151,7 @@ test.describe('Chat files E2E Tests', () => {
 		const rows = Array.from({ length: 1500 }, (_, index) => `row${index + 1},${index + 1}`);
 
 		await sendFiles(
-			alice,
+			alice.page,
 			[textFile('log.csv', ['name,n', ...rows].join('\n')), textFile('notes.md', '# Heading\n\n<div>raw</div>')],
 			'two files'
 		);
@@ -1138,7 +1193,7 @@ test.describe('Chat files E2E Tests', () => {
 		]);
 		const columns = Array.from({ length: 60 }, (_, index) => `column-number-${index + 1}`);
 
-		await sendFiles(alice, [textFile('sales.csv', `${columns.join(',')}\n${columns.join(',')}`)], 'wide');
+		await sendFiles(alice.page, [textFile('sales.csv', `${columns.join(',')}\n${columns.join(',')}`)], 'wide');
 		await fileCard(bob.page, 'sales.csv').locator('.file-open').click();
 
 		const table = viewer(bob.page).locator('ov-csv-viewer');
@@ -1162,7 +1217,7 @@ test.describe('Chat files E2E Tests', () => {
 		]);
 		const requests = trackFileRequests(bob.page);
 
-		await sendFiles(alice, [videoFile()], 'a clip');
+		await sendFiles(alice.page, [videoFile()], 'a clip');
 
 		const player = bob.page.locator('#chat-container video.file-player');
 
@@ -1190,7 +1245,7 @@ test.describe('Chat files E2E Tests', () => {
 		]);
 		const requests = trackFileRequests(bob.page);
 
-		await sendFiles(alice, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
+		await sendFiles(alice.page, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
 		await filePreview(bob.page, 'manual.pdf').click();
 
 		await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible({ timeout: 30_000 });
@@ -1254,7 +1309,7 @@ test.describe('Chat files E2E Tests', () => {
 			await test.step('Alice attaches and sends an image and a document', async () => {
 				await expect(attachButton(alice.page)).toBeVisible();
 
-				sent = await sendFiles(alice, [image, contract], 'here they are');
+				sent = await sendFiles(alice.page, [image, contract], 'here they are');
 			});
 
 			await test.step('Bob sees the preview of the image and opens it in the viewer', async () => {
@@ -1327,7 +1382,7 @@ test.describe('Chat files E2E Tests', () => {
 			]);
 			const requests = trackFileRequests(bob.page);
 
-			await sendFiles(alice, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
+			await sendFiles(alice.page, [pdfOf('manual.pdf', 5, 40 * MB)], 'the manual');
 			await filePreview(bob.page, 'manual.pdf').click();
 
 			await expect(bob.page.locator('ov-pdf-viewer canvas')).toBeVisible({ timeout: 30_000 });
@@ -1349,7 +1404,7 @@ test.describe('Chat files E2E Tests', () => {
 			]);
 			const requests = trackFileRequests(bob.page);
 
-			await sendFiles(alice, [videoFile()], 'a clip');
+			await sendFiles(alice.page, [videoFile()], 'a clip');
 
 			const player = bob.page.locator('#chat-container ov-chat-file video');
 			const play = bob.page.locator('#chat-container ov-chat-file .file-play');

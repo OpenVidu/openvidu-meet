@@ -30,11 +30,15 @@ export interface MessageDeletion {
 /** The deletions the server serves, by `messageKey` of the message that was deleted. */
 type ServedDeletions = ReadonlyMap<string, MessageDeletion>;
 
+/** When each file that was deleted on its own was, by `fileId`. */
+type ServedFileDeletions = ReadonlyMap<string, number>;
+
 /** What the server serves for the messages of a page of the history. */
 export interface Served {
 	reactions: ServedReactions;
 	edits: ServedEdits;
 	deletions: ServedDeletions;
+	fileDeletions: ServedFileDeletions;
 }
 
 /** Why a file attached to a message is not going with it. */
@@ -115,6 +119,7 @@ export class ChatChannelState {
 	private readonly reactionMap = signal<ServedReactions>(new Map());
 	private readonly editMap = signal<ServedEdits>(new Map());
 	private readonly deleteMap = signal<ServedDeletions>(new Map());
+	private readonly fileDeleteMap = signal<ServedFileDeletions>(new Map());
 	private readonly pageToken = signal<string | undefined>(undefined);
 	private readonly loadingPage = signal(false);
 	private readonly firstLoaded = signal(false);
@@ -247,6 +252,19 @@ export class ChatChannelState {
 		return this.deletionOf(message) !== undefined;
 	}
 
+	/** The files the message carries, in order, those deleted on their own as deleted entries. */
+	filesOf(message: ChatMessage): MeetChatFile[] | undefined {
+		const deletions = this.fileDeleteMap();
+
+		return message.files?.map((file) => {
+			const deleteDate = deletions.get(file.fileId);
+
+			return deleteDate === undefined
+				? file
+				: { fileId: file.fileId, name: '', mimeType: '', size: 0, deleteDate };
+		});
+	}
+
 	append(message: ChatMessage): void {
 		this.shown.update((messages) => [...messages, message]);
 	}
@@ -274,6 +292,10 @@ export class ChatChannelState {
 		this.editMap.update((map) => without(map, key));
 	}
 
+	setFileDeletion(fileId: string, deleteDate: number): void {
+		this.fileDeleteMap.update((map) => new Map(map).set(fileId, deleteDate));
+	}
+
 	/**
 	 * Puts a page of the history, newest first, above the messages shown, which it does not repeat, and gives each message
 	 * of the page, shown or not, what the server serves for it.
@@ -297,8 +319,10 @@ export class ChatChannelState {
 	}
 
 	/** Gives each message the reactions, the edit and the deletion the server serves for it, none when it serves none. */
-	serve(messages: ChatMessage[], { reactions, edits, deletions }: Served): void {
+	serve(messages: ChatMessage[], { reactions, edits, deletions, fileDeletions }: Served): void {
 		const keys = messages.map(keyOf) as string[];
+
+		this.fileDeleteMap.update((map) => new Map([...map, ...fileDeletions]));
 
 		this.reactionMap.update((map) => withServed(map, keys, reactions));
 		this.editMap.update((map) => withServed(map, keys, edits));
@@ -411,6 +435,7 @@ export class ChatChannelState {
 		this.reactionMap.set(new Map());
 		this.editMap.set(new Map());
 		this.deleteMap.set(new Map());
+		this.fileDeleteMap.set(new Map());
 		this.pageToken.set(undefined);
 		this.loadingPage.set(false);
 		this.firstLoaded.set(false);

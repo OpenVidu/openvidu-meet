@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { FILE_CONTENT_SOURCE } from '../../../models/file-content-source.model';
 import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { PdfjsService } from '../../../services/file-viewer/pdfjs.service';
 import { FileViewerProblem } from '../file-renderer';
@@ -87,6 +88,7 @@ describe('PdfViewerComponent', () => {
 			providers: [
 				provideZonelessChangeDetection(),
 				{ provide: PdfjsService, useValue: pdfjs },
+				{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService },
 				{ provide: ChatFilesService, useValue: { encrypted: filesEncrypted, pdfRange } },
 				{
 					provide: TranslateService,

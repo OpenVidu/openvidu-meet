@@ -115,6 +115,19 @@ export const dragAwayFromChat = async (page: Page, files: TestFile[] = [{ name: 
 	await page.locator('ov-chat-conversation').dispatchEvent('dragleave', { dataTransfer: transfer });
 };
 
+/** Sends a message with these files to the open chat and gives the files as the server stored them. */
+export const sendFiles = async (page: Page, files: TestFile[], text = '') => {
+	await attachFiles(page, files);
+	await page.locator('#chat-input').fill(text);
+	await expect(page.locator('#send-btn')).toBeEnabled({ timeout: 60_000 });
+
+	const response = page.waitForResponse((candidate) => candidate.url().endsWith('/files/send'));
+
+	await page.locator('#send-btn').click();
+
+	return ((await (await response).json()) as { files: { fileId: string; name: string }[] }).files;
+};
+
 /** Waits for the page to have drawn what the last event it handled changed. */
 export const settle = (page: Page): Promise<void> =>
 	page.evaluate(
@@ -167,10 +180,16 @@ export const dropOverlay = (page: Page) => page.locator('#chat-drop-overlay');
 
 export const MAX_FILES = MEET_CHAT_MAX_FILES;
 
+/** What the messages of the open chat show in place of each file deleted on its own. */
+export const deletedCards = (page: Page) => page.locator('#chat-container ov-chat-file-card .file-card.deleted span');
+
 /** The files of the messages of the open chat, by name, in the order they are shown. */
 export const shownFileNames = (page: Page) => page.locator('#chat-container ov-chat-file-card .file-name');
 
-const savedBy = async (page: Page, press: () => Promise<void>): Promise<{ filename: string; content: Buffer }> => {
+export const savedBy = async (
+	page: Page,
+	press: () => Promise<void>
+): Promise<{ filename: string; content: Buffer }> => {
 	const [download] = await Promise.all([page.waitForEvent('download'), press()]);
 	const chunks: Buffer[] = [];
 

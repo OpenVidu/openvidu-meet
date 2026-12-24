@@ -185,6 +185,7 @@
 			"FILE_TOO_LARGE": "{size}. De limiet is {limit}",
 			"FILE_TOO_LARGE_SHORT": "{size}. Dit bestand is te groot",
 			"FILE_TYPE_NOT_ALLOWED": "Dit type bestand is niet toegestaan",
+			"FILE_DELETED": "Bestand verwijderd",
 			"FILE_UNAVAILABLE": "Dit bestand is niet meer beschikbaar",
 			"FILE_UNDECRYPTABLE": "Dit bestand kon niet worden ontsleuteld",
 			"FILE_UPLOAD_FAILED": "Uploaden mislukt",

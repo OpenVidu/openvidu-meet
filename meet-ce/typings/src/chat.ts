@@ -1,6 +1,7 @@
 import type {
 	MeetChatChannel,
 	MeetChatFile,
+	MeetChatHistoryMessageSender,
 	MeetChatMessage,
 	MeetChatMessageMention,
 	MeetChatMessageReplyTo
@@ -11,6 +12,7 @@ import { MeetDataTopicPrefix } from './frontend-signal.js';
 import { MeetReaction } from './reaction.js';
 import { participantRoleOf } from './response/participant-response.js';
 import type { MeetRoomMemberUIBadge } from './response/room-member-response.js';
+import type { TextMatchMode } from './response/text-match.js';
 
 /**
  * Every {@link MeetChatChannel}, in the order the list of chats shows them.
@@ -422,8 +424,7 @@ export const encryptedFileSize = (size: number): number =>
 	MEET_ENCRYPTED_FILE_TAG_BYTES * Math.ceil(size / MEET_ENCRYPTED_FILE_CHUNK_BYTES);
 
 /**
- * The groups the list of a chat's files filters by.
- * @internal
+ * The groups a list of chat files filters by.
  */
 export type MeetChatFileType = 'documents' | 'images' | 'multimedia';
 
@@ -449,25 +450,25 @@ export const MEET_CHAT_FILE_TYPE_MIME_TYPES: Record<MeetChatFileType, readonly s
 };
 
 /**
- * A file of the list of a chat's files: the file and the message that carries it.
- * @internal
+ * A file of a list of chat files: the file and the message that carries it.
  */
 export interface MeetChatFileEntry {
 	/** The file */
 	file: MeetChatFile;
 	/** `messageId` of the message that carries the file */
 	messageId: string;
-	/** Identity of the sender of the message */
-	participantIdentity: string;
-	/** Name of the sender of the message */
-	participantName: string;
+	/** Identifier of the meeting the message was sent in */
+	meetingId: string;
+	/** The chat the message belongs to */
+	channel: MeetChatChannel;
 	/** When the sender's browser sent the message, in milliseconds since epoch */
 	sendDate: number;
+	/** Who sent the message. See {@link MeetChatHistoryMessageSender}. */
+	sender: MeetChatHistoryMessageSender;
 }
 
 /**
- * A page of the list of a chat's files, newest message first and the files of a message in its order.
- * @internal
+ * A page of a list of chat files, newest message first and the files of a message in its order.
  */
 export interface MeetChatFilesPage {
 	/** The files of the page */
@@ -475,3 +476,46 @@ export interface MeetChatFilesPage {
 	/** Whether more pages follow, and the token of the next one */
 	pagination: { isTruncated: boolean; nextPageToken?: string; maxItems: number };
 }
+
+/**
+ * Filters and page of the `chatListFiles` REST operation.
+ */
+export interface MeetChatFileFilters {
+	/** Keeps the files whose name matches this text */
+	name?: string;
+	/** How `name` is matched. Defaults to `exact`. */
+	nameMatchMode?: TextMatchMode;
+	/** Whether matching `name` ignores case. Defaults to false. */
+	nameCaseInsensitive?: boolean;
+	/** Keeps the files of this group */
+	type?: MeetChatFileType;
+	/** Keeps the files of this chat. Both chats when absent. */
+	channel?: MeetChatChannel;
+	/** Most files in the page, from 1 to 100. Defaults to 10. */
+	maxItems?: number;
+	/** Token of the page to continue from */
+	nextPageToken?: string;
+}
+
+/**
+ * Answer of `chatBulkDeleteFiles`: `200` when all were deleted, `400` when any was not.
+ */
+export interface MeetChatFilesBulkDeleteResponse {
+	/** Summary of the outcome */
+	message: string;
+	/** Identifiers of the files deleted */
+	deleted: string[];
+	/** The files not deleted */
+	failed: {
+		/** Identifier of the file not deleted */
+		fileId: string;
+		/** Why the file was not deleted */
+		error: string;
+	}[];
+}
+
+/**
+ * Most `fileIds` the `chatBulkDeleteFiles` and `chatBulkDownloadFiles` REST operations accept.
+ * @internal
+ */
+export const MEET_CHAT_FILES_BULK_MAX = 100;

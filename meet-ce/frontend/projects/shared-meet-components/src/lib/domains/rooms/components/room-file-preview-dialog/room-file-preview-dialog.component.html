@@ -1,0 +1,95 @@
+<header>
+	<span class="file-chip" aria-hidden="true" [attr.data-tone]="kind().tone">{{ kind().chip }}</span>
+	<div class="title">
+		<h2 id="room-file-preview-name">{{ entry().file.name }}</h2>
+		<span class="details">
+			{{
+				entry().sender.formerMember
+					? ('ROOMS.FILES.FORMER_MEMBER' | translate)
+					: (entry().sender.participantName ?? ('ROOMS.FILES.ANONYMOUS' | translate))
+			}}
+			·
+			{{
+				(entry().channel === 'moderators'
+					? 'ROOMS.FILES.PREVIEW_CHAT_MODERATORS'
+					: 'ROOMS.FILES.PREVIEW_CHAT_EVERYONE'
+				) | translate
+			}}
+			· {{ entry().sendDate | date: 'mediumDate' }}, {{ entry().sendDate | date: 'shortTime' }} · {{ size() }}
+		</span>
+	</div>
+	@if (data.entries.length > 1) {
+		<div class="navigation">
+			<button
+				mat-icon-button
+				[disabled]="index() === 0"
+				(click)="move(-1)"
+				[attr.aria-label]="'ROOMS.FILES.PREVIEW_PREVIOUS' | translate"
+				[matTooltip]="'ROOMS.FILES.PREVIEW_PREVIOUS' | translate"
+				id="preview-previous-btn"
+			>
+				<mat-icon>chevron_left</mat-icon>
+			</button>
+			<span class="position" role="status">
+				{{ 'ROOMS.FILES.PREVIEW_POSITION' | translate: { index: index() + 1, total: data.entries.length } }}
+			</span>
+			<button
+				mat-icon-button
+				[disabled]="index() === data.entries.length - 1"
+				(click)="move(1)"
+				[attr.aria-label]="'ROOMS.FILES.PREVIEW_NEXT' | translate"
+				[matTooltip]="'ROOMS.FILES.PREVIEW_NEXT' | translate"
+				id="preview-next-btn"
+			>
+				<mat-icon>chevron_right</mat-icon>
+			</button>
+		</div>
+	}
+	<div class="actions">
+		<button mat-stroked-button (click)="data.download(entry())" id="preview-download-btn">
+			<mat-icon>download</mat-icon>
+			{{ 'ROOMS.FILES.DOWNLOAD' | translate }}
+		</button>
+		<button
+			mat-icon-button
+			class="delete-action"
+			(click)="delete()"
+			[attr.aria-label]="'ROOMS.FILES.DELETE_FILE' | translate"
+			[matTooltip]="'ROOMS.FILES.DELETE_FILE' | translate"
+			id="preview-delete-btn"
+		>
+			<mat-icon class="material-symbols-outlined">delete</mat-icon>
+		</button>
+		<span class="divider" aria-hidden="true"></span>
+		<button
+			mat-icon-button
+			mat-dialog-close
+			[attr.aria-label]="'ROOMS.FILES.PREVIEW_CLOSE' | translate"
+			[matTooltip]="'ROOMS.FILES.PREVIEW_CLOSE' | translate"
+			id="preview-close-btn"
+		>
+			<mat-icon>close</mat-icon>
+		</button>
+	</div>
+</header>
+<div class="stage" [attr.data-layout]="layout()">
+	@for (shownEntry of shown(); track shownEntry.file.fileId) {
+		@if (url.value(); as src) {
+			@if (player() === 'video' && !problem()) {
+				<video controls autoplay [src]="src" (error)="onPlayerError()"></video>
+			} @else if (player() === 'audio' && !problem()) {
+				<div class="audio-card">
+					<span class="file-chip" aria-hidden="true" [attr.data-tone]="kind().tone">{{ kind().chip }}</span>
+					<audio controls autoplay [src]="src" (error)="onPlayerError()"></audio>
+				</div>
+			} @else {
+				<ov-file-content
+					[file]="shownEntry.file"
+					[url]="src"
+					[(problem)]="problem"
+					(downloadRequested)="data.download(shownEntry)"
+				/>
+			}
+		}
+	}
+</div>

@@ -53,6 +53,14 @@ describe('ChatFileCardComponent', () => {
 		expect(element('.file-download')).not.toBeNull();
 	});
 
+	it('says the file was deleted, with nothing to open or download', async () => {
+		await render({ fileId: 'f1', name: '', mimeType: '', size: 0, deleteDate: 1 });
+
+		expect(element('.file-card')!.textContent).toContain('PANEL.CHAT.FILE_DELETED');
+		expect(element('button')).toBeNull();
+		expect(element('.file-name')).toBeNull();
+	});
+
 	it('has no Open for a type the viewer does not show', async () => {
 		await render();
 

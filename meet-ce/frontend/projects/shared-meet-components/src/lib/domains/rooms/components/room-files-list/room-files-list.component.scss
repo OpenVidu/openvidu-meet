@@ -1,0 +1,272 @@
+@use '_design-tokens.scss';
+@use '../../../meeting/openvidu-components/components/panel/chat-panel/file-chip' as file;
+
+$control-height: 40px;
+
+@mixin tint($color, $amount) {
+	background-color: color-mix(in srgb, $color $amount, transparent);
+}
+
+.files-toolbar {
+	@extend %ov-data-toolbar;
+	justify-content: flex-start;
+	flex-wrap: wrap;
+	gap: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+
+	.search-field {
+		@extend %ov-search-field;
+		max-width: 360px;
+	}
+
+	.refresh-btn {
+		margin-left: auto;
+	}
+
+	@include design-tokens.ov-tablet-down {
+		.search-field {
+			flex: 1 1 100%;
+			max-width: none;
+		}
+
+		.type-filter {
+			max-width: 100%;
+			overflow-x: auto;
+		}
+	}
+}
+
+.type-filter {
+	--mat-button-toggle-height: #{$control-height};
+	--mat-button-toggle-shape: var(--ov-meet-radius-md);
+	--mat-button-toggle-label-text-size: var(--ov-meet-font-size-sm);
+	--mat-button-toggle-text-color: var(--ov-meet-text-secondary);
+	--mat-button-toggle-divider-color: var(--ov-meet-border-color);
+	--mat-button-toggle-selected-state-text-color: var(--ov-meet-color-primary);
+	--mat-button-toggle-selected-state-background-color: color-mix(
+		in srgb,
+		var(--ov-meet-color-primary) 12%,
+		transparent
+	);
+	flex-shrink: 0;
+	border-color: var(--ov-meet-border-color);
+}
+
+.chat-filter {
+	--mat-button-outlined-container-height: #{$control-height};
+	--mat-button-outlined-container-shape: var(--ov-meet-radius-md);
+	--mat-button-outlined-outline-color: var(--ov-meet-border-color);
+	--mat-button-outlined-label-text-color: var(--ov-meet-text-secondary);
+	flex-shrink: 0;
+
+	&.active {
+		--mat-button-outlined-outline-color: var(--ov-meet-color-primary);
+		--mat-button-outlined-label-text-color: var(--ov-meet-color-primary);
+		@include tint(var(--ov-meet-color-primary), 12%);
+	}
+}
+
+.selection-bar {
+	box-sizing: border-box;
+	padding: 0 var(--ov-meet-spacing-md) 0 var(--ov-meet-spacing-xs);
+	border: 1px solid color-mix(in srgb, var(--ov-meet-color-primary) 35%, transparent);
+	border-radius: var(--ov-meet-radius-md);
+	background-color: color-mix(in srgb, var(--ov-meet-color-primary) 8%, var(--ov-meet-surface-elevated)) !important;
+
+	button[mat-stroked-button] {
+		--mat-button-outlined-container-height: #{$control-height};
+		background-color: var(--ov-meet-surface-elevated);
+	}
+}
+
+.selection-summary {
+	margin-right: auto;
+	color: var(--ov-meet-text-primary);
+	font-weight: var(--ov-meet-font-weight-medium);
+}
+
+.selection-limit {
+	display: flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-xs);
+	color: var(--ov-meet-color-error);
+	font-size: var(--ov-meet-font-size-sm);
+
+	mat-icon {
+		@include design-tokens.ov-icon(sm);
+	}
+}
+
+.delete-action {
+	@extend %ov-delete-action;
+	--mat-button-outlined-outline-color: color-mix(in srgb, var(--ov-meet-color-error) 45%, transparent);
+}
+
+.table-container {
+	@extend %ov-table-container;
+}
+
+.files-table {
+	@extend %ov-data-table;
+	min-width: 860px;
+	table-layout: fixed;
+
+	@include design-tokens.ov-tablet-down {
+		min-width: 0;
+	}
+
+	.mat-mdc-header-cell,
+	.mat-mdc-cell {
+		&.mat-column-select {
+			width: 56px;
+		}
+
+		&.mat-column-sender {
+			width: 200px;
+		}
+
+		&.mat-column-chat {
+			width: 144px;
+		}
+
+		&.mat-column-sent {
+			width: 128px;
+		}
+
+		&.mat-column-actions {
+			width: 136px;
+		}
+	}
+
+	.actions-header {
+		text-align: center;
+	}
+}
+
+.file-info,
+.sender {
+	display: flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-sm);
+	min-width: 0;
+}
+
+.file-chip {
+	@include file.tones;
+	@include file.chip(36px);
+}
+
+.file-details {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--ov-meet-spacing-xs);
+	min-width: 0;
+}
+
+.file-name {
+	color: var(--ov-meet-text-primary);
+	font-size: var(--ov-meet-font-size-sm);
+	font-weight: var(--ov-meet-font-weight-medium);
+	overflow-wrap: anywhere;
+}
+
+.file-name-link {
+	padding: 0;
+	border: 0;
+	background: none;
+	font-family: inherit;
+	text-align: left;
+	cursor: pointer;
+
+	&:hover {
+		color: var(--ov-meet-color-primary);
+		text-decoration: underline;
+	}
+}
+
+.file-size {
+	color: var(--ov-meet-text-secondary);
+	font-size: var(--ov-meet-font-size-xs);
+}
+
+.sender-avatar {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	color: var(--ov-meet-color-primary);
+	font-size: var(--ov-meet-font-size-xs);
+	font-weight: var(--ov-meet-font-weight-semibold);
+	@include tint(var(--ov-meet-color-primary), 14%);
+
+	mat-icon {
+		@include design-tokens.ov-icon(sm);
+	}
+}
+
+.sender-name {
+	color: var(--ov-meet-text-primary);
+	font-size: var(--ov-meet-font-size-sm);
+}
+
+.sender.unknown {
+	.sender-avatar {
+		background-color: var(--ov-meet-surface-variant);
+		color: var(--ov-meet-text-hint);
+	}
+
+	.sender-name {
+		color: var(--ov-meet-text-secondary);
+		font-style: italic;
+	}
+}
+
+.chat-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ov-meet-spacing-xs);
+	border-radius: var(--ov-meet-radius-sm);
+	color: var(--ov-meet-text-secondary);
+	font-size: var(--ov-meet-font-size-sm);
+	white-space: nowrap;
+
+	mat-icon {
+		@include design-tokens.ov-icon(sm);
+	}
+
+	&.moderators {
+		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
+		color: var(--ov-meet-color-primary);
+		font-weight: var(--ov-meet-font-weight-medium);
+		@include tint(var(--ov-meet-color-primary), 15%);
+	}
+}
+
+.date-info {
+	@extend %ov-date-info;
+	white-space: nowrap;
+}
+
+.action-buttons {
+	@extend %ov-action-buttons;
+	justify-content: flex-end;
+	gap: 0;
+}
+
+.no-files-state {
+	@extend %ov-empty-state;
+
+	.empty-icon {
+		@include design-tokens.ov-icon(lg);
+		color: var(--ov-meet-text-hint);
+	}
+}
+
+.load-more-container {
+	display: flex;
+	justify-content: center;
+	padding: var(--ov-meet-spacing-lg);
+}

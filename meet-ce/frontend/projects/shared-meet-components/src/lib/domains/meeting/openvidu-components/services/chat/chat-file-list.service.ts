@@ -3,27 +3,32 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
 	MEET_CHAT_FILE_TYPE_MIME_TYPES,
 	MeetChatChannel,
+	MeetChatFile,
 	MeetChatFileEntry,
 	MeetChatFileType
 } from '@openvidu-meet/typings';
 import type { ILogger } from '../../../../../shared/models/logger.model';
 import { LoggerService } from '../../../../../shared/services/logger.service';
-import { ChatMessage } from '../../models/chat.model';
+import { ChatMessage, presentFilesOf } from '../../models/chat.model';
 import { messageKey } from './chat-channel-state';
 import { channelOf } from './chat-wire';
 import { ChatHistoryService } from './chat-history.service';
 import { ChatService } from './chat.service';
 
-/** The `messageKey` of the message that carries the file of an entry. */
-export const fileEntryKeyOf = ({ participantIdentity, messageId }: MeetChatFileEntry): string =>
-	messageKey(participantIdentity, messageId);
+/** What the list holds of a file: of what the server lists, what a file of a message received also gives. */
+export type ListedChatFile = Pick<MeetChatFileEntry, 'file' | 'messageId' | 'sendDate'> & {
+	sender: Pick<MeetChatFileEntry['sender'], 'participantIdentity' | 'participantName'>;
+};
 
-const entriesOf = (message: ChatMessage): MeetChatFileEntry[] =>
-	(message.files ?? []).map((file) => ({
+/** The `messageKey` of the message that carries the file of an entry. */
+export const fileEntryKeyOf = ({ sender, messageId }: ListedChatFile): string =>
+	messageKey(sender.participantIdentity, messageId);
+
+const entriesOf = (message: ChatMessage, files: MeetChatFile[]): ListedChatFile[] =>
+	files.map((file) => ({
 		file,
 		messageId: message.messageId!,
-		participantIdentity: message.identity ?? '',
-		participantName: message.participantName,
+		sender: { participantIdentity: message.identity, participantName: message.participantName },
 		sendDate: message.sentAt
 	}));
 
@@ -42,11 +47,12 @@ export class ChatFileListService {
 	private readonly channelOpen = signal<MeetChatChannel | undefined>(undefined);
 	private readonly typeChosen = signal<MeetChatFileType | undefined>(undefined);
 	private readonly fromServer = signal(false);
-	private readonly stored = signal<readonly MeetChatFileEntry[]>([]);
+	private readonly stored = signal<readonly ListedChatFile[]>([]);
 	private readonly nextToken = signal<string | undefined>(undefined);
 	private readonly firstPageLoaded = signal(false);
 	private readonly loadingPage = signal(false);
 	private readonly loadFailed = signal(false);
+	/** The messages, by `messageKey`, and the files, by `fileId`, deleted while the list is open. */
 	private readonly deleted = signal<ReadonlySet<string>>(new Set());
 	private readonly arrived = signal<ReadonlySet<string>>(new Set());
 	/** Changes each time the list is opened or its filter changes, so an answer that arrives later is discarded. */
@@ -64,7 +70,7 @@ export class ChatFileListService {
 	readonly hasMore = computed(() => this.nextToken() !== undefined);
 
 	/** The files of the list, newest first. */
-	readonly entries = computed<readonly MeetChatFileEntry[]>(() => {
+	readonly entries = computed<readonly ListedChatFile[]>(() => {
 		const channel = this.channelOpen();
 
 		if (!channel || (this.fromServer() && !this.firstPageLoaded())) return [];
@@ -78,7 +84,7 @@ export class ChatFileListService {
 		const received = [...(state?.messages() ?? [])]
 			.reverse()
 			.filter((message) => !message.notice && message.messageId !== undefined && !state?.isDeleted(message))
-			.flatMap(entriesOf)
+			.flatMap((message) => entriesOf(message, presentFilesOf(state!.filesOf(message))))
 			.filter(
 				(entry) =>
 					(entry.sendDate >= newest || arrived.has(fileEntryKeyOf(entry))) &&
@@ -87,12 +93,17 @@ export class ChatFileListService {
 			);
 		const deleted = this.deleted();
 
-		return [...received, ...stored].filter((entry) => !deleted.has(fileEntryKeyOf(entry)));
+		return [...received, ...stored].filter(
+			(entry) => !deleted.has(fileEntryKeyOf(entry)) && !deleted.has(entry.file.fileId)
+		);
 	});
 
 	constructor() {
 		this.chat.deletionReceived$.pipe(takeUntilDestroyed()).subscribe(({ channel, key }) => {
-			if (channel === this.channelOpen()) this.deleted.update((keys) => new Set(keys).add(key));
+			if (channel === this.channelOpen()) this.forget(key);
+		});
+		this.chat.fileDeletionReceived$.pipe(takeUntilDestroyed()).subscribe(({ channel, fileId }) => {
+			if (channel === this.channelOpen()) this.forget(fileId);
 		});
 		this.chat.newMessage$.pipe(takeUntilDestroyed()).subscribe((message) => {
 			if (channelOf(message) === this.channelOpen() && message.files?.length && message.messageId !== undefined)
@@ -100,6 +111,10 @@ export class ChatFileListService {
 					new Set(keys).add(messageKey(message.identity ?? '', message.messageId!))
 				);
 		});
+	}
+
+	private forget(messageKeyOrFileId: string): void {
+		this.deleted.update((deleted) => new Set(deleted).add(messageKeyOrFileId));
 	}
 
 	/** Opens the list of a chat, with every type of file. */

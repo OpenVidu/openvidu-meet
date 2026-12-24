@@ -45,6 +45,8 @@ export class EntityListState<TItem, TFilter> {
 
 	private nextPageToken?: string;
 	private currentFilters: TFilter;
+	/** Changes when the list restarts from its first page, so an answer to an earlier one is discarded. */
+	private generation = 0;
 
 	/** The loaded items. Mutate through {@link update} / {@link remove}. */
 	readonly items: Signal<TItem[]> = this._items.asReadonly();
@@ -85,19 +87,26 @@ export class EntityListState<TItem, TFilter> {
 	 */
 	async load(filters: TFilter, refresh = false): Promise<void> {
 		this.currentFilters = filters;
-		const delayLoader = setTimeout(() => this._isLoading.set(true), LOADER_DELAY_MS);
+		const generation = refresh ? ++this.generation : this.generation;
+		const isStale = () => generation !== this.generation;
+		const delayLoader = setTimeout(() => {
+			if (!isStale()) this._isLoading.set(true);
+		}, LOADER_DELAY_MS);
 
 		try {
 			const page = await this.options.fetchPage(filters, refresh ? undefined : this.nextPageToken);
+
+			if (isStale()) return;
 
 			this._items.set(refresh ? page.items : [...this._items(), ...page.items]);
 			this.nextPageToken = page.nextPageToken;
 			this._hasMore.set(page.hasMore);
 		} catch (error) {
-			this.options.onLoadError(error);
+			if (!isStale()) this.options.onLoadError(error);
 		} finally {
 			clearTimeout(delayLoader);
-			this._isLoading.set(false);
+
+			if (!isStale()) this._isLoading.set(false);
 		}
 	}
 

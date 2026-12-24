@@ -435,6 +435,10 @@ chatMessageUpdated:
             message replaces its text and, with it, its `mentions`. It carries the message as stored after the edit, with its
             `editDate`, the time the editing browser stamped, and its reactions, and is not sent again when a participant's browser sends the same edit again.
 
+            It is also triggered once for every file of a stored message deleted on its own (`chatDeleteFile`,
+            `chatBulkDeleteFiles`): the message is carried as stored after the deletion, the entry of the file with its
+            `deleteDate`, and the deletion sets no `editDate`.
+
             > Only a room that saves its chat (`config.chat.persist` on and `config.e2ee.enabled` off when the
             > meeting started) stores edits, so a room that does not save sends no webhook. Two changes of one
             > message stored at once by two replicas of Meet (an edit and a reaction) may be delivered in either

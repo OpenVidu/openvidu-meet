@@ -428,7 +428,8 @@
 
 			// Drop the empty-state card box-shadow/hover so it blends into the tab.
 			::ng-deep .no-recordings-state,
-			::ng-deep .no-members-state {
+			::ng-deep .no-members-state,
+			::ng-deep .no-files-state {
 				box-shadow: none;
 
 				&:hover {

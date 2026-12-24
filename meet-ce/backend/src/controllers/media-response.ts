@@ -95,3 +95,28 @@ export const sendStoredMedia = async (
 		handleError(res, error, `streaming ${what}`);
 	}
 };
+
+/**
+ * Writes a ZIP to the response as an attachment, as it is built. The status is sent with its first bytes, so a
+ * failure cuts the response.
+ *
+ * @param fileName - The name the client saves it under
+ * @param write - Writes the ZIP into the response, stopping when the signal aborts, which the client leaving does
+ */
+export const sendZip = async (res: Response, fileName: string, write: (signal: AbortSignal) => Promise<void>) => {
+	res.setHeader('Content-Type', 'application/zip');
+	res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+	const download = new AbortController();
+	res.on('close', () => download.abort());
+
+	try {
+		await write(download.signal);
+	} catch (error) {
+		if (!download.signal.aborted) {
+			container.get(LoggerService).error(`Error writing ${fileName}`, error);
+		}
+
+		res.destroy();
+	}
+};

@@ -185,6 +185,7 @@
 			"FILE_TOO_LARGE": "{size}。上限为 {limit}",
 			"FILE_TOO_LARGE_SHORT": "{size}。此文件过大",
 			"FILE_TYPE_NOT_ALLOWED": "不允许此类型的文件",
+			"FILE_DELETED": "文件已删除",
 			"FILE_UNAVAILABLE": "此文件已不可用",
 			"FILE_UNDECRYPTABLE": "无法解密此文件",
 			"FILE_UPLOAD_FAILED": "上传失败",

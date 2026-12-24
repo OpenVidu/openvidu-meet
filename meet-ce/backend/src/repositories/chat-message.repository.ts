@@ -1,6 +1,7 @@
 import type {
 	MeetChatChannel,
 	MeetChatFileEntry,
+	MeetChatFileFilters,
 	MeetChatFileType,
 	MeetChatMessage,
 	MeetChatMessageMention,
@@ -27,6 +28,8 @@ import {
 } from '../models/mongoose-schemas/chat-message.schema.js';
 import { LoggerService } from '../services/logger.service.js';
 import { decodePaginationCursor, encodePaginationCursor } from '../utils/pagination-cursor.utils.js';
+import type { StringMatchCondition } from '../utils/string-match-filter.utils.js';
+import { buildStringMatchFilter } from '../utils/string-match-filter.utils.js';
 import { BaseRepository } from './base.repository.js';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
@@ -63,10 +66,20 @@ const messageFilter = ({
 		: { 'sender.participantIdentity': sender })
 });
 
-/** The messages whose files a list holds: those of one chat of a room, and of one meeting when it has a `meetingId`. */
+/** The message that carries a file, among those of a room that carry any. */
+const carrierFilter = (roomId: string, fileId: string): QueryFilter<MeetChatMessageDocument> => ({
+	roomId,
+	'files.fileId': fileId,
+	'files.0': { $exists: true }
+});
+
+/**
+ * The messages whose files a list holds: those of a room, of one chat when it has a `channel` (both without it) and of
+ * one meeting when it has a `meetingId`.
+ */
 export interface ChatFilesWindow {
 	roomId: string;
-	channel: MeetChatChannel;
+	channel?: MeetChatChannel;
 	meetingId?: string;
 }
 
@@ -86,10 +99,18 @@ export interface ChatFilePosition {
 	fileIndex: number;
 }
 
-/** The aggregation of one file per element of `files`, newest message first, from the file after `after`. */
+/**
+ * The aggregation of one file per element of `files` that is not deleted, newest message first, from the file after
+ * `after`.
+ */
 export function chatFilesPipeline(
 	{ roomId, channel, meetingId }: ChatFilesWindow,
-	{ type, limit, after }: { type?: MeetChatFileType; limit: number; after?: ChatFilePosition }
+	{
+		type,
+		name,
+		limit,
+		after
+	}: { type?: MeetChatFileType; name?: StringMatchCondition; limit: number; after?: ChatFilePosition }
 ): PipelineStage[] {
 	const afterId = after && new Types.ObjectId(after.id);
 
@@ -97,7 +118,7 @@ export function chatFilesPipeline(
 		{
 			$match: {
 				roomId,
-				channel,
+				channel: channel ?? { $in: [...MEET_CHAT_CHANNELS] },
 				...(meetingId && { meetingId }),
 				'files.0': { $exists: true },
 				...(after && { storedDate: { $lte: after.storedDate } })
@@ -107,6 +128,8 @@ export function chatFilesPipeline(
 		{ $unwind: { path: '$files', includeArrayIndex: 'fileIndex' } },
 		{
 			$match: {
+				'files.deleteDate': { $exists: false },
+				...(name !== undefined && { 'files.name': name }),
 				...(type && { 'files.mimeType': { $in: MEET_CHAT_FILE_TYPE_MIME_TYPES[type] } }),
 				...(after && {
 					$or: [
@@ -124,8 +147,9 @@ export function chatFilesPipeline(
 				fileIndex: 1,
 				file: '$files',
 				messageId: 1,
-				participantIdentity: '$sender.participantIdentity',
-				participantName: { $ifNull: ['$sender.participantName', ''] },
+				meetingId: 1,
+				channel: 1,
+				sender: 1,
 				sendDate: 1
 			}
 		}
@@ -411,6 +435,55 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
+	 * @returns The stored message of the room that carries the file, deleted on its own or not, undefined when none
+	 * does, read from the primary
+	 */
+	async findMessageByFile(roomId: string, fileId: string): Promise<MeetChatMessage | undefined> {
+		const stored = await this.model
+			.findOne(carrierFilter(roomId, fileId), { _id: 0, __v: 0 })
+			.read('primary')
+			.lean<MeetChatMessageDocument>()
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
+	 * Marks one file of a stored message deleted, emptying its name, type and size, in one atomic update that neither
+	 * a file already deleted nor a deleted message matches.
+	 *
+	 * @returns The message after the change, undefined when no file was marked
+	 * @throws Any failure to write
+	 */
+	async markFileDeleted(roomId: string, fileId: string): Promise<MeetChatMessage | undefined> {
+		const stored = await this.model
+			.findOneAndUpdate(
+				{
+					...carrierFilter(roomId, fileId),
+					deleteDate: { $exists: false },
+					files: { $elemMatch: { fileId, deleteDate: { $exists: false } } }
+				},
+				{
+					$set: {
+						'files.$[file].deleteDate': Date.now(),
+						'files.$[file].name': '',
+						'files.$[file].mimeType': '',
+						'files.$[file].size': 0
+					}
+				},
+				{
+					arrayFilters: [{ 'file.fileId': fileId }],
+					returnDocument: 'after',
+					lean: true,
+					projection: { _id: 0, __v: 0 }
+				}
+			)
+			.exec();
+
+		return stored ? this.toDomain(stored) : undefined;
+	}
+
+	/**
 	 * @returns The ids of the files the stored message of the sender lists, none when it is not stored, read from the
 	 * primary
 	 */
@@ -465,21 +538,29 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 	}
 
 	/**
-	 * Returns a page of the files of the stored messages of one chat, one entry per file, newest message first and
-	 * the files of a message in the order it lists them. A deleted message has none.
+	 * Returns a page of the files of the stored messages, one entry per file, newest message first and the files of a
+	 * message in the order it lists them. A deleted message and a deleted file have no entry.
 	 *
-	 * @param window - The chat, and the meeting when the list is that of one
-	 * @param options - The type of the files, the page size and the token of the page to continue from
+	 * @param window - The room, the chat and the meeting when the list is that of one
+	 * @param options - The filters, the page size and the token of the page to continue from
 	 * @throws A 400 error when the page token is not one this method issued
 	 */
 	async findFiles(
 		window: ChatFilesWindow,
-		{ type, maxItems, nextPageToken }: { type?: MeetChatFileType; maxItems: number; nextPageToken?: string }
+		{
+			type,
+			name,
+			nameMatchMode,
+			nameCaseInsensitive,
+			maxItems,
+			nextPageToken
+		}: Omit<MeetChatFileFilters, 'channel' | 'maxItems'> & { maxItems: number }
 	): Promise<PaginatedResult<MeetChatFileEntry>> {
 		const rows = await this.model
 			.aggregate<ChatFileRow>(
 				chatFilesPipeline(window, {
 					type,
+					name: name ? buildStringMatchFilter(name, nameMatchMode, nameCaseInsensitive) : undefined,
 					limit: maxItems + 1,
 					after: nextPageToken ? decodeFilePosition(nextPageToken) : undefined
 				})
@@ -491,12 +572,13 @@ export class ChatMessageRepository extends BaseRepository<MeetChatMessage, MeetC
 		const last = page[page.length - 1];
 
 		return {
-			items: page.map(({ file, messageId, participantIdentity, participantName, sendDate }) => ({
+			items: page.map(({ file, messageId, meetingId, channel, sendDate, sender }) => ({
 				file,
 				messageId,
-				participantIdentity,
-				participantName,
-				sendDate
+				meetingId,
+				channel,
+				sendDate,
+				sender
 			})),
 			isTruncated,
 			nextPageToken: isTruncated ? encodePaginationCursor(last, 'storedDate', last.fileIndex) : undefined

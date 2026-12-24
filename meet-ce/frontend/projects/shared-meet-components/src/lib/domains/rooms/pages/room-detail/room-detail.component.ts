@@ -11,9 +11,11 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import {
+	MeetChatFileEntry,
 	MeetRecordingFilters,
 	MeetRecordingInfo,
 	MeetRoom,
+	MeetRoomConfig,
 	MeetRoomDeletionSuccessCode,
 	MeetRoomMember,
 	MeetRoomMemberFilters,
@@ -52,12 +54,23 @@ import {
 	RoomMembersListsComponent
 } from '../../../room-members/components/room-members-list/room-members-list.component';
 import { RoomMemberService } from '../../../room-members/services/room-member.service';
+import {
+	NO_ROOM_FILES_FILTER,
+	RoomFilesFilter,
+	RoomFilesListComponent
+} from '../../components/room-files-list/room-files-list.component';
 import { RoomShareDialogComponent } from '../../components/room-share-dialog/room-share-dialog.component';
 import { RoomDeletionService } from '../../services/room-deletion.service';
+import { RoomFilesService } from '../../services/room-files.service';
 import { RoomService } from '../../services/room.service';
 import { RoomUiUtils } from '../../utils/ui';
 import { LoggerService } from '../../../../shared/services/logger.service';
 import type { ILogger } from '../../../../shared/models/logger.model';
+
+/** The `tab` query value of each tab, in their order. */
+const TAB_PARAMS: (string | null)[] = [null, 'members', 'files'];
+
+const FILES_PAGE_SIZE = 20;
 
 @Component({
 	selector: 'ov-room-detail',
@@ -74,6 +87,7 @@ import type { ILogger } from '../../../../shared/models/logger.model';
 		BreadcrumbComponent,
 		RecordingListsComponent,
 		RoomMembersListsComponent,
+		RoomFilesListComponent,
 		TranslatePipe
 	],
 	templateUrl: './room-detail.component.html',
@@ -86,6 +100,7 @@ export class RoomDetailComponent implements OnInit {
 	private readonly roomService = inject(RoomService);
 	private readonly roomDeletionService = inject(RoomDeletionService);
 	private readonly roomMemberService = inject(RoomMemberService);
+	private readonly roomFilesService = inject(RoomFilesService);
 	private readonly recordingService = inject(RecordingService);
 	private readonly recordingActions = inject(RecordingActionsService);
 	private readonly notificationService = inject(NotificationService);
@@ -140,6 +155,20 @@ export class RoomDetailComponent implements OnInit {
 		}
 	});
 
+	// Shared files tab
+	protected readonly fileFilters = signal(NO_ROOM_FILES_FILTER);
+	/** The settings the room was loaded with, which say why it has no files. */
+	protected readonly roomConfig = signal<MeetRoomConfig | undefined>(undefined);
+
+	protected readonly fileList = new EntityListState<MeetChatFileEntry, RoomFilesFilter>({
+		initialFilters: NO_ROOM_FILES_FILTER,
+		fetchPage: (filters, nextPageToken) => this.fetchFilesPage(filters, nextPageToken),
+		onLoadError: (error) => {
+			this.log.e('Error loading shared files:', error);
+			this.notificationService.showMessage(this.translateService.translate('ROOMS.FILES.LOAD_FAILED'));
+		}
+	});
+
 	// Recordings tab
 	initialRecordingFilters = signal(RECORDING_FILTER_DEFAULTS);
 
@@ -190,8 +219,10 @@ export class RoomDetailComponent implements OnInit {
 
 		await this.loadRoomDetails();
 
-		if (this.route.snapshot.queryParamMap.get('tab') === 'members' && this.canManageRoom()) {
-			this.selectedTabIndex.set(1);
+		const tabIndex = TAB_PARAMS.indexOf(this.route.snapshot.queryParamMap.get('tab'));
+
+		if (tabIndex > 0 && this.canManageRoom()) {
+			this.selectedTabIndex.set(tabIndex);
 		}
 
 		clearTimeout(delayLoader);
@@ -203,7 +234,7 @@ export class RoomDetailComponent implements OnInit {
 		this.selectedTabIndex.set(index);
 		void this.router.navigate([], {
 			relativeTo: this.route,
-			queryParams: { tab: index === 1 ? 'members' : null },
+			queryParams: { tab: TAB_PARAMS[index] },
 			replaceUrl: true
 		});
 	}
@@ -212,8 +243,9 @@ export class RoomDetailComponent implements OnInit {
 
 	private async loadRoomDetails() {
 		try {
-			const room = await this.roomService.getRoom(this.roomId());
+			const room = (await this.roomService.getRoom(this.roomId(), { extraFields: ['config'] })) as MeetRoom;
 			this.room.set(room);
+			this.roomConfig.set(room.config);
 
 			// Determine recording permissions: managers always can view and delete; others need token-based permissions check
 			if (this.canManageRoom()) {
@@ -248,6 +280,7 @@ export class RoomDetailComponent implements OnInit {
 
 			if (this.canManageRoom()) {
 				tabLoads.push(this.memberList.load(this.initialMemberFilters()));
+				tabLoads.push(this.fileList.load(this.fileFilters()));
 			}
 
 			await Promise.all(tabLoads);
@@ -520,6 +553,30 @@ export class RoomDetailComponent implements OnInit {
 
 	private shouldShowMeetingKickWarning(): boolean {
 		return this.room()?.status === MeetRoomStatus.ACTIVE_MEETING;
+	}
+
+	// --- Shared files ---
+
+	protected filterFiles(filters: RoomFilesFilter) {
+		this.fileFilters.set(filters);
+		void this.fileList.refresh(filters);
+	}
+
+	protected async removeFiles(fileIds: string[]) {
+		this.fileList.remove(({ file }) => fileIds.includes(file.fileId));
+		await this.fileList.autoLoadIfEmpty();
+	}
+
+	private async fetchFilesPage({ name, type, channel }: RoomFilesFilter, nextPageToken: string | undefined) {
+		const { items, pagination } = await this.roomFilesService.listFiles(this.roomId(), {
+			maxItems: FILES_PAGE_SIZE,
+			nextPageToken,
+			...(name && { name, nameMatchMode: TextMatchMode.PARTIAL, nameCaseInsensitive: true }),
+			type: type || undefined,
+			channel: channel || undefined
+		});
+
+		return { items, nextPageToken: pagination.nextPageToken, hasMore: pagination.isTruncated };
 	}
 
 	// --- Recordings management ---

@@ -78,7 +78,7 @@
 					<p [innerHTML]="text() | linkify | mentions: mentions()"></p>
 				</div>
 			}
-			@if (data.files; as files) {
+			@if (files(); as files) {
 				<div class="message-files">
 					@for (file of files; track file.fileId) {
 						<ov-chat-file [message]="data" [file]="file" [tabbable]="tabbable()" />

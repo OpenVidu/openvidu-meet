@@ -20,6 +20,7 @@ import type { MeetRoomMemberUIBadge } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
 import ms from 'ms';
+import { extname } from 'path';
 import { Readable } from 'stream';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
@@ -57,6 +58,7 @@ import { FileRepository } from '../repositories/file.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
 import { runConcurrently } from '../utils/concurrency.utils.js';
 import { parseRangeHeader } from '../utils/http-range.utils.js';
+import type { ZipEntry } from '../utils/zip.utils.js';
 import { ChatAccessService } from './chat-access.service.js';
 import { LiveKitService } from './livekit.service.js';
 import { LoggerService } from './logger.service.js';
@@ -376,6 +378,14 @@ export class FileService {
 	}
 
 	/**
+	 * Marks a file of a stored message that is being deleted on its own as no longer served, like
+	 * {@link markDeletingOfStoredMessage}.
+	 */
+	markDeletingOfStoredFile(roomId: string, fileId: string): Promise<MeetFile[]> {
+		return this.fileRepository.markDeletingByFileId(roomId, fileId);
+	}
+
+	/**
 	 * Deletes the content of files marked as being deleted and then their records. When the content cannot be
 	 * deleted the records stay, no longer served, for the clean-up.
 	 */
@@ -436,11 +446,48 @@ export class FileService {
 		fileId: string,
 		rangeHeader?: string
 	): Promise<{ file: MeetFile; media: StoredMedia }> {
-		const file = await this.findSentFile(roomId, fileId);
+		return this.openFile(await this.findFileForApiKey(roomId, fileId), rangeHeader);
+	}
 
-		if (!file.kept) await this.requireKeptOrOfOpenMeeting(file);
+	/**
+	 * The files among `fileIds` that {@link downloadWithApiKey} serves, in the order given.
+	 *
+	 * @throws 503 when the media server or the database cannot say
+	 */
+	async findDownloadableWithApiKey(roomId: string, fileIds: string[]): Promise<MeetFile[]> {
+		const files = await runConcurrently(
+			fileIds,
+			async (fileId) => {
+				try {
+					return await this.findFileForApiKey(roomId, fileId);
+				} catch (error) {
+					if (error instanceof OpenViduMeetError && error.statusCode < 500) return undefined;
 
-		return this.openFile(file, rangeHeader);
+					throw error;
+				}
+			},
+			{ concurrency: INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE, failFast: true }
+		);
+
+		return files.filter((file): file is MeetFile => !!file);
+	}
+
+	/**
+	 * The ZIP entries of the files, each under its name, with a number before the extension when another has it.
+	 */
+	zipEntriesOf(files: MeetFile[]): ZipEntry[] {
+		const taken = new Set<string>();
+
+		return files.map((file) => {
+			const extension = extname(file.name);
+			const stem = file.name.slice(0, file.name.length - extension.length);
+			let name = file.name;
+
+			for (let number = 1; taken.has(name); number++) name = `${stem} (${number})${extension}`;
+
+			taken.add(name);
+			return { name, open: async () => (await this.blobStorage.getFileMedia(file)).fileStream };
+		});
 	}
 
 	/**
@@ -576,6 +623,19 @@ export class FileService {
 			this.logger.warn(`Could not ask LiveKit whether room '${roomId}' runs a meeting`, error);
 			return null;
 		}
+	}
+
+	/**
+	 * The sent file the API key reaches.
+	 *
+	 * @throws The errors of {@link findSentFile} and {@link requireKeptOrOfOpenMeeting}
+	 */
+	protected async findFileForApiKey(roomId: string, fileId: string): Promise<MeetFile> {
+		const file = await this.findSentFile(roomId, fileId);
+
+		if (!file.kept) await this.requireKeptOrOfOpenMeeting(file);
+
+		return file;
 	}
 
 	protected async openFile(file: MeetFile, rangeHeader?: string): Promise<{ file: MeetFile; media: StoredMedia }> {

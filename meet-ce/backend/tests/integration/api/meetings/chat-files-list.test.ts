@@ -126,9 +126,10 @@ describe('Chat Files List Tests', () => {
 			expect(response.body.items[0]).toEqual({
 				file: contract.files![0],
 				messageId: contract.messageId,
-				participantIdentity: 'diego',
-				participantName: 'Diego',
-				sendDate: 1_620_000_900_000
+				meetingId: sid,
+				channel: 'all',
+				sendDate: 1_620_000_900_000,
+				sender: { ...diego, formerMember: true }
 			});
 			expect(response.body.pagination).toEqual({ isTruncated: false, maxItems: 30 });
 		});
@@ -399,7 +400,7 @@ describe('Chat Files List Tests', () => {
 	});
 
 	describe('its indexes', () => {
-		const planOf = async (window: { roomId: string; channel: 'all'; meetingId?: string }) => {
+		const planOf = async (window: { roomId: string; channel?: 'all'; meetingId?: string }) => {
 			const plan = await MeetChatMessageModel.aggregate(chatFilesPipeline(window, { limit: 31 }))
 				.hint(chatFilesIndex(window))
 				.explain('queryPlanner');
@@ -415,7 +416,10 @@ describe('Chat Files List Tests', () => {
 			expect(ofMeeting).toContain('"indexName":"roomId_1_meetingId_1_channel_1_storedDate_-1__id_-1"');
 			expect(ofRoom).toContain('"indexName":"roomId_1_channel_1_storedDate_-1__id_-1"');
 			expect(ofMeeting + ofRoom).not.toContain('"isPartial":false');
-			expect(ofMeeting + ofRoom).not.toContain('"stage":"SORT"');
+			const ofBothChats = await planOf({ roomId: 'room-1' });
+
+			expect(ofBothChats).toContain('"indexName":"roomId_1_channel_1_storedDate_-1__id_-1"');
+			expect(ofMeeting + ofRoom + ofBothChats).not.toContain('"stage":"SORT"');
 		});
 	});
 

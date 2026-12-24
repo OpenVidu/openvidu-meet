@@ -18,6 +18,7 @@ import {
 	MeetChatMessageReactionParticipant,
 	MeetChatMessageReplyTo,
 	MeetChatReactionChange,
+	MeetChatSystemFileDeletePayload,
 	MeetChatSaveMessageType,
 	fileExtensionOf,
 	FILE_HEAD_BYTES,
@@ -123,10 +124,14 @@ export interface ChatMessageDeleted {
 	deletion: MessageDeletion;
 }
 
-/** The message after an edit or a reaction change that was applied and emitted, with what the browser shows of it. */
+/**
+ * The message after an edit, the deletion of one of its files or a reaction change that was applied and emitted, with
+ * what the browser shows of it.
+ */
 export interface ChatMessageChanged {
 	message: ChatMessage;
 	text: string;
+	files?: MeetChatFile[];
 	mentions?: readonly MeetChatMessageMention[];
 	editedAt?: number;
 	reactions: readonly MeetChatMessageReaction[];
@@ -245,15 +250,18 @@ export class ChatService {
 	private readonly reactionsChange = new Subject<ChatMessageChanged>();
 	/** Each message after a change of its reactions applied live, the participant's own included. */
 	readonly reactionsChanged$ = this.reactionsChange.asObservable();
-	private readonly messageEdit = new Subject<ChatMessageChanged>();
-	/** Each message after an edit applied live, the participant's own included. */
-	readonly messageEdited$ = this.messageEdit.asObservable();
+	private readonly messageUpdate = new Subject<ChatMessageChanged>();
+	/** Each message after an edit, the participant's own included, or the deletion of one of its files applied live. */
+	readonly messageUpdated$ = this.messageUpdate.asObservable();
 	private readonly messageDelete = new Subject<ChatMessageDeleted>();
 	/** Each message after a deletion applied live, the participant's own included. */
 	readonly messageDeleted$ = this.messageDelete.asObservable();
 	private readonly deletionReceived = new Subject<{ channel: MeetChatChannel; key: string }>();
+	private readonly fileDeletionReceived = new Subject<{ channel: MeetChatChannel; fileId: string }>();
 	/** The `messageKey` of each message deleted in a chat, as soon as the deletion arrives, whether the chat shows the message or not. */
 	readonly deletionReceived$ = this.deletionReceived.asObservable();
+	/** Each file deleted on its own that the meeting tells of, whether or not the chat holds its message. */
+	readonly fileDeletionReceived$ = this.fileDeletionReceived.asObservable();
 
 	/** The chats the participant read the last time their access was looked at. */
 	private readonly reading = new Set<MeetChatChannel>();
@@ -548,6 +556,17 @@ export class ChatService {
 	 */
 	addSystemDelete({ messageId, sender, channel, deletedBy, deleteDate }: MeetChatMessage): void {
 		this.receiveDeletion(channel, messageId, sender.participantIdentity, deletedBy!, deleteDate!, false);
+	}
+
+	/** Applies the deletion of one file of a message the integrator or a room manager made through the REST API. */
+	addSystemFileDelete({ messageId, sender, channel, fileId, deleteDate }: MeetChatSystemFileDeletePayload): void {
+		this.fileDeletionReceived.next({ channel, fileId });
+		this.receiveChange(
+			channel,
+			(state, quiet) =>
+				this.applyFileDelete(state, messageId, sender.participantIdentity, fileId, deleteDate, quiet),
+			false
+		);
 	}
 
 	/**
@@ -1127,7 +1146,12 @@ export class ChatService {
 
 		this.translate.translationsLoaded();
 
-		return filesSummaryOf(message.files, (key, params) => this.translate.translate(key, params));
+		return filesSummaryOf(this.filesOf(message), (key, params) => this.translate.translate(key, params));
+	}
+
+	/** The files the message carries, in order, those deleted on their own as deleted entries. */
+	filesOf(message: ChatMessage): MeetChatFile[] | undefined {
+		return this.stateOfMessage(message).filesOf(message);
 	}
 
 	/** Who the message mentions: the ones it was sent with, or the ones of its last edit; none once it is deleted. */
@@ -1528,6 +1552,9 @@ export class ChatService {
 			state.fill(gap, missed, fetched, served);
 			this.reapplyOwnChanges(state, fetched);
 			served.deletions.forEach((_, key) => this.deletionReceived.next({ channel: state.channel, key }));
+			served.fileDeletions.forEach((_, fileId) =>
+				this.fileDeletionReceived.next({ channel: state.channel, fileId })
+			);
 		} catch (error) {
 			this.log.w('Could not load the chat messages missed while disconnected:', error);
 		} finally {
@@ -1863,7 +1890,7 @@ export class ChatService {
 		}
 	}
 
-	/** Applies the changes that waited for the history: to the message they name if it is shown, else dropped. */
+	/** Applies the changes that waited for the history, in the order they arrived. */
 	private settleWaiting(state: ChatChannelState) {
 		const waiting = state.waiting;
 		state.waiting = [];
@@ -1923,7 +1950,7 @@ export class ChatService {
 
 		state.setEdit(messageKey(sender, messageId), { text, editedAt, ...(mentions.length > 0 && { mentions }) });
 
-		if (!quiet) this.messageEdit.next(this.changedMessageOf(state, target));
+		if (!quiet) this.messageUpdate.next(this.changedMessageOf(state, target));
 
 		return true;
 	}
@@ -1931,10 +1958,12 @@ export class ChatService {
 	private changedMessageOf(state: ChatChannelState, message: ChatMessage): ChatMessageChanged {
 		const mentions = state.mentionsOf(message);
 		const editedAt = state.editedAtOf(message);
+		const files = state.filesOf(message);
 
 		return {
 			message,
 			text: state.textOf(message),
+			...(files && { files }),
 			...(mentions && { mentions }),
 			...(editedAt !== undefined && { editedAt }),
 			reactions: state.reactionsOf(message)
@@ -1968,6 +1997,28 @@ export class ChatService {
 		if (!quiet) this.messageDelete.next({ message: target, deletion });
 
 		return true;
+	}
+
+	/**
+	 * Marks a file of a message as deleted, also of one the chat does not show, as a page being loaded may still bring it
+	 * without the mark. The host is told of a message the chat shows, as it is now.
+	 */
+	private applyFileDelete(
+		state: ChatChannelState,
+		messageId: string,
+		sender: string | undefined,
+		fileId: string,
+		deleteDate: number,
+		quiet: boolean
+	): void {
+		const target = state.messageOf(messageId, sender);
+		const file = target && state.filesOf(target)?.find((entry) => entry.fileId === fileId);
+
+		if (target && (!file || file.deleteDate !== undefined || state.isDeleted(target))) return;
+
+		state.setFileDeletion(fileId, deleteDate);
+
+		if (target && !quiet) this.messageUpdate.next(this.changedMessageOf(state, target));
 	}
 
 	/**

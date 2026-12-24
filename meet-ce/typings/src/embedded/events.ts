@@ -141,8 +141,8 @@ export enum EmbeddedEventName {
 	CHAT_MESSAGE_REACTIONS_CHANGED = 'chatMessageReactionsChanged',
 	/**
 	 * Event emitted to a participant holding `chatRead` each time a message their chat shows is edited, their
-	 * own edits included. Edits loaded with the history emit nothing. Emitted in every room with chat, saving
-	 * or not.
+	 * own edits included, or one of its files is deleted through the REST API. Edits and file deletions loaded
+	 * with the history emit nothing. Emitted in every room with chat, saving or not.
 	 */
 	CHAT_MESSAGE_UPDATED = 'chatMessageUpdated',
 	/**
@@ -334,8 +334,9 @@ export interface EmbeddedEventPayloads {
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessage;
 	/**
-	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_UPDATED} event: the edited message (see
-	 * {@link MeetChatMessage}), with its new `text` and `editDate`.
+	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_UPDATED} event: the message (see
+	 * {@link MeetChatMessage}), with its new `text` and `editDate` after an edit, or with the `deleteDate` of the
+	 * deleted file in `files`.
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_UPDATED]: MeetChatMessage;
 	/**

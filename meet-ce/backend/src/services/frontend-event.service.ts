@@ -2,6 +2,7 @@ import type {
 	MeetBroadcastInfo,
 	MeetChatChannel,
 	MeetChatMessage,
+	MeetChatSystemFileDeletePayload,
 	MeetBroadcastUpdatedPayload,
 	MeetWaitingParticipantListUpdatedPayload,
 	MeetWaitingParticipantStatusChangedSignalPayload,
@@ -29,6 +30,11 @@ const CHAT_SYSTEM_MESSAGE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
 const CHAT_SYSTEM_DELETE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
 	all: MeetSignalType.MEET_CHAT_SYSTEM_DELETE,
 	moderators: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE
+};
+
+const CHAT_SYSTEM_FILE_DELETE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
+	all: MeetSignalType.MEET_CHAT_SYSTEM_FILE_DELETE,
+	moderators: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE
 };
 
 /**
@@ -176,6 +182,31 @@ export class FrontendEventService {
 			message.roomId,
 			message,
 			{ topic: CHAT_SYSTEM_DELETE_SIGNALS[message.channel] },
+			{ onlyIfRoomExists: true }
+		);
+	}
+
+	/**
+	 * Tells the readers of its chat in the meeting in progress that one file of a message was deleted through the REST
+	 * API. It names the file alone, so the signals of one message can arrive in any order.
+	 */
+	async sendChatSystemFileDeleteSignal(
+		{ roomId, messageId, sender, channel, files }: MeetChatMessage,
+		fileId: string
+	): Promise<void> {
+		const payload: MeetChatSystemFileDeletePayload = {
+			roomId,
+			messageId,
+			sender,
+			channel,
+			fileId,
+			deleteDate: files!.find((file) => file.fileId === fileId)!.deleteDate!
+		};
+
+		await this.sendSignal(
+			roomId,
+			payload,
+			{ topic: CHAT_SYSTEM_FILE_DELETE_SIGNALS[channel] },
 			{ onlyIfRoomExists: true }
 		);
 	}

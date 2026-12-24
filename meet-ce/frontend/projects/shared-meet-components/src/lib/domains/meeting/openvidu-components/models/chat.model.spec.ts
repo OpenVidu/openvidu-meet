@@ -461,8 +461,20 @@ describe('files of a chat message', () => {
 	});
 
 	describe('filesSummaryOf', () => {
-		const translate = (key: string, params: Record<string, string | number>) =>
-			`${key} ${params['name']} ${params['count']}`;
+		const translate = (key: string, params?: Record<string, string | number>) =>
+			params ? `${key} ${params['name']} ${params['count']}` : key;
+		const deleted = (name: string) => ({ ...file(name), name: '', mimeType: '', size: 0, deleteDate: 1 });
+
+		it('counts only the files that are still there', () => {
+			expect(filesSummaryOf([deleted('slides.pdf'), file('panel.png'), file('notes.md')], translate)).toBe(
+				'PANEL.CHAT.FILES_SUMMARY panel.png 1'
+			);
+			expect(filesSummaryOf([deleted('slides.pdf'), file('panel.png')], translate)).toBe('panel.png');
+		});
+
+		it('says the file was deleted when none is left', () => {
+			expect(filesSummaryOf([deleted('plan.pdf')], translate)).toBe('PANEL.CHAT.FILE_DELETED');
+		});
 
 		it('is the name of the only file', () => {
 			expect(filesSummaryOf([file('slides.pdf')], translate)).toBe('slides.pdf');

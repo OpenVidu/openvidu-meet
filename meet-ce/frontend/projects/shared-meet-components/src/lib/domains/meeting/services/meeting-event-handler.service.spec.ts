@@ -255,7 +255,7 @@ describe('MeetingEventHandlerService', () => {
 					useValue: {
 						newMessage$: chatMessages.asObservable(),
 						reactionsChanged$: chatReactions.asObservable(),
-						messageEdited$: chatEdits.asObservable(),
+						messageUpdated$: chatEdits.asObservable(),
 						messageDeleted$: chatDeletions.asObservable(),
 						// The chat's own signals follow the token only at the next change detection
 						readableChannels: () => ['all'],
@@ -956,10 +956,12 @@ describe('MeetingEventHandlerService', () => {
 			expect(without).not.toEqual(jasmine.objectContaining({ mentions: jasmine.anything() }));
 		});
 
-		it('carries the files of the message that was edited', async () => {
-			await update(edited({ files: FILES }));
+		it('carries the files of the message as the chat holds them, those deleted on their own included', async () => {
+			const files = [{ fileId: 'f1', name: '', mimeType: '', size: 0, deleteDate: 9_000 }];
 
-			expect(updateEvents()).toEqual([jasmine.objectContaining({ files: FILES })]);
+			await update(edited({ files: FILES }, { files }));
+
+			expect(updateEvents()).toEqual([jasmine.objectContaining({ files })]);
 		});
 
 		it('tells the host the message even when its sender is no longer in the meeting', async () => {

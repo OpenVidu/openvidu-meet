@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FileViewerProblem, TextFileRenderer } from '../file-renderer';
+import { FILE_CONTENT_SOURCE } from '../../../models/file-content-source.model';
 import { ChatFilesService } from '../../../services/chat/chat-files.service';
 import { MarkdownViewerComponent } from './markdown-viewer.component';
 
@@ -28,7 +29,11 @@ describe('MarkdownViewerComponent', () => {
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
 		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
 		TestBed.configureTestingModule({
-			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+			providers: [
+				provideZonelessChangeDetection(),
+				{ provide: ChatFilesService, useValue: chatFiles },
+				{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService }
+			]
 		});
 	});
 

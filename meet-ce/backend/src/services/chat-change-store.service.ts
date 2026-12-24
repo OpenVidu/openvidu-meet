@@ -1,12 +1,19 @@
-import type { MeetChatMessage, MeetChatMessageSender } from '@openvidu-meet/typings';
+import type { MeetChatFilesBulkDeleteResponse, MeetChatMessage, MeetChatMessageSender } from '@openvidu-meet/typings';
 import { MeetReaction } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MeetRoomHelper } from '../helpers/room.helper.js';
-import { errorChatMessageNotFound, errorRoomNotFound } from '../models/error.model.js';
+import {
+	errorChatMessageNotFound,
+	errorFileNotFound,
+	errorRoomNotFound,
+	OpenViduMeetError,
+	toMeetError
+} from '../models/error.model.js';
 import type { ChatMessageKey, ChatMessageRef } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
+import { runConcurrently } from '../utils/concurrency.utils.js';
 import { ChatAccessService } from './chat-access.service.js';
 import { FileService } from './file.service.js';
 import { FrontendEventService } from './frontend-event.service.js';
@@ -178,15 +185,7 @@ export class ChatChangeStoreService {
 		roomId: string,
 		{ messageId, sender }: Pick<ChatMessageRef, 'messageId' | 'sender'>
 	): Promise<MeetChatMessage> {
-		const room = await this.roomRepository.findByRoomId(roomId, ['config']);
-
-		if (!room) {
-			throw errorRoomNotFound(roomId);
-		}
-
-		if (!MeetRoomHelper.savesChat(room.config)) {
-			throw errorChatMessageNotFound(roomId, messageId);
-		}
+		await this.requireSavingRoom(roomId, () => errorChatMessageNotFound(roomId, messageId));
 
 		const ref = { roomId, sender, messageId };
 		const stored = await this.chatMessageRepository.findMessage(ref);
@@ -206,6 +205,94 @@ export class ChatChangeStoreService {
 		this.webhookDispatcher.sendChatMessageDeletedWebhook(deleted);
 		await this.frontendEventService.sendChatSystemDeleteSignal(deleted);
 		return deleted;
+	}
+
+	/**
+	 * Deletes one file of a stored message of a room, with or without a meeting, and sends the webhook and the signal
+	 * of the meeting when this call deleted it. The file stops being served before the message is marked.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param fileId - The file to delete
+	 * @returns The message that carries the file, as it is when the file was already deleted
+	 * @throws A 404 error when the room does not exist or does not save its chat, or no stored message carries the file
+	 */
+	async deleteFileAsSystem(roomId: string, fileId: string): Promise<MeetChatMessage> {
+		await this.requireSavingRoom(roomId, () => errorFileNotFound(fileId));
+
+		const stored = await this.findMessageCarrying(roomId, fileId);
+
+		if (stored.files!.find((file) => file.fileId === fileId)!.deleteDate) return stored;
+
+		const files = await this.fileService.markDeletingOfStoredFile(roomId, fileId);
+		const deleted = await this.chatMessageRepository.markFileDeleted(roomId, fileId);
+
+		if (!deleted) return this.findMessageCarrying(roomId, fileId);
+
+		void this.fileService.removeFiles(files);
+		this.webhookDispatcher.sendChatMessageUpdatedWebhook(deleted);
+		await this.frontendEventService.sendChatSystemFileDeleteSignal(deleted, fileId);
+		return deleted;
+	}
+
+	/**
+	 * {@link deleteFileAsSystem} for each file, keeping the deletions made when others fail.
+	 *
+	 * @returns The ids of the files deleted and, for each of the others, why it was not
+	 */
+	async bulkDeleteFilesAsSystem(
+		roomId: string,
+		fileIds: string[]
+	): Promise<Pick<MeetChatFilesBulkDeleteResponse, 'deleted' | 'failed'>> {
+		const results = await runConcurrently(fileIds, (fileId) => this.deleteFileAsSystem(roomId, fileId), {
+			concurrency: INTERNAL_CONFIG.CONCURRENCY_BULK_DELETE_STORAGE
+		});
+		const deleted: string[] = [];
+		const failed: MeetChatFilesBulkDeleteResponse['failed'] = [];
+
+		results.forEach((result, index) => {
+			const fileId = fileIds[index];
+
+			if (result.status === 'fulfilled') {
+				deleted.push(fileId);
+				return;
+			}
+
+			if (!(result.reason instanceof OpenViduMeetError)) {
+				this.logger.error(`Error deleting file '${fileId}' of room '${roomId}':`, result.reason);
+			}
+
+			failed.push({ fileId, error: toMeetError(result.reason, `deleting file '${fileId}'`).message });
+		});
+
+		return { deleted, failed };
+	}
+
+	/**
+	 * @throws A 404 error when the room does not exist, and `notStored` when it does not save its chat
+	 */
+	protected async requireSavingRoom(roomId: string, notStored: () => OpenViduMeetError): Promise<void> {
+		const room = await this.roomRepository.findByRoomId(roomId, ['config']);
+
+		if (!room) {
+			throw errorRoomNotFound(roomId);
+		}
+
+		if (!MeetRoomHelper.savesChat(room.config)) {
+			throw notStored();
+		}
+	}
+
+	/**
+	 * @throws A 404 error when no stored message of the room carries the file
+	 */
+	protected async findMessageCarrying(roomId: string, fileId: string): Promise<MeetChatMessage> {
+		const message = await this.chatMessageRepository.findMessageByFile(roomId, fileId);
+
+		if (!message) {
+			throw errorFileNotFound(fileId);
+		}
+
+		return message;
 	}
 
 	/**

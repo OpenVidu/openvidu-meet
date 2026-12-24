@@ -6,6 +6,7 @@ import {
 	MEET_CHAT_SAVE_CREDENTIAL,
 	MeetBroadcastInfo,
 	MeetBroadcastStatus,
+	MeetChatChannel,
 	MeetChatHistory,
 	MeetChatMessage,
 	MeetEventOrigin,
@@ -27,6 +28,7 @@ import { createRtmpSink, deleteRtmpSinks } from '../helpers/broadcast-sink.helpe
 import { INTEGRATIONS, meetLocator, waitForPageRedirect } from '../helpers/webcomponent.helper';
 import {
 	createRoom,
+	deleteChatFile,
 	createRoomMember,
 	decideOnWaitingParticipants,
 	deleteRooms,
@@ -1034,6 +1036,60 @@ for (const integration of INTEGRATIONS) {
 				await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
 				expect(await eventPayloads(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toEqual([
 					expect.objectContaining({ messageId, text: 'see you at 6' })
+				]);
+
+				await bob.context.close();
+			});
+
+			test('should tell the hosts of those who read its chat about a message whose file the integrator deleted', async ({
+				page,
+				browser
+			}) => {
+				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Alice' });
+				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
+				const bob = await joinObserver(browser, roomId, { role: 'speaker', name: 'Bob' });
+
+				const sendPlan = async (text: string, channel: MeetChatChannel) => {
+					await openChatPanel(page, integration, channel);
+					await meetLocator(page, integration, '#attach-input').setInputFiles({
+						name: 'plan.pdf',
+						mimeType: 'application/pdf',
+						buffer: PLAN
+					});
+					await expect(meetLocator(page, integration, '.attachment[data-status="uploaded"]')).toBeVisible();
+					await sendChatFromPanel(page, integration, text, channel);
+
+					const messageId = await chatMessageId(page, text);
+					const received = chatMessageReceivedLocator(page, text);
+					const { files } = JSON.parse((await received.textContent()) ?? '{}');
+
+					return { messageId, fileId: files[0].fileId as string };
+				};
+
+				const secret = await sendPlan('for the moderators', 'moderators');
+				const shared = await sendPlan('for everyone', 'all');
+				await chatMessageId(bob.page, 'for everyone');
+
+				await deleteChatFile(roomId, secret.fileId);
+				await deleteChatFile(roomId, shared.fileId);
+
+				const deleted = ({ messageId, fileId }: { messageId: string; fileId: string }) =>
+					expect.objectContaining({
+						messageId,
+						files: [{ fileId, name: '', mimeType: '', size: 0, deleteDate: expect.any(Number) }]
+					});
+
+				for (const { messageId } of [secret, shared]) {
+					await expect(chatMessageUpdatedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
+				}
+
+				expect(await eventPayloads(page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toEqual([
+					deleted(secret),
+					deleted(shared)
+				]);
+				await expect(chatMessageUpdatedLocator(bob.page, shared.messageId)).toHaveCount(1, { timeout: 15_000 });
+				expect(await eventPayloads(bob.page, EmbeddedEventName.CHAT_MESSAGE_UPDATED)).toEqual([
+					deleted(shared)
 				]);
 
 				await bob.context.close();

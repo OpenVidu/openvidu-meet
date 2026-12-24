@@ -419,6 +419,190 @@
                 $ref: '../shared/responses/errors/too-many-requests.yaml'
             '500':
                 $ref: '../shared/responses/errors/internal-server.yaml'
+/rooms/{roomId}/chat/files:
+    get:
+        operationId: chatListFiles
+        summary: List the files shared in the chat of a room
+        description: |
+            Returns the files of the chat messages saved in the room, of every meeting and both chats, during a meeting
+            and after it, one entry per file, newest message first and the files of a message in the order its sender
+            attached them. Deleted messages and deleted files are not listed. `config.chat.history`, which says what
+            the participants of a meeting see, does not limit it.
+
+            The filters `name`, `type` and `channel` combine. A sender who no longer has access to the room carries
+            `sender.formerMember`.
+
+            The page is empty when the room does not save its chat by its current config (`config.chat.enabled`
+            or `config.chat.persist` off, or `config.e2ee.enabled` on).
+
+            Requires the API key, or the access token of a user who manages the room (its owner or an administrator).
+
+            **Access token roles**: `admin`, `room_manager`.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+            - accessTokenHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - $ref: './parameters/chat-file-name.yaml'
+            - $ref: './parameters/chat-file-name-match-mode.yaml'
+            - $ref: './parameters/chat-file-name-case-insensitive.yaml'
+            - $ref: '../meetings/parameters/chat-file-type.yaml'
+            - name: channel
+              in: query
+              required: false
+              description: >
+                  Only the files of one chat: `all`, the one everyone in the meeting shares, or `moderators`, the one
+                  only its moderators read. Both when absent. Any other value is answered with `422`.
+              schema:
+                  type: string
+                  enum:
+                      - all
+                      - moderators
+            - $ref: './parameters/chat-files-max-items.yaml'
+            - $ref: '../shared/parameters/next-page-token.yaml'
+        responses:
+            '200':
+                description: A page of the files of the room, newest message first
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - items
+                                - pagination
+                            properties:
+                                items:
+                                    type: array
+                                    items:
+                                        $ref: '../meetings/schemas/meet-chat-file-entry.yaml'
+                                pagination:
+                                    $ref: '../shared/schemas/meet-pagination.yaml'
+                        example:
+                            items:
+                                - file:
+                                      fileId: '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10'
+                                      name: 'Quarterly report.pdf'
+                                      mimeType: 'application/pdf'
+                                      size: 204800
+                                  messageId: 'ben_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                                  meetingId: 'RM_a1B2c3D4e5F6'
+                                  channel: all
+                                  sendDate: 1620000060000
+                                  sender:
+                                      participantIdentity: 'ben_smith'
+                                      participantName: 'Ben Smith'
+                                      type: user
+                            pagination:
+                                isTruncated: false
+                                maxItems: 10
+            '400':
+                $ref: '../shared/responses/errors/invalid-pagination-token.yaml'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/room-not-found.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+    delete:
+        operationId: chatBulkDeleteFiles
+        summary: Delete several files shared in the chat
+        description: |
+            Deletes each of the files as `chatDeleteFile` does, and reports the ones it could not delete in `failed`:
+            the deletions made are kept. Each file deleted sends its own `chatMessageUpdated` webhook.
+
+            Requires the API key, or the access token of a user who manages the room (its owner or an administrator).
+
+            **Access token roles**: `admin`, `room_manager`.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+            - accessTokenHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - $ref: './parameters/file-ids.yaml'
+        responses:
+            '200':
+                $ref: './responses/success/bulk-delete-chat-files.yaml'
+            '400':
+                $ref: './responses/errors/bulk-delete-chat-files.yaml'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/room-not-found.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+/rooms/{roomId}/chat/files/download:
+    get:
+        operationId: chatBulkDownloadFiles
+        summary: Download several files shared in the chat
+        description: |
+            Downloads the files as one `files.zip`. It holds the requested files that `fileDownload` serves to the API
+            key, each under its name, with a number added to the names that repeat. The others are left out, as is a
+            file whose content the storage fails to give.
+
+            Requires the API key, or the access token of a user who manages the room (its owner or an administrator).
+
+            **Access token roles**: `admin`, `room_manager`.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+            - accessTokenHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - $ref: './parameters/file-ids.yaml'
+        responses:
+            '200':
+                description: A ZIP file with the files
+                headers:
+                    Content-Disposition:
+                        description: Makes the browser save the ZIP as `files.zip`.
+                        schema:
+                            type: string
+                            example: attachment; filename="files.zip"
+                content:
+                    application/zip:
+                        schema:
+                            type: string
+                            format: binary
+            '400':
+                description: None of the files is one the caller may download
+                content:
+                    application/json:
+                        schema:
+                            $ref: '../shared/schemas/error.yaml'
+                        example:
+                            error: 'File Error'
+                            message: 'None of the provided files are available for ZIP download'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/room-not-found.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../shared/responses/errors/service-unavailable.yaml'
 /rooms/{roomId}/chat/files/{fileId}:
     get:
         operationId: fileDownload
@@ -431,16 +615,16 @@
             This endpoint supports range requests (`Range: bytes=start-end`, the only form accepted), allowing
             partial content retrieval and resuming a download.
 
-            Two credentials reach it, each with its own reach:
+            Three credentials reach it:
 
             - **Room member token**: only a participant who is in the meeting reads it. The token must hold
             `chatRead` and the media server must list the participant in the meeting. A file of the `moderators`
             chat is served only to a moderator. A file of an earlier meeting of the room is served only while the
             room saves its chat with `config.chat.history` `all_meetings`, and answers `404` otherwise.
-            - **API key**: the integrator's backend reads any file of the room, of any meeting and either chat,
-            whatever `config.chat.history` says, by the `fileId` of the `files` of a `chatMessageReceived` webhook or
+            - **API key**, or the **access token** of a user who manages the room (its owner or an administrator): they
+            read any file of the room, of any meeting and either chat, whatever `config.chat.history` says, by the `fileId` of the `files` of a `chatMessageReceived` webhook or
             of a message of the chat history. It is served while the room keeps it: a file of a room that saves its
-            chat, or of the meeting in progress. A file of an encrypted meeting is not served to it while the meeting
+            chat, or of the meeting in progress. A file of an encrypted meeting is not served to them while the meeting
             runs (`403`), and its files are deleted when the meeting ends (`404`), as is a file of a meeting that did
             not save its chat.
 
@@ -450,11 +634,16 @@
             `application/octet-stream` and under its `fileId` as the name, since the server knows neither its name
             nor its type. Only the participants who hold the meeting's encryption key can read it.
 
-            A user access token is answered with `401`.
+            The access token travels as `Authorization: Bearer <token>` or, for the requests a browser issues without
+            custom headers (the `src` of an `<img>` or a `<video>`, for instance), as the `accessToken` query
+            parameter. A user who does not manage the room is answered with `403`.
+
+            **Access token roles**: `admin`, `room_manager`.
         tags:
             - OpenVidu Meet - Rooms
         security:
             - apiKeyHeader: []
+            - accessTokenHeader: []
             - roomMemberTokenHeader: []
         parameters:
             - $ref: './parameters/room-id-path.yaml'
@@ -512,6 +701,56 @@
                 $ref: '../shared/responses/errors/internal-server.yaml'
             '503':
                 $ref: '../shared/responses/errors/service-unavailable.yaml'
+    delete:
+        operationId: chatDeleteFile
+        summary: Delete a file shared in the chat
+        description: |
+            Deletes one file of a saved chat message, with a meeting running or not. The message stays, with its text,
+            its other files and no `editDate`; the entry of the file keeps its `fileId`, gets a `deleteDate` and has its
+            `name`, `mimeType` and `size` emptied. From then on `fileDownload` answers `404` for the file. A meeting in
+            progress sees it at once, and a `chatMessageUpdated` webhook is sent.
+
+            A file already deleted is answered `200` with its message and nothing else happens.
+
+            A `500` says that the deletion could not be stored: the message still shows the file, which may no longer
+            be downloaded, and the request can be sent again.
+
+            Requires the API key, or the access token of a user who manages the room (its owner or an administrator).
+
+            **Access token roles**: `admin`, `room_manager`.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+            - accessTokenHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - $ref: './parameters/file-id-path.yaml'
+        responses:
+            '200':
+                description: The message that carries the file, as stored after the deletion
+                content:
+                    application/json:
+                        schema:
+                            $ref: '../meetings/schemas/meet-chat-message.yaml'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../shared/responses/errors/forbidden.yaml'
+            '404':
+                description: >
+                    The room does not exist or does not save its chat, or no stored message of the room carries the file
+                content:
+                    application/json:
+                        schema:
+                            $ref: '../shared/schemas/error.yaml'
+                        example:
+                            error: 'File Error'
+                            message: "File '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10' does not exist"
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
 /rooms/{roomId}/chat/messages:
     get:
         operationId: chatListMessages

@@ -93,41 +93,6 @@ $divider-color: color-mix(in srgb, var(--ov-text-surface-color) 14%, var(--ov-su
 	min-height: 0;
 }
 
-.viewer-problem {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	height: 100%;
-	padding: 16px;
-	text-align: center;
-
-	p {
-		margin: 0;
-	}
-}
-
-.problem-download {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	padding: 8px 16px;
-	border: 1px solid $divider-color;
-	border-radius: 20px;
-	background-color: transparent;
-	color: inherit;
-	cursor: pointer;
-
-	&:hover {
-		background-color: color-mix(in srgb, var(--ov-text-surface-color) 10%, transparent);
-	}
-
-	&:focus-visible {
-		outline: 2px solid var(--ov-accent-action-color);
-	}
-}
-
 @media only screen and (max-width: 790px) {
 	// Over the chat panel, which these widths stack at 1002, and over the toolbar.
 	:host {

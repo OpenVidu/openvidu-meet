@@ -39,22 +39,4 @@ properties:
     reactions:
         $ref: '../../schemas/meet-chat-message.yaml#/properties/reactions'
     sender:
-        type: object
-        description: Who sent the message, as the media server reported them when the message was stored.
-        required:
-            - type
-        properties:
-            participantIdentity:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/participantIdentity'
-            participantName:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/participantName'
-            type:
-                $ref: '../../schemas/meet-chat-message.yaml#/properties/sender/properties/type'
-            formerMember:
-                type: boolean
-                enum:
-                    - true
-                example: true
-                description: >
-                    Present, and `true`, when the sender no longer has access to the room. Worked out when the
-                    messages are served; the stored message is never rewritten.
+        $ref: '../../schemas/meet-chat-history-sender.yaml'

@@ -299,7 +299,7 @@ export const deleteRoomChatMessage = async (req: Request, res: Response) => {
 	}
 };
 
-export const listChatFiles = (req: Request, res: Response) => {
+export const listMeetingChatFiles = (req: Request, res: Response) => {
 	const { roomId } = req.params as Record<string, string>;
 
 	return respondWithChatPage<ChatPageQuery & { type?: MeetChatFileType }>(

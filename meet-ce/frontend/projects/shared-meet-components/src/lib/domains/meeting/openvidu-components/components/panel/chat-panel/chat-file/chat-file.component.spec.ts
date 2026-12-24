@@ -86,6 +86,22 @@ describe('ChatFileComponent', () => {
 		});
 	});
 
+	it('gives way to the card once the file is deleted', async () => {
+		await render(panel);
+
+		fixture.componentRef.setInput('file', {
+			fileId: panel.fileId,
+			name: '',
+			mimeType: '',
+			size: 0,
+			deleteDate: 1
+		});
+		await settle();
+
+		expect(element('.file-preview')).toBeNull();
+		expect(element('ov-chat-file-card')!.textContent).toContain('PANEL.CHAT.FILE_DELETED');
+	});
+
 	describe('an image or a PDF', () => {
 		it('shows the preview of an image instead of its card', async () => {
 			await render(panel);

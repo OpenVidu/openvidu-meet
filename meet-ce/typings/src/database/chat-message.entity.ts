@@ -107,8 +107,8 @@ export interface MeetChatMessage {
 	 */
 	reactions?: MeetChatMessageReaction[];
 	/**
-	 * Files the message carries, in the order the sender attached them. Absent when it carries none and once the
-	 * message is deleted. See {@link MeetChatFile}.
+	 * Files the message carries, in the order the sender attached them, those deleted on their own included. Absent
+	 * when it carries none and once the message is deleted. See {@link MeetChatFile}.
 	 */
 	files?: MeetChatFile[];
 }
@@ -134,6 +134,12 @@ export interface MeetChatFile {
 	 * Size of the file in bytes.
 	 */
 	size: number;
+	/**
+	 * When the file was deleted on its own with the `chatDeleteFile` or `chatBulkDeleteFiles` REST operations, in
+	 * milliseconds since epoch by the server's clock. Absent otherwise. A deleted file keeps its `fileId` and has
+	 * an empty `name` and `mimeType` and a `size` of 0.
+	 */
+	deleteDate?: number;
 }
 
 /**

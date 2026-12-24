@@ -5,6 +5,8 @@ import {
 	MeetChatHistory,
 	MeetParticipantModerationAction,
 	MeetParticipantType,
+	MeetRoomMemberRole,
+	MeetUserRole,
 	MEET_FILE_NAME_HEADER
 } from '@openvidu-meet/typings';
 import { Express } from 'express';
@@ -17,6 +19,7 @@ import { container } from '../../../../src/config/dependency-injector.config.js'
 import { INTERNAL_CONFIG, setInternalConfig } from '../../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../../src/environment.js';
 import { MeetLock } from '../../../../src/helpers/redis.helper.js';
+import { MeetRoomHelper } from '../../../../src/helpers/room.helper.js';
 import {
 	errorFileLengthRequired,
 	errorFilesNotShared,
@@ -37,7 +40,10 @@ import { expectMeetError } from '../../../helpers/assertion-helpers.js';
 import { ChatClient } from '../../../helpers/chat-client.js';
 import { disconnectFakeParticipants } from '../../../helpers/livekit-cli-helpers.js';
 import {
+	createRoom,
+	createRoomMember,
 	deleteAllRooms,
+	deleteAllUsers,
 	deleteRoom,
 	endMeeting,
 	generateRoomMemberToken,
@@ -48,7 +54,7 @@ import {
 	updateParticipant,
 	updateRoomRoles
 } from '../../../helpers/request-helpers.js';
-import { setupSingleRoom } from '../../../helpers/test-scenarios.js';
+import { setupSingleRoom, setupTestUsers, setupUser } from '../../../helpers/test-scenarios.js';
 import { pollUntil } from '../../../helpers/wait-helpers.js';
 import type { RoomData } from '../../../interfaces/scenarios.js';
 
@@ -737,19 +743,94 @@ describe('Chat files Tests', () => {
 				.expect(404);
 		});
 
-		it('answers 404 for a file that is not sent and one that does not exist, and 401 to a user access token', async () => {
+		it('answers 404 for a file that is not sent and one that does not exist', async () => {
 			const room = await plainRoom();
 			const alice = await join(room, 'speaker', 'Alice');
 			const bob = await join(room, 'moderator', 'Bob');
 			const unsent = await uploaded(room.room.roomId, alice.token, 'draft.pdf');
-			const { accessToken } = await loginRootAdmin();
 
 			await download(room.room.roomId, bob.token, unsent.fileId).expect(404);
 			await download(room.room.roomId, bob.token, 'missing').expect(404);
-			await request(app)
-				.get(downloadPath(room.room.roomId, unsent.fileId))
-				.set(INTERNAL_CONFIG.ACCESS_TOKEN_HEADER, accessToken)
-				.expect(401);
+		});
+
+		const storedMessageOf = async (roomId: string, fileId: string) => {
+			const record = (await MeetFileModel.findOne({ fileId }).lean())!;
+			await container.get(ChatMessageRepository).save({
+				roomId,
+				meetingId: record.meetingId,
+				messageId: record.messageId!,
+				channel: record.channel!,
+				meetingStartDate: Date.now(),
+				text: '',
+				sender: { ...record.sender, type: MeetParticipantType.USER },
+				files: [{ fileId, name: record.name, mimeType: record.mimeType, size: record.size }]
+			});
+		};
+
+		describe('with a user access token', () => {
+			afterAll(deleteAllUsers);
+
+			const downloadAs = (roomId: string, accessToken: string, fileId: string) =>
+				request(app).get(downloadPath(roomId, fileId)).set(INTERNAL_CONFIG.ACCESS_TOKEN_HEADER, accessToken);
+			const managedRoom = async () => {
+				const { roomManager, roomMember } = await setupTestUsers();
+				const options = { config: { chat: { enabled: true, persist: true } } };
+				const created = await createRoom(options, roomManager.accessToken);
+				const { roomId } = created;
+				const { moderatorSecret } = MeetRoomHelper.extractSecretsFromRoom(created.access);
+				const room = { room: created, moderatorSecret } as RoomData;
+				const moderator = await join(room, 'moderator', 'Mona');
+				const file = await uploaded(roomId, moderator.token, 'plan.pdf');
+				const messageId = messageIdOf(moderator.client);
+				await sendFiles(roomId, moderator.token, messageId, [file.fileId], 'moderators').expect(200);
+				await storedMessageOf(roomId, file.fileId);
+				return { roomId, moderator, file, roomManager, roomMember };
+			};
+
+			it('serves the owner of the room a file of an ended meeting, with the token in the header or the query', async () => {
+				const { roomId, moderator, file, roomManager } = await managedRoom();
+				await endMeeting(roomId, moderator.token);
+
+				const response = await downloadAs(roomId, roomManager.accessToken, file.fileId)
+					.buffer(true)
+					.parse(binaryParser);
+				const token = roomManager.accessToken.replace('Bearer ', '');
+
+				expect(response.status).toBe(200);
+				expect(response.body).toEqual(PDF);
+				expect(response.headers['content-disposition']).toContain('plan.pdf');
+				await request(app)
+					.get(`${downloadPath(roomId, file.fileId)}?accessToken=${token}`)
+					.expect(200);
+			});
+
+			it('answers 403 to a user who does not own the room, also a member of it with chatRead', async () => {
+				const { roomId, file, roomMember } = await managedRoom();
+				const manager = await setupUser({
+					userId: `mgr_${String(Date.now()).slice(-6)}`,
+					name: 'Other Manager',
+					password: 'other_manager_pass',
+					role: MeetUserRole.ROOM_MANAGER
+				});
+				const added = await createRoomMember(roomId, {
+					userId: manager.user.userId,
+					baseRole: MeetRoomMemberRole.MODERATOR
+				});
+				expect(added.status).toBe(201);
+
+				await downloadAs(roomId, manager.accessToken, file.fileId).expect(403);
+				await downloadAs(roomId, roomMember.accessToken, file.fileId).expect(403);
+			});
+
+			it('answers 403 to an administrator for a file of an encrypted meeting that is running', async () => {
+				const room = await setupSingleRoom(false, 'TEST_ROOM', { e2ee: { enabled: true } });
+				const alice = await join(room, 'speaker', 'Alice');
+				const file = await uploaded(room.room.roomId, alice.token, 'plan.pdf');
+				await sendFiles(room.room.roomId, alice.token, messageIdOf(alice.client), [file.fileId]).expect(200);
+				const { accessToken } = await loginRootAdmin();
+
+				await downloadAs(room.room.roomId, accessToken, file.fileId).expect(403);
+			});
 		});
 
 		describe('with the API key', () => {
@@ -759,20 +840,6 @@ describe('Chat files Tests', () => {
 				await endMeeting(roomId, moderator.token);
 				await pollUntil(async () => !(await container.get(LiveKitService).findRoom(roomId)), {
 					errorMessage: 'The meeting did not end'
-				});
-			};
-
-			const storedMessageOf = async (roomId: string, fileId: string) => {
-				const record = (await MeetFileModel.findOne({ fileId }).lean())!;
-				await container.get(ChatMessageRepository).save({
-					roomId,
-					meetingId: record.meetingId,
-					messageId: record.messageId!,
-					channel: 'all',
-					meetingStartDate: Date.now(),
-					text: '',
-					sender: { ...record.sender, type: MeetParticipantType.USER },
-					files: [{ fileId, name: record.name, mimeType: record.mimeType, size: record.size }]
 				});
 			};
 
