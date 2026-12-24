@@ -308,6 +308,16 @@ describe('MeetingService mute', () => {
 		);
 	});
 
+	it('answers the meeting-scoped 404 when the participant listing fails because the meeting is gone', async () => {
+		livekitService.getRoom.mockRejectedValue(errorRoomNotFound(ROOM_ID) as never);
+		livekitService.listRoomParticipants.mockRejectedValue(new Error('room is gone') as never);
+
+		await expect(meetingService.muteAllParticipants(ROOM_ID, { audioActive: false })).rejects.toMatchObject({
+			statusCode: 404,
+			message: `Room '${ROOM_ID}' has no active meeting`
+		});
+	});
+
 	it('passes on a room lookup failure that is not a missing room unchanged', async () => {
 		const unavailable = new Error('LiveKit is unreachable');
 		livekitService.getRoom.mockRejectedValue(unavailable as never);

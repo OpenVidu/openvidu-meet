@@ -138,6 +138,15 @@ describe('MeetingService hand', () => {
 		).toBe(true);
 	});
 
+	it('answers the meeting-scoped 404 to lowering every hand of a room with no active meeting', async () => {
+		livekit.getRoom.mockRejectedValue(errorRoomNotFound(ROOM_ID));
+
+		await expect(service.lowerAllHands(ROOM_ID)).rejects.toMatchObject({
+			statusCode: 404,
+			message: `Room '${ROOM_ID}' has no active meeting`
+		});
+	});
+
 	it('still lowers the other hands when one of them fails, warning instead of throwing', async () => {
 		participants.set('a', participant('a', 1000));
 		participants.set('b', participant('b', 2000));

@@ -425,9 +425,9 @@ export class MeetingService {
 	 * Runs an operation on the meeting of a room and looks the room up only when the operation fails, so that a room
 	 * with no active meeting still answers with its meeting-scoped 404 instead of the failure it caused.
 	 */
-	protected async inActiveMeeting(roomId: string, operation: () => Promise<void>): Promise<void> {
+	protected async inActiveMeeting<T>(roomId: string, operation: () => Promise<T>): Promise<T> {
 		try {
-			await operation();
+			return await operation();
 		} catch (error) {
 			await this.getActiveMeetingRoom(roomId);
 			throw error;
@@ -463,14 +463,11 @@ export class MeetingService {
 
 	/**
 	 * {@link getStandardParticipants} of a room with an active meeting. LiveKit answers an empty list for a room it
-	 * does not have, so a list with participants already says the meeting is active and only an empty or failed one
-	 * needs the room lookup, which answers the meeting-scoped 404.
+	 * does not have, so a list with participants already says the meeting is active and only an empty one
+	 * needs the room lookup.
 	 */
 	protected async getStandardParticipantsOfActiveMeeting(roomId: string): Promise<ParticipantInfo[]> {
-		const participants = await this.getStandardParticipants(roomId).catch(async (error: unknown) => {
-			await this.getActiveMeetingRoom(roomId);
-			throw error;
-		});
+		const participants = await this.inActiveMeeting(roomId, () => this.getStandardParticipants(roomId));
 
 		if (participants.length === 0) {
 			await this.getActiveMeetingRoom(roomId);
