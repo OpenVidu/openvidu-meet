@@ -218,25 +218,11 @@ export class RoomAccessService {
 	}
 
 	/**
-	 * Checks if a user can access a specific room based on their role.
+	 * Checks if a user can access a room the request has already read, based on their role.
 	 *
-	 * @param roomId The ID of the room to check access for.
+	 * @param room The room to check access for.
 	 * @param user The user object containing user details and role.
 	 * @returns A promise that resolves to true if the user can access the room, false otherwise.
-	 * @throws The `404` room not found error when the room does not exist
-	 */
-	async canUserAccessRoom(roomId: string, user: MeetUser): Promise<boolean> {
-		const room = await this.roomRepository.findByRoomId(roomId, ['roomId', 'owner', 'access']);
-
-		if (!room) {
-			throw errorRoomNotFound(roomId);
-		}
-
-		return this.canUserAccessFetchedRoom(room, user);
-	}
-
-	/**
-	 * {@link canUserAccessRoom} for a room the request has already read.
 	 */
 	async canUserAccessFetchedRoom(
 		room: Pick<MeetRoom, 'roomId' | 'owner' | 'access'>,

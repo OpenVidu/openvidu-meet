@@ -565,10 +565,9 @@ export class RoomService {
 	}
 
 	/**
-	 * Retrieves the given fields of a room to answer a read or gate a feature on it, reusing the room the room member
-	 * token of the current request was validated against instead of reading it again, when it is that same room and it
-	 * holds every field asked for. That room was read when the request was authenticated, so never use it as the room a
-	 * write starts from.
+	 * Retrieves the given fields of a room to answer a read or gate a feature on it, reusing the room the current
+	 * request was authenticated or authorized against instead of reading it again, when it is that same room. That room
+	 * was read earlier in the request, so never use it as the room a write starts from.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param fields - The fields to retrieve
@@ -580,9 +579,9 @@ export class RoomService {
 	): Promise<ProjectedMeetRoom<TFields>> {
 		const requestRoom = this.requestSessionService.getRoom(roomId);
 
-		if (requestRoom && fields.every((field) => field in requestRoom)) {
+		if (requestRoom) {
 			const room = Object.fromEntries(
-				fields.map((field) => [field, requestRoom[field as keyof typeof requestRoom]])
+				Object.entries(requestRoom).filter(([field]) => fields.includes(field as MeetRoomField))
 			);
 			return room as ProjectedMeetRoom<TFields>;
 		}

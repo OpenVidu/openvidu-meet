@@ -1,6 +1,7 @@
 import type {
 	MeetRoomDeletionPolicyWithMeeting,
 	MeetRoomDeletionPolicyWithRecordings,
+	MeetRoom,
 	MeetRoomField,
 	MeetRoomMemberTokenMetadata,
 	MeetUser,
@@ -38,7 +39,7 @@ export interface RequestContext {
 	origin?: string;
 	user?: MeetUser;
 	roomMember?: MeetRoomMemberTokenMetadata & { participantIdentity?: string };
-	room?: RequestRoomSnapshot;
+	room?: MeetRoom;
 }
 
 /**

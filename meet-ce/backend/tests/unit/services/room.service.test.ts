@@ -48,7 +48,7 @@ describe('RoomService.getRequestRoom', () => {
 				rolesUpdatedAt: 0,
 				config: sharedConfig,
 				access: {} as MeetRoomAccess
-			});
+			} as MeetRoom);
 			return read();
 		});
 
@@ -112,14 +112,6 @@ describe('RoomService.getRequestRoom', () => {
 
 		expect(room).toEqual({ roomId: 'room-1', roomName: 'Shared name' });
 		expect(findByRoomId).not.toHaveBeenCalled();
-	});
-
-	it('reads the room when the room the request was validated against lacks a field asked for', async () => {
-		await inRequestValidatedAgainst('room-1', () =>
-			roomService.getRequestRoom('room-1', ['config', 'creationDate'])
-		);
-
-		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['config', 'creationDate']);
 	});
 
 	it('reads the name of any other room', async () => {

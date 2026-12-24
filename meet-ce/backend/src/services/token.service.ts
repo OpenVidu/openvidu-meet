@@ -1,4 +1,4 @@
-import type { MeetRoomMemberTokenMetadata, MeetUser } from '@openvidu-meet/typings';
+import type { MeetRoom, MeetRoomMemberTokenMetadata, MeetUser } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { jwtDecode } from 'jwt-decode';
 import type { AccessTokenOptions, ClaimGrants, VideoGrant } from 'livekit-server-sdk';
@@ -6,8 +6,6 @@ import { AccessToken, TokenVerifier } from 'livekit-server-sdk';
 import { uid } from 'uid/secure';
 import { MEET_ENV } from '../environment.js';
 import { errorInvalidToken } from '../models/error.model.js';
-import type { RequestRoomSnapshot } from '../models/request-context.model.js';
-import { REQUEST_ROOM_FIELDS } from '../models/request-context.model.js';
 import type { MeetRoomMemberTokenOptions, TokenMetadata } from '../models/token.model.js';
 import { TokenType } from '../models/token.model.js';
 import { TokenMetadataSchema } from '../models/zod-schemas/auth.schema.js';
@@ -128,7 +126,7 @@ export class TokenService {
 		participantIdentity?: string;
 		participantName?: string;
 		metadata: MeetRoomMemberTokenMetadata;
-		room: RequestRoomSnapshot;
+		room: MeetRoom;
 	}> {
 		let claims;
 		let metadata: MeetRoomMemberTokenMetadata;
@@ -172,9 +170,9 @@ export class TokenService {
 		{ iat, issuedAfterRevocation, roomId, memberId, userId }: MeetRoomMemberTokenMetadata,
 		participantIdentity: string | undefined,
 		{ ignoreDemotion = false } = {}
-	): Promise<{ room: RequestRoomSnapshot | null; outdatedReason?: string }> {
+	): Promise<{ room: MeetRoom | null; outdatedReason?: string }> {
 		const [room, revoked, roomMember, user] = await Promise.all([
-			this.roomRepository.findByRoomId(roomId, REQUEST_ROOM_FIELDS),
+			this.roomRepository.findByRoomId(roomId),
 			!ignoreDemotion && participantIdentity
 				? this.participantTokenRevocationService.isRevoked(roomId, participantIdentity, {
 						issuedAfterRevocation

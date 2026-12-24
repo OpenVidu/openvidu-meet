@@ -1,13 +1,12 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import type { MeetRoomMemberTokenMetadata, MeetUser } from '@openvidu-meet/typings';
+import type { MeetRoom, MeetRoomMemberTokenMetadata, MeetUser } from '@openvidu-meet/typings';
 import { MeetUserRole } from '@openvidu-meet/typings';
-import type { RequestRoomSnapshot } from '../../../src/models/request-context.model.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 import { RequestSessionService } from '../../../src/services/request-session.service.js';
 
 const user = { userId: 'alice', role: MeetUserRole.ROOM_MANAGER } as MeetUser;
 const roomMember = { roomId: 'room-1', memberId: 'member-1', permissions: { chatWrite: true } };
-const room = { roomId: 'room-1', rolesUpdatedAt: 0 } as RequestRoomSnapshot;
+const room = { roomId: 'room-1', rolesUpdatedAt: 0 } as MeetRoom;
 
 describe('RequestSessionService', () => {
 	const build = () => {
