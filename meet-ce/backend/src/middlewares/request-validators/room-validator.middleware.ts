@@ -47,10 +47,7 @@ export const validateGetRoomsReq = (req: Request, res: Response, next: NextFunct
 		return rejectUnprocessableRequest(res, error);
 	}
 
-	res.locals.validatedQuery = {
-		...data,
-		maxItems: data.maxItems?.toString()
-	};
+	res.locals.validatedQuery = data;
 	next();
 };
 

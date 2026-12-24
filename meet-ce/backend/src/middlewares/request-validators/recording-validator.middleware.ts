@@ -49,10 +49,7 @@ export const validateGetRecordingsReq = (req: Request, res: Response, next: Next
 		return rejectUnprocessableRequest(res, error);
 	}
 
-	res.locals.validatedQuery = {
-		...data,
-		maxItems: data.maxItems?.toString()
-	};
+	res.locals.validatedQuery = data;
 	next();
 };
 
