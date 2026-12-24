@@ -255,9 +255,17 @@ describe('MeetingService mute', () => {
 		expect(frontendEventService.sendParticipantMediaMutedSignal).not.toHaveBeenCalled();
 	});
 
+	it('does not look the room up when the list of participants already shows a live meeting', async () => {
+		livekitService.listRoomParticipants.mockResolvedValue([speakerWith([microphone])]);
+
+		await expect(meetingService.getParticipants(ROOM_ID)).resolves.toHaveLength(1);
+
+		expect(livekitService.getRoom).not.toHaveBeenCalled();
+	});
+
 	it('answers the meeting-scoped 404 when the room has no live meeting', async () => {
 		livekitService.getRoom.mockRejectedValue(errorRoomNotFound(ROOM_ID) as never);
-		livekitService.listRoomParticipants.mockResolvedValue([speakerWith([microphone])]);
+		livekitService.listRoomParticipants.mockResolvedValue([]);
 
 		await expect(meetingService.muteAllParticipants(ROOM_ID, { audioActive: false })).rejects.toMatchObject({
 			statusCode: 404,

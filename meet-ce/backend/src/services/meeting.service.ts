@@ -120,7 +120,7 @@ export class MeetingService {
 	 * @throws A 404 error when the room has no active meeting
 	 */
 	async getParticipants(roomId: string): Promise<MeetParticipantInfo[]> {
-		const [, participants] = await this.withActiveMeetingRoom(roomId, this.getStandardParticipants(roomId));
+		const participants = await this.getStandardParticipantsOfActiveMeeting(roomId);
 		return participants.map((participant) => MeetParticipantHelper.toParticipantInfo(participant));
 	}
 
@@ -187,7 +187,7 @@ export class MeetingService {
 	 * @throws A 404 error when the room has no active meeting
 	 */
 	async muteAllParticipants(roomId: string, media: MeetParticipantMuteOptions): Promise<void> {
-		const [, participants] = await this.withActiveMeetingRoom(roomId, this.getStandardParticipants(roomId));
+		const participants = await this.getStandardParticipantsOfActiveMeeting(roomId);
 		const callerIdentity = this.requestSessionService.getParticipantIdentity();
 		const targets = participants.filter(
 			(participant) =>
@@ -251,7 +251,7 @@ export class MeetingService {
 	 * @throws A 404 error when the room has no active meeting
 	 */
 	async lowerAllHands(roomId: string): Promise<void> {
-		const [, participants] = await this.withActiveMeetingRoom(roomId, this.getStandardParticipants(roomId));
+		const participants = await this.getStandardParticipantsOfActiveMeeting(roomId);
 		const raised = participants.filter((participant) => MeetParticipantHelper.isHandRaised(participant));
 		const results = await runConcurrently(
 			raised,
@@ -459,6 +459,24 @@ export class MeetingService {
 	async getStandardParticipants(roomId: string): Promise<ParticipantInfo[]> {
 		const participants = await this.livekitService.listRoomParticipants(roomId);
 		return participants.filter((participant) => MeetParticipantHelper.isStandardParticipant(participant));
+	}
+
+	/**
+	 * {@link getStandardParticipants} of a room with an active meeting. LiveKit answers an empty list for a room it
+	 * does not have, so a list with participants already says the meeting is active and only an empty or failed one
+	 * needs the room lookup, which answers the meeting-scoped 404.
+	 */
+	protected async getStandardParticipantsOfActiveMeeting(roomId: string): Promise<ParticipantInfo[]> {
+		const participants = await this.getStandardParticipants(roomId).catch(async (error: unknown) => {
+			await this.getActiveMeetingRoom(roomId);
+			throw error;
+		});
+
+		if (participants.length === 0) {
+			await this.getActiveMeetingRoom(roomId);
+		}
+
+		return participants;
 	}
 
 	/**
