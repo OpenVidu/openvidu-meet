@@ -65,6 +65,8 @@ moderators, reactions, replies, mentions and emoji.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
 - **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
+- **Console on phones:** The room, recording, user and room member lists show each entry as a card, and pages, toolbars and dialogs fit the width of the screen.
+- **Meeting on phones:** The panels menu names each panel, and the toolbar buttons stay centred.
 
 ### Fixed
 
@@ -81,6 +83,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
 - **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
 - **Console menu:** Fixed the console menu covering part of the page on phones.
+- **Recording details:** Fixed the video covering the recording page of the console on phones.
 - **Live broadcasting:** Fixed the server upload estimate of the room wizard and the meeting, which assumed 720p; it now follows the room's broadcast encoding.
 
 ## 3.10.0

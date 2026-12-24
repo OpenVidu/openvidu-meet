@@ -357,12 +357,10 @@
 
 // Responsive Design using design tokens breakpoints
 @include design-tokens.ov-tablet-down {
-	.overview-container {
-		padding: var(--ov-meet-spacing-md);
-	}
-
-	.overview-header h1 {
-		font-size: var(--ov-meet-font-size-xxl);
+	.refresh-toolbar {
+		flex: 1 1 100%;
+		justify-content: space-between;
+		padding: 0;
 	}
 
 	.welcome-content .getting-started-grid {
@@ -381,28 +379,6 @@
 
 		.stats-grid {
 			grid-template-columns: 1fr;
-		}
-	}
-}
-
-@include design-tokens.ov-mobile-down {
-	.overview-header h1 {
-		font-size: var(--ov-meet-font-size-xl);
-	}
-
-	.stat-card {
-		mat-card-content {
-			flex-direction: column;
-			text-align: center;
-			gap: var(--ov-meet-spacing-sm);
-		}
-	}
-
-	.action-card {
-		mat-card-content {
-			flex-direction: column;
-			text-align: center;
-			gap: var(--ov-meet-spacing-sm);
 		}
 	}
 }

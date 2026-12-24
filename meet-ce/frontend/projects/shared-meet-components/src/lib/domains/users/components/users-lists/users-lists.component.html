@@ -301,7 +301,7 @@
 				<!-- Role Column -->
 				<ng-container matColumnDef="role">
 					<th mat-header-cell *matHeaderCellDef id="role-header">{{ 'USERS.LIST.COLUMN_ROLE' | translate }}</th>
-					<td mat-cell *matCellDef="let user" id="role-cell-{{ user.userId }}">
+					<td mat-cell [attr.data-label]="'USERS.LIST.COLUMN_ROLE' | translate" *matCellDef="let user" id="role-cell-{{ user.userId }}">
 						<span class="role-chip" [class]="'role-' + user.role" id="role-chip-{{ user.userId }}">
 							<mat-icon class="role-chip-icon">{{ UsersUiUtils.getRoleIcon(user.role) }}</mat-icon>
 							{{ UsersUiUtils.getRoleLabel(user.role) }}
@@ -319,7 +319,7 @@
 					>
 						{{ 'USERS.LIST.COLUMN_MEMBER_SINCE' | translate }}
 					</th>
-					<td mat-cell *matCellDef="let user" id="registration-date-cell-{{ user.userId }}">
+					<td mat-cell [attr.data-label]="'USERS.LIST.COLUMN_MEMBER_SINCE' | translate" *matCellDef="let user" id="registration-date-cell-{{ user.userId }}">
 						@if (user.registrationDate) {
 							<div class="date-info" id="date-info-{{ user.userId }}">
 								<span class="date" id="registration-date-{{ user.userId }}">{{

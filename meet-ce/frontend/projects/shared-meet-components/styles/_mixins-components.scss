@@ -95,9 +95,31 @@
 	mat-icon {
 		margin: 0 var(--ov-meet-spacing-xs) 0 0;
 		align-self: center;
+		flex-shrink: 0;
 		font-size: var(--ov-meet-icon-size-lg);
 		width: var(--ov-meet-icon-size-lg);
 		height: var(--ov-meet-icon-size-lg);
+	}
+
+	@include responsive.ov-tablet-down {
+		h1 {
+			font-size: 1.75rem;
+			overflow-wrap: anywhere;
+		}
+
+		.title {
+			align-items: flex-start;
+		}
+
+		.subtitle {
+			margin-left: 0;
+			font-size: var(--ov-meet-font-size-md);
+		}
+
+		.title > mat-icon {
+			align-self: flex-start;
+			margin-top: 1px;
+		}
 	}
 }
 
@@ -217,6 +239,14 @@
 
 	.mat-mdc-card-content {
 		padding: 0 var(--ov-meet-spacing-xl);
+	}
+
+	@include responsive.ov-tablet-down {
+		padding: var(--ov-meet-spacing-md);
+
+		.mat-mdc-card-content {
+			padding: 0;
+		}
 	}
 }
 

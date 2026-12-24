@@ -26,12 +26,10 @@
 		gap: var(--ov-meet-spacing-lg);
 
 		@include design-tokens.ov-tablet-down {
-			min-width: 400px;
 			padding: var(--ov-meet-spacing-lg);
 		}
 
 		@include design-tokens.ov-mobile-down {
-			min-width: 320px;
 			padding: var(--ov-meet-spacing-md);
 		}
 

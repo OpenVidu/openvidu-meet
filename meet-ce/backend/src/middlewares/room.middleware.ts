@@ -97,12 +97,14 @@ export const authorizeRoomAccess = async (req: Request, res: Response, next: Nex
 
 	if (user) {
 		try {
-			const canAccess = await container.get(RoomAccessService).canUserAccessRoom(roomId, user);
+			const room = await container.get(RoomService).getMeetRoom(roomId);
+			const canAccess = await container.get(RoomAccessService).canUserAccessFetchedRoom(room, user);
 
 			if (!canAccess) {
 				return rejectRequestFromMeetError(res, forbiddenError);
 			}
 
+			requestSessionService.setRoom(room);
 			return next();
 		} catch (error) {
 			return handleError(res, error, 'checking user access to room');

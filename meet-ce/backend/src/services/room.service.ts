@@ -40,6 +40,7 @@ import {
 	toMeetError
 } from '../models/error.model.js';
 import type { MeetRoomDeletionOptions } from '../models/request-context.model.js';
+import { REQUEST_ROOM_FIELDS } from '../models/request-context.model.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { RoomMemberRepository } from '../repositories/room-member.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
@@ -565,10 +566,12 @@ export class RoomService {
 	}
 
 	/**
-	 * Retrieves the given fields of a room to answer a read or gate a feature on it, reusing the room the room member
-	 * token of the current request was validated against instead of reading it again, when it is that same room and it
-	 * holds every field asked for. That room was read when the request was authenticated, so never use it as the room a
-	 * write starts from.
+	 * Retrieves the given fields of a room to answer a read or gate a feature on it, reusing the room the current
+	 * request was authenticated or authorized against instead of reading it again, when it is that same room. That room
+	 * was read earlier in the request, so never use it as the room a write starts from.
+	 *
+	 * The fields keep the order responses have always listed them in: the order asked for when a room member token
+	 * asks only for {@link REQUEST_ROOM_FIELDS}, the stored order otherwise.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param fields - The fields to retrieve
@@ -580,9 +583,15 @@ export class RoomService {
 	): Promise<ProjectedMeetRoom<TFields>> {
 		const requestRoom = this.requestSessionService.getRoom(roomId);
 
-		if (requestRoom && fields.every((field) => field in requestRoom)) {
+		if (requestRoom) {
+			const inOrderAsked =
+				this.requestSessionService.getRoomIdFromMember() === roomId &&
+				fields.every((field) => (REQUEST_ROOM_FIELDS as readonly MeetRoomField[]).includes(field));
+			const ordered = inOrderAsked ? fields : (Object.keys(requestRoom) as MeetRoomField[]);
 			const room = Object.fromEntries(
-				fields.map((field) => [field, requestRoom[field as keyof typeof requestRoom]])
+				ordered
+					.filter((field) => fields.includes(field) && field in requestRoom)
+					.map((field) => [field, requestRoom[field]])
 			);
 			return room as ProjectedMeetRoom<TFields>;
 		}

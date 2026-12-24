@@ -6,6 +6,7 @@
 	gap: var(--ov-meet-spacing-xs);
 	color: var(--ov-meet-text-secondary);
 	font-size: var(--ov-meet-font-size-sm);
+	min-width: 0;
 
 	.breadcrumb-link {
 		color: var(--ov-meet-color-primary);
@@ -18,12 +19,18 @@
 		}
 	}
 
+	.breadcrumb-link,
+	.breadcrumb-separator {
+		flex-shrink: 0;
+	}
+
 	.breadcrumb-separator {
 		@include ov-icon(xs);
 		color: var(--ov-meet-text-hint);
 	}
 
 	.breadcrumb-current {
+		@include ov-text-truncate;
 		color: var(--ov-meet-text-primary);
 		font-weight: var(--ov-meet-font-weight-medium);
 	}

@@ -20,11 +20,10 @@
 		</div>
 	</div>
 } @else {
-	<!-- Recordings Toolbar (hidden in mobile) -->
-	<mat-toolbar class="recordings-toolbar" [class.mobile-hidden]="isMobileView()">
+	<mat-toolbar class="recordings-toolbar">
 		<!-- Left Section: Search + filter controls -->
 		<div class="toolbar-left">
-			@if (showSearchBox() && !isMobileView()) {
+			@if (showSearchBox()) {
 				<mat-form-field class="search-field" appearance="outline">
 					<mat-label>{{ 'RECORDINGS.LIST.SEARCH_RECORDINGS' | translate }}</mat-label>
 					<input
@@ -213,118 +212,140 @@
 			</div>
 		</div>
 	} @else {
-		@if (isMobileView()) {
-			<!-- Mobile Cards View -->
-			<div class="cards-container" [class.is-loading]="loading()">
-				@for (recording of recordings(); track recording.recordingId) {
-					<div class="recording-card" [class.selected-card]="selection.isSelected(recording)">
-						<!-- Card Header with Selection and Status -->
-						<div class="card-header">
-							<div class="card-header-left">
-								@if (showSelection() && canSelectRecording(recording)) {
-									<mat-checkbox
-										[checked]="selection.isSelected(recording)"
-										(change)="selection.toggle(recording)"
-										[disabled]="loading()"
-										class="card-checkbox"
-										[attr.aria-label]="('RECORDINGS.LIST.SELECT_RECORDING_PREFIX' | translate) + recording.recordingId"
-									/>
-								}
+		<div class="table-container" [class.is-loading]="loading()">
+			<table
+				mat-table
+				[dataSource]="recordings()"
+				matSort
+				matSortDisableClear
+				[matSortActive]="currentSortField()"
+				[matSortDirection]="currentSortOrder()"
+				(matSortChange)="onSortChange($event)"
+				class="recordings-table"
+			>
+				<!-- Selection Column -->
+				@if (showSelection()) {
+					<ng-container matColumnDef="select">
+						<th mat-header-cell *matHeaderCellDef class="select-header">
+							<mat-checkbox
+								[checked]="selection.allSelected()"
+								[indeterminate]="selection.someSelected()"
+								(change)="selection.toggleAll()"
+								[disabled]="loading()"
+								[attr.aria-label]="
+									selection.allSelected()
+										? ('RECORDINGS.LIST.DESELECT_ALL' | translate)
+										: ('RECORDINGS.LIST.SELECT_ALL' | translate)
+								"
+							/>
+						</th>
+						<td mat-cell *matCellDef="let recording" class="select-cell">
+							@if (canSelectRecording(recording)) {
+								<mat-checkbox
+									[checked]="selection.isSelected(recording)"
+									(change)="selection.toggle(recording)"
+									[disabled]="loading()"
+									[attr.aria-label]="('RECORDINGS.LIST.SELECT_RECORDING_PREFIX' | translate) + recording.recordingId"
+								/>
+							}
+						</td>
+					</ng-container>
+				}
 
-								@if (showRoomInfo()) {
-									<div class="room-info">
-										<div class="room-name">{{ recording.roomName }}</div>
-										<div class="room-id">{{ recording.recordingId }}</div>
-									</div>
-								}
+				<!-- Room Info Column -->
+				@if (showRoomInfo()) {
+					<ng-container matColumnDef="roomInfo">
+						<th mat-header-cell *matHeaderCellDef mat-sort-header="roomName" class="room-header">
+							{{ 'RECORDINGS.LIST.COLUMN_ROOM' | translate }}
+						</th>
+						<td mat-cell *matCellDef="let recording" class="room-cell">
+							<div class="room-info">
+								<span class="room-name">{{ recording.roomName }}</span>
+								<a class="room-id" [routerLink]="['/rooms', recording.roomId]">{{ recording.roomId }}</a>
 							</div>
+						</td>
+					</ng-container>
+				}
 
-							<div class="status-info">
-								<div
-									class="status-badge"
-									[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
-									[matTooltip]="RecordingUiUtils.getStatusTooltip(recording.status)"
-								>
-									<mat-icon
-										class="status-icon"
-										[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
-									>
-										{{ RecordingUiUtils.getStatusIcon(recording.status) }}
-									</mat-icon>
-									<span class="status-label">{{
-										RecordingUiUtils.getStatusLabel(recording.status)
-									}}</span>
-								</div>
-							</div>
+				<!-- Status Column -->
+				<ng-container matColumnDef="status">
+					<th mat-header-cell *matHeaderCellDef>{{ 'RECORDINGS.COMMON.STATUS' | translate }}</th>
+					<td mat-cell [attr.data-label]="'RECORDINGS.COMMON.STATUS' | translate" *matCellDef="let recording">
+						<div
+							class="status-badge"
+							[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
+							[matTooltip]="RecordingUiUtils.getStatusTooltip(recording.status)"
+						>
+							<mat-icon
+								class="status-icon"
+								[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
+							>
+								{{ RecordingUiUtils.getStatusIcon(recording.status) }}
+							</mat-icon>
+							<span class="status-label">{{
+								RecordingUiUtils.getStatusLabel(recording.status)
+							}}</span>
 						</div>
+					</td>
+				</ng-container>
 
-						<!-- Card Content -->
-						<div class="card-content">
-							<div class="recording-details">
-								<div class="detail-item">
-									<mat-icon class="detail-icon">schedule</mat-icon>
-									<div class="detail-content">
-										<div class="detail-label">{{ 'RECORDINGS.LIST.DETAIL_START_DATE' | translate }}</div>
-										@if (recording.startDate) {
-											<div class="detail-row">
-												<span class="detail-value">
-													{{ recording.startDate | date: 'mediumDate' }}
-												</span>
-												<span class="detail-time">
-													{{ recording.startDate | date: 'shortTime' }}
-												</span>
-											</div>
-										} @else {
-											<div class="detail-value no-data">-</div>
-										}
-									</div>
-								</div>
-
-								<div class="additional-details">
-									<div class="detail-item">
-										<mat-icon class="detail-icon">timer</mat-icon>
-										<div class="detail-content">
-											<div class="detail-label">{{ 'RECORDINGS.COMMON.DURATION' | translate }}</div>
-											<div class="detail-value">
-												{{ RecordingUiUtils.formatDuration(recording.duration) }}
-											</div>
-										</div>
-									</div>
-
-									<div class="detail-item">
-										<mat-icon class="detail-icon">storage</mat-icon>
-										<div class="detail-content">
-											<div class="detail-label">{{ 'RECORDINGS.COMMON.SIZE' | translate }}</div>
-											<div class="detail-value">
-												{{ RecordingUiUtils.formatFileSize(recording.size) }}
-											</div>
-										</div>
-									</div>
-								</div>
+				<!-- Start Date Column -->
+				<ng-container matColumnDef="startDate">
+					<th mat-header-cell *matHeaderCellDef mat-sort-header="startDate">{{ 'RECORDINGS.LIST.COLUMN_START_DATE' | translate }}</th>
+					<td mat-cell [attr.data-label]="'RECORDINGS.LIST.COLUMN_START_DATE' | translate" *matCellDef="let recording">
+						@if (recording.startDate) {
+							<div class="date-info">
+								<span class="date">{{ recording.startDate | date: 'mediumDate' }}</span>
+								<span class="time">{{ recording.startDate | date: 'shortTime' }}</span>
 							</div>
-						</div>
+						} @else {
+							<span class="no-data">-</span>
+						}
+					</td>
+				</ng-container>
 
-						<!-- Card Actions -->
-						<div class="card-actions">
+				<!-- Duration Column -->
+				<ng-container matColumnDef="duration">
+					<th mat-header-cell *matHeaderCellDef mat-sort-header="duration">{{ 'RECORDINGS.COMMON.DURATION' | translate }}</th>
+					<td mat-cell [attr.data-label]="'RECORDINGS.COMMON.DURATION' | translate" *matCellDef="let recording">
+						<span>{{ RecordingUiUtils.formatDuration(recording.duration) }}</span>
+					</td>
+				</ng-container>
+
+				<!-- Size Column -->
+				<ng-container matColumnDef="size">
+					<th mat-header-cell *matHeaderCellDef mat-sort-header="size">{{ 'RECORDINGS.COMMON.SIZE' | translate }}</th>
+					<td mat-cell [attr.data-label]="'RECORDINGS.COMMON.SIZE' | translate" *matCellDef="let recording">
+						<span>{{ RecordingUiUtils.formatFileSize(recording.size) }}</span>
+					</td>
+				</ng-container>
+
+				<!-- Actions Column -->
+				<ng-container matColumnDef="actions">
+					<th mat-header-cell *matHeaderCellDef class="actions-header">{{ 'RECORDINGS.LIST.COLUMN_ACTIONS' | translate }}</th>
+					<td mat-cell *matCellDef="let recording" class="actions-cell">
+						<div class="action-buttons">
+							<!-- Play Button -->
 							<span [matTooltip]="playTooltip(recording)">
 								<button
 									mat-icon-button
+									class="action-button play-button"
 									(click)="playRecording(recording)"
 									[disabled]="loading() || isPlayDisabled(recording)"
-									class="action-button play-button"
 									id="play-recording-btn-{{ recording.recordingId }}"
 								>
 									<mat-icon>play_arrow</mat-icon>
 								</button>
 							</span>
 
+							<!-- Download Button -->
 							@if (canDownloadRecordingItem(recording)) {
 								<span [matTooltip]="RecordingUiUtils.getDownloadRecordingTooltip(recording.status)">
 									<button
 										mat-icon-button
+										class="action-button download-button"
 										(click)="downloadRecording(recording)"
 										[disabled]="loading() || !RecordingUiUtils.isDownloadable(recording.status)"
-										class="action-button download-button"
 										id="download-recording-btn-{{ recording.recordingId }}"
 									>
 										<mat-icon>download</mat-icon>
@@ -336,9 +357,9 @@
 								<span [matTooltip]="shareTooltip(recording)">
 									<button
 										mat-icon-button
+										class="action-button share-button"
 										(click)="shareRecordingLink(recording)"
 										[disabled]="loading() || isShareDisabled(recording)"
-										class="action-button share-button"
 										id="share-recording-link-{{ recording.recordingId }}"
 									>
 										<mat-icon>share</mat-icon>
@@ -348,28 +369,31 @@
 								<span [matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording.status)">
 									<button
 										mat-icon-button
+										class="action-button delete-button"
 										(click)="deleteRecording(recording)"
 										[disabled]="loading() || !RecordingUiUtils.isDeletable(recording.status)"
-										class="action-button delete-button"
 										id="delete-recording-btn-{{ recording.recordingId }}"
 									>
 										<mat-icon>delete</mat-icon>
 									</button>
 								</span>
 							} @else {
+								<!-- More Actions Menu -->
 								<button
 									mat-icon-button
-									[matMenuTriggerFor]="cardActionsMenu"
-									[disabled]="loading()"
 									class="action-button more-button"
+									[matMenuTriggerFor]="actionsMenu"
 									[matTooltip]="'RECORDINGS.COMMON.MORE_ACTIONS' | translate"
+									[disabled]="loading()"
 									id="more-actions-btn-{{ recording.recordingId }}"
 								>
 									<mat-icon>more_vert</mat-icon>
 								</button>
 
-								<mat-menu #cardActionsMenu="matMenu">
-									<span [matTooltip]="shareTooltip(recording)">
+								<mat-menu #actionsMenu="matMenu">
+									<span
+										[matTooltip]="shareTooltip(recording)"
+									>
 										<button
 											mat-menu-item
 											(click)="shareRecordingLink(recording)"
@@ -380,8 +404,11 @@
 											<span>{{ 'RECORDINGS.COMMON.SHARE_LINK' | translate }}</span>
 										</button>
 									</span>
+
 									<mat-divider />
-									<span [matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording.status)">
+									<span
+										[matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording.status)"
+									>
 										<button
 											mat-menu-item
 											(click)="deleteRecording(recording)"
@@ -396,236 +423,19 @@
 								</mat-menu>
 							}
 						</div>
-					</div>
-				}
-			</div>
-		} @else {
-			<!-- Desktop Table View -->
-			<div class="table-container" [class.is-loading]="loading()">
-				<table
-					mat-table
-					[dataSource]="recordings()"
-					matSort
-					matSortDisableClear
-					[matSortActive]="currentSortField()"
-					[matSortDirection]="currentSortOrder()"
-					(matSortChange)="onSortChange($event)"
-					class="recordings-table"
-				>
-					<!-- Selection Column -->
-					@if (showSelection()) {
-						<ng-container matColumnDef="select">
-							<th mat-header-cell *matHeaderCellDef class="select-header">
-								<mat-checkbox
-									[checked]="selection.allSelected()"
-									[indeterminate]="selection.someSelected()"
-									(change)="selection.toggleAll()"
-									[disabled]="loading()"
-									[attr.aria-label]="
-										selection.allSelected()
-											? ('RECORDINGS.LIST.DESELECT_ALL' | translate)
-											: ('RECORDINGS.LIST.SELECT_ALL' | translate)
-									"
-								/>
-							</th>
-							<td mat-cell *matCellDef="let recording" class="select-cell">
-								@if (canSelectRecording(recording)) {
-									<mat-checkbox
-										[checked]="selection.isSelected(recording)"
-										(change)="selection.toggle(recording)"
-										[disabled]="loading()"
-										[attr.aria-label]="('RECORDINGS.LIST.SELECT_RECORDING_PREFIX' | translate) + recording.recordingId"
-									/>
-								}
-							</td>
-						</ng-container>
-					}
+					</td>
+				</ng-container>
 
-					<!-- Room Info Column -->
-					@if (showRoomInfo()) {
-						<ng-container matColumnDef="roomInfo">
-							<th mat-header-cell *matHeaderCellDef mat-sort-header="roomName" class="room-header">
-								{{ 'RECORDINGS.LIST.COLUMN_ROOM' | translate }}
-							</th>
-							<td mat-cell *matCellDef="let recording" class="room-cell">
-								<div class="room-info">
-									<span class="room-name">{{ recording.roomName }}</span>
-									<a class="room-id" [routerLink]="['/rooms', recording.roomId]">{{ recording.roomId }}</a>
-								</div>
-							</td>
-						</ng-container>
-					}
-
-					<!-- Status Column -->
-					<ng-container matColumnDef="status">
-						<th mat-header-cell *matHeaderCellDef>{{ 'RECORDINGS.COMMON.STATUS' | translate }}</th>
-						<td mat-cell *matCellDef="let recording">
-							<div
-								class="status-badge"
-								[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
-								[matTooltip]="RecordingUiUtils.getStatusTooltip(recording.status)"
-							>
-								<mat-icon
-									class="status-icon"
-									[style.color]="RecordingUiUtils.getStatusColor(recording.status)"
-								>
-									{{ RecordingUiUtils.getStatusIcon(recording.status) }}
-								</mat-icon>
-								<span class="status-label">{{
-									RecordingUiUtils.getStatusLabel(recording.status)
-								}}</span>
-							</div>
-						</td>
-					</ng-container>
-
-					<!-- Start Date Column -->
-					<ng-container matColumnDef="startDate">
-						<th mat-header-cell *matHeaderCellDef mat-sort-header="startDate">{{ 'RECORDINGS.LIST.COLUMN_START_DATE' | translate }}</th>
-						<td mat-cell *matCellDef="let recording">
-							@if (recording.startDate) {
-								<div class="date-info">
-									<span class="date">{{ recording.startDate | date: 'mediumDate' }}</span>
-									<span class="time">{{ recording.startDate | date: 'shortTime' }}</span>
-								</div>
-							} @else {
-								<span class="no-data">-</span>
-							}
-						</td>
-					</ng-container>
-
-					<!-- Duration Column -->
-					<ng-container matColumnDef="duration">
-						<th mat-header-cell *matHeaderCellDef mat-sort-header="duration">{{ 'RECORDINGS.COMMON.DURATION' | translate }}</th>
-						<td mat-cell *matCellDef="let recording">
-							<span>{{ RecordingUiUtils.formatDuration(recording.duration) }}</span>
-						</td>
-					</ng-container>
-
-					<!-- Size Column -->
-					<ng-container matColumnDef="size">
-						<th mat-header-cell *matHeaderCellDef mat-sort-header="size">{{ 'RECORDINGS.COMMON.SIZE' | translate }}</th>
-						<td mat-cell *matCellDef="let recording">
-							<span>{{ RecordingUiUtils.formatFileSize(recording.size) }}</span>
-						</td>
-					</ng-container>
-
-					<!-- Actions Column -->
-					<ng-container matColumnDef="actions">
-						<th mat-header-cell *matHeaderCellDef class="actions-header">{{ 'RECORDINGS.LIST.COLUMN_ACTIONS' | translate }}</th>
-						<td mat-cell *matCellDef="let recording" class="actions-cell">
-							<div class="action-buttons">
-								<!-- Play Button -->
-								<span [matTooltip]="playTooltip(recording)">
-									<button
-										mat-icon-button
-										class="action-button play-button"
-										(click)="playRecording(recording)"
-										[disabled]="loading() || isPlayDisabled(recording)"
-										id="play-recording-btn-{{ recording.recordingId }}"
-									>
-										<mat-icon>play_arrow</mat-icon>
-									</button>
-								</span>
-
-								<!-- Download Button -->
-								@if (canDownloadRecordingItem(recording)) {
-									<span [matTooltip]="RecordingUiUtils.getDownloadRecordingTooltip(recording.status)">
-										<button
-											mat-icon-button
-											class="action-button download-button"
-											(click)="downloadRecording(recording)"
-											[disabled]="loading() || !RecordingUiUtils.isDownloadable(recording.status)"
-											id="download-recording-btn-{{ recording.recordingId }}"
-										>
-											<mat-icon>download</mat-icon>
-										</button>
-									</span>
-								}
-
-								@if (!canDeleteRecordingItem(recording)) {
-									<span [matTooltip]="shareTooltip(recording)">
-										<button
-											mat-icon-button
-											class="action-button share-button"
-											(click)="shareRecordingLink(recording)"
-											[disabled]="loading() || isShareDisabled(recording)"
-											id="share-recording-link-{{ recording.recordingId }}"
-										>
-											<mat-icon>share</mat-icon>
-										</button>
-									</span>
-								} @else if (RecordingUiUtils.isErrorState(recording.status)) {
-									<span [matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording.status)">
-										<button
-											mat-icon-button
-											class="action-button delete-button"
-											(click)="deleteRecording(recording)"
-											[disabled]="loading() || !RecordingUiUtils.isDeletable(recording.status)"
-											id="delete-recording-btn-{{ recording.recordingId }}"
-										>
-											<mat-icon>delete</mat-icon>
-										</button>
-									</span>
-								} @else {
-									<!-- More Actions Menu -->
-									<button
-										mat-icon-button
-										class="action-button more-button"
-										[matMenuTriggerFor]="actionsMenu"
-										[matTooltip]="'RECORDINGS.COMMON.MORE_ACTIONS' | translate"
-										[disabled]="loading()"
-										id="more-actions-btn-{{ recording.recordingId }}"
-									>
-										<mat-icon>more_vert</mat-icon>
-									</button>
-
-									<mat-menu #actionsMenu="matMenu">
-										<span
-											[matTooltip]="shareTooltip(recording)"
-										>
-											<button
-												mat-menu-item
-												(click)="shareRecordingLink(recording)"
-												[disabled]="isShareDisabled(recording)"
-												id="share-recording-link-{{ recording.recordingId }}"
-											>
-												<mat-icon>share</mat-icon>
-												<span>{{ 'RECORDINGS.COMMON.SHARE_LINK' | translate }}</span>
-											</button>
-										</span>
-
-										<mat-divider />
-										<span
-											[matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording.status)"
-										>
-											<button
-												mat-menu-item
-												(click)="deleteRecording(recording)"
-												[disabled]="!RecordingUiUtils.isDeletable(recording.status)"
-												class="delete-action"
-												id="delete-recording-btn-{{ recording.recordingId }}"
-											>
-												<mat-icon>delete</mat-icon>
-												<span>{{ 'RECORDINGS.COMMON.DELETE_RECORDING' | translate }}</span>
-											</button>
-										</span>
-									</mat-menu>
-								}
-							</div>
-						</td>
-					</ng-container>
-
-					<tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr>
-					<tr
-						mat-row
-						*matRowDef="let row; columns: displayedColumns()"
-						[class.selected-row]="selection.isSelected(row)"
-						id="table-row-{{ row.recordingId }}"
-						[ovRowLink]="['/recordings', row.recordingId]"
-					></tr>
-				</table>
-			</div>
-		}
+				<tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr>
+				<tr
+					mat-row
+					*matRowDef="let row; columns: displayedColumns()"
+					[class.selected-row]="selection.isSelected(row)"
+					id="table-row-{{ row.recordingId }}"
+					[ovRowLink]="['/recordings', row.recordingId]"
+				></tr>
+			</table>
+		</div>
 
 		<!-- Load More Section -->
 		@if (showLoadMore()) {

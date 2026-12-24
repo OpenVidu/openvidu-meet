@@ -4,6 +4,7 @@ import type {
 	MeetRoomAccess,
 	MeetRoomAccessConfig,
 	MeetRoomConfig,
+	MeetRoomMemberTokenMetadata,
 	MeetRoomOptions,
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
@@ -22,9 +23,8 @@ import { RequestSessionService } from '../../../src/services/request-session.ser
 import { RoomService } from '../../../src/services/room.service.js';
 
 /**
- * A request authenticated with a room member token has already read its room in the validator, so the fields of
- * that room it asks for come from there when the room holds every one of them. Any other request, a room that
- * lacks a field, or another room, still reads the room from MongoDB.
+ * A request has already read its room when it was authenticated or authorized against it, so the fields of that room
+ * it asks for come from there. Any other request, or another room, still reads the room from MongoDB.
  */
 describe('RoomService.getRequestRoom', () => {
 	const sharedConfig = { reactions: { enabled: true } } as MeetRoomConfig;
@@ -48,7 +48,7 @@ describe('RoomService.getRequestRoom', () => {
 				rolesUpdatedAt: 0,
 				config: sharedConfig,
 				access: {} as MeetRoomAccess
-			});
+			} as MeetRoom);
 			return read();
 		});
 
@@ -114,12 +114,37 @@ describe('RoomService.getRequestRoom', () => {
 		expect(findByRoomId).not.toHaveBeenCalled();
 	});
 
-	it('reads the room when the room the request was validated against lacks a field asked for', async () => {
-		await inRequestValidatedAgainst('room-1', () =>
-			roomService.getRequestRoom('room-1', ['config', 'creationDate'])
-		);
+	it.each([
+		[
+			'the order asked for to a room member token that asks only for the fields every token request used to read',
+			true,
+			['status', 'roomName'],
+			['status', 'roomName']
+		],
+		[
+			'the stored order to a room member token that asks for any other field',
+			true,
+			['creationDate', 'roomId'],
+			['roomId', 'creationDate']
+		],
+		['the stored order to any other request', false, ['status', 'roomName'], ['roomName', 'status']]
+	] as const)('lists the fields in %s', async (_case, withToken, asked, listed) => {
+		const room = await requestSessionService.run(() => {
+			if (withToken) {
+				requestSessionService.setRoomMemberTokenInfo({ roomId: 'room-1' } as MeetRoomMemberTokenMetadata);
+			}
 
-		expect(findByRoomId).toHaveBeenCalledWith('room-1', ['config', 'creationDate']);
+			requestSessionService.setRoom({
+				roomId: 'room-1',
+				roomName: 'Shared name',
+				creationDate: 1,
+				status: MeetRoomStatus.OPEN
+			} as MeetRoom);
+			return roomService.getRequestRoom('room-1', asked);
+		});
+
+		expect(Object.keys(room)).toEqual(listed);
+		expect(findByRoomId).not.toHaveBeenCalled();
 	});
 
 	it('reads the name of any other room', async () => {
