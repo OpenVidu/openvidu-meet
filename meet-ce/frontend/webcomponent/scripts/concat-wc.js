@@ -15,6 +15,7 @@ const loaderEntry = path.join(wcRoot, 'src', 'main.loader.ts');
 const outLoader = path.resolve(__dirname, '..', 'dist', 'openvidu-meet-loader.js');
 
 const fs = require('fs');
+const { compileEntryWhileStreaming } = require('./eager-entry');
 
 if (!fs.existsSync(entry)) {
   console.error('[concat-wc] dist/wc/browser/main.js not found. Run the Angular build first.');
@@ -38,6 +39,7 @@ if (!esbuildPath) {
 }
 
 const esbuild = require(esbuildPath);
+const minify = !process.env.WC_DEV;
 
 const build = async () => {
   await Promise.all([
@@ -47,7 +49,7 @@ const build = async () => {
       entryPoints: [entry],
       bundle: true,
       format: 'esm',
-      minify: !process.env.WC_DEV,
+      minify,
       // Resolve sibling chunk files from the same browser dir
       absWorkingDir: browserDir,
       // Allow top-level await (used by Angular)
@@ -70,6 +72,10 @@ const build = async () => {
     }),
   ]);
 
+  if (minify) {
+    fs.writeFileSync(outEsm, compileEntryWhileStreaming(fs.readFileSync(outEsm, 'utf8')));
+  }
+
   const rel = (p) => path.relative(path.resolve(__dirname, '..'), p);
   console.log('[concat-wc] wrote', rel(outEsm));
   console.log('[concat-wc] wrote', rel(outLoader));
@@ -90,7 +96,7 @@ const build = async () => {
   try {
     await build();
   } catch (err) {
-    console.error('[concat-wc] esbuild failed:', err.message);
+    console.error('[concat-wc] failed:', err.message);
     process.exit(1);
   }
 })();
