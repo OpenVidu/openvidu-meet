@@ -43,10 +43,7 @@ export const validateGetRoomMembersReq = (req: Request, res: Response, next: Nex
 		return rejectUnprocessableRequest(res, error);
 	}
 
-	res.locals.validatedQuery = {
-		...data,
-		maxItems: data.maxItems?.toString()
-	};
+	res.locals.validatedQuery = data;
 	next();
 };
 
