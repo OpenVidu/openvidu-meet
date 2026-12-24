@@ -286,7 +286,7 @@ Each file deleted through the REST API SHALL send the `chatMessageUpdated` webho
 
 ### Requirement: Downloading several files as a ZIP
 
-`chatBulkDownloadFiles` (`GET /api/v1/rooms/{roomId}/chat/files/download?fileIds=…`) SHALL answer the callers allowed to manage the room (`rooms`) with a `files.zip` attachment holding, each under its name and no two under the same one, the requested files that `fileDownload` would serve them. It SHALL answer `400` when the caller can get none of them (unknown, deleted, not sent or of an encrypted meeting in progress), and SHALL leave out a file whose content the storage fails to give, as `recordingBulkDownload` does.
+`chatBulkDownloadFiles` (`GET /api/v1/rooms/{roomId}/chat/files/download?fileIds=…`) SHALL answer the callers allowed to manage the room (`rooms`) with a `files.zip` attachment holding, each under its name and no two under the same one, the requested files that `fileDownload` would serve them. It SHALL answer `400` when none of them is a file the caller may download, and SHALL leave out a file whose content the storage fails to give, as `recordingBulkDownload` does.
 
 #### Scenario: Three files
 
