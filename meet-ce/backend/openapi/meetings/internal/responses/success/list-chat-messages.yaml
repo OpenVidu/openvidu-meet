@@ -36,7 +36,7 @@ content:
                         participants:
                             - participantIdentity: 'alice_smith'
                               participantName: 'Alice Smith'
-                  participant:
+                  sender:
                       participantIdentity: 'ben_smith'
                       participantName: 'Ben Smith'
                       type: identified_guest
@@ -51,7 +51,7 @@ content:
                       - type: participant
                         participantIdentity: 'sara_diaz'
                         participantName: 'Sara Díaz'
-                  participant:
+                  sender:
                       participantIdentity: 'alice_smith'
                       participantName: 'Alice Smith'
                       type: user
@@ -62,7 +62,7 @@ content:
                   sendDate: 1619990000000
                   meetingStartDate: 1619989000000
                   text: 'See you next week'
-                  participant:
+                  sender:
                       participantIdentity: 'diego_ruiz'
                       participantName: 'Diego Ruiz'
                       type: identified_guest

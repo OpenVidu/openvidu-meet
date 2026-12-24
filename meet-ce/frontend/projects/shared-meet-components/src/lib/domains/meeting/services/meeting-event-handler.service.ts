@@ -66,12 +66,7 @@ import {
 	raisedHandQueue,
 	settleBroadcast
 } from '../openvidu-components';
-import {
-	ChatMessageDeleted,
-	ChatMessageEdited,
-	ChatReactionsChanged,
-	ChatService
-} from '../openvidu-components/services/chat/chat.service';
+import { ChatMessageDeleted, ChatMessageChanged, ChatService } from '../openvidu-components/services/chat/chat.service';
 import {
 	MeetingEventsService,
 	MeetSignal
@@ -180,11 +175,13 @@ export class MeetingEventHandlerService {
 
 		this.chatService.reactionsChanged$
 			.pipe(takeUntilDestroyed())
-			.subscribe((change) => void this.emitChatMessageReactionsChanged(change));
+			.subscribe(
+				(change) => void this.emitChatMessageChanged(EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED, change)
+			);
 
 		this.chatService.messageEdited$
 			.pipe(takeUntilDestroyed())
-			.subscribe((edited) => void this.emitChatMessageUpdated(edited));
+			.subscribe((change) => void this.emitChatMessageChanged(EmbeddedEventName.CHAT_MESSAGE_UPDATED, change));
 
 		this.chatService.messageDeleted$
 			.pipe(takeUntilDestroyed())
@@ -754,50 +751,24 @@ export class MeetingEventHandlerService {
 		if (payload) this.eventBus.emit({ event: EmbeddedEventName.CHAT_MESSAGE_RECEIVED, payload });
 	}
 
-	/** Tells the host the reactions of a chat message changed (embedded modes only). */
-	private async emitChatMessageReactionsChanged({
-		messageId,
-		channel,
-		meetingId,
-		reactions
-	}: ChatReactionsChanged): Promise<void> {
-		const room = this.meetingState.lkRoom();
-
-		if (!this.runtimeConfigService.isEmbeddedMode() || !room) return;
-
-		this.eventBus.emit({
-			event: EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED,
-			payload: {
-				roomId: this.meetingContext.roomId() ?? '',
-				meetingId: meetingId ?? (await room.getSid()),
-				messageId,
-				channel,
-				reactions: copyOfReactions(reactions)
-			}
-		});
-	}
-
 	/**
-	 * Tells the host a chat message was edited (embedded modes only).
+	 * Tells the host a chat message was edited or its reactions changed (embedded modes only).
 	 */
-	private async emitChatMessageUpdated({
-		message,
-		text,
-		mentions,
-		editedAt,
-		reactions
-	}: ChatMessageEdited): Promise<void> {
+	private async emitChatMessageChanged(
+		event: EmbeddedEventName.CHAT_MESSAGE_UPDATED | EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED,
+		{ message, text, mentions, editedAt, reactions }: ChatMessageChanged
+	): Promise<void> {
 		const stored = await this.storedChatMessageOf(message, text, message.files);
 
 		if (!stored) return;
 
 		this.eventBus.emit({
-			event: EmbeddedEventName.CHAT_MESSAGE_UPDATED,
+			event,
 			payload: {
 				...stored,
 				...(message.replyTo && { replyTo: message.replyTo }),
-				...(mentions && { mentions }),
-				editDate: editedAt,
+				...(mentions && { mentions: [...mentions] }),
+				...(editedAt !== undefined && { editDate: editedAt }),
 				...(reactions.length > 0 && { reactions: copyOfReactions(reactions) })
 			}
 		});
@@ -845,11 +816,13 @@ export class MeetingEventHandlerService {
 			sendDate: message.sentAt,
 			meetingStartDate,
 			text,
-			participant: {
-				participantIdentity: message.identity,
-				...(message.participantName && { participantName: message.participantName }),
-				type: message.type ?? MeetParticipantType.ANONYMOUS
-			},
+			sender: message.system
+				? { type: 'system' }
+				: {
+						participantIdentity: message.identity,
+						...(message.participantName && { participantName: message.participantName }),
+						type: message.type ?? MeetParticipantType.ANONYMOUS
+					},
 			...(files && { files })
 		};
 	}

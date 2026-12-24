@@ -92,7 +92,7 @@ The embedded element SHALL move to a new target only when an attribute change al
 
 ### Requirement: Command catalogue
 
-Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participantKick`, `participantMute`, `participantMuteAll`, `participantUpdateRole`, `participantRaiseHand`, `participantLowerHand`, `participantLowerAllHands`, `participantSendReaction`, `chatSendMessage`, `chatReactToMessage`, `chatEditMessage`, `chatDeleteMessage`, `mediaToggleAudio`, `mediaToggleVideo`, `mediaToggleScreenShare`, `recordingStart`, `recordingStop`, `broadcastStart`, `broadcastStop`, `broadcastStopAll`, `waitingParticipantAdmit`, `waitingParticipantAdmitAll`, `waitingParticipantReject` and `waitingParticipantRejectAll`, and the deprecated `endMeeting`, `leaveRoom` and `kickParticipant`.
+Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participantKick`, `participantMute`, `participantMuteAll`, `participantUpdateRole`, `participantRaiseHand`, `participantLowerHand`, `participantLowerAllHands`, `participantSendReaction`, `chatSendMessage`, `chatAddReaction`, `chatRemoveReaction`, `chatEditMessage`, `chatDeleteMessage`, `mediaToggleAudio`, `mediaToggleVideo`, `mediaToggleScreenShare`, `recordingStart`, `recordingStop`, `broadcastStart`, `broadcastStop`, `broadcastStopAll`, `waitingParticipantAdmit`, `waitingParticipantAdmitAll`, `waitingParticipantReject` and `waitingParticipantRejectAll`, and the deprecated `endMeeting`, `leaveRoom` and `kickParticipant`.
 
 #### Scenario: Owner of each command
 
@@ -102,7 +102,7 @@ Meet SHALL accept exactly the commands `meetingLeave`, `meetingEnd`, `participan
 - **AND** `participantKick`, `participantMute`, `participantMuteAll` and `participantUpdateRole` in `meeting-moderation`
 - **AND** `participantRaiseHand`, `participantLowerHand` and `participantLowerAllHands` in `raise-hand`
 - **AND** `participantSendReaction` in `reactions`
-- **AND** `chatSendMessage`, `chatReactToMessage`, `chatEditMessage` and `chatDeleteMessage` in `meeting-chat`
+- **AND** `chatSendMessage`, `chatAddReaction`, `chatRemoveReaction`, `chatEditMessage` and `chatDeleteMessage` in `meeting-chat`
 - **AND** `mediaToggleAudio`, `mediaToggleVideo` and `mediaToggleScreenShare` in `meeting-media`
 - **AND** `recordingStart` and `recordingStop` in `recordings`
 - **AND** `broadcastStart`, `broadcastStop` and `broadcastStopAll` in `live-broadcast`

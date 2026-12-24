@@ -10,7 +10,7 @@ import {
 	MeetWaitingParticipantStatus
 } from '../response/waiting-participant-response.js';
 import { MeetParticipantInfo, MeetParticipantPayload } from '../response/participant-response.js';
-import type { MeetChatMessageReactionsChangedPayload, MeetParticipantDeparturePayload } from '../webhook.js';
+import type { MeetParticipantDeparturePayload } from '../webhook.js';
 
 /**
  * All available events that can be emitted by the embedded OpenVidu Meet application.
@@ -329,11 +329,10 @@ export interface EmbeddedEventPayloads {
 	 */
 	[EmbeddedEventName.CHAT_MESSAGE_RECEIVED]: MeetChatMessage;
 	/**
-	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED} event: the message's room,
-	 * meeting, id and channel, and all its reactions after the change (see
-	 * {@link MeetChatMessageReactionsChangedPayload}).
+	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED} event: the message after the change,
+	 * with all its reactions (see {@link MeetChatMessage}).
 	 */
-	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessageReactionsChangedPayload;
+	[EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED]: MeetChatMessage;
 	/**
 	 * Payload for the {@link EmbeddedEventName.CHAT_MESSAGE_UPDATED} event: the edited message (see
 	 * {@link MeetChatMessage}), with its new `text` and `editDate`.

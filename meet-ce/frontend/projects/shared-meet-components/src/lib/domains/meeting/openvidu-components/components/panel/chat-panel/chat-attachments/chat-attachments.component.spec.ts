@@ -83,7 +83,7 @@ describe('ChatAttachmentsComponent', () => {
 	it('says what is wrong with each file that was refused, and offers Retry only for one that failed', async () => {
 		await render([
 			draft('demo.mov', 'refused', {
-				reason: { kind: 'too-large', sizeBytes: 180 * 1024 * 1024, limitBytes: 50 * 1024 * 1024 }
+				reason: { kind: 'too-large', size: 180 * 1024 * 1024, limitBytes: 50 * 1024 * 1024 }
 			}),
 			draft('installer.exe', 'refused', { reason: { kind: 'type' } }),
 			draft('empty.pdf', 'refused', { reason: { kind: 'empty' } }),

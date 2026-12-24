@@ -23,7 +23,7 @@ import {
 } from './chat.model';
 
 const luis: MeetChatMessageMention = { type: 'participant', participantIdentity: 'luis', participantName: 'Luis Gil' };
-const meeting: MeetChatMessageMention = { type: 'meeting' };
+const everyone: MeetChatMessageMention = { type: 'all' };
 const many = (count: number): MeetChatMessageMention[] =>
 	Array.from({ length: count }, (_, i) => ({ ...luis, participantIdentity: `p${i}` }) as MeetChatMessageMention);
 
@@ -31,14 +31,14 @@ describe('mentions of a chat message', () => {
 	describe('textHoldsMention', () => {
 		it('finds the @name as a word of its own', () => {
 			expect(textHoldsMention('hello @Luis Gil!', luis)).toBeTrue();
-			expect(textHoldsMention('@meeting now', meeting)).toBeTrue();
-			expect(textHoldsMention('(@meeting)', meeting)).toBeTrue();
+			expect(textHoldsMention('@all now', everyone)).toBeTrue();
+			expect(textHoldsMention('(@all)', everyone)).toBeTrue();
 		});
 
 		it('does not find it as the start of a longer name or the end of an address', () => {
 			expect(textHoldsMention('hello @Luis Gilbert', luis)).toBeFalse();
 			expect(textHoldsMention('mail ana@Luis Gil', luis)).toBeFalse();
-			expect(textHoldsMention('@meetings', meeting)).toBeFalse();
+			expect(textHoldsMention('@allies', everyone)).toBeFalse();
 		});
 
 		it('treats the characters of a name as text, not as an expression', () => {
@@ -51,7 +51,7 @@ describe('mentions of a chat message', () => {
 
 	describe('isChatMention and isChatMentionList', () => {
 		it('accepts the meeting and a participant with identity and name', () => {
-			expect(isChatMention(meeting)).toBeTrue();
+			expect(isChatMention(everyone)).toBeTrue();
 			expect(isChatMention(luis)).toBeTrue();
 		});
 
@@ -109,7 +109,7 @@ describe('mentions of a chat message', () => {
 			expect(isChatMentionList([])).toBeTrue();
 			expect(isChatMentionList(many(50))).toBeTrue();
 			expect(isChatMentionList(many(51))).toBeFalse();
-			expect(isChatMentionList([meeting, { type: 'team' }])).toBeFalse();
+			expect(isChatMentionList([everyone, { type: 'team' }])).toBeFalse();
 			expect(isChatMentionList('luis')).toBeFalse();
 		});
 	});
@@ -118,9 +118,9 @@ describe('mentions of a chat message', () => {
 		it('collapses duplicates, keeping the first, and writes the fields in the order of the wire', () => {
 			const reordered = { participantName: 'Luis Gil', participantIdentity: 'luis', type: 'participant' };
 
-			const normalized = normalizeMentions([meeting, reordered as MeetChatMessageMention, luis, meeting]);
+			const normalized = normalizeMentions([everyone, reordered as MeetChatMessageMention, luis, everyone]);
 
-			expect(JSON.stringify(normalized)).toBe(JSON.stringify([meeting, luis]));
+			expect(JSON.stringify(normalized)).toBe(JSON.stringify([everyone, luis]));
 		});
 
 		it('takes the same list for the same mentions in any field order, and a missing list for an empty one', () => {
@@ -128,15 +128,15 @@ describe('mentions of a chat message', () => {
 
 			expect(sameMentions([luis, luis], [reordered as MeetChatMessageMention])).toBeTrue();
 			expect(sameMentions(undefined, [])).toBeTrue();
-			expect(sameMentions([luis], [meeting])).toBeFalse();
+			expect(sameMentions([luis], [everyone])).toBeFalse();
 			expect(sameMentions([luis], undefined)).toBeFalse();
-			expect(sameMentions([luis, meeting], [meeting, luis])).toBeFalse();
+			expect(sameMentions([luis, everyone], [everyone, luis])).toBeFalse();
 		});
 	});
 
 	describe('mentionsFrom', () => {
 		it('keeps the well-formed entries of a list, once each', () => {
-			expect(mentionsFrom([{ type: 'team' }, luis, luis, null, meeting])).toEqual([luis, meeting]);
+			expect(mentionsFrom([{ type: 'team' }, luis, luis, null, everyone])).toEqual([luis, everyone]);
 		});
 
 		it('gives nothing for a list over 50 entries, an empty one or a value that is not a list', () => {
@@ -144,15 +144,15 @@ describe('mentions of a chat message', () => {
 			expect(mentionsFrom(many(50))!.length).toBe(50);
 			expect(mentionsFrom([])).toBeUndefined();
 			expect(mentionsFrom([{ type: 'team' }])).toBeUndefined();
-			expect(mentionsFrom({ type: 'meeting' })).toBeUndefined();
+			expect(mentionsFrom({ type: 'all' })).toBeUndefined();
 			expect(mentionsFrom(undefined)).toBeUndefined();
 		});
 	});
 
 	describe('highlightMentions', () => {
 		it('wraps each @name of the mentions, every time it appears', () => {
-			expect(highlightMentions('@Luis Gil and @meeting, @Luis Gil', [luis, meeting])).toBe(
-				'<span class="mention">@Luis Gil</span> and <span class="mention">@meeting</span>, <span class="mention">@Luis Gil</span>'
+			expect(highlightMentions('@Luis Gil and @all, @Luis Gil', [luis, everyone])).toBe(
+				'<span class="mention">@Luis Gil</span> and <span class="mention">@all</span>, <span class="mention">@Luis Gil</span>'
 			);
 		});
 
@@ -224,10 +224,10 @@ describe('writeMentions', () => {
 		expect(writeMentions('@anabel', readers)).toEqual({ text: '@anabel', mentions: [] });
 	});
 
-	it('mentions the whole meeting with @meeting and keeps it as written', () => {
-		expect(writeMentions('@meeting we start in 5 minutes', readers)).toEqual({
-			text: '@meeting we start in 5 minutes',
-			mentions: [meeting]
+	it('mentions the whole meeting with @all and keeps it as written', () => {
+		expect(writeMentions('@all we start in 5 minutes', readers)).toEqual({
+			text: '@all we start in 5 minutes',
+			mentions: [everyone]
 		});
 	});
 
@@ -401,7 +401,7 @@ describe('files of a chat message', () => {
 		fileId,
 		name,
 		mimeType,
-		sizeBytes: 1024
+		size: 1024
 	});
 
 	describe('chatFilesFrom', () => {
@@ -411,7 +411,7 @@ describe('files of a chat message', () => {
 
 		it('drops what is not a file, and gives nothing when none is left or it is not a list', () => {
 			expect(
-				chatFilesFrom([file('a.pdf'), { fileId: 'x' }, null, 'a.pdf', { ...file('c.pdf'), sizeBytes: -1 }])
+				chatFilesFrom([file('a.pdf'), { fileId: 'x' }, null, 'a.pdf', { ...file('c.pdf'), size: -1 }])
 			).toEqual([file('a.pdf')]);
 			expect(chatFilesFrom([{ name: 'a.pdf' }])).toBeUndefined();
 			expect(chatFilesFrom([])).toBeUndefined();

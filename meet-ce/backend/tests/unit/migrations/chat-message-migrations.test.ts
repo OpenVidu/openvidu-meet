@@ -18,7 +18,7 @@ describe('chat message migrations', () => {
 			sendDate: 9000,
 			meetingStartDate: 5000,
 			text: 'hello',
-			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
 		} as MeetChatMessageDocument;
 
 		expect(transform({ ...messageV1 })).toEqual(messageV1);
@@ -35,7 +35,7 @@ describe('chat message migrations', () => {
 			sendDate: 9000,
 			meetingStartDate: 5000,
 			text: 'hello',
-			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
 		} as MeetChatMessageDocument;
 
 		expect(transform({ ...messageV2 })).toEqual({ ...messageV2, storedDate: 9000 });
@@ -53,7 +53,7 @@ describe('chat message migrations', () => {
 			storedDate: 9000,
 			meetingStartDate: 5000,
 			text: 'hello',
-			participant: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: MeetParticipantType.USER }
 		} as MeetChatMessageDocument;
 
 		expect(transform({ ...messageV3 })).toEqual(messageV3);

@@ -50,7 +50,8 @@ interface ComponentInstance {
 	participantLowerAllHands: jest.Mock;
 	participantSendReaction: jest.Mock;
 	chatSendMessage: jest.Mock;
-	chatReactToMessage: jest.Mock;
+	chatAddReaction: jest.Mock;
+	chatRemoveReaction: jest.Mock;
 	chatEditMessage: jest.Mock;
 	chatDeleteMessage: jest.Mock;
 	broadcastStart: jest.Mock;
@@ -86,11 +87,8 @@ interface TestableElement extends FakeNgElementBase {
 	participantLowerAllHands(): Promise<EmbeddedCommandResult>;
 	participantSendReaction(reaction: string): Promise<EmbeddedCommandResult>;
 	chatSendMessage(message: { text: string; replyTo?: { messageId: string } }): Promise<EmbeddedCommandResult>;
-	chatReactToMessage(options: {
-		messageId: string;
-		reaction: string;
-		remove?: boolean;
-	}): Promise<EmbeddedCommandResult>;
+	chatAddReaction(options: { messageId: string; reaction: string }): Promise<EmbeddedCommandResult>;
+	chatRemoveReaction(options: { messageId: string; reaction: string }): Promise<EmbeddedCommandResult>;
 	chatEditMessage(options: { messageId: string; text: string }): Promise<EmbeddedCommandResult>;
 	chatDeleteMessage(options: { messageId: string }): Promise<EmbeddedCommandResult>;
 	broadcastStart(options?: MeetBroadcastStartOptions): Promise<EmbeddedCommandResult>;
@@ -124,7 +122,8 @@ const componentInstance = (): ComponentInstance => ({
 	participantLowerAllHands: jest.fn(),
 	participantSendReaction: jest.fn(),
 	chatSendMessage: jest.fn(),
-	chatReactToMessage: jest.fn(),
+	chatAddReaction: jest.fn(),
+	chatRemoveReaction: jest.fn(),
 	chatEditMessage: jest.fn(),
 	chatDeleteMessage: jest.fn(),
 	broadcastStart: jest.fn(),
@@ -347,9 +346,14 @@ describe('openvidu-meet custom element', () => {
 				[{ text: 'yes', replyTo: { messageId: 'm1' } }]
 			],
 			[
-				'chatReactToMessage',
-				(el) => el.chatReactToMessage({ messageId: 'm1', reaction: 'thumbs_up', remove: true }),
-				[{ messageId: 'm1', reaction: 'thumbs_up', remove: true }]
+				'chatAddReaction',
+				(el) => el.chatAddReaction({ messageId: 'm1', reaction: 'thumbs_up' }),
+				[{ messageId: 'm1', reaction: 'thumbs_up' }]
+			],
+			[
+				'chatRemoveReaction',
+				(el) => el.chatRemoveReaction({ messageId: 'm1', reaction: 'thumbs_up' }),
+				[{ messageId: 'm1', reaction: 'thumbs_up' }]
 			],
 			[
 				'chatEditMessage',

@@ -6,7 +6,7 @@ import {
 	MeetChatEditChange,
 	MeetChatFile,
 	MeetChatMessageMention,
-	MeetChatMessageParticipant,
+	MeetChatMessageSender,
 	MeetChatMessageReactionParticipant,
 	MeetChatMessageReplyTo,
 	MeetChatReactionChange,
@@ -78,7 +78,7 @@ export const participantInfo = (
 	participantIdentity: string,
 	participantName?: string,
 	type: MeetParticipantType = MeetParticipantType.ANONYMOUS
-): MeetChatMessageParticipant => ({
+): MeetChatMessageSender => ({
 	participantIdentity,
 	...(participantName && { participantName }),
 	type

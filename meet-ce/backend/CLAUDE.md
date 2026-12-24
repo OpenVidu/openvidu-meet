@@ -178,9 +178,12 @@ the `broadcastsReconciliationGC` sweep) settle what LiveKit's webhooks never tol
   typings whether they write in that chat (a deletion also needs `chatAdmin`). Three outcomes: allowed (stored), listed
   without the right (confirmed, not stored) and LiveKit unreadable or the participant not listed (unconfirmed: the
   client sends it again, and the connection of one who left is closed by its recheck). A change is answered
-  `chat.saved` with its `changeId`, or `chat.missing` when the message is not stored yet in that chat. The history
-  of a chat (`chatListMessages`, `channel`) answers `403` for `moderators` unless the token's badge is the moderator
-  role, and `ChatMessageRepository` filters by `channel` through indexes that include it. `ChatSaveRealtimeHandler.onMessage` asks
+  `chat.saved` with its `changeId`, or `chat.missing` when the message is not stored yet in that chat. The internal history
+  of a chat (`chatListMeetingMessages`, `channel`) answers `403` for `moderators` unless the token's badge is the moderator
+  role, and `ChatMessageRepository` filters by `channel` through indexes that include it. The API key has its own two public operations on `rooms/{roomId}/chat/messages`:
+  `chatListMessages`, every saved message of the room (`ChatHistoryService.listRoomMessages`), and `chatDeleteMessage`
+  (`ChatChangeStoreService.deleteAsSystem`, `deletedBy.type` `system`), which signals the meeting in progress from the
+  server. `ChatSaveRealtimeHandler.onMessage` asks
   `ChatSaveLimiter` first: a token bucket in the process per room and participant identity (`CHAT_SAVE_BURST`,
   `CHAT_SAVE_RATE_PER_SECOND`), not shared between replicas and not keyed by connection; what exceeds it is neither
   stored nor confirmed and its sender sends it again. The handler checks the right to open a connection (a current
@@ -193,7 +196,7 @@ the `broadcastsReconciliationGC` sweep) settle what LiveKit's webhooks never tol
   with the `lk` CLI (`tests/helpers/chat-client.ts`), so what the media server delivers is proven by the Playwright
   suites only.
 - **Chat files** (`FileService`, `FileRepository`, `file.controller.ts`): a file is uploaded as the raw body of
-  `POST /internal-api/v1/rooms/{roomId}/files` (name in `X-File-Name`), which streams it to the storage under
+  `POST /internal-api/v1/meetings/{roomId}/chat/files` (name in `X-File-Name`), which streams it to the storage under
   `files/<roomId>/<fileId>` (`BlobStorageService.putFile`, never buffered) after the checks of the server (meeting,
   `Content-Length`, limit, extension and the start of the content); any other body type answers `415`. An upload that
   fails removes its own content, also when its record went with the room (`discardFailedUpload`). The limit of 10 unsent files
@@ -202,10 +205,11 @@ the `broadcastsReconciliationGC` sweep) settle what LiveKit's webhooks never tol
   and deleted after it, and a record with `deleting` is no longer served, so a replica that stops half way leaves nothing
   a participant reaches and the `fileCleanupGC` task (`FileService.cleanUp`) finishes it: it also deletes the files of a
   meeting that is over and no stored message lists, and those of rooms that no longer exist. A file belongs to one
-  participant of one meeting until `POST .../files/send` gives it to a message (`assignToMessage`, one conditional update);
+  participant of one meeting until `POST .../chat/files/send` gives it to a message (`assignToMessage`, one conditional update);
   a saved chat stores it with the message (`ChatMessageStoreService` reads the records, never the client's copy) and
-  sets `kept`. Downloads go through `fileDownload` after a check that the participant is in the meeting and reads the chat
-  of the file. Never wait on a request stream with `read(size)` plus `once('readable')`: `takeHead` iterates it.
+  sets `kept`. Downloads go through `fileDownload` (public, `/api/v1/rooms/{roomId}/chat/files/{fileId}`), which checks
+  that a participant is in the meeting and reads the chat of the file. The other file routes are internal, under
+  `meetings/{roomId}/chat/files`; the preview download is registered before `apiLimiter`. Never wait on a request stream with `read(size)` plus `once('readable')`: `takeHead` iterates it.
 - **Scheduled tasks**: `TaskSchedulerService` + `*-scheduled-tasks.service.ts` (cron), plus
   `MeetingDurationLimitService`, which owns its sweep next to the per-meeting timers. Intervals,
   batch sizes and concurrency limits are all constants in `config/internal-config.ts`; reuse them

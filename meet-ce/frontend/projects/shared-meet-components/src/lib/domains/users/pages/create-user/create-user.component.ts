@@ -11,7 +11,6 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MeetUserRole } from '@openvidu-meet/typings';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
-import { notReservedWord } from '../../../../shared/utils/reserved-word.validator';
 import { NavigationService } from '../../../../shared/services/navigation.service';
 import { NotificationService } from '../../../../shared/services/notification.service';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
@@ -54,8 +53,7 @@ export class CreateUserComponent {
 			Validators.required,
 			Validators.minLength(5),
 			Validators.maxLength(20),
-			Validators.pattern(/^[a-z0-9_]+$/),
-			notReservedWord
+			Validators.pattern(/^[a-z0-9_]+$/)
 		]),
 		name: new FormControl('', [Validators.required, Validators.maxLength(50)]),
 		role: new FormControl<MeetUserRole>(MeetUserRole.ROOM_MANAGER, [Validators.required]),
@@ -123,10 +121,6 @@ export class CreateUserComponent {
 
 		if (control.errors['pattern']) {
 			return this.translateService.translate('USERS.ERRORS.PATTERN');
-		}
-
-		if (control.errors['reserved']) {
-			return this.translateService.translate('USERS.ERRORS.RESERVED');
 		}
 
 		if (control.errors['maxlength']) {

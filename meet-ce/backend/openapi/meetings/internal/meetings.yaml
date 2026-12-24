@@ -41,7 +41,7 @@
                 $ref: '../../shared/responses/errors/service-unavailable.yaml'
 /meetings/{roomId}/chat/messages:
     get:
-        operationId: chatListMessages
+        operationId: chatListMeetingMessages
         summary: List the saved chat messages of the meeting
         description: >
             Returns the chat messages saved in the room that the meeting in progress shows, newest first, so the
@@ -55,7 +55,7 @@
             A token held before a demotion is revoked and answers `401`, so a participant promoted during the
             meeting asks with the token their client renewed.
 
-            A message whose sender no longer has access to the room carries `participant.formerMember`: an
+            A message whose sender no longer has access to the room carries `sender.formerMember`: an
             identified guest whose room member was removed, a deleted user account, or a user who is neither a
             member, the owner nor an administrator while the room's user access is off.
 
@@ -98,11 +98,11 @@
         operationId: chatListFiles
         summary: List the saved files of the chat of the meeting
         description: >
-            Returns the files of the chat messages that `chatListMessages` shows, one entry per file, newest message
+            Returns the files of the chat messages that `chatListMeetingMessages` shows, one entry per file, newest message
             first and the files of a message in the order its sender attached them, so the list of shared files of
             the chat panel holds the files of messages the panel has not loaded. A deleted message has no files.
 
-            It follows the rules of `chatListMessages`: the `channel` parameter picks the chat (`all`, the default, or
+            It follows the rules of `chatListMeetingMessages`: the `channel` parameter picks the chat (`all`, the default, or
             `moderators`, served only to a moderator), the history is the one `config.chat.history` allows (the
             meeting's own with `current_meeting`, the room's with `all_meetings`), and the page is empty when the
             meeting does not save its chat or the history is `none`. Only a participant who is in the meeting reads
@@ -132,6 +132,110 @@
                 $ref: './responses/errors/forbidden-chat-history.yaml'
             '422':
                 $ref: '../../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+    post:
+        operationId: fileUpload
+        summary: Upload a file to share in the chat
+        description: |
+            Stores a file a participant will attach to a chat message. The body is the whole content of the file
+            (`application/octet-stream`) and the percent-encoded name of the file, with its extension, goes in the
+            `X-File-Name` header. The file is not visible to anyone until a message carries it (see
+            `POST /meetings/{roomId}/chat/files/send`).
+
+            The server checks everything the client says: the request must declare a `Content-Length` (`411`
+            otherwise), the file must not exceed the deployment's `maxSizeBytes` (`413`, answered before reading
+            the body), its extension must be one of the `allowedTypes` and the start of its content must match the
+            extension (`415`, also for an empty file and for a `Content-Type` other than `application/octet-stream`),
+            and the participant may hold at most 10 files uploaded and
+            not sent, also when many uploads arrive at once (`409`). The type recorded is the one the extension names, never the one the client sent.
+
+            In an end-to-end encrypted meeting the body is the file encrypted by the participant's browser, which the
+            server cannot read: it ignores `X-File-Name`, checks neither the extension nor the content, accepts a
+            body up to `maxSizeBytes` plus what encryption adds (32 bytes plus 16 per 64 KB; `413` over it, naming
+            `maxSizeBytes`) and records the `fileId` as name and `application/octet-stream` as type. An empty body is
+            still `415`.
+
+            Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
+            room whose `config.chat.enabled` and `config.file.enabled` are on, with end-to-end encryption or without
+            it (`403` otherwise). A storage that does not answer, or a count of the participant's unsent files that cannot be
+            made within about 2 seconds because other uploads of theirs hold it, is answered with `503`. A client that cuts the upload
+            leaves nothing behind.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - name: X-File-Name
+              in: header
+              required: false
+              description: >
+                  Percent-encoded name of the file, with its extension. Required in a meeting without end-to-end
+                  encryption (`415` without a name of an allowed type); ignored in an encrypted one.
+              schema:
+                  type: string
+              example: 'Quarterly%20report.pdf'
+        requestBody:
+            required: true
+            content:
+                application/octet-stream:
+                    schema:
+                        type: string
+                        format: binary
+        responses:
+            '201':
+                description: The file was stored
+                content:
+                    application/json:
+                        schema:
+                            $ref: '../../meetings/schemas/meet-chat-file.yaml'
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: '../../rooms/responses/errors/room-not-found.yaml'
+            '409':
+                $ref: './responses/errors/file-error.yaml'
+            '411':
+                $ref: './responses/errors/file-error.yaml'
+            '413':
+                $ref: './responses/errors/file-error.yaml'
+            '415':
+                $ref: './responses/errors/file-error.yaml'
+            '422':
+                $ref: '../../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+    delete:
+        operationId: fileDiscardAll
+        summary: Discard the files the participant uploaded and did not send
+        description: >
+            Deletes every file the participant uploaded in the meeting in progress that no message carries. Files
+            already sent are never touched. It needs only the participant in the meeting: a participant who lost
+            `fileShare` or `chatWrite` after uploading still discards what they hold.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+        responses:
+            '204':
+                description: The files were discarded
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
             '429':
                 $ref: '../../shared/responses/errors/too-many-requests.yaml'
             '500':
@@ -169,6 +273,232 @@
                 $ref: './responses/success/waiting-participant-leave.yaml'
             '422':
                 $ref: '../../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+/meetings/{roomId}/chat/files/send:
+    post:
+        operationId: fileSend
+        summary: Give uploaded files to a chat message
+        description: >
+            Ties files the participant uploaded to the message they are about to send, answering the files as the
+            server recorded them, in the order asked: the name, type and size the participant's client shows come from
+            this answer, except in an end-to-end encrypted meeting, where the server records the `fileId` as name
+            and `application/octet-stream` as type and the client keeps the name, type and size of the file it
+            attached. It answers `409` when any file is not uploaded, already sent or another participant's, and
+            then ties none. Requires `chatRead`, `chatWrite` and `fileShare`, the participant in the meeting and the
+            right to write in the `channel`.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+        requestBody:
+            required: true
+            content:
+                application/json:
+                    schema:
+                        $ref: './schemas/chat-files-send-request.yaml'
+        responses:
+            '200':
+                description: The files were given to the message
+                content:
+                    application/json:
+                        schema:
+                            $ref: './schemas/chat-files-send-response.yaml'
+            '400':
+                $ref: '../../shared/responses/errors/malformed-body.yaml'
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '409':
+                $ref: './responses/errors/file-error.yaml'
+            '422':
+                $ref: '../../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+/meetings/{roomId}/chat/files/{fileId}:
+    delete:
+        operationId: fileDiscard
+        summary: Discard a file the participant uploaded and did not send
+        description: >
+            Deletes one file the participant uploaded in the meeting in progress. One of another participant, one
+            kept by a stored message and one that does not exist are left alone and answered the same, so nothing is
+            learned about them. A file that no message carries needs only the participant in the meeting. One that
+            was sent (the client discards it when its message could not be delivered) also needs `chatRead` and
+            `chatWrite` and the right to write in the chat it was sent to, answering `403` otherwise.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - $ref: '../../rooms/parameters/file-id-path.yaml'
+        responses:
+            '204':
+                description: The file was discarded, or there was nothing to discard
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+/meetings/{roomId}/chat/files/{fileId}/preview:
+    put:
+        operationId: filePreviewUpload
+        summary: Upload the preview of a file the participant uploaded
+        description: |
+            Stores the reduced image the participant's browser made of an image or of the first page of a PDF, which
+            readers show in the message instead of the card of the file. The body is the whole image
+            (`application/octet-stream`), a second call replaces the preview of the first, and nothing is written on
+            the file: whether it has a preview is whether this object exists.
+
+            The server checks everything the client says: the request must declare a `Content-Length` (`411`
+            otherwise), the preview must not exceed 512 KB (`413`, answered before reading the body), and its
+            content must be a PNG, JPEG or WebP image of at most 640 pixels a side, read from its own header and
+            stored with that type, whatever the client sent (`415`, also for a `Content-Type` other than
+            `application/octet-stream` and for a file that is neither an image nor a PDF). Meet does not check that it
+            shows its file.
+
+            In an end-to-end encrypted meeting the body is the preview encrypted by the participant's browser, which
+            the server cannot read: it checks neither the image nor the type of the file, accepts a body of at most
+            512 KB plus what encryption adds (`413` over it) and stores it as `application/octet-stream`.
+
+            Only the participant who uploaded the file, in the meeting in progress, may upload its preview, and only
+            before a message carries the file (`409` after it, and `409` while the file is not uploaded). A file that
+            does not exist or is being deleted answers `404`, also when it is deleted while the preview is stored: the
+            server reads the file again after storing and deletes the preview of a file that is gone, being deleted
+            or sent meanwhile.
+
+            Requires the `chatRead`, `chatWrite` and `fileShare` permissions, the participant in the meeting and a
+            room whose `config.chat.enabled` and `config.file.enabled` are on, with end-to-end encryption or without
+            it (`403` otherwise). A storage that does not answer is answered with `503`.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - $ref: '../../rooms/parameters/file-id-path.yaml'
+        requestBody:
+            required: true
+            content:
+                application/octet-stream:
+                    schema:
+                        type: string
+                        format: binary
+        responses:
+            '204':
+                description: The preview was stored
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/file-error.yaml'
+            '409':
+                $ref: './responses/errors/file-error.yaml'
+            '411':
+                $ref: './responses/errors/file-error.yaml'
+            '413':
+                $ref: './responses/errors/file-error.yaml'
+            '415':
+                $ref: './responses/errors/file-error.yaml'
+            '429':
+                $ref: '../../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+    get:
+        operationId: filePreviewDownload
+        summary: Get the preview of a file shared in the chat
+        description: |
+            Serves the preview of a file a chat message of the room carries, with the content type it was stored with,
+            `X-Content-Type-Options: nosniff` and a long private cache, to whoever may download the file (see
+            `GET /api/v1/rooms/{roomId}/chat/files/{fileId}`): the participant in the meeting whose room member token holds
+            `chatRead`, with the same rules for the `moderators` chat and for files of earlier meetings. A file
+            without a preview, one not sent, one that was deleted and one of another room answer `404`.
+
+            Every reader asks for the preview of every file of its chat, so, like the download, this endpoint has no
+            rate limit. The token may go in the `roomMemberToken` query parameter, which an `<img>` needs.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - $ref: '../../rooms/parameters/file-id-path.yaml'
+        responses:
+            '200':
+                description: The preview
+                headers:
+                    Content-Length:
+                        $ref: '../../recordings/headers/content-length.yaml'
+                content:
+                    image/png:
+                        schema:
+                            type: string
+                            format: binary
+                    image/jpeg:
+                        schema:
+                            type: string
+                            format: binary
+                    image/webp:
+                        schema:
+                            type: string
+                            format: binary
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
+            '404':
+                $ref: './responses/errors/file-error.yaml'
+            '500':
+                $ref: '../../shared/responses/errors/internal-server.yaml'
+            '503':
+                $ref: '../../shared/responses/errors/service-unavailable.yaml'
+/meetings/{roomId}/chat/files/messages/{messageId}:
+    delete:
+        operationId: fileDeleteOfMessage
+        summary: Delete the files of a chat message of a room that does not save its chat
+        description: >
+            Deletes the files the message carries, which the client calls when it deletes the message. The sender of
+            the message and a participant holding `chatAdmin` may call it while they write in its chat. A room that
+            saves its chat answers `403`: there the files go with the stored message when the deletion is saved.
+        tags:
+            - Internal API - Meetings
+        security:
+            - roomMemberTokenHeader: []
+        parameters:
+            - $ref: '../../rooms/parameters/room-id-path.yaml'
+            - name: messageId
+              in: path
+              required: true
+              description: Identifier of the message.
+              schema:
+                  type: string
+              example: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        responses:
+            '204':
+                description: The files of the message were deleted
+            '401':
+                $ref: '../../shared/responses/errors/unauthorized.yaml'
+            '403':
+                $ref: '../../shared/responses/errors/forbidden.yaml'
             '429':
                 $ref: '../../shared/responses/errors/too-many-requests.yaml'
             '500':

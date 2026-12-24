@@ -8,11 +8,11 @@ import { ChatService } from '../../../../services/chat/chat.service';
 import { FileViewerService } from '../../../../services/file-viewer/file-viewer.service';
 import { ChatFileListComponent } from './chat-file-list.component';
 
-const file = (name: string, mimeType = 'application/pdf', sizeBytes = 2_048): MeetChatFile => ({
+const file = (name: string, mimeType = 'application/pdf', size = 2_048): MeetChatFile => ({
 	fileId: `id-${name}`,
 	name,
 	mimeType,
-	sizeBytes
+	size
 });
 
 const todayAt = (hour: number, minute: number) => {

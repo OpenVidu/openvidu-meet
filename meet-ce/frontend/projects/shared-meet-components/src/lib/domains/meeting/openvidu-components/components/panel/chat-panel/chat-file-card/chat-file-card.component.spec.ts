@@ -9,7 +9,7 @@ const contract: MeetChatFile = {
 	fileId: 'f1',
 	name: 'contract.docx',
 	mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-	sizeBytes: 312 * 1024
+	size: 312 * 1024
 };
 
 describe('ChatFileCardComponent', () => {
@@ -60,7 +60,7 @@ describe('ChatFileCardComponent', () => {
 	});
 
 	it('has Open for a type the viewer shows, which tells the card was asked to open it', async () => {
-		await render({ fileId: 'f3', name: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 2048 });
+		await render({ fileId: 'f3', name: 'plan.pdf', mimeType: 'application/pdf', size: 2048 });
 		const opened = jasmine.createSpy('opened');
 
 		fixture.componentInstance.opened.subscribe(opened);
@@ -71,7 +71,7 @@ describe('ChatFileCardComponent', () => {
 	});
 
 	it('names the type of an image by its translation', async () => {
-		await render({ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', sizeBytes: 4 * 1024 * 1024 });
+		await render({ fileId: 'f2', name: 'panel.png', mimeType: 'image/png', size: 4 * 1024 * 1024 });
 
 		expect(element('.file-details')!.textContent).toBe('PANEL.CHAT.FILE_KIND_IMAGE · 4 MB');
 	});

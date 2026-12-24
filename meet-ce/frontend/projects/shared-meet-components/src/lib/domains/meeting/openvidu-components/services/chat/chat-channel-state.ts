@@ -3,7 +3,7 @@ import type {
 	MeetChatChannel,
 	MeetChatFile,
 	MeetChatMessageMention,
-	MeetChatMessageParticipant,
+	MeetChatMessageSender,
 	MeetChatMessageReaction
 } from '@openvidu-meet/typings';
 import { TYPING_EXPIRY_MS, type ChatMessage } from '../../models/chat.model';
@@ -24,7 +24,7 @@ type ServedEdits = ReadonlyMap<string, MessageEdit>;
 /** When a message was deleted, and by whom. */
 export interface MessageDeletion {
 	deletedAt: number;
-	deletedBy: MeetChatMessageParticipant;
+	deletedBy: MeetChatMessageSender;
 }
 
 /** The deletions the server serves, by `messageKey` of the message that was deleted. */
@@ -39,7 +39,7 @@ export interface Served {
 
 /** Why a file attached to a message is not going with it. */
 export type DraftFileReason =
-	| { kind: 'too-large'; sizeBytes: number; limitBytes?: number }
+	| { kind: 'too-large'; size: number; limitBytes?: number }
 	| { kind: 'type' }
 	| { kind: 'empty' }
 	| { kind: 'content' }
@@ -190,7 +190,7 @@ export class ChatChannelState {
 	constructor(readonly channel: MeetChatChannel) {}
 
 	/** The message of the sender the chat shows with that id. */
-	messageOf(messageId: string, sender: string): ChatMessage | undefined {
+	messageOf(messageId: string, sender: string | undefined): ChatMessage | undefined {
 		const message = this.byKey().get(messageKey(sender, messageId));
 
 		return message?.identity === sender ? message : undefined;

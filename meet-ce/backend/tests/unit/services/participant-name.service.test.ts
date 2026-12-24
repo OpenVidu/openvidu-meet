@@ -75,15 +75,15 @@ describe('ParticipantNameService', () => {
 	it('numbers the reserved name in a room whose names the server reads, in any case', async () => {
 		const { service } = build();
 
-		expect(await service.reserveUniqueName('room-1', 'meeting', 'p1', false)).toBe('meeting_1');
-		expect(await service.reserveUniqueName('room-1', 'Meeting', 'p2', false)).toBe('Meeting_2');
+		expect(await service.reserveUniqueName('room-1', 'all', 'p1', false)).toBe('all_1');
+		expect(await service.reserveUniqueName('room-1', 'All', 'p2', false)).toBe('All_2');
 	});
 
 	it('leaves the reserved name alone in an encrypted room, whose names are opaque', async () => {
 		const { service } = build();
 
-		expect(await service.reserveUniqueName('room-1', 'meeting', 'p1', true)).toBe('meeting');
-		expect(await service.reserveUniqueName('room-1', 'Meeting', 'p2', true)).toBe('Meeting_1');
+		expect(await service.reserveUniqueName('room-1', 'all', 'p1', true)).toBe('all');
+		expect(await service.reserveUniqueName('room-1', 'All', 'p2', true)).toBe('All_1');
 	});
 
 	it('gives the lowest free number again once its holder leaves', async () => {

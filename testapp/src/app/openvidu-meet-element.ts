@@ -43,8 +43,11 @@ export interface OpenViduMeetElement extends HTMLElement {
 	chatSendMessage(
 		message: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_SEND_MESSAGE>
 	): Promise<EmbeddedCommandResult<MeetChatMessage>>;
-	chatReactToMessage(
-		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>
+	chatAddReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>
+	): Promise<EmbeddedCommandResult>;
+	chatRemoveReaction(
+		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>
 	): Promise<EmbeddedCommandResult>;
 	chatEditMessage(
 		options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>

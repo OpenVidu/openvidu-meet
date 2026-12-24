@@ -148,8 +148,8 @@ export enum EmbeddedCommandName {
 	 * `invalid_parameters` when it has neither a text that is not blank nor files, when the text is longer than 500
 	 * characters, as written or once its mentions are written as names, when it mentions over 50 participants, when
 	 * `channel` is neither chat, when `replyTo` names a system message, a deleted one or one of the other chat, when
-	 * it carries more than 10 files, or a file that is not a `File`, is empty, is over the room's size limit or of
-	 * a type Meet does not accept, all before anything uploads, or when the server finds a file's content does not
+	 * it carries more than 10 files, or a file that is not a `File`, is empty, is over the deployment's size limit
+	 * (`MEET_FILE_MAX_SIZE_MB`) or of a type Meet does not accept, all before anything uploads, or when the server finds a file's content does not
 	 * match its type; with `not_found` when `replyTo` names no message the chat shows; with `not_available` when
 	 * the room's chat is disabled or, for files, its files are; with `permission_denied` when the participant does
 	 * not also hold `chatRead`, for `moderators` is not a moderator, or for files does not hold `fileShare`; with
@@ -160,14 +160,20 @@ export enum EmbeddedCommandName {
 	 */
 	CHAT_SEND_MESSAGE = 'chatSendMessage',
 	/**
-	 * Adds, or with `remove` removes, the local participant's reaction to a message the chat shows, as if
-	 * they used it. Doing what is already done changes nothing and succeeds. Fails with `not_found` for a message
-	 * the chat does not show; with `invalid_parameters` for a system or a deleted message or a value that is not one
-	 * of the meeting's reactions; with `not_available` when the room's chat is disabled; with `permission_denied`
-	 * when the participant does not also hold `chatRead`.
+	 * Adds the local participant's reaction to a message the chat shows, as if they used it. A reaction already
+	 * there changes nothing and succeeds. Fails with `not_found` for a message the chat does not show; with
+	 * `invalid_parameters` for a system or a deleted message or a value that is not one of the meeting's reactions;
+	 * with `not_available` when the room's chat is disabled; with `permission_denied` when the participant does not
+	 * also hold `chatRead`.
 	 * @permission chatWrite
 	 */
-	CHAT_REACT_TO_MESSAGE = 'chatReactToMessage',
+	CHAT_ADD_REACTION = 'chatAddReaction',
+	/**
+	 * Removes the local participant's reaction from a message the chat shows, as if they used it. A reaction that is
+	 * not there changes nothing and succeeds. Fails as {@link EmbeddedCommandName.CHAT_ADD_REACTION} does.
+	 * @permission chatWrite
+	 */
+	CHAT_REMOVE_REACTION = 'chatRemoveReaction',
 	/**
 	 * Replaces the text of one of the local participant's own messages the chat shows, as if they edited it:
 	 * one sent with their current identity (a user's or identified guest's of any meeting, an anonymous
@@ -385,7 +391,7 @@ export interface EmbeddedCommandPayloads {
 	 * The text mentions a participant by an `@` with no letter, digit or `_` right before it, followed by their
 	 * `participantIdentity` (as the `participantJoined` event gives it), which Meet writes as `@` and their name: the
 	 * identity is the longest run of lowercase letters, digits, `_` and `-` after the `@`, and it mentions only another
-	 * participant in the meeting who reads that chat. `@meeting` mentions everyone who reads it. Any other `@` stays as
+	 * participant in the meeting who reads that chat. `@all` mentions everyone who reads it. Any other `@` stays as
 	 * written and mentions nobody.
 	 */
 	[EmbeddedCommandName.CHAT_SEND_MESSAGE]: {
@@ -395,14 +401,20 @@ export interface EmbeddedCommandPayloads {
 		files?: File[];
 	};
 	/**
-	 * Payload for the {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE} command: the `messageId` of the
-	 * message (as the `chatMessageReceived` event gives it), the reaction, and `remove` `true` to remove it (`false`
-	 * by default).
+	 * Payload for the {@link EmbeddedCommandName.CHAT_ADD_REACTION} command: the `messageId` of the message (as the
+	 * `chatMessageReceived` event gives it) and the reaction to add.
 	 */
-	[EmbeddedCommandName.CHAT_REACT_TO_MESSAGE]: {
+	[EmbeddedCommandName.CHAT_ADD_REACTION]: {
 		messageId: string;
 		reaction: MeetReaction;
-		remove?: boolean;
+	};
+	/**
+	 * Payload for the {@link EmbeddedCommandName.CHAT_REMOVE_REACTION} command: the `messageId` of the message (as
+	 * the `chatMessageReceived` event gives it) and the reaction to remove.
+	 */
+	[EmbeddedCommandName.CHAT_REMOVE_REACTION]: {
+		messageId: string;
+		reaction: MeetReaction;
 	};
 	/**
 	 * Payload for the {@link EmbeddedCommandName.CHAT_EDIT_MESSAGE} command: the `messageId` of the message
@@ -720,13 +732,23 @@ export interface EmbeddedChatSendMessageCommand {
 }
 
 /**
- * Command message for {@link EmbeddedCommandName.CHAT_REACT_TO_MESSAGE}: the command name plus its payload,
+ * Command message for {@link EmbeddedCommandName.CHAT_ADD_REACTION}: the command name plus its payload,
  * derived from {@link EmbeddedCommandPayloadFor}.
  * @category Communication
  */
-export interface EmbeddedChatReactToMessageCommand {
-	command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE;
-	payload: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>;
+export interface EmbeddedChatAddReactionCommand {
+	command: EmbeddedCommandName.CHAT_ADD_REACTION;
+	payload: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>;
+}
+
+/**
+ * Command message for {@link EmbeddedCommandName.CHAT_REMOVE_REACTION}: the command name plus its payload,
+ * derived from {@link EmbeddedCommandPayloadFor}.
+ * @category Communication
+ */
+export interface EmbeddedChatRemoveReactionCommand {
+	command: EmbeddedCommandName.CHAT_REMOVE_REACTION;
+	payload: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>;
 }
 
 /**
@@ -779,7 +801,8 @@ export type EmbeddedCommand =
 	| EmbeddedBroadcastStopCommand
 	| EmbeddedBroadcastStopAllCommand
 	| EmbeddedChatSendMessageCommand
-	| EmbeddedChatReactToMessageCommand
+	| EmbeddedChatAddReactionCommand
+	| EmbeddedChatRemoveReactionCommand
 	| EmbeddedChatEditMessageCommand
 	| EmbeddedChatDeleteMessageCommand
 	| EmbeddedEndMeetingCommand

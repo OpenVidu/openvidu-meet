@@ -300,19 +300,19 @@ describe('ChatSaveRealtimeHandler', () => {
 		it('hands the mentions of a message to the store as the client sent them', async () => {
 			const { connection } = await connectionOf();
 			const mentions = [
-				{ type: 'meeting' },
+				{ type: 'all' },
 				{ type: 'participant', participantIdentity: 'bob', participantName: 'Bob' }
 			];
 
 			await handler.onMessage(connection, MeetChatSaveMessageType.SAVE, {
 				messageId: MESSAGE_ID,
-				text: '@meeting @Bob',
+				text: '@all @Bob',
 				mentions
 			});
 
 			expect(chatMessageStore.store).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
 				messageId: MESSAGE_ID,
-				text: '@meeting @Bob',
+				text: '@all @Bob',
 				mentions
 			});
 		});
@@ -483,7 +483,7 @@ describe('ChatSaveRealtimeHandler', () => {
 
 		it('hands the mentions of an edit to the store as the client sent them', async () => {
 			const { connection } = await connectionOf();
-			const mentions = [{ type: 'meeting' }];
+			const mentions = [{ type: 'all' }];
 
 			await handler.onMessage(connection, MeetChatSaveMessageType.EDIT, { ...edit, mentions });
 

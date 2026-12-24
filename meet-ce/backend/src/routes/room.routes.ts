@@ -2,6 +2,7 @@ import { MeetUserRole } from '@openvidu-meet/typings';
 import bodyParser from 'body-parser';
 import { Router } from 'express';
 import * as fileCtrl from '../controllers/file.controller.js';
+import * as meetingCtrl from '../controllers/meeting.controller.js';
 import * as roomMemberCtrl from '../controllers/room-member.controller.js';
 import * as roomCtrl from '../controllers/room.controller.js';
 import {
@@ -43,7 +44,10 @@ import {
 	validateBulkDeleteRoomManagement,
 	withRoomPermission
 } from '../middlewares/room.middleware.js';
-import { validateSendChatFilesReq } from '../middlewares/request-validators/meeting-validator.middleware.js';
+import {
+	validateChatMessageId,
+	validateListRoomChatMessagesReq
+} from '../middlewares/request-validators/meeting-validator.middleware.js';
 
 export const roomRouter: Router = Router();
 roomRouter.use(bodyParser.urlencoded({ extended: true }));
@@ -194,10 +198,26 @@ roomRouter.delete(
 	roomMemberCtrl.deleteRoomMember
 );
 
+// The integrator's backend reads and moderates the saved chat of a room, so only the API key is accepted.
+roomRouter.get(
+	'/:roomId/chat/messages',
+	withAuth(apiKeyValidator),
+	withValidRoomId,
+	validateListRoomChatMessagesReq,
+	meetingCtrl.listRoomChatMessages
+);
+roomRouter.delete(
+	'/:roomId/chat/messages/:messageId',
+	withAuth(apiKeyValidator),
+	withValidRoomId,
+	validateChatMessageId,
+	meetingCtrl.deleteRoomChatMessage
+);
+
 // A participant in the meeting who reads the chat a file was sent to downloads it with the room member token they
 // joined with; the API key reaches the files of the room from the integrator's backend.
 roomRouter.get(
-	'/:roomId/files/:fileId',
+	'/:roomId/chat/files/:fileId',
 	withAuth(apiKeyValidator, roomMemberTokenValidator),
 	withValidRoomId,
 	withRoomPermission('chatRead'),
@@ -238,67 +258,4 @@ internalRoomRouter.post(
 	tokenIssuanceLimiter,
 	withValidRoomId,
 	roomMemberCtrl.refreshRoomMemberToken
-);
-
-// The files of a chat. Sharing needs `fileShare` with the chat's write permissions; discarding what was uploaded
-// needs only a place in the meeting, which the service checks, so a participant who loses a permission can still
-// delete their files. Every route takes only the room member token the participant joined with.
-const shareFiles = [withRoomPermission('chatRead'), withRoomPermission('chatWrite'), withRoomPermission('fileShare')];
-internalRoomRouter.post(
-	'/:roomId/files',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	...shareFiles,
-	fileCtrl.uploadFile
-);
-internalRoomRouter.put(
-	'/:roomId/files/:fileId/preview',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	...shareFiles,
-	fileCtrl.uploadFilePreview
-);
-// Every reader asks for the preview of every file of its chat, so, like the download, it has no rate limit
-internalRoomRouter.get(
-	'/:roomId/files/:fileId/preview',
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	withRoomPermission('chatRead'),
-	fileCtrl.downloadFilePreview
-);
-internalRoomRouter.post(
-	'/:roomId/files/send',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	validateSendChatFilesReq,
-	...shareFiles,
-	fileCtrl.sendFiles
-);
-internalRoomRouter.delete(
-	'/:roomId/files/messages/:messageId',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	withRoomPermission('chatRead'),
-	withRoomPermission('chatWrite'),
-	fileCtrl.deleteMessageFiles
-);
-internalRoomRouter.delete(
-	'/:roomId/files/:fileId',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	authorizeRoomAccess,
-	fileCtrl.discardFile
-);
-internalRoomRouter.delete(
-	'/:roomId/files',
-	apiLimiter,
-	withAuth(roomMemberTokenValidator),
-	withValidRoomId,
-	authorizeRoomAccess,
-	fileCtrl.discardFiles
 );

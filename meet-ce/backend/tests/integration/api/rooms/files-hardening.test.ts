@@ -24,9 +24,9 @@ import type { RoomData } from '../../../interfaces/scenarios.js';
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2000, 'x')]);
 
 const filesPath = (roomId: string, suffix = '') =>
-	getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/rooms/${roomId}/files${suffix}`);
+	getFullPath(`${INTERNAL_CONFIG.INTERNAL_API_BASE_PATH_V1}/meetings/${roomId}/chat/files${suffix}`);
 const downloadPath = (roomId: string, fileId: string) =>
-	getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/files/${fileId}`);
+	getFullPath(`${INTERNAL_CONFIG.API_BASE_PATH_V1}/rooms/${roomId}/chat/files/${fileId}`);
 
 const binaryParser = (res: request.Response, callback: (error: Error | null, body: Buffer) => void) => {
 	const chunks: Buffer[] = [];

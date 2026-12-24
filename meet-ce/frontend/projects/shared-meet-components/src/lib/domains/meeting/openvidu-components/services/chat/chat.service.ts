@@ -13,7 +13,7 @@ import {
 	MeetChatHistory,
 	MeetChatMessage,
 	MeetChatMessageMention,
-	MeetChatMessageParticipant,
+	MeetChatMessageSender,
 	MeetChatMessageReaction,
 	MeetChatMessageReactionParticipant,
 	MeetChatMessageReplyTo,
@@ -117,27 +117,18 @@ const PREVIEW_WAIT_MS = 10_000;
 /** The newest unconfirmed messages a participant who starts reading the chat gets from their sender. */
 export const MAX_FORWARDED_CHAT_MESSAGES = HISTORY_PAGE_SIZE;
 
-/** The reactions of a message after a change that was applied and emitted. */
-export interface ChatReactionsChanged {
-	messageId: string;
-	channel: MeetChatChannel;
-	/** The meeting the message was sent in; absent for the current meeting's messages. */
-	meetingId?: string;
-	reactions: readonly MeetChatMessageReaction[];
-}
-
 /** The message after a deletion that was applied and emitted, with when and by whom. */
 export interface ChatMessageDeleted {
 	message: ChatMessage;
 	deletion: MessageDeletion;
 }
 
-/** The message after an edit that was applied and emitted, with what the browser shows of it. */
-export interface ChatMessageEdited {
+/** The message after an edit or a reaction change that was applied and emitted, with what the browser shows of it. */
+export interface ChatMessageChanged {
 	message: ChatMessage;
 	text: string;
-	mentions?: MeetChatMessageMention[];
-	editedAt: number;
+	mentions?: readonly MeetChatMessageMention[];
+	editedAt?: number;
 	reactions: readonly MeetChatMessageReaction[];
 }
 
@@ -251,10 +242,10 @@ export class ChatService {
 	private readonly newMessage = new Subject<ChatMessage>();
 	/** The messages that are new to the participant: arrived live or sent by them, never loaded or quiet ones. */
 	readonly newMessage$ = this.newMessage.asObservable();
-	private readonly reactionsChange = new Subject<ChatReactionsChanged>();
-	/** The reactions of a message after each change applied live, the participant's own included. */
+	private readonly reactionsChange = new Subject<ChatMessageChanged>();
+	/** Each message after a change of its reactions applied live, the participant's own included. */
 	readonly reactionsChanged$ = this.reactionsChange.asObservable();
-	private readonly messageEdit = new Subject<ChatMessageEdited>();
+	private readonly messageEdit = new Subject<ChatMessageChanged>();
 	/** Each message after an edit applied live, the participant's own included. */
 	readonly messageEdited$ = this.messageEdit.asObservable();
 	private readonly messageDelete = new Subject<ChatMessageDeleted>();
@@ -549,6 +540,14 @@ export class ChatService {
 			},
 			false
 		);
+	}
+
+	/**
+	 * Applies the deletion of a message the integrator made through the REST API as one a participant made. A system
+	 * message is named by its id alone.
+	 */
+	addSystemDelete({ messageId, sender, channel, deletedBy, deleteDate }: MeetChatMessage): void {
+		this.receiveDeletion(channel, messageId, sender.participantIdentity, deletedBy!, deleteDate!, false);
 	}
 
 	/**
@@ -861,7 +860,7 @@ export class ChatService {
 		if (size === 0) return { kind: 'empty' };
 
 		if (limits && size > limits.maxSizeBytes) {
-			return { kind: 'too-large', sizeBytes: size, limitBytes: limits.maxSizeBytes };
+			return { kind: 'too-large', size, limitBytes: limits.maxSizeBytes };
 		}
 
 		return undefined;
@@ -992,7 +991,7 @@ export class ChatService {
 		if (status === 413) {
 			return {
 				status: 'refused',
-				reason: { kind: 'too-large', sizeBytes: file.size, limitBytes: this.fileLimits()?.maxSizeBytes }
+				reason: { kind: 'too-large', size: file.size, limitBytes: this.fileLimits()?.maxSizeBytes }
 			};
 		}
 
@@ -1136,14 +1135,14 @@ export class ChatService {
 		return this.stateOfMessage(message).mentionsOf(message);
 	}
 
-	/** Whether the message, sent by another participant, mentions the local one, by name or with the whole meeting. */
+	/** Whether the message, sent by another participant, mentions the local one, by name or with `@all`. */
 	mentionsMe(message: ChatMessage): boolean {
 		const me = this.participantService.getMyIdentity();
 
 		return (
 			!message.isLocal &&
 			(this.mentionsOf(message) ?? []).some(
-				(mention) => mention.type === 'meeting' || mention.participantIdentity === me
+				(mention) => mention.type === 'all' || mention.participantIdentity === me
 			)
 		);
 	}
@@ -1158,11 +1157,16 @@ export class ChatService {
 		return this.stateOfMessage(message).isDeleted(message);
 	}
 
-	/** The translation key of what a deleted message reads, which tells its author's deletion from a moderator's. */
+	/**
+	 * The translation key of what a deleted message reads, which tells its author's deletion from a moderator's and from
+	 * the integrator's.
+	 */
 	deletionTextKeyOf(message: ChatMessage): string | undefined {
 		const deletion = this.deletionOf(message);
 
 		if (!deletion) return undefined;
+
+		if (deletion.deletedBy.type === 'system') return 'PANEL.CHAT.DELETED_BY_SYSTEM';
 
 		return deletion.deletedBy.participantIdentity === message.identity
 			? 'PANEL.CHAT.DELETED'
@@ -1406,12 +1410,7 @@ export class ChatService {
 		const deletedBy = participantInfo(deleter.identity, deleter.name, deleter.type);
 		const deleteDate = dateOf(change.deleteDate, streamDate);
 
-		this.deletionReceived.next({ channel, key: messageKey(change.sender, change.messageId) });
-		this.receiveChange(
-			channel,
-			(state, quiet) => this.applyDelete(state, change.messageId, change.sender, deletedBy, deleteDate, quiet),
-			forwarded
-		);
+		this.receiveDeletion(channel, change.messageId, change.sender, deletedBy, deleteDate, forwarded);
 	}
 
 	/**
@@ -1713,7 +1712,7 @@ export class ChatService {
 			.map((participant) => participant.identity);
 	}
 
-	private localParticipantInfo(): MeetChatMessageParticipant {
+	private localParticipantInfo(): MeetChatMessageSender {
 		return participantInfo(
 			this.participantService.getMyIdentity()!,
 			this.participantService.getMyName(),
@@ -1821,6 +1820,23 @@ export class ChatService {
 		}
 	}
 
+	/** Tells that a message of a chat is deleted, and applies it as any change that arrives. */
+	private receiveDeletion(
+		channel: MeetChatChannel,
+		messageId: string,
+		sender: string | undefined,
+		deletedBy: MeetChatMessageSender,
+		deleteDate: number,
+		quiet: boolean
+	) {
+		this.deletionReceived.next({ channel, key: messageKey(sender, messageId) });
+		this.receiveChange(
+			channel,
+			(state, waitedQuiet) => this.applyDelete(state, messageId, sender, deletedBy, deleteDate, waitedQuiet),
+			quiet
+		);
+	}
+
 	/**
 	 * Applies a change another participant made, or keeps it until the chat appears or the history it may belong to is in
 	 * place.
@@ -1877,13 +1893,7 @@ export class ChatService {
 
 		state.setReactions(messageKey(sender, messageId), after);
 
-		if (!quiet)
-			this.reactionsChange.next({
-				messageId,
-				channel: state.channel,
-				...(target.meeting && { meetingId: target.meeting.id }),
-				reactions: after
-			});
+		if (!quiet) this.reactionsChange.next(this.changedMessageOf(state, target));
 
 		return true;
 	}
@@ -1910,21 +1920,25 @@ export class ChatService {
 		if (state.textOf(target) === text && sameMentions(state.mentionsOf(target), mentions)) return false;
 
 		const editedAt = this.bounded(editDate, target.sentAt);
-		const mentioned = mentions.length > 0 ? mentions : undefined;
 
-		state.setEdit(messageKey(sender, messageId), { text, editedAt, ...(mentioned && { mentions: mentioned }) });
+		state.setEdit(messageKey(sender, messageId), { text, editedAt, ...(mentions.length > 0 && { mentions }) });
 
-		if (!quiet) {
-			this.messageEdit.next({
-				message: target,
-				text,
-				...(mentioned && { mentions: mentioned }),
-				editedAt,
-				reactions: state.reactionsOf(target)
-			});
-		}
+		if (!quiet) this.messageEdit.next(this.changedMessageOf(state, target));
 
 		return true;
+	}
+
+	private changedMessageOf(state: ChatChannelState, message: ChatMessage): ChatMessageChanged {
+		const mentions = state.mentionsOf(message);
+		const editedAt = state.editedAtOf(message);
+
+		return {
+			message,
+			text: state.textOf(message),
+			...(mentions && { mentions }),
+			...(editedAt !== undefined && { editedAt }),
+			reactions: state.reactionsOf(message)
+		};
 	}
 
 	/**
@@ -1936,8 +1950,8 @@ export class ChatService {
 	private applyDelete(
 		state: ChatChannelState,
 		messageId: string,
-		sender: string,
-		deletedBy: MeetChatMessageParticipant,
+		sender: string | undefined,
+		deletedBy: MeetChatMessageSender,
 		deleteDate: number,
 		quiet: boolean
 	): boolean {

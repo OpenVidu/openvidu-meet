@@ -1,8 +1,7 @@
 type: object
 description: >
-    A chat message of a meeting, as the `chatSendMessage` response and the
-    [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) webhook carry it. The server saves it
-    when the room's `config.chat.persist` is on.
+    A chat message of a meeting, as the `chatSendSystemMessage`, `chatListMessages` and `chatDeleteMessage`
+    operations and the chat webhooks carry it. The server saves it when the room's `config.chat.persist` is on.
 required:
     - messageId
     - roomId
@@ -11,7 +10,7 @@ required:
     - sendDate
     - meetingStartDate
     - text
-    - participant
+    - sender
 properties:
     messageId:
         type: string
@@ -66,16 +65,18 @@ properties:
         format: int64
         example: 1620000600000
         description: >
-            Timestamp of the deletion (milliseconds since epoch): the time the deleting browser stamped, the same on
-            every surface, bounded by the server between the message's `sendDate` and its own time. Absent while the
+            Timestamp of the deletion (milliseconds since epoch), the same on every surface: the time the deleting
+            browser stamped, bounded by the server between the message's `sendDate` and its own time, or the server's
+            own time when `chatDeleteMessage` deletes it. Absent while the
             message is not deleted; a deleted message has an empty `text`, no `reactions`, no `editDate`, no `replyTo` and no `mentions`, and a message of a
             room that saves its chat carries it in the chat history. The
             [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports each deletion.
     deletedBy:
         type: object
         description: >
-            Who deleted the message: its sender, or a participant holding `chatAdmin`. Present only when the message is
-            deleted; its `participantIdentity` is the sender's when the sender deleted it.
+            Who deleted the message: its sender, a participant holding `chatAdmin`, or `{ "type": "system" }` when the
+            `chatDeleteMessage` operation did. Present only when the message is deleted; its `participantIdentity` is
+            the sender's when the sender deleted it.
         required:
             - type
         properties:
@@ -93,8 +94,11 @@ properties:
                     - user
                     - identified_guest
                     - anonymous
+                    - system
                 example: user
-                description: How the participant who deleted the message joined the meeting.
+                description: >
+                    How the participant who deleted the message joined the meeting, or `system` for a deletion no
+                    participant made.
     replyTo:
         type: object
         description: >
@@ -103,7 +107,7 @@ properties:
             stored. A message of a room that saves its chat carries it in the chat history and in the
             [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) and
             [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhooks. Only a participant's reply carries
-            it: the `chatSendMessage` operation sends none.
+            it: the `chatSendSystemMessage` operation sends none.
         required:
             - messageId
             - participantIdentity
@@ -122,21 +126,21 @@ properties:
         type: array
         maxItems: 50
         description: >
-            Who the message mentions: the whole meeting, or participants. It alone decides who is notified and
+            Who the message mentions: everyone, or participants. It alone decides who is notified and
             highlighted, since the text keeps each `@name` as typed and mentions nobody by itself. Absent when the
             message mentions nobody, and once it is deleted; an edit replaces the whole list. It holds at most 50
             entries and 8 KB as UTF-8 JSON. A message of a room that
             saves its chat carries it in the chat history and in the
             [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) and
             [`chatMessageUpdated`](#/webhooks/chatMessageUpdatedWebhook) webhooks. Only a participant's message carries
-            it: the `chatSendMessage` operation sends none.
+            it: the `chatSendSystemMessage` operation sends none.
         items:
             $ref: ./meet-chat-message-mention.yaml
         example:
             - type: participant
               participantIdentity: 'sara_diaz'
               participantName: 'Sara Díaz'
-            - type: meeting
+            - type: all
     meetingStartDate:
         type: integer
         format: int64
@@ -153,10 +157,10 @@ properties:
             The files the message carries, in the order the sender attached them. Absent when it carries none, and
             once the message is deleted; a message of a room that saves its chat carries them in the chat history
             and in the [`chatMessageReceived`](#/webhooks/chatMessageReceivedWebhook) webhook. A participant who is in
-            the meeting downloads each one with `fileDownload`. The `chatSendMessage` operation sends none.
+            the meeting downloads each one with `fileDownload`. The `chatSendSystemMessage` operation sends none.
         items:
             $ref: ./meet-chat-file.yaml
-    participant:
+    sender:
         type: object
         description: Who sent the message.
         required:

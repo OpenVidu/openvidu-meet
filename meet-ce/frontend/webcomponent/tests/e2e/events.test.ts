@@ -610,7 +610,7 @@ for (const integration of INTEGRATIONS) {
 							sendDate: expect.any(Number),
 							meetingStartDate: expect.any(Number),
 							text: 'hello',
-							participant: {
+							sender: {
 								participantIdentity: senderIdentity,
 								participantName: 'Sender',
 								type: MeetParticipantType.ANONYMOUS
@@ -624,7 +624,7 @@ for (const integration of INTEGRATIONS) {
 
 					const received = chatMessageReceivedLocator(observer.page, 'The session ends in 5 minutes');
 					await expect(received).toHaveCount(1, { timeout: 15_000 });
-					expect(JSON.parse((await received.textContent()) ?? '{}').participant).toEqual({ type: 'system' });
+					expect(JSON.parse((await received.textContent()) ?? '{}').sender).toEqual({ type: 'system' });
 					await expect(chatMessageReceivedLocator(page, 'The session ends in 5 minutes')).toHaveCount(1, {
 						timeout: 15_000
 					});
@@ -695,7 +695,7 @@ for (const integration of INTEGRATIONS) {
 						fileId: expect.any(String),
 						name: 'plan.pdf',
 						mimeType: 'application/pdf',
-						sizeBytes: PLAN.length
+						size: PLAN.length
 					}
 				]);
 
@@ -738,11 +738,11 @@ for (const integration of INTEGRATIONS) {
 				await openMeeting(page, unsavedRoomId, { integration, role: 'moderator', name: 'Alice' });
 				const bob = await joinObserver(browser, unsavedRoomId, { role: 'speaker', name: 'Bob' });
 
-				await sendFromChatPanel(bob.page, '@meeting we start in 5 minutes', 'webcomponent');
+				await sendFromChatPanel(bob.page, '@all we start in 5 minutes', 'webcomponent');
 
-				const received = chatMessageReceivedLocator(page, '@meeting we start in 5 minutes');
+				const received = chatMessageReceivedLocator(page, '@all we start in 5 minutes');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'meeting' }]);
+				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'all' }]);
 
 				await bob.context.close();
 			});
@@ -854,7 +854,7 @@ for (const integration of INTEGRATIONS) {
 						])
 					);
 
-			test('should tell both hosts the whole state of the reactions of a message, with who reacted', async ({
+			test('should tell both hosts the message with all its reactions, with who reacted', async ({
 				page,
 				browser
 			}) => {
@@ -874,10 +874,14 @@ for (const integration of INTEGRATIONS) {
 					});
 					expect(await eventPayloads(host, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)).toEqual([
 						{
+							messageId,
 							roomId,
 							meetingId: expect.any(String),
-							messageId,
 							channel: 'all',
+							sendDate: expect.any(Number),
+							meetingStartDate: expect.any(Number),
+							text: 'ready?',
+							sender: expect.objectContaining({ participantName: 'Alice' }),
 							reactions: [
 								{
 									reaction: MeetReaction.THUMBS_UP,
@@ -1000,7 +1004,7 @@ for (const integration of INTEGRATIONS) {
 							meetingId: expect.any(String),
 							text: 'see you at 6',
 							editDate: expect.any(Number),
-							participant: expect.objectContaining({
+							sender: expect.objectContaining({
 								participantIdentity: aliceIdentity,
 								participantName: 'Alice'
 							})
@@ -1120,7 +1124,7 @@ for (const integration of INTEGRATIONS) {
 								participantName: 'Alice',
 								type: expect.any(String)
 							}),
-							participant: expect.objectContaining({ participantName: 'Mallory' })
+							sender: expect.objectContaining({ participantName: 'Mallory' })
 						})
 					]);
 				}
@@ -1233,10 +1237,14 @@ for (const integration of INTEGRATIONS) {
 				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
 				expect(await eventPayloads(page, EmbeddedEventName.CHAT_MESSAGE_REACTIONS_CHANGED)).toEqual([
 					{
+						messageId,
 						roomId,
 						meetingId: expect.any(String),
-						messageId,
 						channel: 'moderators',
+						sendDate: expect.any(Number),
+						meetingStartDate: expect.any(Number),
+						text: 'shall we admit them?',
+						sender: expect.objectContaining({ participantName: 'Marcos' }),
 						reactions: [
 							{
 								reaction: MeetReaction.THUMBS_UP,

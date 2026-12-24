@@ -50,7 +50,7 @@ function validReplyTo(replyTo: unknown): MeetChatMessageReplyTo | undefined {
 function validMention(mention: unknown): MeetChatMessageMention | undefined {
 	const { type, participantIdentity, participantName } = (mention ?? {}) as Record<string, unknown>;
 
-	if (type === 'meeting') return { type };
+	if (type === 'all') return { type };
 
 	return type === 'participant' && isBoundedString(participantIdentity) && isBoundedString(participantName)
 		? { type, participantIdentity, participantName }
@@ -126,17 +126,17 @@ export class ChatMessageStoreService {
 	 * found, and once it is stored they are kept for as long as it is.
 	 *
 	 * @param meeting - The meeting the participant is in
-	 * @param participant - The sender, as the server authenticated them
+	 * @param sender - The sender, as the server authenticated them
 	 * @returns Whether the message has to be confirmed to its sender
 	 */
 	async store(
 		{ roomId, meetingId, meetingStartDate }: ChatMeeting,
-		participant: MeetChatMessage['participant'],
+		sender: MeetChatMessage['sender'],
 		{ messageId, channel: requestedChannel, text, fileIds, replyTo, mentions, sendDate }: MeetChatSaveRequest
 	): Promise<boolean> {
-		if (!isChatMessageIdOf(messageId, participant.participantIdentity!)) {
+		if (!isChatMessageIdOf(messageId, sender.participantIdentity!)) {
 			this.logger.debug(
-				`Dropped a chat message of '${participant.participantIdentity}' in room '${roomId}': not an id of its sender`
+				`Dropped a chat message of '${sender.participantIdentity}' in room '${roomId}': not an id of its sender`
 			);
 			return false;
 		}
@@ -153,14 +153,14 @@ export class ChatMessageStoreService {
 			return true;
 		}
 
-		const verdict = await this.chatAccess.canWrite(roomId, participant.participantIdentity!, channel);
+		const verdict = await this.chatAccess.canWrite(roomId, sender.participantIdentity!, channel);
 
 		if (verdict !== 'allowed') return verdict === 'refused';
 
 		let files: MeetChatFile[];
 
 		try {
-			files = await this.findFiles({ roomId, meetingId, messageId, channel }, participant, sentFileIds);
+			files = await this.findFiles({ roomId, meetingId, messageId, channel }, sender, sentFileIds);
 		} catch (error) {
 			this.logger.error(`Error reading the files of chat message '${messageId}' of room '${roomId}':`, error);
 			return false;
@@ -180,7 +180,7 @@ export class ChatMessageStoreService {
 					messageId,
 					channel,
 					text: text.trim() ? text : '',
-					participant,
+					sender,
 					sendDate: validDate(sendDate),
 					...(files.length > 0 && { files }),
 					...(reply && { replyTo: reply }),
@@ -191,7 +191,7 @@ export class ChatMessageStoreService {
 			void this.flush();
 		});
 
-		return confirmed && (await this.keep(roomId, participant.participantIdentity!, messageId, files));
+		return confirmed && (await this.keep(roomId, sender.participantIdentity!, messageId, files));
 	}
 
 	/**
@@ -199,7 +199,7 @@ export class ChatMessageStoreService {
 	 */
 	protected async findFiles(
 		message: { roomId: string; meetingId: string; messageId: string; channel: MeetChatChannel },
-		{ participantIdentity }: MeetChatMessage['participant'],
+		{ participantIdentity }: MeetChatMessage['sender'],
 		fileIds: string[]
 	): Promise<MeetChatFile[]> {
 		if (fileIds.length === 0) return [];
@@ -254,8 +254,8 @@ export class ChatMessageStoreService {
 	 */
 	protected async write(group: QueuedMessage[]): Promise<void> {
 		const callers = [
-			...Map.groupBy(group, ({ message: { roomId, participant, messageId } }) =>
-				JSON.stringify([roomId, participant.participantIdentity, messageId])
+			...Map.groupBy(group, ({ message: { roomId, sender, messageId } }) =>
+				JSON.stringify([roomId, sender.participantIdentity, messageId])
 			).values()
 		];
 		let inserted: MeetChatMessage[] = [];

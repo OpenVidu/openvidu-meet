@@ -186,7 +186,11 @@ export const AREAS = {
 			`${TYPINGS}**/chat*`,
 			`${TYPINGS}websocket.ts`
 		],
-		backend: ['api/meetings/chat-messages.test.ts', 'api/meetings/chat-saver.test.ts'],
+		backend: [
+			'api/meetings/chat-messages.test.ts',
+			'api/meetings/chat-saver.test.ts',
+			'api/rooms/chat-messages.test.ts'
+		],
 		frontend: ['chat.test.ts', 'moderators-chat.test.ts', 'e2ee.test.ts'],
 		wc: ['chat-emoji.test.ts']
 	},
