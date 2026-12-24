@@ -48,19 +48,11 @@ describe('CreateUserComponent', () => {
 		});
 	});
 
-	it('refuses the user ID meeting, naming it as reserved, and calls no server', async () => {
+	it('creates a user with the ID meeting, which users do not reserve', async () => {
 		component.form.controls.userId.setValue('meeting');
 
 		await component.onSubmit();
 
-		expect(component.form.controls.userId.hasError('reserved')).toBeTrue();
-		expect(component.getFieldError('userId')).toBe('USERS.ERRORS.RESERVED');
-		expect(userService.createUser).not.toHaveBeenCalled();
-	});
-
-	it('accepts a user ID that only holds meeting', () => {
-		component.form.controls.userId.setValue('meeting_room');
-
-		expect(component.form.controls.userId.valid).toBeTrue();
+		expect(userService.createUser).toHaveBeenCalledOnceWith(jasmine.objectContaining({ userId: 'meeting' }));
 	});
 });

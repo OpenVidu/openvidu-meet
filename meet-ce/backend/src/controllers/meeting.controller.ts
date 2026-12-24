@@ -14,6 +14,7 @@ import { addHttpResponseMetadata } from '../helpers/field-filter.helper.js';
 import { handleError, rejectRequestFromMeetError } from '../middlewares/error-handler.middleware.js';
 import type { PaginatedResult } from '../models/database.model.js';
 import { errorInsufficientPermissions } from '../models/error.model.js';
+import { ChatChangeStoreService } from '../services/chat-change-store.service.js';
 import { ChatHistoryService } from '../services/chat-history.service.js';
 import { ChatSystemMessageService } from '../services/chat-system-message.service.js';
 import { LiveKitService } from '../services/livekit.service.js';
@@ -264,12 +265,38 @@ const respondWithChatPage = async <TQuery extends ChatPageQuery>(
 	}
 };
 
-export const listChatMessages = (req: Request, res: Response) => {
+export const listMeetingChatMessages = (req: Request, res: Response) => {
 	const { roomId } = req.params as Record<string, string>;
 
 	return respondWithChatPage<ChatPageQuery>(req, res, 'chat', (participantIdentity, { channel, ...page }) =>
 		container.get(ChatHistoryService).listMessages(roomId, participantIdentity, channel, page)
 	);
+};
+
+export const listRoomChatMessages = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const query = res.locals.validatedQuery as Parameters<ChatHistoryService['listRoomMessages']>[1];
+
+	try {
+		const { items, isTruncated, nextPageToken } = await container
+			.get(ChatHistoryService)
+			.listRoomMessages(roomId, query);
+		res.status(200).json({ messages: items, pagination: { isTruncated, nextPageToken, maxItems: query.maxItems } });
+	} catch (error) {
+		handleError(res, error, `reading the chat of room '${roomId}'`);
+	}
+};
+
+export const deleteRoomChatMessage = async (req: Request, res: Response) => {
+	const { roomId } = req.params as Record<string, string>;
+	const chatMessage = res.locals.chatMessage as Parameters<ChatChangeStoreService['deleteAsSystem']>[1];
+
+	try {
+		const message = await container.get(ChatChangeStoreService).deleteAsSystem(roomId, chatMessage);
+		res.status(200).json(message);
+	} catch (error) {
+		handleError(res, error, `deleting chat message '${chatMessage.messageId}' of room '${roomId}'`);
+	}
 };
 
 export const listChatFiles = (req: Request, res: Response) => {

@@ -79,7 +79,9 @@ describe('ChatChangeStoreService', () => {
 			chatMessageRepository as never,
 			webhookDispatcher as never,
 			new ChatAccessService(logger as unknown as LoggerService, livekitService as never),
-			fileService as never
+			fileService as never,
+			{} as never,
+			{} as never
 		);
 	});
 
@@ -205,7 +207,7 @@ describe('ChatChangeStoreService', () => {
 			const editWith = (mentions: unknown) => service.edit(meeting, alice, { ...edit, mentions });
 
 			it('stores the whole list after the edit, the meeting included', async () => {
-				const mentions = [{ type: 'meeting' }, sara];
+				const mentions = [{ type: 'all' }, sara];
 
 				await editWith(mentions);
 
@@ -231,7 +233,7 @@ describe('ChatChangeStoreService', () => {
 			it.each([
 				['no mentions', undefined],
 				['an empty list', []],
-				['a list over 50 entries', Array.from({ length: 51 }, () => ({ type: 'meeting' }))],
+				['a list over 50 entries', Array.from({ length: 51 }, () => ({ type: 'all' }))],
 				['mentions that are not a list', 'meeting']
 			])('stores none for %s, which removes the ones the message has', async (_, mentions) => {
 				await editWith(mentions);
@@ -566,6 +568,65 @@ describe('ChatChangeStoreService', () => {
 			await service.edit(meeting, bob, edit);
 
 			expect(livekitService.findParticipant).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('deleteAsSystem', () => {
+		const savingRoom = { config: { chat: { enabled: true, persist: true }, e2ee: { enabled: false } } };
+		let findMessage: jest.Mock<(ref: unknown) => Promise<MeetChatMessage | undefined>>;
+		let sendChatSystemDeleteSignal: jest.Mock<(message: MeetChatMessage) => Promise<void>>;
+		let systemService: ChatChangeStoreService;
+
+		beforeEach(() => {
+			findMessage = jest.fn(async () => message);
+			sendChatSystemDeleteSignal = jest.fn(async () => undefined);
+			systemService = new ChatChangeStoreService(
+				logger as unknown as LoggerService,
+				{ ...chatMessageRepository, findMessage } as never,
+				webhookDispatcher as never,
+				new ChatAccessService(logger as unknown as LoggerService, livekitService as never),
+				fileService as never,
+				{ findByRoomId: jest.fn(async () => savingRoom) } as never,
+				{ sendChatSystemDeleteSignal } as never
+			);
+		});
+
+		it('answers 404 without touching the files of a message that is not stored', async () => {
+			findMessage.mockResolvedValue(undefined);
+
+			await expect(systemService.deleteAsSystem('room-1', deletion)).rejects.toMatchObject({ statusCode: 404 });
+			expect(fileService.markDeletingOfStoredMessage).not.toHaveBeenCalled();
+			expect(chatMessageRepository.markDeleted).not.toHaveBeenCalled();
+		});
+
+		it('answers a message already deleted as it was, without a second webhook or signal', async () => {
+			findMessage.mockResolvedValue(deleted);
+
+			await expect(systemService.deleteAsSystem('room-1', deletion)).resolves.toBe(deleted);
+			expect(fileService.markDeletingOfStoredMessage).not.toHaveBeenCalled();
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+			expect(sendChatSystemDeleteSignal).not.toHaveBeenCalled();
+		});
+
+		it('answers the message as another call deleted it meanwhile, without a webhook or signal', async () => {
+			const deletedElsewhere = { ...deleted, deletedBy: { type: 'system' } } as MeetChatMessage;
+			chatMessageRepository.markDeleted.mockResolvedValue(undefined);
+			findMessage.mockResolvedValueOnce(message).mockResolvedValueOnce(deletedElsewhere);
+
+			await expect(systemService.deleteAsSystem('room-1', deletion)).resolves.toBe(deletedElsewhere);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).not.toHaveBeenCalled();
+			expect(sendChatSystemDeleteSignal).not.toHaveBeenCalled();
+		});
+
+		it('deletes a stored message as the system and sends its webhook and signal', async () => {
+			await expect(systemService.deleteAsSystem('room-1', deletion)).resolves.toBe(deleted);
+			expect(chatMessageRepository.markDeleted).toHaveBeenCalledWith(
+				{ roomId: 'room-1', sender: 'alice', messageId: 'id-1' },
+				{ type: 'system' },
+				undefined
+			);
+			expect(webhookDispatcher.sendChatMessageDeletedWebhook).toHaveBeenCalledWith(deleted);
+			expect(sendChatSystemDeleteSignal).toHaveBeenCalledWith(deleted);
 		});
 	});
 });

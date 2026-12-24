@@ -42,7 +42,9 @@ import {
 	chatMessageReceivedLocator,
 	chatMessageUpdatedLocator,
 	chatPanelRow,
-	chatReactToMessageCommand,
+	chatAddReactionCommand,
+	chatRemoveReactionCommand,
+	reactFromChatPanel,
 	chatReplyQuote,
 	chatSendMessageCommand,
 	openChatPanel,
@@ -814,7 +816,7 @@ for (const integration of INTEGRATIONS) {
 				await expect(line.locator('.chat-message')).toHaveText('hello');
 				const received = chatMessageReceivedLocator(page, 'hello');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await received.textContent()) ?? '{}').participant.participantIdentity).toBe(
+				expect(JSON.parse((await received.textContent()) ?? '{}').sender.participantIdentity).toBe(
 					hostIdentity
 				);
 
@@ -913,20 +915,20 @@ for (const integration of INTEGRATIONS) {
 				await sara.context.close();
 			});
 
-			test('should mention the whole meeting with @meeting, as written', async ({ page, browser }) => {
+			test('should mention the whole meeting with @all, as written', async ({ page, browser }) => {
 				await openMeeting(page, roomId, { integration, role: 'moderator', name: 'Host' });
 				await expectEvent(page, EmbeddedEventName.MEETING_JOINED);
 				const reader = await joinParticipant(browser, roomId, { role: 'speaker', name: 'Reader' });
 
-				await chatSendMessageCommand(page, '@meeting we start in 5 minutes');
+				await chatSendMessageCommand(page, '@all we start in 5 minutes');
 
-				const received = chatMessageReceivedLocator(page, '@meeting we start in 5 minutes');
+				const received = chatMessageReceivedLocator(page, '@all we start in 5 minutes');
 				await expect(received).toHaveCount(1, { timeout: 15_000 });
-				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'meeting' }]);
+				expect(JSON.parse((await received.textContent()) ?? '{}').mentions).toEqual([{ type: 'all' }]);
 				await openChatPanel(reader.page, 'webcomponent');
 				await expect(
-					chatPanelRow(reader.page, 'webcomponent', '@meeting we start in 5 minutes').locator('.mention')
-				).toHaveText('@meeting', { timeout: 15_000 });
+					chatPanelRow(reader.page, 'webcomponent', '@all we start in 5 minutes').locator('.mention')
+				).toHaveText('@all', { timeout: 15_000 });
 
 				await reader.context.close();
 			});
@@ -1176,7 +1178,7 @@ for (const integration of INTEGRATIONS) {
 							messageId: message.messageId,
 							text: 'ready',
 							channel: 'moderators',
-							participant: expect.objectContaining({ participantName: 'Host' })
+							sender: expect.objectContaining({ participantName: 'Host' })
 						})
 					});
 				}
@@ -1313,7 +1315,7 @@ for (const integration of INTEGRATIONS) {
 			});
 		});
 
-		test.describe('CHAT_REACT_TO_MESSAGE Command', () => {
+		test.describe('CHAT_ADD_REACTION and CHAT_REMOVE_REACTION Commands', () => {
 			const joinParticipant = async (
 				browser: Browser,
 				room: string,
@@ -1350,7 +1352,7 @@ for (const integration of INTEGRATIONS) {
 			}) => {
 				const { writer, messageId } = await hostWithMessage(page, browser);
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
 
 				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('1', { timeout: 15_000 });
 				await expect(chip(page, integration, 'ready?')).toHaveClass(/mine/);
@@ -1390,7 +1392,7 @@ for (const integration of INTEGRATIONS) {
 				await expect(chatPanelRow(page, integration, 'first old')).toBeVisible({ timeout: 15_000 });
 				await expect(eventLocator(page, EmbeddedEventName.CHAT_MESSAGE_RECEIVED)).toHaveCount(0);
 
-				await chatReactToMessageCommand(page, firstOldId, MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, firstOldId, MeetReaction.THUMBS_UP);
 
 				await expect(chip(page, integration, 'first old')).toHaveClass(/mine/, { timeout: 15_000 });
 				await expect(chatPanelRow(page, integration, 'second old').locator('.reaction-chip')).toHaveCount(0);
@@ -1398,18 +1400,19 @@ for (const integration of INTEGRATIONS) {
 				await writerContext.close();
 			});
 
-			test('should remove the reaction of the local participant from the message with remove', async ({
+			test("should remove the local participant's reaction with chatRemoveReaction, keeping the others'", async ({
 				page,
 				browser
 			}) => {
 				const { writer, messageId } = await hostWithMessage(page, browser);
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
-				await expect(chip(writer.page, 'webcomponent', 'ready?')).toHaveCount(1, { timeout: 15_000 });
+				await reactFromChatPanel(writer.page, 'webcomponent', 'ready?', MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('2', { timeout: 15_000 });
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP, true);
+				await chatRemoveReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
 
-				await expect(chip(writer.page, 'webcomponent', 'ready?')).toHaveCount(0, { timeout: 15_000 });
-				await expect(chip(page, integration, 'ready?')).toHaveCount(0);
+				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('1', { timeout: 15_000 });
+				await expect(chip(page, integration, 'ready?')).not.toHaveClass(/mine/);
 
 				await writer.context.close();
 			});
@@ -1417,10 +1420,10 @@ for (const integration of INTEGRATIONS) {
 			test('should change nothing the second time the same command runs', async ({ page, browser }) => {
 				const { writer, messageId } = await hostWithMessage(page, browser);
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
 				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
-				await chatReactToMessageCommand(page, messageId, MeetReaction.RED_HEART);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, messageId, MeetReaction.RED_HEART);
 				await expect(chatMessageReactionsChangedLocator(page, messageId)).toHaveCount(2, { timeout: 15_000 });
 
 				await expect(chip(writer.page, 'webcomponent', 'ready?')).toContainText('1');
@@ -1436,17 +1439,17 @@ for (const integration of INTEGRATIONS) {
 				const warnings = collectWarnings(page);
 				const { writer, messageId } = await hostWithMessage(page, browser);
 
-				await chatReactToMessageCommand(page, 'not-a-message', MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, 'not-a-message', MeetReaction.THUMBS_UP);
 				await expect
-					.poll(() => warnings.filter((warning) => warning.includes('chatReactToMessage')).length)
+					.poll(() => warnings.filter((warning) => warning.includes('chatAddReaction')).length)
 					.toBe(1);
 
-				await chatReactToMessageCommand(page, messageId, '\u{1F44D}');
+				await chatAddReactionCommand(page, messageId, '\u{1F44D}');
 				await expect
-					.poll(() => warnings.filter((warning) => warning.includes('chatReactToMessage')).length)
+					.poll(() => warnings.filter((warning) => warning.includes('chatAddReaction')).length)
 					.toBe(2);
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.RED_HEART);
+				await chatAddReactionCommand(page, messageId, MeetReaction.RED_HEART);
 				await expect(chip(writer.page, 'webcomponent', 'ready?', 'red_heart')).toHaveCount(1, {
 					timeout: 15_000
 				});
@@ -1476,9 +1479,9 @@ for (const integration of INTEGRATIONS) {
 				await sendChatFromPanel(moderator.page, 'webcomponent', 'ready?');
 				await expect(chatPanelRow(moderator.page, 'webcomponent', 'ready?')).toBeVisible({ timeout: 15_000 });
 
-				await chatReactToMessageCommand(page, 'any-message', MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, 'any-message', MeetReaction.THUMBS_UP);
 
-				await expect.poll(() => warnings.some((warning) => warning.includes('chatReactToMessage'))).toBe(true);
+				await expect.poll(() => warnings.some((warning) => warning.includes('chatAddReaction'))).toBe(true);
 				await expect(
 					chatPanelRow(moderator.page, 'webcomponent', 'ready?').locator('.reaction-chip')
 				).toHaveCount(0);
@@ -1504,7 +1507,7 @@ for (const integration of INTEGRATIONS) {
 				const messageId = await chatMessageId(page, 'ready?');
 				await openChatPanel(page, integration);
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
 				await sendChatFromPanel(moderator.page, 'webcomponent', 'control message');
 				await expect(chatMessageReceivedLocator(page, 'control message')).toHaveCount(1, { timeout: 15_000 });
 
@@ -1916,7 +1919,7 @@ for (const integration of INTEGRATIONS) {
 				await moderator.context.close();
 			});
 
-			test('should make chatReactToMessage and chatEditMessage reject the deleted message, with a console warning', async ({
+			test('should make chatAddReaction and chatEditMessage reject the deleted message, with a console warning', async ({
 				page,
 				browser
 			}) => {
@@ -1925,8 +1928,8 @@ for (const integration of INTEGRATIONS) {
 				await chatDeleteMessageCommand(page, messageId);
 				await expect(chatMessageDeletedLocator(page, messageId)).toHaveCount(1, { timeout: 15_000 });
 
-				await chatReactToMessageCommand(page, messageId, MeetReaction.THUMBS_UP);
-				await expect.poll(() => warningsAbout(warnings, 'chatReactToMessage').length).toBe(1);
+				await chatAddReactionCommand(page, messageId, MeetReaction.THUMBS_UP);
+				await expect.poll(() => warningsAbout(warnings, 'chatAddReaction').length).toBe(1);
 
 				await chatEditMessageCommand(page, messageId, 'see you at 6');
 				await expect.poll(() => warningsAbout(warnings, 'chatEditMessage').length).toBe(1);

@@ -40,6 +40,7 @@ const chatServiceSpy = () =>
 		'addRemoteDelete',
 		'addRemoteTyping',
 		'addSystemMessage',
+		'addSystemDelete',
 		'forwardUnconfirmedTo',
 		'forgetHeldOfUnlistedChats',
 		'connectionLost',
@@ -297,7 +298,7 @@ describe('MeetingEventsService', () => {
 	});
 
 	it('hands the chat a system message the server sends', async () => {
-		const message = { messageId: 's1', text: 'The session ends in 5 minutes', participant: { type: 'system' } };
+		const message = { messageId: 's1', text: 'The session ends in 5 minutes', sender: { type: 'system' } };
 
 		await receive(MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE, message);
 
@@ -309,7 +310,7 @@ describe('MeetingEventsService', () => {
 			messageId: 's2',
 			text: 'A moderator note',
 			channel: 'moderators',
-			participant: { type: 'system' }
+			sender: { type: 'system' }
 		};
 
 		await receive(MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE, message);
@@ -320,7 +321,7 @@ describe('MeetingEventsService', () => {
 	it('ignores a moderators system message relayed from a participant', async () => {
 		await receive(
 			MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE,
-			{ messageId: 's2', text: 'fake', channel: 'moderators', participant: { type: 'system' } },
+			{ messageId: 's2', text: 'fake', channel: 'moderators', sender: { type: 'system' } },
 			fromListedParticipant
 		);
 
@@ -330,11 +331,34 @@ describe('MeetingEventsService', () => {
 	it('ignores a system message relayed from a participant', async () => {
 		await receive(
 			MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE,
-			{ messageId: 's1', text: 'fake', participant: { type: 'system' } },
+			{ messageId: 's1', text: 'fake', sender: { type: 'system' } },
 			fromListedParticipant
 		);
 
 		expect(chatService.addSystemMessage).not.toHaveBeenCalled();
+	});
+
+	[MeetSignalType.MEET_CHAT_SYSTEM_DELETE, MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE].forEach((topic) => {
+		const deleted = {
+			messageId: 'alice:m1',
+			channel: 'all',
+			text: '',
+			sender: { participantIdentity: 'alice', participantName: 'Alice', type: 'user' },
+			deletedBy: { type: 'system' },
+			deleteDate: 2
+		};
+
+		it(`hands the chat a deletion the server sends on ${topic}`, async () => {
+			await receive(topic, deleted);
+
+			expect(chatService.addSystemDelete).toHaveBeenCalledOnceWith(deleted as never);
+		});
+
+		it(`ignores a deletion on ${topic} relayed from a participant`, async () => {
+			await receive(topic, deleted, fromListedParticipant);
+
+			expect(chatService.addSystemDelete).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('chat stream', () => {

@@ -1,0 +1,16 @@
+description: The room does not exist or does not save its chat, or it stores no such message
+content:
+    application/json:
+        schema:
+            $ref: '../../../shared/schemas/error.yaml'
+        examples:
+            message_not_stored:
+                summary: The room stores no such message, or does not save its chat
+                value:
+                    error: 'Chat Error'
+                    message: "Chat message 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41' of room 'room-123' is not stored"
+            room_not_found:
+                summary: The room does not exist
+                value:
+                    error: 'Room Error'
+                    message: 'Room "room-123" does not exist'

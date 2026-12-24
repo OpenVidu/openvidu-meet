@@ -245,15 +245,20 @@ export class MeetRoomHelper {
 	}
 
 	/**
-	 * Whether the meeting a LiveKit room hosts saves its chat: the config the meeting started with, which its
-	 * metadata carries, has chat and chat saving on and end-to-end encryption off. A room whose metadata
-	 * predates chat saving saves nothing.
+	 * Whether a room with this config saves its chat: chat and chat saving on and end-to-end encryption off.
+	 */
+	static savesChat(config?: MeetRoomConfigOptions): boolean {
+		return !!config?.chat?.enabled && !!config.chat.persist && !config.e2ee?.enabled;
+	}
+
+	/**
+	 * Whether the meeting a LiveKit room hosts saves its chat, by the config the meeting started with, which its
+	 * metadata carries. A room whose metadata predates chat saving saves nothing.
 	 *
 	 * @param metadata - The raw LiveKit room metadata.
 	 */
 	static metadataSavesChat(metadata?: string): boolean {
-		const config = this.extractRoomOptionsFromMetadata(metadata)?.config;
-		return !!config?.chat?.enabled && !!config.chat.persist && !config.e2ee?.enabled;
+		return this.savesChat(this.extractRoomOptionsFromMetadata(metadata)?.config);
 	}
 
 	/**

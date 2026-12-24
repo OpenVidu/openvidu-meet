@@ -193,7 +193,7 @@ test.describe('Console user actions E2E Tests', () => {
 		await expect(getUserAccessToken(userId, password, NEW_PASSWORD)).resolves.toBeTruthy();
 	});
 
-	test('refuses meeting as the user ID, with its message, leaving the form unable to submit', async ({ page }) => {
+	test('accepts meeting as the user ID, which users do not reserve', async ({ page }) => {
 		await gotoConsolePage(page, 'users', 'ov-users-lists');
 		await page.locator('#create-user-btn').click();
 		await page.locator('input[formcontrolname="name"]').fill('Reserved user');
@@ -201,13 +201,6 @@ test.describe('Console user actions E2E Tests', () => {
 
 		await page.locator('input[formcontrolname="userId"]').fill('meeting');
 		await page.locator('input[formcontrolname="userId"]').blur();
-
-		await expect(
-			page.locator('mat-error', { hasText: '"meeting" is a reserved word and cannot be used' })
-		).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Create User' })).toBeDisabled();
-
-		await page.locator('input[formcontrolname="userId"]').fill('meeting_room');
 
 		await expect(page.locator('mat-error')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Create User' })).toBeEnabled();

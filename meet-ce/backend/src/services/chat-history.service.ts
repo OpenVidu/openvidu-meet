@@ -18,7 +18,7 @@ import { MeetingService } from './meeting.service.js';
 import { RoomService } from './room.service.js';
 
 /**
- * Serves the saved chat of a room to the participants of its meeting in progress.
+ * Serves the saved chat of a room to the participants of its meeting in progress and to the integrator.
  */
 @injectable()
 export class ChatHistoryService {
@@ -35,7 +35,7 @@ export class ChatHistoryService {
 	 * Returns a page of the saved messages of a chat the meeting in progress of a room shows, newest first: none with
 	 * `chat.history` `none`, the meeting's with `current_meeting` and the room's with `all_meetings`. The page is
 	 * empty when the meeting does not save its chat. Whether the reader may read the chat is up to the caller. A
-	 * message whose sender no longer has access to the room carries `participant.formerMember`.
+	 * message whose sender no longer has access to the room carries `sender.formerMember`.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param participantIdentity - The identity of the participant who reads the history
@@ -51,12 +51,35 @@ export class ChatHistoryService {
 		page: { maxItems: number; nextPageToken?: string }
 	): Promise<PaginatedResult<MeetChatHistoryMessage>> {
 		const messages = await this.readHistory(roomId, participantIdentity, channel, (meetingId) =>
-			meetingId
-				? this.chatMessageRepository.findByMeeting(roomId, meetingId, channel, page)
-				: this.chatMessageRepository.findByRoom(roomId, channel, page)
+			this.chatMessageRepository.findPage({ roomId, meetingId, channel }, page)
 		);
 
 		return { ...messages, items: await this.markFormerMembers(roomId, messages.items) };
+	}
+
+	/**
+	 * Returns a page of every saved message of a room, newest first, whatever `chat.history` says: none when the
+	 * room's config does not save its chat.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param query - The chat and the meeting to narrow to, the page size and the token of the page to continue from
+	 * @throws A 404 error when the room does not exist and a 400 error when the page token is not one this API issued
+	 */
+	async listRoomMessages(
+		roomId: string,
+		{
+			meetingId,
+			channel,
+			...page
+		}: { meetingId?: string; channel?: MeetChatChannel; maxItems: number; nextPageToken?: string }
+	): Promise<PaginatedResult<MeetChatMessage>> {
+		const { config } = await this.roomService.getMeetRoom(roomId, ['config']);
+
+		if (!MeetRoomHelper.savesChat(config)) {
+			return { items: [], isTruncated: false };
+		}
+
+		return this.chatMessageRepository.findPage({ roomId, meetingId, channel }, page);
 	}
 
 	/**
@@ -119,8 +142,8 @@ export class ChatHistoryService {
 		const identities = [
 			...new Set(
 				messages
-					.filter(({ participant }) => this.mayBeFormerMember(participant.type))
-					.map(({ participant }) => participant.participantIdentity!)
+					.filter(({ sender }) => this.mayBeFormerMember(sender.type))
+					.map(({ sender }) => sender.participantIdentity!)
 			)
 		];
 
@@ -136,7 +159,7 @@ export class ChatHistoryService {
 		const memberIds = new Set(members.map(({ memberId }) => memberId));
 		const userRoles = new Map(users.map(({ userId, role }) => [userId, role]));
 
-		const hasAccess = ({ type, participantIdentity }: MeetChatMessage['participant']): boolean => {
+		const hasAccess = ({ type, participantIdentity }: MeetChatMessage['sender']): boolean => {
 			if (memberIds.has(participantIdentity!)) return true;
 
 			if (type !== MeetParticipantType.USER) return false;
@@ -149,13 +172,13 @@ export class ChatHistoryService {
 		};
 
 		return messages.map((message) =>
-			this.mayBeFormerMember(message.participant.type) && !hasAccess(message.participant)
-				? { ...message, participant: { ...message.participant, formerMember: true } }
+			this.mayBeFormerMember(message.sender.type) && !hasAccess(message.sender)
+				? { ...message, sender: { ...message.sender, formerMember: true } }
 				: message
 		);
 	}
 
-	protected mayBeFormerMember(type: MeetChatMessage['participant']['type']): boolean {
+	protected mayBeFormerMember(type: MeetChatMessage['sender']['type']): boolean {
 		return type === MeetParticipantType.USER || type === MeetParticipantType.IDENTIFIED_GUEST;
 	}
 }

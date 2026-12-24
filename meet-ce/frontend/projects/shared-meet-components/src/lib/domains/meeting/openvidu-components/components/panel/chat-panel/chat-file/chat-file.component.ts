@@ -64,7 +64,7 @@ export class ChatFileComponent {
 	protected readonly size = computed(() => {
 		this.translate.translationsLoaded();
 
-		return formatFileSize(this.file().sizeBytes, this.translate.locale);
+		return formatFileSize(this.file().size, this.translate.locale);
 	});
 	readonly previewUrl = computed(() =>
 		this.encrypted() ? this.decryptedPreview() : this.chatFiles.previewUrl(this.file().fileId)

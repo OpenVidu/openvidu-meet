@@ -10,7 +10,7 @@ import { MeetingContextService } from '../../../services/meeting-context.service
 import { MeetingUiConfigService } from '../config/meeting-ui-config.service';
 
 /** What an encrypted file is bound to: the name, type and size its message carries. */
-export type EncryptedFileMeta = Pick<MeetChatFile, 'name' | 'mimeType' | 'sizeBytes'>;
+export type EncryptedFileMeta = Pick<MeetChatFile, 'name' | 'mimeType' | 'size'>;
 
 /** What an encrypted object holds: the file, or its preview. */
 export type EncryptedFileKind = 'file' | 'preview';
@@ -83,8 +83,8 @@ const aadOf = (header: Uint8Array, last: boolean, kind: EncryptedFileKind, bindi
 	return aad;
 };
 
-const bindingOf = async ({ name, mimeType, sizeBytes }: EncryptedFileMeta): Promise<Uint8Array> =>
-	new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(`${name}\0${mimeType}\0${sizeBytes}`)));
+const bindingOf = async ({ name, mimeType, size }: EncryptedFileMeta): Promise<Uint8Array> =>
+	new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(`${name}\0${mimeType}\0${size}`)));
 
 /**
  * Encrypts and decrypts the files of the chat of an encrypted meeting in the browser (stored format: a header and chunks of
@@ -148,7 +148,7 @@ export class ChatFileCryptoService {
 			new TextDecoder().decode(header.subarray(0, MAGIC.length)) === MAGIC &&
 			header[MAGIC.length] === VERSION &&
 			totalBytes > MEET_ENCRYPTED_FILE_HEADER_BYTES &&
-			(kind === 'preview' || totalBytes === encryptedFileSize(meta.sizeBytes));
+			(kind === 'preview' || totalBytes === encryptedFileSize(meta.size));
 
 		if (!valid) throw new Error('The file is not encrypted as expected');
 

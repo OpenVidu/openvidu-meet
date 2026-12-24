@@ -221,9 +221,9 @@ const chatMessagePaths = {
 	'deletedBy.type': 'String',
 	meetingStartDate: 'Number required',
 	text: 'String required',
-	'participant.participantIdentity': 'String',
-	'participant.participantName': 'String',
-	'participant.type': 'String required',
+	'sender.participantIdentity': 'String',
+	'sender.participantName': 'String',
+	'sender.type': 'String required',
 	reactionEntries: 'Array',
 	'reactionEntries.reaction': 'String required',
 	'replyTo.messageId': 'String',
@@ -238,7 +238,7 @@ const chatMessagePaths = {
 	'files.fileId': 'String required',
 	'files.name': 'String required',
 	'files.mimeType': 'String required',
-	'files.sizeBytes': 'Number required'
+	'files.size': 'Number required'
 };
 
 const filePaths = {
@@ -247,11 +247,11 @@ const filePaths = {
 	fileId: 'String required',
 	roomId: 'String required',
 	meetingId: 'String required',
-	'participant.participantIdentity': 'String required',
-	'participant.participantName': 'String required',
+	'sender.participantIdentity': 'String required',
+	'sender.participantName': 'String required',
 	name: 'String required',
 	mimeType: 'String required',
-	sizeBytes: 'Number required',
+	size: 'Number required',
 	uploadDate: 'Number',
 	messageId: 'String',
 	channel: 'String',
@@ -327,7 +327,7 @@ const schemas: [string, { schema: Schema; modelName: string }, Record<string, st
 		MeetChatMessageModel,
 		chatMessagePaths,
 		[
-			[{ roomId: 1, 'participant.participantIdentity': 1, messageId: 1 }, { unique: true }],
+			[{ roomId: 1, 'sender.participantIdentity': 1, messageId: 1 }, { unique: true }],
 			[{ roomId: 1, meetingId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
 			[{ roomId: 1, channel: 1, storedDate: 1, _id: 1 }, {}],
 			[
@@ -400,7 +400,7 @@ describe('MeetChatMessage channel', () => {
 			storedDate: 1,
 			meetingStartDate: 1,
 			text: 'hello',
-			participant: { type: 'system' }
+			sender: { type: 'system' }
 		}).validateSync()?.errors.channel;
 
 	it.each(['all', 'moderators'])('stores the chat %s', (channel) => {

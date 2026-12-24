@@ -45,7 +45,7 @@ describe('ImageViewerComponent', () => {
 			fileId: 'f1',
 			name: 'panel.png',
 			mimeType: 'image/png',
-			sizeBytes: 10
+			size: 10
 		});
 		fixture.componentRef.setInput('url', '/files/f1');
 		fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));
@@ -144,7 +144,7 @@ describe('ImageViewerComponent', () => {
 				fileId: 'f1',
 				name: 'panel.png',
 				mimeType: 'image/png',
-				sizeBytes: 10
+				size: 10
 			});
 			fixture.componentRef.setInput('url', '/files/f1');
 			fixture.componentInstance.failed.subscribe((problem) => problems.push(problem));

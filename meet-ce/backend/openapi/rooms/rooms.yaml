@@ -419,7 +419,7 @@
                 $ref: '../shared/responses/errors/too-many-requests.yaml'
             '500':
                 $ref: '../shared/responses/errors/internal-server.yaml'
-/rooms/{roomId}/files/{fileId}:
+/rooms/{roomId}/chat/files/{fileId}:
     get:
         operationId: fileDownload
         summary: Download a file shared in the chat
@@ -512,3 +512,153 @@
                 $ref: '../shared/responses/errors/internal-server.yaml'
             '503':
                 $ref: '../shared/responses/errors/service-unavailable.yaml'
+/rooms/{roomId}/chat/messages:
+    get:
+        operationId: chatListMessages
+        summary: List the saved chat messages of a room
+        description: |
+            Returns the chat messages saved in the room, of every meeting, during a meeting and after it, newest
+            first: the first item is the last message the server stored. The deleted ones are listed too, with an
+            empty `text`, their `deleteDate` and their `deletedBy`. `config.chat.history`, which says what the
+            participants of a meeting see, does not limit it.
+
+            Without `channel` the page holds both chats, `all` and `moderators`: filter by the `channel` of each
+            message before showing the chat to everyone. `meetingId` keeps only the messages of one meeting.
+
+            The page is empty when the room does not save its chat by its current config (`config.chat.enabled`
+            or `config.chat.persist` off, or `config.e2ee.enabled` on).
+
+            Only the API key is accepted.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - name: channel
+              in: query
+              required: false
+              description: >
+                  The chat to list: `all`, the one everyone in the meeting shares, or `moderators`, the one only its
+                  moderators read. Both when absent. Any other value is answered with `422`.
+              schema:
+                  type: string
+                  enum:
+                      - all
+                      - moderators
+            - name: meetingId
+              in: query
+              required: false
+              description: Identifier of one meeting of the room, to list only its messages.
+              schema:
+                  type: string
+              example: 'RM_a1B2c3D4e5F6'
+            - $ref: '../shared/parameters/max-items.yaml'
+            - $ref: '../shared/parameters/next-page-token.yaml'
+        responses:
+            '200':
+                description: A page of the saved messages of the room, newest first
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - messages
+                                - pagination
+                            properties:
+                                messages:
+                                    type: array
+                                    items:
+                                        $ref: '../meetings/schemas/meet-chat-message.yaml'
+                                pagination:
+                                    $ref: '../shared/schemas/meet-pagination.yaml'
+                        example:
+                            messages:
+                                - messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                                  roomId: 'room-123'
+                                  meetingId: 'RM_a1B2c3D4e5F6'
+                                  channel: all
+                                  sendDate: 1620000060000
+                                  meetingStartDate: 1619999000000
+                                  text: 'Hello everyone'
+                                  sender:
+                                      participantIdentity: 'alice_smith'
+                                      participantName: 'Alice Smith'
+                                      type: user
+                            pagination:
+                                isTruncated: false
+                                maxItems: 10
+            '400':
+                $ref: '../shared/responses/errors/invalid-pagination-token.yaml'
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '404':
+                $ref: './responses/errors/room-not-found.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'
+/rooms/{roomId}/chat/messages/{messageId}:
+    delete:
+        operationId: chatDeleteMessage
+        summary: Delete a saved chat message of a room
+        description: |
+            Deletes a message saved in the room, of any sender, meeting and chat, during a meeting or after it. The
+            message stays in the chat history with an empty `text`, a `deleteDate` of the server's time and a
+            `deletedBy` of `{ "type": "system" }`, and its files are deleted. The
+            [`chatMessageDeleted`](#/webhooks/chatMessageDeletedWebhook) webhook reports it, and the participants of a
+            meeting in progress see the message deleted at once.
+
+            Deleting a message that is already deleted answers `200` with it as it is, and sends no second webhook.
+
+            Only the API key is accepted. The request answers `404` when the room does not exist or does not save its
+            chat by its current config, and when no message with that `messageId` is stored in it; `422` when the
+            `messageId` has none of the forms of a message identifier; and `500` when the message cannot be stored as
+            deleted, which leaves it shown: send the request again, since its files may already be gone.
+        tags:
+            - OpenVidu Meet - Rooms
+        security:
+            - apiKeyHeader: []
+        parameters:
+            - $ref: './parameters/room-id-path.yaml'
+            - name: messageId
+              in: path
+              required: true
+              description: The `messageId` of the message.
+              schema:
+                  type: string
+              example: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+        responses:
+            '200':
+                description: The message, deleted
+                content:
+                    application/json:
+                        schema:
+                            $ref: '../meetings/schemas/meet-chat-message.yaml'
+                        example:
+                            messageId: 'alice_smith:b1f4a3e2-6c1d-4f7a-9d3b-0a5c7e2f8d41'
+                            roomId: 'room-123'
+                            meetingId: 'RM_a1B2c3D4e5F6'
+                            channel: all
+                            sendDate: 1620000060000
+                            deleteDate: 1620000600000
+                            meetingStartDate: 1619999000000
+                            text: ''
+                            sender:
+                                participantIdentity: 'alice_smith'
+                                participantName: 'Alice Smith'
+                                type: user
+                            deletedBy:
+                                type: system
+            '401':
+                $ref: '../shared/responses/errors/unauthorized.yaml'
+            '404':
+                $ref: './responses/errors/chat-message-not-found.yaml'
+            '422':
+                $ref: '../shared/responses/errors/validation.yaml'
+            '429':
+                $ref: '../shared/responses/errors/too-many-requests.yaml'
+            '500':
+                $ref: '../shared/responses/errors/internal-server.yaml'

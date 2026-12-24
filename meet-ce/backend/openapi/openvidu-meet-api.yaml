@@ -29,8 +29,12 @@ paths:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1access'
     /rooms/{roomId}/status:
         $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1status'
-    /rooms/{roomId}/files/{fileId}:
-        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1files~1{fileId}'
+    /rooms/{roomId}/chat/messages:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1messages'
+    /rooms/{roomId}/chat/messages/{messageId}:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1messages~1{messageId}'
+    /rooms/{roomId}/chat/files/{fileId}:
+        $ref: './rooms/rooms.yaml#/~1rooms~1{roomId}~1chat~1files~1{fileId}'
     /rooms/{roomId}/members:
         $ref: './room-members/room-members.yaml#/~1rooms~1{roomId}~1members'
     /rooms/{roomId}/members/{memberId}:

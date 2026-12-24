@@ -494,6 +494,11 @@ export class MeetingEventsService {
 			topic === MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE
 		) {
 			this.chatService.addSystemMessage(event as MeetChatMessage);
+		} else if (
+			topic === MeetSignalType.MEET_CHAT_SYSTEM_DELETE ||
+			topic === MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE
+		) {
+			this.chatService.addSystemDelete(event as MeetChatMessage);
 		}
 
 		this.meetSignals.next({ topic, payload: event as MeetSignalPayload });

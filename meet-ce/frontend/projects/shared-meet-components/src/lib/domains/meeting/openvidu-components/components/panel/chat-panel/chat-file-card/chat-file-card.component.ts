@@ -56,7 +56,7 @@ export class ChatFileCardComponent {
 		const { label } = this.kind();
 		const type = 'text' in label ? label.text : this.translate.translate(label.key);
 
-		return `${type} · ${formatFileSize(this.file().sizeBytes, this.translate.locale)}`;
+		return `${type} · ${formatFileSize(this.file().size, this.translate.locale)}`;
 	});
 
 	async download(): Promise<void> {

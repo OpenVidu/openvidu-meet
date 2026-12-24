@@ -82,7 +82,7 @@ describe('Meetings API Tests', () => {
 		roomId: string,
 		meetingId: string,
 		text: string,
-		participant = alice,
+		sender = alice,
 		channel: ChatMessageToSave['channel'] = 'all'
 	): ChatMessageToSave => ({
 		roomId,
@@ -91,7 +91,7 @@ describe('Meetings API Tests', () => {
 		channel,
 		meetingStartDate: Date.now(),
 		text,
-		participant
+		sender
 	});
 
 	const saveMessages = async (
@@ -141,7 +141,7 @@ describe('Meetings API Tests', () => {
 					meetingId: sid,
 					channel: 'all',
 					sendDate: expect.any(Number),
-					participant: alice
+					sender: alice
 				});
 				expect(response.body.items[0]).not.toHaveProperty('schemaVersion');
 				expect(response.body.pagination).toEqual({ isTruncated: false, maxItems: 20 });
@@ -388,7 +388,7 @@ describe('Meetings API Tests', () => {
 					const response = await listChatMessages(roomId, token);
 					const found = response.body.items.find((item: { text: string }) => item.text === text);
 
-					return found.participant.formerMember;
+					return found.sender.formerMember;
 				};
 
 				it.each([MeetChatHistory.CURRENT_MEETING, MeetChatHistory.ALL_MEETINGS])(
@@ -415,7 +415,7 @@ describe('Meetings API Tests', () => {
 
 						expect(await formerMemberOf(roomId, reader.token, 'see you')).toBe(true);
 						const stored = await MeetChatMessageModel.findOne({ roomId, text: 'see you' }).lean();
-						expect(stored?.participant).toEqual(diego);
+						expect(stored?.sender).toEqual(diego);
 					}
 				);
 
@@ -743,7 +743,7 @@ describe('Meetings API Tests', () => {
 					channel: 'all',
 					sendDate: expect.any(Number),
 					text: 'The session ends in 5 minutes',
-					participant: { type: 'system' }
+					sender: { type: 'system' }
 				});
 				expect(isSenderlessChatMessageId(response.body.messageId)).toBe(true);
 				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
@@ -797,7 +797,7 @@ describe('Meetings API Tests', () => {
 				});
 
 				expect(response.status).toBe(201);
-				expect(response.body).toMatchObject({ channel: 'moderators', participant: { type: 'system' } });
+				expect(response.body).toMatchObject({ channel: 'moderators', sender: { type: 'system' } });
 				expect(deliveriesOf(response.body.messageId)).toEqual([[response.body]]);
 				expect(sendData.mock.calls.map(([, , options]) => options?.topic)).toEqual(['chat.moderators.system']);
 				expect(await MeetChatMessageModel.find({ messageId: response.body.messageId }).lean()).toMatchObject([
@@ -988,7 +988,7 @@ describe('Meetings API Tests', () => {
 				...original,
 				schemaVersion: INTERNAL_CONFIG.CHAT_MESSAGE_SCHEMA_VERSION,
 				text: '$5 off $$ROOT',
-				participant: { participantName: '$name' }
+				sender: { participantName: '$name' }
 			});
 			expect(Math.abs(stored.sendDate - Date.now())).toBeLessThan(60_000);
 			expect(documents[0].sendDate).toBe(stored.sendDate);
@@ -1000,7 +1000,7 @@ describe('Meetings API Tests', () => {
 			await chatMessageRepository.save(original);
 			await chatMessageRepository.save({
 				...original,
-				participant: { ...alice, participantIdentity: 'bob', participantName: 'Bob' }
+				sender: { ...alice, participantIdentity: 'bob', participantName: 'Bob' }
 			});
 
 			expect(await storedMessages(roomData.room.roomId)).toBe(2);

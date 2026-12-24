@@ -81,10 +81,14 @@
 					(focused)="focusedMessage.set(data)"
 				>
 					<div class="system-message">
-						<p
-							[innerHTML]="data.message | linkify | recordingLinks: recordingPageUrl"
-							(click)="openRecordingLink($event)"
-						></p>
+						@if (deletionTextKeyOf(data); as deletedTextKey) {
+							<p class="deleted-text">{{ deletedTextKey | translate }}</p>
+						} @else {
+							<p
+								[innerHTML]="data.message | linkify | recordingLinks: recordingPageUrl"
+								(click)="openRecordingLink($event)"
+							></p>
+						}
 						<span class="message-time">{{ data.sentAt | date: 'HH:mm' }}</span>
 					</div>
 				</ov-chat-message-actions>
@@ -184,8 +188,8 @@
 						(click)="insertMention(option)"
 						(mouseenter)="mentionIndex.set($index)"
 					>
-						@if (option.mention.type === 'meeting') {
-							<span class="mention-meeting-icon" aria-hidden="true">
+						@if (option.mention.type === 'all') {
+							<span class="mention-all-icon" aria-hidden="true">
 								<mat-icon>alternate_email</mat-icon>
 							</span>
 						} @else {
@@ -198,11 +202,11 @@
 						}
 						<span class="mention-option-text">
 							<span class="mention-option-name">{{
-								option.mention.type === 'meeting' ? '@meeting' : option.name
+								option.mention.type === 'all' ? '@all' : option.name
 							}}</span>
-							@if (option.mention.type === 'meeting') {
+							@if (option.mention.type === 'all') {
 								<span class="mention-option-detail">{{
-									'PANEL.CHAT.MENTION_MEETING_HINT' | translate
+									'PANEL.CHAT.MENTION_ALL_HINT' | translate
 								}}</span>
 							} @else if (option.detail) {
 								<span class="mention-option-detail">{{ option.detail }}</span>

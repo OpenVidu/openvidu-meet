@@ -233,7 +233,7 @@ describe('MemberFormComponent (who can be picked and what an edit keeps)', () =>
 		]);
 	});
 
-	['meeting', 'Meeting', 'MEETING'].forEach((name) => {
+	['all', 'All', 'ALL'].forEach((name) => {
 		it(`refuses "${name}" as the name of an identified guest, naming it as reserved, and submits nothing`, async () => {
 			const form = await create();
 			const submitted: MeetRoomMemberOptions[] = [];
@@ -249,10 +249,10 @@ describe('MemberFormComponent (who can be picked and what an edit keeps)', () =>
 		});
 	});
 
-	it('accepts a name that only holds meeting', async () => {
+	it('accepts a name that only holds all', async () => {
 		const form = await create();
 		form.form.controls.memberType.setValue('identified_guest');
-		form.form.controls.memberName.setValue('Meeting room');
+		form.form.controls.memberName.setValue('All hands');
 
 		expect(form.form.controls.memberName.valid).toBeTrue();
 	});

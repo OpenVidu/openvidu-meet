@@ -13,7 +13,7 @@ const PDF = 'application/pdf';
 const PNG = 'image/png';
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-const file = (name: string, mimeType = PDF): MeetChatFile => ({ fileId: `id-${name}`, name, mimeType, sizeBytes: 10 });
+const file = (name: string, mimeType = PDF): MeetChatFile => ({ fileId: `id-${name}`, name, mimeType, size: 10 });
 const entry = (name: string, sendDate: number, mimeType = PDF, messageId = `m-${name}`): MeetChatFileEntry => ({
 	file: file(name, mimeType),
 	messageId,

@@ -77,7 +77,7 @@ describe('ChatSystemMessageService.send', () => {
 			channel: 'all',
 			sendDate: 9000,
 			text: 'The session ends in 5 minutes',
-			participant: { type: 'system' }
+			sender: { type: 'system' }
 		});
 		expect(storeMessage).toHaveBeenCalledTimes(1);
 		expect(sendChatSystemMessageSignal).toHaveBeenCalledTimes(1);
@@ -211,7 +211,7 @@ describe('ChatSystemMessageService.announceRecording', () => {
 			meetingId: 'RM_1',
 			channel: 'all',
 			text: 'Recording finished: https://example.com/meet/recording/room-1--EG_1--uid',
-			participant: { type: 'system' }
+			sender: { type: 'system' }
 		});
 		expect(storeMessage).toHaveBeenCalledTimes(1);
 		expect(sendChatMessageReceivedWebhooks).toHaveBeenCalledWith([sent]);

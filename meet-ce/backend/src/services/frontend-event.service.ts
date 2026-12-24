@@ -26,6 +26,11 @@ const CHAT_SYSTEM_MESSAGE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
 	moderators: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE
 };
 
+const CHAT_SYSTEM_DELETE_SIGNALS: Record<MeetChatChannel, MeetSignalType> = {
+	all: MeetSignalType.MEET_CHAT_SYSTEM_DELETE,
+	moderators: MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE
+};
+
 /**
  * Service responsible for all communication with the frontend
  * Centralizes all signals and events sent to the frontend
@@ -163,6 +168,16 @@ export class FrontendEventService {
 	/** Sends a system message to the topic of its chat, which the media server delivers only to its readers. */
 	async sendChatSystemMessageSignal(message: MeetChatMessage): Promise<void> {
 		await this.sendSignal(message.roomId, message, { topic: CHAT_SYSTEM_MESSAGE_SIGNALS[message.channel] });
+	}
+
+	/** Tells the readers of its chat in the meeting in progress that a message was deleted through the REST API. */
+	async sendChatSystemDeleteSignal(message: MeetChatMessage): Promise<void> {
+		await this.sendSignal(
+			message.roomId,
+			message,
+			{ topic: CHAT_SYSTEM_DELETE_SIGNALS[message.channel] },
+			{ onlyIfRoomExists: true }
+		);
 	}
 
 	/**

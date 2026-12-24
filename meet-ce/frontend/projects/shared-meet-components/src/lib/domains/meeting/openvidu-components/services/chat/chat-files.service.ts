@@ -85,7 +85,7 @@ export class ChatFilesService {
 		}
 
 		const name = normalizeFileName(encodeURIComponent(file.name));
-		const meta = { name, mimeType: mimeTypeOfExtension(fileExtensionOf(name)), sizeBytes: file.size };
+		const meta = { name, mimeType: mimeTypeOfExtension(fileExtensionOf(name)), size: file.size };
 		const sealed = await this.fileCrypto.encrypt(file, meta);
 
 		signal.throwIfAborted();
@@ -183,7 +183,7 @@ export class ChatFilesService {
 	): Promise<Blob> {
 		const stored = await this.fetchWhole(
 			this.fileUrl(file.fileId),
-			encryptedFileSize(file.sizeBytes),
+			encryptedFileSize(file.size),
 			onProgress,
 			signal
 		);
@@ -206,7 +206,7 @@ export class ChatFilesService {
 	 */
 	pdfRange(file: MeetChatFile, onError: (error: unknown) => void): PdfRangeSource {
 		const url = this.fileUrl(file.fileId);
-		const total = encryptedFileSize(file.sizeBytes);
+		const total = encryptedFileSize(file.size);
 		let opening: ReturnType<ChatFileCryptoService['reader']> | undefined;
 
 		const reader = async (signal: AbortSignal) => {
@@ -218,7 +218,7 @@ export class ChatFilesService {
 		};
 
 		return {
-			length: file.sizeBytes,
+			length: file.size,
 			onError,
 			read: async (begin, end, signal) => {
 				opening ??= reader(signal);
@@ -284,7 +284,9 @@ export class ChatFilesService {
 
 	/** The URL that serves the content of a file, which a media element, an `<img>` or pdf.js can use as it is. */
 	fileUrl(fileId: string): string {
-		return this.urlOf(`${HttpService.API_PATH_PREFIX}/rooms/${this.roomId()}/files/${encodeURIComponent(fileId)}`);
+		return this.urlOf(
+			`${HttpService.API_PATH_PREFIX}/rooms/${this.roomId()}/chat/files/${encodeURIComponent(fileId)}`
+		);
 	}
 
 	/** The URL that serves the preview of an image or a PDF, which answers `404` when the file has none. */
@@ -379,7 +381,7 @@ export class ChatFilesService {
 	}
 
 	private path(path: string): string {
-		return `${HttpService.INTERNAL_API_PATH_PREFIX}/rooms/${this.roomId()}/files${path}`;
+		return `${HttpService.INTERNAL_API_PATH_PREFIX}/meetings/${this.roomId()}/chat/files${path}`;
 	}
 
 	private roomId(): string {

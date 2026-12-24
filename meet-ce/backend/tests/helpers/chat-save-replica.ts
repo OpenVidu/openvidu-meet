@@ -1,12 +1,14 @@
 import { container } from '../../src/config/dependency-injector.config.js';
 import { ChatMessageRepository } from '../../src/repositories/chat-message.repository.js';
 import { FileRepository } from '../../src/repositories/file.repository.js';
+import { RoomRepository } from '../../src/repositories/room.repository.js';
 import { ChatAccessService } from '../../src/services/chat-access.service.js';
 import { ChatMessageStoreService } from '../../src/services/chat-message-store.service.js';
 import { ChatChangeStoreService } from '../../src/services/chat-change-store.service.js';
 import { ChatSaveLimiter } from '../../src/services/chat-save-limiter.js';
 import { ChatSaveRealtimeHandler } from '../../src/services/chat-save-realtime.handler.js';
 import { FileService } from '../../src/services/file.service.js';
+import { FrontendEventService } from '../../src/services/frontend-event.service.js';
 import { LiveKitService } from '../../src/services/livekit.service.js';
 import { LoggerService } from '../../src/services/logger.service.js';
 import { TokenService } from '../../src/services/token.service.js';
@@ -78,7 +80,15 @@ export class ChatSaveReplica extends WebSocketReplica {
 				chatAccess,
 				fileRepository
 			),
-			new ChatChangeStoreService(logger, repository, webhookDispatcher, chatAccess, container.get(FileService)),
+			new ChatChangeStoreService(
+				logger,
+				repository,
+				webhookDispatcher,
+				chatAccess,
+				container.get(FileService),
+				container.get(RoomRepository),
+				container.get(FrontendEventService)
+			),
 			logger,
 			limiter
 		);

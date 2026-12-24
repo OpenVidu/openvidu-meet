@@ -119,7 +119,7 @@ describe('ChatListComponent', () => {
 	});
 
 	it('shows the name of the first file and how many more for a last message without text', async () => {
-		const file = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
+		const file = { fileId: 'f1', name: 'slides.pdf', mimeType: 'application/pdf', size: 2048 };
 		messages.all.set([
 			message('', {
 				participantName: 'Lucia',

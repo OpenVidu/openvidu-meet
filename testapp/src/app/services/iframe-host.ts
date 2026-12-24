@@ -147,8 +147,12 @@ export class IframeHostService {
 		this.post({ command: EmbeddedCommandName.CHAT_SEND_MESSAGE, payload: message });
 	}
 
-	chatReactToMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REACT_TO_MESSAGE>): void {
-		this.post({ command: EmbeddedCommandName.CHAT_REACT_TO_MESSAGE, payload: options });
+	chatAddReaction(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_ADD_REACTION>): void {
+		this.post({ command: EmbeddedCommandName.CHAT_ADD_REACTION, payload: options });
+	}
+
+	chatRemoveReaction(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_REMOVE_REACTION>): void {
+		this.post({ command: EmbeddedCommandName.CHAT_REMOVE_REACTION, payload: options });
 	}
 
 	chatEditMessage(options: EmbeddedCommandPayloadFor<EmbeddedCommandName.CHAT_EDIT_MESSAGE>): void {

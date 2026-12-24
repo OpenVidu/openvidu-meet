@@ -96,7 +96,7 @@
     "ERRORS": {
       "FIELD_REQUIRED": "Dieses Feld ist erforderlich",
       "PATTERN": "Nur Kleinbuchstaben, Zahlen und Unterstriche sind erlaubt",
-      "RESERVED": "„meeting“ ist ein reserviertes Wort und kann nicht verwendet werden",
+      "RESERVED": "„all“ ist ein reserviertes Wort und kann nicht verwendet werden",
       "MAX_LENGTH_PREFIX": "Darf nicht überschreiten ",
       "MAX_LENGTH_SUFFIX": " Zeichen",
       "ROOM_ID_REQUIRED": "Raum-ID ist erforderlich",

@@ -1,11 +1,15 @@
-import type { MeetChatMessage, MeetChatMessageParticipant } from '@openvidu-meet/typings';
+import type { MeetChatMessage, MeetChatMessageSender } from '@openvidu-meet/typings';
 import { MeetReaction } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
-import type { ChatMessageKey } from '../repositories/chat-message.repository.js';
+import { MeetRoomHelper } from '../helpers/room.helper.js';
+import { errorChatMessageNotFound, errorRoomNotFound } from '../models/error.model.js';
+import type { ChatMessageKey, ChatMessageRef } from '../repositories/chat-message.repository.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
+import { RoomRepository } from '../repositories/room.repository.js';
 import { ChatAccessService } from './chat-access.service.js';
 import { FileService } from './file.service.js';
+import { FrontendEventService } from './frontend-event.service.js';
 import { validChannel, validDate, validMentions } from './chat-message-store.service.js';
 import type { ChatMeeting } from './chat-message-store.service.js';
 import { LoggerService } from './logger.service.js';
@@ -29,8 +33,9 @@ export type ChatChangeOutcome = 'confirmed' | 'missing' | 'failed';
 const REACTIONS: readonly unknown[] = Object.values(MeetReaction);
 
 /**
- * Stores the changes the participants of the meetings that save their chat send through their saving connection
- * to a message already stored, the reactions, the edits and the deletions, and sends the webhook of each change it stored.
+ * Stores the changes to a message already stored, the reactions, edits and deletions the participants of the meetings
+ * that save their chat send through their saving connection and the deletions of the integrator, and sends the webhook
+ * of each change it stored.
  */
 @injectable()
 export class ChatChangeStoreService {
@@ -39,7 +44,9 @@ export class ChatChangeStoreService {
 		@inject(ChatMessageRepository) protected chatMessageRepository: ChatMessageRepository,
 		@inject(WebhookDispatcherService) protected webhookDispatcher: WebhookDispatcherService,
 		@inject(ChatAccessService) protected chatAccess: ChatAccessService,
-		@inject(FileService) protected fileService: FileService
+		@inject(FileService) protected fileService: FileService,
+		@inject(RoomRepository) protected roomRepository: RoomRepository,
+		@inject(FrontendEventService) protected frontendEventService: FrontendEventService
 	) {}
 
 	/**
@@ -54,7 +61,7 @@ export class ChatChangeStoreService {
 	 */
 	async react(
 		{ roomId }: ChatMeeting,
-		{ participantIdentity, participantName }: MeetChatMessageParticipant,
+		{ participantIdentity, participantName }: MeetChatMessageSender,
 		{ messageId, channel: requestedChannel, sender, reaction, remove }: ChatReactionRequest
 	): Promise<ChatChangeOutcome> {
 		const channel = validChannel(requestedChannel);
@@ -97,7 +104,7 @@ export class ChatChangeStoreService {
 	 */
 	async edit(
 		{ roomId }: ChatMeeting,
-		{ participantIdentity }: MeetChatMessageParticipant,
+		{ participantIdentity }: MeetChatMessageSender,
 		{ messageId, channel: requestedChannel, text, mentions, editDate }: ChatEditRequest
 	): Promise<ChatChangeOutcome> {
 		const channel = validChannel(requestedChannel);
@@ -137,7 +144,7 @@ export class ChatChangeStoreService {
 	 */
 	async delete(
 		{ roomId }: ChatMeeting,
-		participant: MeetChatMessageParticipant,
+		participant: MeetChatMessageSender,
 		{ messageId, channel: requestedChannel, sender, deleteDate }: ChatDeleteRequest
 	): Promise<ChatChangeOutcome> {
 		const channel = validChannel(requestedChannel);
@@ -152,15 +159,69 @@ export class ChatChangeStoreService {
 			`a deletion of chat message '${messageId}' of room '${roomId}' by '${participantIdentity}'`,
 			participantIdentity!,
 			key,
-			async () => {
-				const files = await this.fileService.markDeletingOfStoredMessage(key);
-				const message = await this.chatMessageRepository.markDeleted(key, deletedBy, validDate(deleteDate));
-				void this.fileService.removeFiles(files);
-				return message;
-			},
+			() => this.deleteStored(key, deletedBy, validDate(deleteDate)),
 			(message) => this.webhookDispatcher.sendChatMessageDeletedWebhook(message),
 			sender !== participantIdentity
 		);
+	}
+
+	/**
+	 * Deletes a stored message of a room for the integrator, a system one included, with or without a meeting, and
+	 * sends its webhook and the signal of the meeting when this call deleted it.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param message - The message as its id names it
+	 * @returns The deleted message, as it was deleted when it already was
+	 * @throws A 404 error when the room does not exist or does not save its chat, or the message is not stored
+	 */
+	async deleteAsSystem(
+		roomId: string,
+		{ messageId, sender }: Pick<ChatMessageRef, 'messageId' | 'sender'>
+	): Promise<MeetChatMessage> {
+		const room = await this.roomRepository.findByRoomId(roomId, ['config']);
+
+		if (!room) {
+			throw errorRoomNotFound(roomId);
+		}
+
+		if (!MeetRoomHelper.savesChat(room.config)) {
+			throw errorChatMessageNotFound(roomId, messageId);
+		}
+
+		const ref = { roomId, sender, messageId };
+		const stored = await this.chatMessageRepository.findMessage(ref);
+
+		if (!stored) {
+			throw errorChatMessageNotFound(roomId, messageId);
+		}
+
+		if (stored.deleteDate) return stored;
+
+		const deleted = await this.deleteStored(ref, { type: 'system' });
+
+		if (!deleted) {
+			return (await this.chatMessageRepository.findMessage(ref)) ?? stored;
+		}
+
+		this.webhookDispatcher.sendChatMessageDeletedWebhook(deleted);
+		await this.frontendEventService.sendChatSystemDeleteSignal(deleted);
+		return deleted;
+	}
+
+	/**
+	 * Empties a stored message and deletes its files, which stop being served before the message is marked.
+	 *
+	 * @returns The message after the deletion, undefined when it does not exist or was already deleted
+	 */
+	protected async deleteStored(
+		ref: ChatMessageRef,
+		deletedBy: MeetChatMessageSender,
+		deleteDate?: number
+	): Promise<MeetChatMessage | undefined> {
+		const files = await this.fileService.markDeletingOfStoredMessage(ref);
+		const message = await this.chatMessageRepository.markDeleted(ref, deletedBy, deleteDate);
+		void this.fileService.removeFiles(files);
+		return message;
 	}
 
 	/**
