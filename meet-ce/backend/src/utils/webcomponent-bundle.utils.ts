@@ -122,6 +122,21 @@ export const getWebcomponentBundleEtag = (bundlePath: string): string | null => 
 };
 
 /**
+ * Returns the path of the bundle compressed with Brotli by the deploy step, `<bundlePath>.br`, or `null`
+ * when there is none or it is older than the bundle: one read between the bundle rename and its own
+ * during a deploy, or left by an earlier build, holds other content.
+ */
+export const getBrotliBundlePath = (bundlePath: string): string | null => {
+	const brotliPath = `${bundlePath}.br`;
+
+	try {
+		return fs.statSync(brotliPath).mtimeMs >= fs.statSync(bundlePath).mtimeMs ? brotliPath : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
  * True when the request's `If-None-Match` header matches the given ETag, so the
  * route can answer `304 Not Modified` instead of resending the bundle body.
  */

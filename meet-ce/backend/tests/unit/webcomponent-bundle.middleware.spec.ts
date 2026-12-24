@@ -5,6 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import request from 'supertest';
+import zlib from 'zlib';
 import { staticAssetLimiter } from '../../src/middlewares/rate-limit.middleware.js';
 import { serveWebcomponentBundle } from '../../src/middlewares/webcomponent-bundle.middleware.js';
 
@@ -59,6 +60,10 @@ describe('webcomponent-bundle.middleware - serveWebcomponentBundle', () => {
 		fs.utimesSync(bundlePath, future, future);
 		fs.utimesSync(`${bundlePath}.sha256`, future, future);
 	};
+
+	/** Writes the `<bundle>.br` of the deploy step, holding `content`. */
+	const deployBrotli = (bundlePath: string, content: string): void =>
+		fs.writeFileSync(`${bundlePath}.br`, zlib.brotliCompressSync(Buffer.from(content)));
 
 	const makeApp = (loaderPath: string, esmPath: string): express.Express => {
 		const app = express();
@@ -178,6 +183,50 @@ describe('webcomponent-bundle.middleware - serveWebcomponentBundle', () => {
 
 		const res = await request(app).get('/v1/openvidu-meet.js').set('If-None-Match', '"stale-etag"').expect(200);
 
+		expect(res.text).toBe(content);
+	});
+
+	it('serves the bundle the deploy step compressed to a client that accepts Brotli', async () => {
+		const content = '/* esm, compressed ahead of time */';
+		const esmPath = deployBundle(content);
+		deployBrotli(esmPath, content);
+		const app = makeApp(deployBundle('/* loader */'), esmPath);
+
+		const plain = await request(app).get('/v1/openvidu-meet.esm.js').set('Accept-Encoding', 'identity').expect(200);
+		const compressed = await request(app)
+			.get('/v1/openvidu-meet.esm.js')
+			.set('Accept-Encoding', 'gzip, deflate, br')
+			.expect(200);
+
+		expect(plain.headers['content-encoding']).toBeUndefined();
+		expect(plain.text).toBe(content);
+		expect(compressed.headers['content-encoding']).toBe('br');
+		expect(compressed.headers['vary']).toBe('Accept-Encoding');
+		expect(compressed.headers['content-length']).toBe(String(fs.statSync(`${esmPath}.br`).size));
+		expect(compressed.text).toBe(content);
+		expect(compressed.headers['content-type']).toBe(plain.headers['content-type']);
+		expect(compressed.headers['etag']).toBe(plain.headers['etag']);
+		expect(compressed.headers['cache-control']).toBe('no-cache');
+		expect(compressed.headers['access-control-allow-origin']).toBe('*');
+
+		await request(app)
+			.get('/v1/openvidu-meet.esm.js')
+			.set('Accept-Encoding', 'br')
+			.set('If-None-Match', compressed.headers['etag'])
+			.expect(304);
+	});
+
+	it('serves the bundle itself when its compressed file is older than it (mid-deploy, earlier build)', async () => {
+		const content = '/* new bundle, compressed file not yet replaced */';
+		const esmPath = deployBundle(content);
+		deployBrotli(esmPath, '/* the previous bundle */');
+		const past = new Date(Date.now() - 60_000);
+		fs.utimesSync(`${esmPath}.br`, past, past);
+		const app = makeApp(deployBundle('/* loader */'), esmPath);
+
+		const res = await request(app).get('/v1/openvidu-meet.esm.js').set('Accept-Encoding', 'br').expect(200);
+
+		expect(res.headers['content-encoding']).toBeUndefined();
 		expect(res.text).toBe(content);
 	});
 

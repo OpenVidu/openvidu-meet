@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express';
 import path from 'path';
 import {
+	getBrotliBundlePath,
 	getWebcomponentBundleEtag,
 	matchesIfNoneMatch,
 	WEBCOMPONENT_BUNDLE_CACHE_CONTROL
@@ -14,6 +15,9 @@ import {
  * content-hash ETag keeps it cheap — a 304 with no body while unchanged, a 200
  * with the new bundle on the first load after a redeploy. See
  * webcomponent-bundle.utils.
+ *
+ * A client that accepts Brotli gets the bundle the deploy step already compressed, which is smaller than
+ * what the `compression` middleware produces on the fly and costs no CPU per request.
  */
 export const serveWebcomponentBundle =
 	(bundlePath: string, allowOrigin?: string): RequestHandler =>
@@ -35,7 +39,15 @@ export const serveWebcomponentBundle =
 			}
 		}
 
-		res.sendFile(path.basename(bundlePath), {
+		const brotliPath = req.acceptsEncodings('br') ? getBrotliBundlePath(bundlePath) : null;
+
+		if (brotliPath) {
+			res.type(path.extname(bundlePath));
+			res.set('Content-Encoding', 'br');
+			res.vary('Accept-Encoding');
+		}
+
+		res.sendFile(path.basename(brotliPath ?? bundlePath), {
 			root: path.dirname(bundlePath),
 			etag: false,
 			cacheControl: false,

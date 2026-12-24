@@ -20,12 +20,15 @@
  * already in place (shrinks the cross-file version-skew window):
  *   dist/openvidu-meet-wc.esm.js → openvidu-meet.esm.bundle.min.js
  *   dist/openvidu-meet-loader.js → openvidu-meet.loader.min.js
+ * each with a `<bundle>.br` (the bundle compressed with Brotli at its highest
+ * quality, which the backend serves as is) and a `<bundle>.sha256`.
  * (Override the backend public dir with MEET_BACKEND_PUBLIC_DIR if needed.)
  */
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const root = path.resolve(__dirname, '..');
 
@@ -64,6 +67,8 @@ if (!fs.existsSync(backendPublic)) {
   process.exit(0);
 }
 
+const compress = !process.env.WC_DEV;
+
 fs.mkdirSync(destDir, { recursive: true });
 for (const { src, destName } of bundles) {
   const dest = path.join(destDir, destName);
@@ -72,7 +77,30 @@ for (const { src, destName } of bundles) {
   // half-written bundle (which would also poison the content-hash ETag cache).
   const tmp = path.join(destDir, `.${destName}.tmp`);
   fs.copyFileSync(src, tmp);
+
+  // Compressing takes seconds, so it happens before the bundle goes live, and
+  // after the copy: the backend ignores a `.br` older than its bundle. The dev
+  // watch loop skips it and drops the one of an earlier production build.
+  const brotliTmp = path.join(destDir, `.${destName}.br.tmp`);
+  if (compress) {
+    const bundle = fs.readFileSync(tmp);
+    fs.writeFileSync(
+      brotliTmp,
+      zlib.brotliCompressSync(bundle, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY,
+          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bundle.length,
+        },
+      })
+    );
+  }
+
   fs.renameSync(tmp, dest);
+  if (compress) {
+    fs.renameSync(brotliTmp, `${dest}.br`);
+  } else {
+    fs.rmSync(`${dest}.br`, { force: true });
+  }
   console.log(`[deploy:backend] copied bundle → ${dest}`);
 
   // Write a content-hash sidecar (`<bundle>.sha256`) so the backend answers the
