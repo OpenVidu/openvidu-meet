@@ -51,7 +51,6 @@
       "COLUMN_ROOM": "Room",
       "COLUMN_START_DATE": "Start Date",
       "COLUMN_ACTIONS": "Actions",
-      "DETAIL_START_DATE": "Start Date",
       "LOAD_MORE_RECORDINGS": "Load more recordings",
       "STATUS_FILTER_LABEL_PREFIX": "Status: ",
       "MATCH_MODE_STARTS_WITH": "Starts with",

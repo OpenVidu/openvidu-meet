@@ -51,7 +51,6 @@
       "COLUMN_ROOM": "Salle",
       "COLUMN_START_DATE": "Date de début",
       "COLUMN_ACTIONS": "Actions",
-      "DETAIL_START_DATE": "Date de début",
       "LOAD_MORE_RECORDINGS": "Charger plus d'enregistrements",
       "STATUS_FILTER_LABEL_PREFIX": "Statut : ",
       "MATCH_MODE_STARTS_WITH": "Commence par",

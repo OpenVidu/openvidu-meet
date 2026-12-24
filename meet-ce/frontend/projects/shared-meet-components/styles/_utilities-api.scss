@@ -701,6 +701,9 @@
 
 // Center matSuffix buttons and the search input row within the shared search field
 %ov-search-field {
+	// Material sizes the resting label against the whole outline, so it would run under the suffix buttons
+	--mat-form-field-notch-max-width: calc(100% - 132px);
+
 	::ng-deep {
 		.mat-mdc-form-field-icon-suffix {
 			display: inline-flex;
@@ -864,128 +867,165 @@
 // Toolbar Responsive Patterns
 %ov-data-toolbar {
 	background-color: var(--ov-meet-background-color) !important;
+
 	@include responsive.ov-tablet-down {
-		padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 0;
+		padding: 0;
 		gap: var(--ov-meet-spacing-sm);
+		white-space: normal;
 
-		.toolbar-left %ov-search-field {
-			max-width: 300px;
-		}
+		.toolbar-left {
+			flex: 1 1 100%;
 
-		.toolbar-center {
-			gap: var(--ov-meet-spacing-md);
-
-			%ov-selection-info {
-				padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-
-				.selection-text {
-					font-size: var(--ov-meet-font-size-xs);
-				}
-			}
-		}
-	}
-
-	@include responsive.ov-mobile-down {
-		flex-direction: column;
-		align-items: stretch;
-		gap: var(--ov-meet-spacing-sm);
-		padding: var(--ov-meet-spacing-sm);
-
-		.toolbar-left,
-		.toolbar-center,
-		.toolbar-right {
-			justify-content: center;
-		}
-
-		.toolbar-left %ov-search-field {
-			max-width: none;
-		}
-
-		.toolbar-center {
-			order: 3;
-			flex-direction: column;
-			gap: var(--ov-meet-spacing-sm);
-
-			%ov-selection-info {
-				align-self: center;
-			}
-
-			%ov-batch-actions {
-				justify-content: center;
+			%ov-search-field {
+				flex: 1;
+				max-width: none;
 			}
 		}
 
 		.toolbar-right {
-			order: 2;
+			flex: 1 1 auto;
+
+			> button {
+				width: 100%;
+			}
 		}
 	}
 }
 
-// Table Responsive Patterns
+// Below the tablet breakpoint a table is a list of cards: one card per row, the first column as its
+// title, the columns with a data-label as labelled fields and the actions in the footer. The header
+// keeps only what acts on the list: the select-all checkbox and the sortable columns.
 %ov-table-container {
-	@include responsive.ov-mobile-down {
-		margin: 0 calc(-1 * var(--ov-meet-spacing-sm));
-		border-radius: var(--ov-meet-radius-sm);
-		border-left: none;
-		border-right: none;
+	@include responsive.ov-tablet-down {
+		overflow: visible;
+		background-color: transparent;
+		border: none;
+		box-shadow: none;
+
+		:host(.has-selections) & {
+			box-shadow: none;
+		}
+	}
+}
+
+%ov-data-toolbar + %ov-table-container {
+	@include responsive.ov-tablet-down {
+		box-shadow: none;
 	}
 }
 
 %ov-data-table {
 	background-color: rgba(var(--ov-meet-surface-color), 0.8);
+
 	@include responsive.ov-tablet-down {
-		.mat-mdc-header-cell,
-		.mat-mdc-cell {
-			padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-xs);
+		display: block;
+		background-color: transparent;
+
+		// Material creates the sections, so they carry no component scope
+		::ng-deep thead,
+		::ng-deep tbody {
+			display: block;
 		}
 
-		%ov-info-display .primary-text,
-		%ov-date-info .date {
-			font-size: var(--ov-meet-font-size-xs);
+		.mat-mdc-header-row {
+			display: flex;
+			align-items: center;
+			gap: var(--ov-meet-spacing-sm);
+			height: auto;
+			padding: 0 var(--ov-meet-spacing-md) var(--ov-meet-spacing-sm);
+			overflow-x: auto;
+			scrollbar-width: none;
 		}
-
-		%ov-info-display .secondary-text,
-		%ov-date-info .time {
-			font-size: var(--ov-meet-font-size-xxs);
-		}
-	}
-
-	@include responsive.ov-mobile-down {
-		font-size: var(--ov-meet-font-size-xs);
 
 		.mat-mdc-header-cell {
-			&.primary-header {
-				min-width: 150px;
+			display: none;
+			min-width: 0 !important;
+			width: auto !important;
+			padding: 0;
+			border: none;
+			background-color: transparent;
+
+			&.mat-column-select {
+				display: block;
+				flex-shrink: 0;
 			}
 
-			&.actions-header {
-				width: 80px;
+			&.mat-sort-header {
+				display: block;
+				padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
+				border: 1px solid var(--ov-meet-border-color);
+				border-radius: var(--ov-meet-radius-xl);
+				font-size: var(--ov-meet-font-size-xs);
+				white-space: nowrap;
+				flex-shrink: 0;
+			}
+		}
+
+		.mat-mdc-row {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-start;
+			gap: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+			height: auto;
+			margin-bottom: var(--ov-meet-spacing-sm);
+			padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
+			background-color: var(--ov-meet-surface-elevated);
+			border: 1px solid var(--ov-meet-border-color);
+			border-radius: var(--ov-meet-radius-md);
+
+			&.selected-row {
+				border-color: var(--ov-meet-color-primary);
 			}
 		}
 
 		.mat-mdc-cell {
-			&.primary-cell {
-				min-width: 150px;
+			display: block;
+			flex: 1 1 calc(50% - var(--ov-meet-spacing-md));
+			min-width: 0 !important;
+			width: auto !important;
+			padding: 0;
+			border: none;
+			overflow-wrap: anywhere;
+
+			&[data-label]::before {
+				content: attr(data-label);
+				display: block;
+				margin-bottom: 2px;
+				font-size: var(--ov-meet-font-size-xs);
+				font-weight: var(--ov-meet-font-weight-medium);
+				color: var(--ov-meet-text-secondary);
 			}
 
-			&.actions-cell {
-				width: 80px;
+			%ov-date-info {
+				flex-direction: row;
+				align-items: baseline;
+				flex-wrap: wrap;
 			}
-		}
-	}
-}
 
-%ov-action-buttons {
-	@include responsive.ov-mobile-down {
-		.mat-mdc-icon-button {
-			width: 28px;
-			height: 28px;
-			line-height: 28px;
+			&:first-child:not(.mat-column-select) {
+				flex-basis: 100%;
+			}
 
-			.mat-icon {
-				font-size: 16px;
-				width: 16px;
-				height: 16px;
+			&.mat-column-select {
+				flex: 0 0 auto;
+				align-self: center;
+
+				+ .mat-mdc-cell {
+					flex-basis: calc(100% - 64px);
+				}
+			}
+
+			&.mat-column-actions {
+				flex-basis: 100%;
+				padding-top: var(--ov-meet-spacing-xs);
+				border-top: 1px solid var(--ov-meet-border-color-light);
+
+				%ov-action-buttons {
+					justify-content: flex-end;
+				}
 			}
 		}
 	}

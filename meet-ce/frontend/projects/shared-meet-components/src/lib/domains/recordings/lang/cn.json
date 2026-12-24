@@ -51,7 +51,6 @@
       "COLUMN_ROOM": "房间",
       "COLUMN_START_DATE": "开始日期",
       "COLUMN_ACTIONS": "操作",
-      "DETAIL_START_DATE": "开始日期",
       "LOAD_MORE_RECORDINGS": "加载更多录像",
       "STATUS_FILTER_LABEL_PREFIX": "状态：",
       "MATCH_MODE_STARTS_WITH": "开头匹配",

@@ -194,6 +194,29 @@ test.describe('Console Recordings page by permission E2E Tests', () => {
 		await expect(page.locator('ov-recording-detail')).toBeVisible({ timeout: 20_000 });
 	});
 
+	test('on a phone the recording is a card with its start time, and its page keeps the video in its box', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await gotoConsolePage(page, 'recordings', 'ov-recording-lists');
+		await expect(recordingRow(page).locator('.mat-column-startDate .time')).toBeVisible({ timeout: 20_000 });
+		const card = (await recordingRow(page).boundingBox())!;
+		expect(card.x).toBeGreaterThanOrEqual(0);
+		expect(card.x + card.width).toBeLessThanOrEqual(390);
+
+		// The test browser cannot play the recording, so its media never answers and the player stays on screen.
+		await page.route('**/recordings/*/media*', () => undefined);
+		await recordingRow(page).locator('.room-name').click();
+
+		const video = page.locator('ov-recording-detail video');
+		await expect(video).toBeVisible({ timeout: 20_000 });
+		const title = (await page.locator('ov-recording-detail .page-header h1').boundingBox())!;
+		const container = (await page.locator('ov-recording-detail .video-container').boundingBox())!;
+		const player = (await video.boundingBox())!;
+		expect(player.y).toBeGreaterThan(title.y + title.height);
+		expect(player.height).toBeLessThanOrEqual(container.height + 1);
+	});
+
 	test('going back from a recording restores the filter and reloads the list', async ({ page }) => {
 		await gotoConsolePage(page, 'recordings', 'ov-recording-lists');
 		await chooseRecordingStatuses(page, ['Complete']);
