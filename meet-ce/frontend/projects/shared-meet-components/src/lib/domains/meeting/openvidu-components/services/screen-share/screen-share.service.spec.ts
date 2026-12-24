@@ -17,8 +17,18 @@ describe('ScreenShareService', () => {
 					provide: ParticipantService,
 					useValue: { localParticipant: signal({ setScreenShareEnabled, bump: () => undefined }) }
 				},
-				{ provide: StreamLayoutStateService, useValue: {} },
-				{ provide: LoggerService, useValue: { get: () => ({ d: () => undefined, e: () => undefined }) } }
+				{
+					provide: StreamLayoutStateService,
+					useValue: jasmine.createSpyObj<StreamLayoutStateService>('StreamLayoutStateService', [
+						'unpinAllStreams',
+						'toggleStreamPinned',
+						'recordScreenSharePublication'
+					])
+				},
+				{
+					provide: LoggerService,
+					useValue: { get: () => ({ d: () => undefined, w: () => undefined, e: () => undefined }) }
+				}
 			]
 		});
 		service = TestBed.inject(ScreenShareService);
@@ -47,6 +57,21 @@ describe('ScreenShareService', () => {
 
 		await expectAsync(service.setEnabled(true)).toBeRejectedWithError('denied');
 		await service.setEnabled(false);
+
+		expect(requestedStates()).toEqual([true, false]);
+	});
+
+	it('takes a share the browser ended and that cannot be stopped as over', async () => {
+		let end!: () => void;
+		const track = {
+			trackSid: 'TR_screen',
+			addListener: (_event: string, listener: () => void) => (end = listener)
+		};
+		setScreenShareEnabled.and.returnValues(Promise.resolve(track), Promise.reject(new Error('gone')));
+		await service.setEnabled(true);
+
+		end();
+		await settle();
 
 		expect(requestedStates()).toEqual([true, false]);
 	});

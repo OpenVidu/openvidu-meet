@@ -8,6 +8,7 @@ import { MeetingUiConfigService } from '../../services/config/meeting-ui-config.
 import { DeviceService } from '../../services/device/device.service';
 import { FileViewerService } from '../../services/file-viewer/file-viewer.service';
 import { LocalMediaService } from '../../services/local-media/local-media.service';
+import { MeetingEndingSoonService } from '../../services/meeting-ending-soon/meeting-ending-soon.service';
 import { MeetingEventsService } from '../../services/meeting-events/meeting-events.service';
 import { MeetingLiveKitService } from '../../services/meeting-livekit/meeting-livekit.service';
 import { MeetingPhaseService } from '../../services/meeting-phase/meeting-phase.service';
@@ -63,6 +64,10 @@ describe('MeetingViewComponent', () => {
 	let participantService: jasmine.SpyObj<ParticipantService>;
 	let dialogService: jasmine.SpyObj<DialogService>;
 	let tokenProvider: jasmine.Spy<() => Promise<string>>;
+	let acquire: jasmine.Spy<() => Promise<void>>;
+	let initializeDevices: jasmine.Spy<() => Promise<void>>;
+	let clearDevices: jasmine.Spy<() => void>;
+	let trackMeetingEnd: jasmine.Spy<(endsAt: number | undefined) => void>;
 
 	/** Runs the device initialization the view waits on before it decides its first phase. */
 	async function startView(): Promise<void> {
@@ -73,6 +78,10 @@ describe('MeetingViewComponent', () => {
 	beforeEach(async () => {
 		showPrejoin = signal(true);
 		tokenProvider = jasmine.createSpy('tokenProvider').and.resolveTo('minted-token');
+		acquire = jasmine.createSpy('acquire').and.resolveTo();
+		initializeDevices = jasmine.createSpy('initializeDevices').and.resolveTo();
+		clearDevices = jasmine.createSpy('clearDevices');
+		trackMeetingEnd = jasmine.createSpy('trackMeetingEnd');
 
 		meetingLiveKitService = jasmine.createSpyObj<MeetingLiveKitService>('MeetingLiveKitService', [
 			'init',
@@ -121,8 +130,8 @@ describe('MeetingViewComponent', () => {
 				{
 					provide: DeviceService,
 					useValue: {
-						initializeDevices: () => Promise.resolve(),
-						clear: () => {}
+						initializeDevices,
+						clear: clearDevices
 					} as unknown as DeviceService
 				},
 				{
@@ -134,8 +143,9 @@ describe('MeetingViewComponent', () => {
 				},
 				{
 					provide: LocalMediaService,
-					useValue: { acquire: () => Promise.resolve(), release: () => {} } as unknown as LocalMediaService
+					useValue: { acquire, release: () => {} } as unknown as LocalMediaService
 				},
+				{ provide: MeetingEndingSoonService, useValue: { trackMeetingEnd } },
 				{ provide: MeetingEventsService, useValue: { bindRoom: () => {} } as unknown as MeetingEventsService },
 				{
 					provide: MeetingTranslateService,
@@ -260,6 +270,74 @@ describe('MeetingViewComponent', () => {
 			await mint.reject();
 
 			expect(dialogService.showDialog).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('a participant who leaves while the meeting is starting', () => {
+		it('mints nothing when the devices get ready after they left', async () => {
+			showPrejoin.set(false);
+			fixture.detectChanges();
+
+			fixture.destroy();
+			await flush();
+
+			expect(tokenProvider).not.toHaveBeenCalled();
+		});
+
+		it('clears the devices that got ready after they left', async () => {
+			let ready!: () => void;
+			initializeDevices.and.returnValue(new Promise<void>((resolve) => (ready = resolve)));
+			fixture.detectChanges();
+			fixture.destroy();
+			await flush();
+			clearDevices.calls.reset();
+
+			ready();
+			await flush();
+
+			expect(clearDevices).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not connect once the camera and microphone open', async () => {
+			let opened!: () => void;
+			acquire.and.returnValue(new Promise<void>((resolve) => (opened = resolve)));
+			await startView();
+			component._onReadyToJoin();
+			await flush();
+
+			fixture.destroy();
+			opened();
+			await flush();
+
+			expect(participantService.connect).not.toHaveBeenCalled();
+		});
+
+		it('does not report the connection that leaving cut short', async () => {
+			let cutShort!: (error: Error) => void;
+			participantService.connect.and.returnValue(new Promise<void>((_, reject) => (cutShort = reject)));
+			await startView();
+			component._onReadyToJoin();
+			await flush();
+
+			fixture.destroy();
+			cutShort(new Error('cancelled'));
+			await flush();
+
+			expect(dialogService.showDialog).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('a participant who closes the meeting they are in', () => {
+		it('stops announcing its end', async () => {
+			meetingLiveKitService.disconnect.and.callFake(async (left) => left?.());
+			await startView();
+			component._onReadyToJoin();
+			await flush();
+
+			fixture.destroy();
+			await flush();
+
+			expect(trackMeetingEnd).toHaveBeenCalledOnceWith(undefined);
 		});
 	});
 

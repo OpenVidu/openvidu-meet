@@ -25,6 +25,7 @@ class LoggerServiceStub {
  */
 class FakeRoom {
 	state: ConnectionState = ConnectionState.Disconnected;
+	readonly setE2EEEnabled = () => Promise.resolve();
 	private readonly handlers = new Map<string, ((...args: unknown[]) => void)[]>();
 
 	on(event: string, handler: (...args: unknown[]) => void): this {
@@ -61,8 +62,10 @@ describe('MeetingLiveKitService', () => {
 	let room: FakeRoom;
 	let livekitSdkService: jasmine.SpyObj<LivekitSdkService>;
 	let httpService: jasmine.SpyObj<HttpService>;
+	let e2eeKey: string | undefined;
 
 	beforeEach(() => {
+		e2eeKey = undefined;
 		room = new FakeRoom();
 		livekitSdkService = jasmine.createSpyObj<LivekitSdkService>('LivekitSdkService', [
 			'createRoom',
@@ -87,12 +90,15 @@ describe('MeetingLiveKitService', () => {
 						microphoneSelected: () => undefined
 					} as unknown as DeviceService
 				},
-				// No E2EE key: init() takes the plain path and never touches the worker.
+				// Without an E2EE key init() takes the plain path and never touches the worker.
 				{
 					provide: MeetingUiConfigService,
-					useValue: { getE2EEKey: () => undefined } as unknown as MeetingUiConfigService
+					useValue: { getE2EEKey: () => e2eeKey } as unknown as MeetingUiConfigService
 				},
-				{ provide: AssetsService, useValue: {} as unknown as AssetsService }
+				{
+					provide: AssetsService,
+					useValue: { e2eeWorker: 'data:text/javascript,' } as unknown as AssetsService
+				}
 			]
 		});
 
@@ -465,6 +471,17 @@ describe('MeetingLiveKitService', () => {
 				jasmine.objectContaining({ code: 'CONNECTION_ERROR' })
 			);
 			expect(httpService.getRequest).not.toHaveBeenCalled();
+		});
+
+		it('does not connect a room released while its encryption was being set up', async () => {
+			e2eeKey = 'secret';
+			service.init();
+
+			const connecting = service.connect();
+			await service.teardown();
+
+			await expectAsync(connecting).toBeRejected();
+			expect(livekitSdkService.connectRoom).not.toHaveBeenCalled();
 		});
 
 		it('keeps the LiveKit failure as the cause of the error it throws', async () => {

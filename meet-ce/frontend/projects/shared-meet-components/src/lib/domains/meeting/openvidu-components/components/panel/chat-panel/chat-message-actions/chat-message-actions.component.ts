@@ -129,7 +129,10 @@ export class ChatMessageActionsComponent {
 			this.renderer.listen(host, 'pointerleave', () => this.hovered.set(false))
 		];
 
-		inject(DestroyRef).onDestroy(() => stopListening.forEach((stop) => stop()));
+		inject(DestroyRef).onDestroy(() => {
+			stopListening.forEach((stop) => stop());
+			this.cancelLongPress();
+		});
 	}
 
 	hasReacted(reaction: MeetReaction): boolean {

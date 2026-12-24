@@ -300,7 +300,7 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	/**
 	 * @ignore
 	 */
-	recordingStatus = this.recordingService.recordingStatus;
+	recordingState = this.recordingService.recordingState;
 
 	/**
 	 * @ignore
@@ -429,15 +429,22 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	 * @ignore
 	 */
 	async toggleScreenShare() {
-		const isScreenShareEnabled = this.isScreenShareEnabled();
-		await this.screenShare.setEnabled(!isScreenShareEnabled);
+		try {
+			await this.screenShare.setEnabled(!this.isScreenShareEnabled());
+		} catch (error) {
+			this.log.w('The screen share did not change:', error);
+		}
 	}
 
 	/**
 	 * @ignore
 	 */
 	async replaceScreenTrack() {
-		await this.screenShare.switch();
+		try {
+			await this.screenShare.switch();
+		} catch (error) {
+			this.log.w('The screen share was not replaced:', error);
+		}
 	}
 
 	/**
@@ -484,7 +491,7 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 	 * @ignore
 	 */
 	toggleRecording() {
-		const recordingStatus = this.recordingStatus().status;
+		const { status: recordingStatus, id: recordingId } = this.recordingState();
 
 		if (recordingStatus === RecordingState.FAILED) {
 			this.openRecordingActivityPanel();
@@ -494,7 +501,7 @@ export class ToolbarComponent implements OnInit, OnDestroy, AfterViewInit {
 		if (recordingStatus === RecordingState.STARTED || recordingStatus === RecordingState.STARTING) {
 			this.onRecordingStopRequested.emit({
 				roomName: this.meetingLiveKitService.getRoomName(),
-				recordingId: this.recordingStatus().id!
+				recordingId: recordingId!
 			});
 		} else if (recordingStatus === RecordingState.STOPPED) {
 			this.onRecordingStartRequested.emit({

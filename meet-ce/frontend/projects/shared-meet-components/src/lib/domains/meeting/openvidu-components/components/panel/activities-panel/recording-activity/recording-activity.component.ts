@@ -163,8 +163,7 @@ export class RecordingActivityComponent {
 	readonly showViewRecordingsButton = this.libService.recordingActivityViewRecordingsButtonSignal;
 
 	private readonly recordingStatusEffect = effect(() => {
-		const event = this.recordingService.recordingStatus();
-		const { status, error } = event;
+		const { status, error } = this.recordingService.recordingState();
 		this.recordingStatus.set(status);
 		this.recordingError.set(error);
 		this.recordingAlive.set(status === RecordingState.STARTED);

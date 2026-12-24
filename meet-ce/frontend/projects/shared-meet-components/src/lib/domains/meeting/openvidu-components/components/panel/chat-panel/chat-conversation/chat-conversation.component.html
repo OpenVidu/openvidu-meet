@@ -33,15 +33,7 @@
 }
 
 <div class="messages-area">
-	<div
-		class="messages-container"
-		#chatScroll
-		(scroll)="onScroll()"
-		(wheel)="stopSeeking()"
-		(touchmove)="stopSeeking()"
-		(pointerdown)="stopSeeking()"
-		(keydown)="stopSeeking()"
-	>
+	<div class="messages-container" #chatScroll (pointerdown)="stopSeeking()" (keydown)="stopSeeking()">
 		@if (loadingEarlier()) {
 			<p class="loading-earlier" role="status">
 				<mat-spinner [diameter]="16" />
