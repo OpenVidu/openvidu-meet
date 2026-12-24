@@ -220,10 +220,22 @@ export class MeetingLiveKitService {
 				}
 			}
 
+			if (this.room !== room) {
+				throw ConnectionError.cancelled('The room was released while its encryption was being set up');
+			}
+
 			await this.livekitSdkService.connectRoom(room, this.livekitUrl, this.livekitToken);
 			this.log.d(`Successfully connected to room ${room.name}`);
 		} catch (error) {
 			this.log.e('Error connecting to room:', error);
+
+			if (error instanceof ConnectionError && error.reason === ConnectionErrorReason.Cancelled) {
+				throw new MeetingConnectError(
+					'CANCELLED',
+					'The connection was cancelled by leaving the meeting',
+					error
+				);
+			}
 
 			if (await this.isMeetingAtCapacity(error)) {
 				throw new MeetingConnectError(

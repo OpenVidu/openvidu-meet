@@ -15,6 +15,7 @@ import {
 } from '@openvidu-meet/typings';
 import { PlatformIconComponent } from '../../../../../../../shared/components/platform-icon/platform-icon.component';
 import {
+	BroadcastPlatform,
 	broadcastUploadMbps,
 	DEFAULT_ENCODING,
 	encodingKbps,
@@ -68,6 +69,8 @@ interface DestinationRow {
 	start?: DestinationStart;
 	selected: boolean;
 	status: RowStatus;
+	platform: BroadcastPlatform;
+	host: string;
 }
 
 const STATUS_KEYS: Record<BroadcastPhase, string> = {
@@ -302,14 +305,6 @@ export class BroadcastActivityComponent {
 		}
 	});
 
-	platformOf(url: string) {
-		return detectBroadcastPlatform(url);
-	}
-
-	hostOf(url: string): string {
-		return extractBroadcastHost(url);
-	}
-
 	statusKeyOf(row: DestinationRow): string {
 		return ROW_STATUS_KEYS[row.status];
 	}
@@ -395,7 +390,7 @@ export class BroadcastActivityComponent {
 	 * How the row is doing: as its broadcast goes, unless a request the server has not answered yet
 	 * stops that broadcast, or starts the destination while nothing streams to it.
 	 */
-	private toRow(row: Omit<DestinationRow, 'status'>): DestinationRow {
+	private toRow(row: Omit<DestinationRow, 'status' | 'platform' | 'host'>): DestinationRow {
 		const { broadcast, start } = row;
 		const pending = this.pendingRequests();
 		const startsRow = (request: BroadcastRequestedEvent) =>
@@ -417,7 +412,7 @@ export class BroadcastActivityComponent {
 			status = broadcast ? ROW_STATUS_BY_BROADCAST[broadcast.status] : 'stopped';
 		}
 
-		return { ...row, status };
+		return { ...row, status, platform: detectBroadcastPlatform(row.url), host: extractBroadcastHost(row.url) };
 	}
 
 	private emitRequest(request: BroadcastRequest): void {

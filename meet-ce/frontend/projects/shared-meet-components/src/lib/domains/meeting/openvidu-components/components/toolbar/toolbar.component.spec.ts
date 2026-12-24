@@ -60,6 +60,23 @@ describe('ToolbarComponent microphone toggle', () => {
 	});
 });
 
+describe('ToolbarComponent screen share', () => {
+	const dismissed = () => Promise.reject(new Error('Permission denied'));
+	const toolbar = {
+		isScreenShareEnabled: () => false,
+		screenShare: { setEnabled: dismissed, switch: dismissed },
+		log: { w: () => {} }
+	};
+
+	it('takes a dismissed picker as no share', async () => {
+		await expectAsync(ToolbarComponent.prototype.toggleScreenShare.call(toolbar)).toBeResolved();
+	});
+
+	it('takes a dismissed picker as no replacement', async () => {
+		await expectAsync(ToolbarComponent.prototype.replaceScreenTrack.call(toolbar)).toBeResolved();
+	});
+});
+
 describe('ToolbarComponent when the connection is lost', () => {
 	let reconnecting: ReturnType<typeof signal<boolean>>;
 	let panelOpen: ReturnType<typeof signal<{ isOpened: boolean }>>;

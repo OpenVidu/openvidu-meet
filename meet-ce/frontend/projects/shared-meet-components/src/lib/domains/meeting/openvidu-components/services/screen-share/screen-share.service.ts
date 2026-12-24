@@ -22,6 +22,11 @@ export class ScreenShareService {
 
 	private starting: Promise<unknown> = Promise.resolve();
 
+	private readonly stopWhenEnded = () => {
+		this.log.d('Clicked native stop button. Stopping screen sharing');
+		this.setEnabled(false).catch((error) => this.log.w('Failed to stop the screen share that ended:', error));
+	};
+
 	/**
 	 * Share or unshare the local participant screen. The screen's video and audio are published separately and
 	 * LiveKit unpublishes only what is already published, so a stop waits for the start in progress.
@@ -49,10 +54,7 @@ export class ScreenShareService {
 			this.streamLayoutService.toggleStreamPinned(track.trackSid);
 			this.streamLayoutService.recordScreenSharePublication(track.trackSid, new Date().getTime());
 
-			track?.addListener('ended', async () => {
-				this.log.d('Clicked native stop button. Stopping screen sharing');
-				await this.setEnabled(false);
-			});
+			track.addListener('ended', this.stopWhenEnded);
 		} else if (!enabled && track) {
 			// Enlarge the last screen shared when a local screen is stopped
 			this.streamLayoutService.clearScreenSharePublication(track.trackSid);
@@ -79,10 +81,7 @@ export class ScreenShareService {
 		const [newTrack] = await localParticipant.createScreenTracks(options);
 
 		if (newTrack) {
-			newTrack.addListener('ended', async () => {
-				this.log.d('Clicked native stop button. Stopping screen sharing');
-				await this.setEnabled(false);
-			});
+			newTrack.addListener('ended', this.stopWhenEnded);
 
 			try {
 				await localParticipant.switchScreenshare(newTrack);

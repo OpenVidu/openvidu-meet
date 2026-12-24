@@ -13,6 +13,9 @@ export class RecordingService {
 	 */
 	readonly recordingStatus = computed<RecordingStateInfo>(() => ({ ...this.state(), elapsed: this.clock.elapsed() }));
 
+	/** The recording state without its elapsed time, for readers that a clock ticking every second must not wake. */
+	readonly recordingState = this.state.asReadonly();
+
 	/**
 	 * Sets the recording as **started** at the given instant, from which its elapsed time counts.
 	 * @internal

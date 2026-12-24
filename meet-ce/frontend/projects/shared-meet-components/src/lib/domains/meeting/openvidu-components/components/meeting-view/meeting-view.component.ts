@@ -70,6 +70,7 @@ import { BroadcastNoticeService } from '../../services/broadcast-notice/broadcas
 import { RecordingNoticeService } from '../../services/recording-notice/recording-notice.service';
 import { MeetingEventsService } from '../../services/meeting-events/meeting-events.service';
 import { LocalMediaService } from '../../services/local-media/local-media.service';
+import { MeetingEndingSoonService } from '../../services/meeting-ending-soon/meeting-ending-soon.service';
 import { MeetingPhaseService } from '../../services/meeting-phase/meeting-phase.service';
 import { MeetingLiveKitService } from '../../services/meeting-livekit/meeting-livekit.service';
 import { PanelService } from '../../services/panel/panel.service';
@@ -136,6 +137,7 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 	private readonly deviceSrv = inject(DeviceService);
 	private readonly localMedia = inject(LocalMediaService);
 	private readonly meetingPhase = inject(MeetingPhaseService);
+	private readonly meetingEndingSoon = inject(MeetingEndingSoonService);
 	private readonly meetingLiveKitService = inject(MeetingLiveKitService);
 	private readonly dialogService = inject(DialogService);
 	private readonly libService = inject(MeetingUiConfigService);
@@ -554,6 +556,7 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 	 * @internal
 	 */
 	_onParticipantLeft(event: ParticipantLeftEvent) {
+		this.meetingEndingSoon.trackMeetingEnd(undefined);
 		this.onParticipantLeft.emit(event);
 		// showPrejoin stays false to prevent track creation before navigation
 		this.meetingPhase.set('disconnected');
@@ -566,6 +569,11 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 	 * Decides the next phase once device initialization finishes.
 	 */
 	private _transitionAfterDevicesReady(): void {
+		if (this.destroyed) {
+			this.deviceSrv.clear();
+			return;
+		}
+
 		if (this.libService.showPrejoin()) {
 			this.log.d('Devices ready, showing prejoin');
 			this.meetingPhase.set('prejoin');
@@ -669,7 +677,13 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 
 		try {
 			await this.localMedia.acquire();
+
+			if (this.destroyed) return;
+
 			await this.participantService.connect();
+
+			if (this.destroyed) return;
+
 			// Send room created after participant connect for avoiding to send incomplete room payload
 			this.onRoomCreated.emit(room);
 
@@ -681,6 +695,8 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 				this.onParticipantConnected.emit(localParticipant);
 			}
 		} catch (error: any) {
+			if (error?.code === 'CANCELLED') return;
+
 			// The technical detail goes to the log; the user gets a translated, actionable message.
 			this.log.e('There was an error connecting to the meeting:', error?.code, error?.message, error);
 			this.showStartupError(
