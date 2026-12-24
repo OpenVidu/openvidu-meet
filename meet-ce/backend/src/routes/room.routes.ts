@@ -39,13 +39,15 @@ import {
 } from '../middlewares/room-member.middleware.js';
 import {
 	applyRoomListAccessFilters,
+	authorizeChatFileDownload,
 	authorizeRoomAccess,
 	authorizeRoomManagement,
-	validateBulkDeleteRoomManagement,
-	withRoomPermission
+	validateBulkDeleteRoomManagement
 } from '../middlewares/room.middleware.js';
 import {
+	validateChatFileIdsReq,
 	validateChatMessageId,
+	validateListRoomChatFilesReq,
 	validateListRoomChatMessagesReq
 } from '../middlewares/request-validators/meeting-validator.middleware.js';
 
@@ -214,13 +216,49 @@ roomRouter.delete(
 	meetingCtrl.deleteRoomChatMessage
 );
 
+// Whoever manages the room reviews and moderates its files, from the integrator's backend or from the console.
+roomRouter.get(
+	'/:roomId/chat/files',
+	withAuth(apiKeyValidator, accessTokenValidator(MeetUserRole.ADMIN, MeetUserRole.ROOM_MANAGER)),
+	withValidRoomId,
+	validateListRoomChatFilesReq,
+	authorizeRoomManagement,
+	fileCtrl.listRoomChatFiles
+);
+roomRouter.delete(
+	'/:roomId/chat/files',
+	withAuth(apiKeyValidator, accessTokenValidator(MeetUserRole.ADMIN, MeetUserRole.ROOM_MANAGER)),
+	withValidRoomId,
+	validateChatFileIdsReq,
+	authorizeRoomManagement,
+	fileCtrl.bulkDeleteRoomChatFiles
+);
+roomRouter.get(
+	'/:roomId/chat/files/download',
+	withAuth(apiKeyValidator, accessTokenValidator(MeetUserRole.ADMIN, MeetUserRole.ROOM_MANAGER)),
+	withValidRoomId,
+	validateChatFileIdsReq,
+	authorizeRoomManagement,
+	fileCtrl.bulkDownloadRoomChatFiles
+);
+roomRouter.delete(
+	'/:roomId/chat/files/:fileId',
+	withAuth(apiKeyValidator, accessTokenValidator(MeetUserRole.ADMIN, MeetUserRole.ROOM_MANAGER)),
+	withValidRoomId,
+	authorizeRoomManagement,
+	fileCtrl.deleteRoomChatFile
+);
 // A participant in the meeting who reads the chat a file was sent to downloads it with the room member token they
-// joined with; the API key reaches the files of the room from the integrator's backend.
+// joined with; whoever manages the room reaches every file of it.
 roomRouter.get(
 	'/:roomId/chat/files/:fileId',
-	withAuth(apiKeyValidator, roomMemberTokenValidator),
+	withAuth(
+		apiKeyValidator,
+		roomMemberTokenValidator,
+		accessTokenValidator(MeetUserRole.ADMIN, MeetUserRole.ROOM_MANAGER)
+	),
 	withValidRoomId,
-	withRoomPermission('chatRead'),
+	authorizeChatFileDownload,
 	fileCtrl.downloadFile
 );
 

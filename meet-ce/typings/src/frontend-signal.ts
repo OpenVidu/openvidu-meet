@@ -1,5 +1,5 @@
 import { MeetBroadcastInfo } from './database/broadcast.entity.js';
-import { MeetChatMessage } from './database/chat-message.entity.js';
+import { MeetChatChannel, MeetChatMessage, MeetChatMessageSender } from './database/chat-message.entity.js';
 import { MeetRecordingInfo } from './database/recording.entity.js';
 import { MeetReaction } from './reaction.js';
 import { MeetParticipantMuteOptions } from './request/meeting-request.js';
@@ -50,7 +50,11 @@ export enum MeetSignalType {
 	/** Emitted to the participants holding `chatRead` with a message of the chat with everyone deleted by the API */
 	MEET_CHAT_SYSTEM_DELETE = 'chat.all.systemDelete',
 	/** Emitted to the participants who read the moderators chat with a message of it deleted through the REST API */
-	MEET_CHAT_MODERATORS_SYSTEM_DELETE = 'chat.moderators.systemDelete'
+	MEET_CHAT_MODERATORS_SYSTEM_DELETE = 'chat.moderators.systemDelete',
+	/** Emitted to the participants holding `chatRead` with a file of the chat with everyone deleted by the API */
+	MEET_CHAT_SYSTEM_FILE_DELETE = 'chat.all.systemFileDelete',
+	/** Emitted to the participants who read the moderators chat with a file of it deleted through the REST API */
+	MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE = 'chat.moderators.systemFileDelete'
 }
 
 /**
@@ -150,12 +154,31 @@ export interface MeetWaitingParticipantStatusChangedSignalPayload extends Omit<
 }
 
 /**
+ * Payload for the MEET_CHAT_SYSTEM_FILE_DELETE and MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE signals: one file of a
+ * message, deleted on its own through the REST API.
+ */
+export interface MeetChatSystemFileDeletePayload {
+	/** ID of the room */
+	roomId: string;
+	/** `messageId` of the message that carries the file */
+	messageId: string;
+	/** Who sent the message */
+	sender: MeetChatMessageSender;
+	/** The chat the message belongs to */
+	channel: MeetChatChannel;
+	/** Identifier of the deleted file */
+	fileId: string;
+	/** When the file was deleted, in milliseconds since epoch by the server's clock */
+	deleteDate: number;
+}
+
+/**
  * Union type representing the payload of a MeetSignal.
  * It can be either a {@link MeetRecordingUpdatedPayload}, {@link MeetBroadcastUpdatedPayload},
  * {@link MeetParticipantPermissionsUpdatedPayload}, {@link MeetParticipantMediaMutedPayload},
  * {@link MeetParticipantReactionSentPayload}, {@link MeetWaitingParticipantListUpdatedPayload},
- * {@link MeetWaitingParticipantStatusChangedSignalPayload} or {@link MeetChatMessage} (for the system message and
- * system deletion signals of both chats), depending on the signal type.
+ * {@link MeetWaitingParticipantStatusChangedSignalPayload}, {@link MeetChatMessage} (for the system message and
+ * system deletion signals of both chats) or {@link MeetChatSystemFileDeletePayload}, depending on the signal type.
  */
 export type MeetSignalPayload =
 	| MeetRecordingUpdatedPayload
@@ -165,4 +188,5 @@ export type MeetSignalPayload =
 	| MeetParticipantReactionSentPayload
 	| MeetWaitingParticipantListUpdatedPayload
 	| MeetWaitingParticipantStatusChangedSignalPayload
-	| MeetChatMessage;
+	| MeetChatMessage
+	| MeetChatSystemFileDeletePayload;

@@ -54,7 +54,7 @@ export class ChatFileComponent {
 
 	/** What stands for the file in the message, once the preview or the player of its type has not failed. */
 	readonly shape = computed<'preview' | 'video' | 'audio' | 'card'>(() => {
-		if (this.failed()) return 'card';
+		if (this.failed() || this.file().deleteDate !== undefined) return 'card';
 
 		return hasChatFilePreview(this.file()) ? 'preview' : (chatFilePlayerOf(this.file()) ?? 'card');
 	});

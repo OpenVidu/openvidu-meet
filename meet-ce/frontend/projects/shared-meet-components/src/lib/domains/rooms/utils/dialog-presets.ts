@@ -68,3 +68,20 @@ export const bulkRemoveMembersDialogPreset = (
 	confirmText: t.translate('ROOMS.DIALOGS.REMOVE'),
 	cancelText: t.translate('ROOMS.COMMON.CANCEL')
 });
+
+export const deleteRoomFilesDialogPreset = (t: Translator, locale: string, fileNames: string[]): DialogPreset => {
+	const count = fileNames.length;
+	const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(fileNames.map(escapeHtml));
+
+	return {
+		title: t.translate('ROOMS.DIALOGS.DELETE_FILES_TITLE', { count }),
+		icon: 'delete',
+		iconOutlined: true,
+		message: t.translate(
+			count === 1 ? 'ROOMS.DIALOGS.DELETE_FILES_MESSAGE_ONE' : 'ROOMS.DIALOGS.DELETE_FILES_MESSAGE_MANY',
+			{ names }
+		),
+		confirmText: t.translate('ROOMS.DIALOGS.DELETE_FILES_CONFIRM', { count }),
+		cancelText: t.translate('ROOMS.COMMON.CANCEL')
+	};
+};

@@ -1,0 +1,9 @@
+name: name
+in: query
+required: false
+description: >
+    Keeps the files whose name matches this text. By default the match is exact and case-sensitive: use
+    `nameMatchMode` and `nameCaseInsensitive` to change it.
+schema:
+    type: string
+example: 'roadmap'

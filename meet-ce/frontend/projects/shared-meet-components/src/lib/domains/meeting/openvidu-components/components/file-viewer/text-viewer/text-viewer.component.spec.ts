@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MeetChatFile } from '@openvidu-meet/typings';
 import { FileViewerProblem, MAX_VIEWED_TEXT_BYTES, TextFileRenderer } from '../file-renderer';
+import { FILE_CONTENT_SOURCE } from '../../../models/file-content-source.model';
 import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { TextViewerComponent } from './text-viewer.component';
 
@@ -31,7 +32,11 @@ describe('TextViewerComponent', () => {
 		init = spyOn(TextFileRenderer.prototype, 'ngOnInit').and.callThrough();
 		chatFiles = { encrypted: signal(false), decryptedBlob: jasmine.createSpy('decryptedBlob') };
 		TestBed.configureTestingModule({
-			providers: [provideZonelessChangeDetection(), { provide: ChatFilesService, useValue: chatFiles }]
+			providers: [
+				provideZonelessChangeDetection(),
+				{ provide: ChatFilesService, useValue: chatFiles },
+				{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService }
+			]
 		});
 	});
 

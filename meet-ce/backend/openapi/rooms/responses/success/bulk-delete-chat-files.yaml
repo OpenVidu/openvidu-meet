@@ -1,0 +1,11 @@
+description: All the files were deleted.
+content:
+    application/json:
+        schema:
+            $ref: '../../schemas/chat-files-bulk-delete-response.yaml'
+        example:
+            message: 'All files deleted successfully'
+            deleted:
+                - '3f2b8c1e-5a47-4d0e-9c1b-7e6a2d4f8b10'
+                - '9c1d7e40-82b3-4f65-a0d9-1b3e5f7a2c64'
+            failed: []

@@ -176,6 +176,7 @@ describe('ChatConversationComponent', () => {
 					provide: ChatService,
 					useValue: {
 						deletionReceived$: EMPTY,
+						fileDeletionReceived$: EMPTY,
 						stateOf: (channel: MeetChatChannel) => {
 							if (!channelStates.has(channel)) {
 								const files = signal<DraftFile[]>([]);
@@ -262,6 +263,7 @@ describe('ChatConversationComponent', () => {
 						typed,
 						stopTyping,
 						typingNames: (channel: MeetChatChannel) => typists()[channel] ?? [],
+						filesOf: ({ files }: ChatMessage) => files,
 						mentionsOf: ({ messageId }: ChatMessage) =>
 							deletions()[messageId!] ? undefined : mentions()[messageId!],
 						mentionsMe: ({ messageId, isLocal }: ChatMessage) =>

@@ -96,6 +96,8 @@ describe('FileViewerComponent', () => {
 					provide: ChatService,
 					useValue: {
 						deletionReceived$: EMPTY,
+						fileDeletionReceived$: EMPTY,
+						filesOf: ({ files }: ChatMessage) => files,
 						readableChannels: signal(['all']),
 						stateOf: () => ({ messages: shown }),
 						isDeleted: () => false

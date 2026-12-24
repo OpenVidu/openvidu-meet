@@ -85,7 +85,8 @@ const MeetChatFileSchema = new Schema<MeetChatFile>(
 		fileId: { type: String, required: true },
 		name: { type: String, required: true },
 		mimeType: { type: String, required: true },
-		size: { type: Number, required: true }
+		size: { type: Number, required: true },
+		deleteDate: { type: Number, required: false }
 	},
 	{ _id: false }
 );
@@ -210,6 +211,8 @@ MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: 1, _id: 1 });
 const WITH_FILES = { partialFilterExpression: { 'files.0': { $exists: true } } };
 MeetChatMessageSchema.index({ roomId: 1, meetingId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
 MeetChatMessageSchema.index({ roomId: 1, channel: 1, storedDate: -1, _id: -1 }, WITH_FILES);
+// The message that carries a file
+MeetChatMessageSchema.index({ roomId: 1, 'files.fileId': 1 }, WITH_FILES);
 MeetChatMessageSchema.index({ schemaVersion: 1 });
 
 export const meetChatMessageCollectionName = 'MeetChatMessage';

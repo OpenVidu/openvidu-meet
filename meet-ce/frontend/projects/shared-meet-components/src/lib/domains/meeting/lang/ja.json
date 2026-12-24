@@ -185,6 +185,7 @@
 			"FILE_TOO_LARGE": "{size}。上限は {limit} です",
 			"FILE_TOO_LARGE_SHORT": "{size}。このファイルは大きすぎます",
 			"FILE_TYPE_NOT_ALLOWED": "この種類のファイルは使用できません",
+			"FILE_DELETED": "ファイルは削除されました",
 			"FILE_UNAVAILABLE": "このファイルは利用できなくなりました",
 			"FILE_UNDECRYPTABLE": "このファイルを復号できませんでした",
 			"FILE_UPLOAD_FAILED": "アップロードできませんでした",

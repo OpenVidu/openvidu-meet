@@ -1,9 +1,11 @@
 import type {
 	MeetChatChannel,
 	MeetChatFileEntry,
+	MeetChatFileFilters,
 	MeetChatFileType,
 	MeetChatHistoryMessage,
-	MeetChatMessage
+	MeetChatMessage,
+	MeetChatMessageSender
 } from '@openvidu-meet/typings';
 import { MeetChatHistory, MeetParticipantType, MeetUserRole } from '@openvidu-meet/typings';
 import { inject, injectable } from 'inversify';
@@ -83,8 +85,32 @@ export class ChatHistoryService {
 	}
 
 	/**
+	 * Returns a page of the files of every saved message of a room, newest message first, whatever `chat.history` says:
+	 * none when the room's config does not save its chat. The senders are labelled as {@link listMessages} does.
+	 *
+	 * @param roomId - The ID of the room
+	 * @param filters - The name, type and chat to narrow to, the page size and the token of the page to continue from
+	 * @throws The errors of {@link listRoomMessages}
+	 */
+	async listRoomFiles(
+		roomId: string,
+		{ channel, ...filters }: Omit<MeetChatFileFilters, 'maxItems'> & { maxItems: number }
+	): Promise<PaginatedResult<MeetChatFileEntry>> {
+		const { config } = await this.roomService.getMeetRoom(roomId, ['config']);
+
+		if (!MeetRoomHelper.savesChat(config)) {
+			return { items: [], isTruncated: false };
+		}
+
+		const files = await this.chatMessageRepository.findFiles({ roomId, channel }, filters);
+
+		return { ...files, items: await this.markFormerMembers(roomId, files.items) };
+	}
+
+	/**
 	 * Returns a page of the files of the saved messages of a chat that {@link listMessages} shows, newest message first
-	 * and the files of a message in the order it lists them, with the same checks and the same empty page.
+	 * and the files of a message in the order it lists them, with the same checks, the same empty page and the senders
+	 * labelled the same.
 	 *
 	 * @param roomId - The ID of the room
 	 * @param participantIdentity - The identity of the participant who reads the files
@@ -92,15 +118,17 @@ export class ChatHistoryService {
 	 * @param page - The type of the files, the page size and the token of the page to continue from
 	 * @throws The errors of {@link listMessages}
 	 */
-	listFiles(
+	async listFiles(
 		roomId: string,
 		participantIdentity: string,
 		channel: MeetChatChannel,
 		{ type, ...page }: { type?: MeetChatFileType; maxItems: number; nextPageToken?: string }
 	): Promise<PaginatedResult<MeetChatFileEntry>> {
-		return this.readHistory(roomId, participantIdentity, channel, (meetingId) =>
+		const files = await this.readHistory(roomId, participantIdentity, channel, (meetingId) =>
 			this.chatMessageRepository.findFiles({ roomId, channel, meetingId }, { type, ...page })
 		);
+
+		return { ...files, items: await this.markFormerMembers(roomId, files.items) };
 	}
 
 	/**
@@ -138,17 +166,20 @@ export class ChatHistoryService {
 	 * keeps it; otherwise only a user can still have access, through an account that is the room's owner or an
 	 * administrator, or while the room's user access is on. Anonymous and system senders never lose it.
 	 */
-	protected async markFormerMembers(roomId: string, messages: MeetChatMessage[]): Promise<MeetChatHistoryMessage[]> {
+	protected async markFormerMembers<T extends { sender: MeetChatMessageSender }>(
+		roomId: string,
+		items: T[]
+	): Promise<T[]> {
 		const identities = [
 			...new Set(
-				messages
+				items
 					.filter(({ sender }) => this.mayBeFormerMember(sender.type))
 					.map(({ sender }) => sender.participantIdentity!)
 			)
 		];
 
 		if (identities.length === 0) {
-			return messages;
+			return items;
 		}
 
 		const [members, users, room] = await Promise.all([
@@ -159,7 +190,7 @@ export class ChatHistoryService {
 		const memberIds = new Set(members.map(({ memberId }) => memberId));
 		const userRoles = new Map(users.map(({ userId, role }) => [userId, role]));
 
-		const hasAccess = ({ type, participantIdentity }: MeetChatMessage['sender']): boolean => {
+		const hasAccess = ({ type, participantIdentity }: MeetChatMessageSender): boolean => {
 			if (memberIds.has(participantIdentity!)) return true;
 
 			if (type !== MeetParticipantType.USER) return false;
@@ -171,14 +202,14 @@ export class ChatHistoryService {
 			);
 		};
 
-		return messages.map((message) =>
-			this.mayBeFormerMember(message.sender.type) && !hasAccess(message.sender)
-				? { ...message, sender: { ...message.sender, formerMember: true } }
-				: message
+		return items.map((item) =>
+			this.mayBeFormerMember(item.sender.type) && !hasAccess(item.sender)
+				? { ...item, sender: { ...item.sender, formerMember: true } }
+				: item
 		);
 	}
 
-	protected mayBeFormerMember(type: MeetChatMessage['sender']['type']): boolean {
+	protected mayBeFormerMember(type: MeetChatMessageSender['type']): boolean {
 		return type === MeetParticipantType.USER || type === MeetParticipantType.IDENTIFIED_GUEST;
 	}
 }

@@ -1,0 +1,359 @@
+@if (!loading() && files().length === 0 && !filtered()) {
+	@let state = emptyState();
+	<div class="no-files-state" id="files-empty-state">
+		<div class="empty-content">
+			<mat-icon class="empty-icon material-symbols-outlined">{{ state.icon }}</mat-icon>
+			<h3>{{ state.title | translate }}</h3>
+			<p>{{ state.subtitle | translate }}</p>
+			@if (state.hint) {
+				<p>{{ state.hint | translate }}</p>
+			}
+			<div class="getting-started-actions">
+				@if (state.editRoom) {
+					<button
+						mat-button
+						class="primary-button"
+						[disabled]="!canEditRoom()"
+						(click)="editRoom.emit()"
+						id="files-edit-room-btn"
+					>
+						<mat-icon>edit</mat-icon>
+						{{ 'ROOMS.FILES.EDIT_ROOM' | translate }}
+					</button>
+				} @else {
+					<button mat-button (click)="refresh.emit()" id="files-refresh-btn">
+						<mat-icon>refresh</mat-icon>
+						{{ 'ROOMS.FILES.REFRESH' | translate }}
+					</button>
+				}
+			</div>
+		</div>
+	</div>
+} @else {
+	@if (selection.count() > 0) {
+		<div class="files-toolbar selection-bar" id="files-selection-bar">
+			<button
+				mat-icon-button
+				(click)="selection.clear()"
+				[attr.aria-label]="'ROOMS.FILES.CLEAR_SELECTION' | translate"
+				[matTooltip]="'ROOMS.FILES.CLEAR_SELECTION' | translate"
+				id="files-clear-selection-btn"
+			>
+				<mat-icon>close</mat-icon>
+			</button>
+			<span class="selection-summary" role="status">
+				{{ 'ROOMS.FILES.SELECTED' | translate: { count: selection.count(), size: selectedSize() } }}
+			</span>
+			@if (overBulkLimit()) {
+				<span class="selection-limit" id="files-selection-limit">
+					<mat-icon class="material-symbols-outlined">info</mat-icon>
+					{{ 'ROOMS.FILES.BULK_LIMIT' | translate: { max: bulkMax } }}
+				</span>
+			}
+			<button
+				mat-stroked-button
+				(click)="downloadSelected()"
+				[disabled]="overBulkLimit()"
+				id="files-bulk-download-btn"
+			>
+				<mat-icon>download</mat-icon>
+				{{ 'ROOMS.FILES.DOWNLOAD_ZIP' | translate }}
+			</button>
+			<button
+				mat-stroked-button
+				class="delete-action"
+				(click)="deleteSelected()"
+				[disabled]="overBulkLimit()"
+				id="files-bulk-delete-btn"
+			>
+				<mat-icon>delete</mat-icon>
+				{{ 'ROOMS.FILES.DELETE' | translate }}
+			</button>
+		</div>
+	} @else {
+		<div class="files-toolbar" id="files-toolbar">
+			<mat-form-field class="search-field" appearance="outline" subscriptSizing="dynamic">
+				<mat-label>{{ 'ROOMS.FILES.SEARCH' | translate }}</mat-label>
+				<input
+					matInput
+					[value]="search()"
+					(input)="onSearchInput(searchInput.value)"
+					(keydown.enter)="applyFilters({})"
+					#searchInput
+					id="files-search-input"
+				/>
+				@if (search()) {
+					<button
+						mat-icon-button
+						matSuffix
+						type="button"
+						(click)="onSearchInput('')"
+						[attr.aria-label]="'ROOMS.FILES.CLEAR_SEARCH' | translate"
+						id="files-clear-search-btn"
+					>
+						<mat-icon>close</mat-icon>
+					</button>
+				}
+				<button
+					mat-icon-button
+					matSuffix
+					type="button"
+					(click)="applyFilters({})"
+					[disabled]="loading()"
+					[attr.aria-label]="'ROOMS.FILES.SEARCH' | translate"
+					id="files-search-btn"
+				>
+					<mat-icon>search</mat-icon>
+				</button>
+			</mat-form-field>
+
+			<mat-button-toggle-group
+				class="type-filter"
+				hideSingleSelectionIndicator
+				[value]="filters().type"
+				(change)="applyFilters({ type: $event.value })"
+				[attr.aria-label]="'ROOMS.FILES.TYPE_LABEL' | translate"
+				id="files-type-filter"
+			>
+				@for (option of typeOptions; track option.value) {
+					<mat-button-toggle [value]="option.value" id="files-type-{{ option.value || 'all' }}">
+						{{ option.label | translate }}
+					</mat-button-toggle>
+				}
+			</mat-button-toggle-group>
+
+			<button
+				mat-stroked-button
+				class="chat-filter"
+				[class.active]="filters().channel"
+				[matMenuTriggerFor]="channelMenu"
+				id="files-chat-filter"
+			>
+				<mat-icon class="material-symbols-outlined">forum</mat-icon>
+				{{ channelLabel(filters().channel) | translate }}
+				<mat-icon iconPositionEnd>expand_more</mat-icon>
+			</button>
+			<mat-menu #channelMenu="matMenu">
+				@for (option of channelOptions; track option.value) {
+					<button
+						mat-menu-item
+						role="menuitemradio"
+						[attr.aria-checked]="filters().channel === option.value"
+						(click)="applyFilters({ channel: option.value })"
+						id="files-chat-{{ option.value || 'any' }}"
+					>
+						<mat-icon [style.visibility]="filters().channel === option.value ? 'visible' : 'hidden'"
+							>check</mat-icon
+						>
+						<span>{{ option.label | translate }}</span>
+					</button>
+				}
+			</mat-menu>
+
+			<button
+				mat-icon-button
+				class="refresh-btn"
+				(click)="refresh.emit()"
+				[disabled]="loading()"
+				[attr.aria-label]="'ROOMS.FILES.REFRESH' | translate"
+				[matTooltip]="'ROOMS.FILES.REFRESH' | translate"
+				id="files-refresh-btn"
+			>
+				<mat-icon>refresh</mat-icon>
+			</button>
+		</div>
+	}
+
+	@if (loading() && files().length === 0) {
+		<ov-skeleton-rows [label]="'ROOMS.FILES.LOADING' | translate" />
+	} @else if (files().length === 0) {
+		<div class="no-files-state" id="files-no-match-state">
+			<div class="empty-content">
+				<mat-icon class="empty-icon material-symbols-outlined">filter_alt_off</mat-icon>
+				<h3>{{ 'ROOMS.FILES.NO_MATCH_TITLE' | translate }}</h3>
+				<p>{{ 'ROOMS.FILES.NO_MATCH_SUBTITLE' | translate }}</p>
+				<div class="getting-started-actions">
+					<button mat-button class="primary-button" (click)="clearFilters()" id="files-clear-filters-btn">
+						<mat-icon>filter_alt_off</mat-icon>
+						{{ 'ROOMS.FILES.CLEAR_FILTERS' | translate }}
+					</button>
+				</div>
+			</div>
+		</div>
+	} @else {
+		<div class="table-container" [class.is-loading]="loading()">
+			<table mat-table [dataSource]="files()" class="files-table" id="files-table">
+				<ng-container matColumnDef="select">
+					<th mat-header-cell *matHeaderCellDef>
+						<mat-checkbox
+							[checked]="selection.allSelected()"
+							[indeterminate]="selection.someSelected()"
+							(change)="selection.toggleAll()"
+							[aria-label]="'ROOMS.FILES.SELECT_ALL' | translate"
+							id="files-select-all-checkbox"
+						/>
+					</th>
+					<td mat-cell *matCellDef="let entry">
+						<mat-checkbox
+							[checked]="selection.isSelected(entry)"
+							(change)="selection.toggle(entry)"
+							[aria-label]="'ROOMS.FILES.SELECT_FILE' | translate: { name: entry.file.name }"
+							id="select-file-{{ entry.file.fileId }}"
+						/>
+					</td>
+				</ng-container>
+
+				<ng-container matColumnDef="file">
+					<th mat-header-cell *matHeaderCellDef>
+						{{ 'ROOMS.FILES.COLUMN_FILE' | translate }}
+					</th>
+					<td mat-cell *matCellDef="let entry">
+						@let kind = kindOf(entry.file);
+						<div class="file-info">
+							<span class="file-chip" aria-hidden="true" [attr.data-tone]="kind.tone">{{
+								kind.chip
+							}}</span>
+							<div class="file-details">
+								@if (isPreviewable(entry)) {
+									<button
+										type="button"
+										class="file-name file-name-link"
+										tabindex="-1"
+										(click)="preview(entry)"
+									>
+										{{ entry.file.name }}
+									</button>
+								} @else {
+									<span class="file-name">{{ entry.file.name }}</span>
+								}
+								<span class="file-size">{{ sizeOf(entry.file.size) }}</span>
+							</div>
+						</div>
+					</td>
+				</ng-container>
+
+				<ng-container matColumnDef="sender">
+					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_SENDER' | translate }}</th>
+					<td mat-cell *matCellDef="let entry">
+						@if (!entry.sender.formerMember && entry.sender.participantName; as name) {
+							<span class="sender">
+								<span class="sender-avatar" aria-hidden="true">{{ initialsOf(name) }}</span>
+								<span class="sender-name">{{ name }}</span>
+							</span>
+						} @else {
+							<span class="sender unknown">
+								<span class="sender-avatar" aria-hidden="true">
+									<mat-icon class="material-symbols-outlined">{{
+										entry.sender.formerMember ? 'no_accounts' : 'person'
+									}}</mat-icon>
+								</span>
+								<span class="sender-name">{{
+									(entry.sender.formerMember ? 'ROOMS.FILES.FORMER_MEMBER' : 'ROOMS.FILES.ANONYMOUS')
+										| translate
+								}}</span>
+							</span>
+						}
+					</td>
+				</ng-container>
+
+				<ng-container matColumnDef="chat">
+					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_CHAT' | translate }}</th>
+					<td mat-cell *matCellDef="let entry">
+						<span class="chat-badge" [class.moderators]="entry.channel === 'moderators'">
+							<mat-icon class="material-symbols-outlined">{{
+								entry.channel === 'moderators' ? 'shield_person' : 'groups'
+							}}</mat-icon>
+							{{ channelLabel(entry.channel) | translate }}
+						</span>
+					</td>
+				</ng-container>
+
+				<ng-container matColumnDef="sent">
+					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_SENT' | translate }}</th>
+					<td mat-cell *matCellDef="let entry">
+						<div class="date-info">
+							<span class="date">{{ entry.sendDate | date: 'mediumDate' }}</span>
+							<span class="time">{{ entry.sendDate | date: 'shortTime' }}</span>
+						</div>
+					</td>
+				</ng-container>
+
+				<ng-container matColumnDef="actions">
+					<th mat-header-cell *matHeaderCellDef class="actions-header">
+						{{ 'ROOMS.FILES.COLUMN_ACTIONS' | translate }}
+					</th>
+					<td mat-cell *matCellDef="let entry">
+						<div class="action-buttons">
+							@if (isPreviewable(entry)) {
+								<button
+									mat-icon-button
+									(click)="preview(entry)"
+									[attr.aria-label]="
+										'ROOMS.FILES.PREVIEW_FILE' | translate: { name: entry.file.name }
+									"
+									[matTooltip]="'ROOMS.FILES.PREVIEW' | translate"
+									id="preview-file-btn-{{ entry.file.fileId }}"
+								>
+									<mat-icon class="material-symbols-outlined">visibility</mat-icon>
+								</button>
+							}
+							<button
+								mat-icon-button
+								(click)="download(entry)"
+								[attr.aria-label]="'ROOMS.FILES.DOWNLOAD_FILE' | translate: { name: entry.file.name }"
+								[matTooltip]="'ROOMS.FILES.DOWNLOAD' | translate"
+								id="download-file-btn-{{ entry.file.fileId }}"
+							>
+								<mat-icon>download</mat-icon>
+							</button>
+							<button
+								mat-icon-button
+								[matMenuTriggerFor]="actionsMenu"
+								[attr.aria-label]="'ROOMS.FILES.MORE_ACTIONS' | translate: { name: entry.file.name }"
+								id="more-file-actions-btn-{{ entry.file.fileId }}"
+							>
+								<mat-icon>more_vert</mat-icon>
+							</button>
+							<mat-menu #actionsMenu="matMenu">
+								<button
+									mat-menu-item
+									(click)="copyFileId(entry)"
+									id="copy-file-id-btn-{{ entry.file.fileId }}"
+								>
+									<mat-icon>content_copy</mat-icon>
+									<span>{{ 'ROOMS.FILES.COPY_ID' | translate }}</span>
+								</button>
+								<button
+									mat-menu-item
+									class="delete-action"
+									(click)="deleteFile(entry)"
+									id="delete-file-btn-{{ entry.file.fileId }}"
+								>
+									<mat-icon>delete</mat-icon>
+									<span>{{ 'ROOMS.FILES.DELETE_FILE' | translate }}</span>
+								</button>
+							</mat-menu>
+						</div>
+					</td>
+				</ng-container>
+
+				<tr mat-header-row *matHeaderRowDef="columns"></tr>
+				<tr
+					mat-row
+					*matRowDef="let entry; columns: columns"
+					[class.selected-row]="selection.isSelected(entry)"
+					id="file-row-{{ entry.file.fileId }}"
+				></tr>
+			</table>
+		</div>
+
+		@if (showLoadMore()) {
+			<div class="load-more-container">
+				<button mat-button (click)="loadMore.emit()" [disabled]="loading()" id="files-load-more-btn">
+					<mat-icon>expand_more</mat-icon>
+					{{ 'ROOMS.FILES.LOAD_MORE' | translate }}
+				</button>
+			</div>
+		}
+	}
+}

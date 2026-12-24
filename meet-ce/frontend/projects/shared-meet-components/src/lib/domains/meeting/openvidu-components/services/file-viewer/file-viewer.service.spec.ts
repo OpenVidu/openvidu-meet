@@ -22,6 +22,8 @@ describe('FileViewerService', () => {
 	let readable: ReturnType<typeof signal<MeetChatChannel[]>>;
 	let deleted: ReturnType<typeof signal<boolean>>;
 	let deletionReceived: Subject<{ channel: MeetChatChannel; key: string }>;
+	let fileDeletionReceived: Subject<{ channel: MeetChatChannel; fileId: string }>;
+	let deletedFiles: ReturnType<typeof signal<string[]>>;
 	let message: ChatMessage;
 
 	const flush = () => TestBed.tick();
@@ -32,6 +34,8 @@ describe('FileViewerService', () => {
 		readable = signal<MeetChatChannel[]>(['all', 'moderators']);
 		deleted = signal(false);
 		deletionReceived = new Subject();
+		fileDeletionReceived = new Subject();
+		deletedFiles = signal<string[]>([]);
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
@@ -41,7 +45,12 @@ describe('FileViewerService', () => {
 						readableChannels: readable,
 						stateOf: () => ({ messages: shown }),
 						isDeleted: () => deleted(),
-						deletionReceived$: deletionReceived.asObservable()
+						deletionReceived$: deletionReceived.asObservable(),
+						fileDeletionReceived$: fileDeletionReceived.asObservable(),
+						filesOf: (shownMessage: ChatMessage) =>
+							shownMessage.files?.map((entry) =>
+								deletedFiles().includes(entry.fileId) ? { ...entry, deleteDate: 1 } : entry
+							)
 					}
 				}
 			]
@@ -98,6 +107,37 @@ describe('FileViewerService', () => {
 		flush();
 
 		expect(service.file()).toBeUndefined();
+	});
+
+	const deleteFile = (fileId: string) => {
+		deletedFiles.update((ids) => [...ids, fileId]);
+		fileDeletionReceived.next({ channel: 'all', fileId });
+		flush();
+	};
+
+	it('closes when the file it shows is deleted', () => {
+		service.open(message, 1);
+
+		deleteFile(files[0].fileId);
+
+		expect(service.file()).toBe(files[1]);
+		expect(service.index()).toBe(0);
+
+		deleteFile(files[1].fileId);
+
+		expect(service.file()).toBeUndefined();
+	});
+
+	it('moves past the deleted files of the message and does not count them', () => {
+		deletedFiles.set([files[1].fileId]);
+		service.open(message, 0);
+
+		expect(service.files()).toEqual([files[0], files[2]]);
+
+		service.move(1);
+
+		expect(service.file()).toBe(files[2]);
+		expect([service.index(), service.files().length]).toEqual([1, 2]);
 	});
 
 	it('closes when the participant stops reading the chat of the message', () => {
@@ -164,6 +204,20 @@ describe('FileViewerService', () => {
 			expect(service.file()).toBe(files[0]);
 
 			deletionReceived.next({ channel: 'all', key: 'alice|old' });
+
+			expect(service.file()).toBeUndefined();
+		});
+
+		it('closes when its file is deleted, even if the chat has not loaded its message', () => {
+			shown.set([]);
+			service.openListed(files[0], 'alice|old', 'all');
+			flush();
+
+			fileDeletionReceived.next({ channel: 'all', fileId: files[1].fileId });
+
+			expect(service.file()).toBe(files[0]);
+
+			fileDeletionReceived.next({ channel: 'all', fileId: files[0].fileId });
 
 			expect(service.file()).toBeUndefined();
 		});

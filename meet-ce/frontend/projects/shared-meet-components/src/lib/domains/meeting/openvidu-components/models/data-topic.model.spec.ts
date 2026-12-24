@@ -34,7 +34,9 @@ describe('data topics', () => {
 			[MeetSignalType.MEET_CHAT_SYSTEM_MESSAGE]: MeetDataTopicPrefix.CHAT,
 			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_MESSAGE]: MeetDataTopicPrefix.CHAT_MODERATORS,
 			[MeetSignalType.MEET_CHAT_SYSTEM_DELETE]: MeetDataTopicPrefix.CHAT,
-			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE]: MeetDataTopicPrefix.CHAT_MODERATORS
+			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_DELETE]: MeetDataTopicPrefix.CHAT_MODERATORS,
+			[MeetSignalType.MEET_CHAT_SYSTEM_FILE_DELETE]: MeetDataTopicPrefix.CHAT,
+			[MeetSignalType.MEET_CHAT_MODERATORS_SYSTEM_FILE_DELETE]: MeetDataTopicPrefix.CHAT_MODERATORS
 		};
 
 		for (const topic of Object.values(MeetSignalType)) {

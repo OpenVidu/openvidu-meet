@@ -10,7 +10,8 @@ import {
 	signal
 } from '@angular/core';
 import { MeetChatFile } from '@openvidu-meet/typings';
-import { ChatFilesService, fileReadProblemOf } from '../../services/chat/chat-files.service';
+import { FILE_CONTENT_SOURCE } from '../../models/file-content-source.model';
+import { fileReadProblemOf } from '../../services/chat/chat-files.service';
 
 /**
  * Why the viewer cannot show a file: it is gone, too large to read here, it cannot be read (damaged, locked) or, in an
@@ -42,7 +43,7 @@ export abstract class FileRenderer {
 	readonly url = input.required<string>();
 	readonly failed = output<FileViewerProblem>();
 
-	protected readonly chatFiles = inject(ChatFilesService);
+	protected readonly contentSource = inject(FILE_CONTENT_SOURCE);
 
 	constructor() {
 		const host: HTMLElement = inject(ElementRef).nativeElement;
@@ -91,9 +92,9 @@ export abstract class TextFileRenderer extends FileRenderer implements OnInit {
 	}
 
 	private async read(): Promise<{ text: string } | { problem: FileViewerProblem }> {
-		if (this.chatFiles.encrypted()) {
+		if (this.contentSource.encrypted()) {
 			return {
-				text: await (await this.chatFiles.decryptedBlob(this.file(), undefined, this.aborted.signal)).text()
+				text: await (await this.contentSource.decryptedBlob(this.file(), undefined, this.aborted.signal)).text()
 			};
 		}
 

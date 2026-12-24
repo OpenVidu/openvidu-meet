@@ -208,8 +208,15 @@ the `broadcastsReconciliationGC` sweep) settle what LiveKit's webhooks never tol
   participant of one meeting until `POST .../chat/files/send` gives it to a message (`assignToMessage`, one conditional update);
   a saved chat stores it with the message (`ChatMessageStoreService` reads the records, never the client's copy) and
   sets `kept`. Downloads go through `fileDownload` (public, `/api/v1/rooms/{roomId}/chat/files/{fileId}`), which checks
-  that a participant is in the meeting and reads the chat of the file. The other file routes are internal, under
-  `meetings/{roomId}/chat/files`; the preview download is registered before `apiLimiter`. Never wait on a request stream with `read(size)` plus `once('readable')`: `takeHead` iterates it.
+  that a participant is in the meeting and reads the chat of the file, and serves the API key and the access token of
+  who manages the room (`authorizeChatFileDownload`). They also have, on `rooms/{roomId}/chat/files`, the list of the
+  room's stored files (`chatListFiles`), the deletion of one (`chatDeleteFile`) or several (`chatBulkDeleteFiles`) and
+  the ZIP of several (`chatBulkDownloadFiles`, written by `writeZip` of `utils/zip.utils.ts`, as the recordings ZIP).
+  A deletion (`ChatChangeStoreService.deleteFileAsSystem`) marks the record `deleting` before it stores the deletion in
+  the message, so a stored deletion is never of a file still served; it then removes the content, sends the
+  `chatMessageUpdated` webhook and signals the meeting. The message keeps the entry of the file, with its `deleteDate`
+  and its `name`, `mimeType` and `size` emptied. The other file routes are internal, under `meetings/{roomId}/chat/files`
+  (their list is `chatListMeetingFiles`); the preview download is registered before `apiLimiter`. Never wait on a request stream with `read(size)` plus `once('readable')`: `takeHead` iterates it.
 - **Scheduled tasks**: `TaskSchedulerService` + `*-scheduled-tasks.service.ts` (cron), plus
   `MeetingDurationLimitService`, which owns its sweep next to the per-meeting timers. Intervals,
   batch sizes and concurrency limits are all constants in `config/internal-config.ts`; reuse them

@@ -208,7 +208,7 @@ internalMeetingRouter.get(
 	withValidRoomId,
 	validateListChatFilesReq,
 	withRoomPermission('chatRead'),
-	meetingCtrl.listChatFiles
+	meetingCtrl.listMeetingChatFiles
 );
 
 // The files of a chat. Sharing needs `fileShare` with the chat's write permissions; discarding what was uploaded

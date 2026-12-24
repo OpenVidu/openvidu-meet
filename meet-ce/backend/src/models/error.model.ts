@@ -665,6 +665,10 @@ export const errorFileNotFound = (fileId: string): OpenViduMeetError => {
 	return new OpenViduMeetError('File Error', `File '${fileId}' does not exist`, 404);
 };
 
+export const errorFilesZipEmpty = (): OpenViduMeetError => {
+	return new OpenViduMeetError('File Error', 'None of the provided files are available for ZIP download', 400);
+};
+
 export const errorFileUnavailable = (error: unknown): OpenViduMeetError => {
 	return new OpenViduMeetError('File Error', `The files are not available ${String(error)}`, 503);
 };

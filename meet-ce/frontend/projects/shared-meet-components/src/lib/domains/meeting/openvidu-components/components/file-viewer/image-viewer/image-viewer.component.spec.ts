@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateService } from '../../../../../../shared/services/i18n/translate.service';
+import { FILE_CONTENT_SOURCE } from '../../../models/file-content-source.model';
 import { ChatFilesService, FileReadError } from '../../../services/chat/chat-files.service';
 import { FileViewerProblem } from '../file-renderer';
 import { ImageViewerComponent } from './image-viewer.component';
@@ -33,6 +34,7 @@ describe('ImageViewerComponent', () => {
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
+				{ provide: FILE_CONTENT_SOURCE, useExisting: ChatFilesService },
 				{ provide: ChatFilesService, useValue: chatFiles },
 				{
 					provide: TranslateService,
