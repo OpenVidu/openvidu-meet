@@ -494,16 +494,7 @@ describe('the validators, against a change made in the same millisecond as the t
 					outcome: 'accepted',
 					room: { roomId: 'room-1', rolesUpdatedAt: ISSUED_AT, config }
 				});
-				expect(roomRepository.findByRoomId).toHaveBeenCalledWith('room-1', [
-					'roomId',
-					'roomName',
-					'status',
-					'owner',
-					'roles',
-					'rolesUpdatedAt',
-					'config',
-					'access'
-				]);
+				expect(roomRepository.findByRoomId).toHaveBeenCalledWith('room-1');
 			});
 
 			it.each([

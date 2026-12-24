@@ -1,6 +1,7 @@
 import type {
 	MeetRoomDeletionPolicyWithMeeting,
 	MeetRoomDeletionPolicyWithRecordings,
+	MeetRoom,
 	MeetRoomField,
 	MeetRoomMemberTokenMetadata,
 	MeetUser,
@@ -8,8 +9,7 @@ import type {
 } from '@openvidu-meet/typings';
 
 /**
- * The fields of the room a request reads once, when it validates a room member token or generates one, for every
- * later step of the request.
+ * The fields of the room a request that generates a room member token reads once, for every later step of the request.
  */
 export const REQUEST_ROOM_FIELDS = [
 	'roomId',
@@ -23,8 +23,7 @@ export const REQUEST_ROOM_FIELDS = [
 ] as const satisfies readonly MeetRoomField[];
 
 /**
- * The room a request read once, the one its room member token was validated against or the one it generates a room
- * member token for.
+ * The room a request generates a room member token for, read once.
  */
 export type RequestRoomSnapshot = ProjectedMeetRoom<typeof REQUEST_ROOM_FIELDS>;
 
@@ -38,7 +37,7 @@ export interface RequestContext {
 	origin?: string;
 	user?: MeetUser;
 	roomMember?: MeetRoomMemberTokenMetadata & { participantIdentity?: string };
-	room?: RequestRoomSnapshot;
+	room?: MeetRoom;
 }
 
 /**

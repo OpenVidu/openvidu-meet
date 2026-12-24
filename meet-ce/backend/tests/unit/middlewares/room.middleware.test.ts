@@ -1,9 +1,17 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { MeetRoomMemberPermissions, MeetRoomMemberTokenMetadata } from '@openvidu-meet/typings';
+import type {
+	MeetRoom,
+	MeetRoomMemberPermissions,
+	MeetRoomMemberTokenMetadata,
+	MeetUser
+} from '@openvidu-meet/typings';
 import type { NextFunction, Request, Response } from 'express';
 import { container, registerDependencies } from '../../../src/config/dependency-injector.config.js';
-import { withHandUpdatePermission, withRoomPermission } from '../../../src/middlewares/room.middleware.js';
-import type { RequestRoomSnapshot } from '../../../src/models/request-context.model.js';
+import {
+	authorizeRoomAccess,
+	withHandUpdatePermission,
+	withRoomPermission
+} from '../../../src/middlewares/room.middleware.js';
 import { RequestSessionService } from '../../../src/services/request-session.service.js';
 import { RoomAccessService } from '../../../src/services/room-access.service.js';
 import { RoomService } from '../../../src/services/room.service.js';
@@ -21,16 +29,20 @@ const mockResponse = (): ResponseMock => {
 
 const requestFor = (roomId: string): Request => ({ params: { roomId } }) as unknown as Request;
 
-const roomService = { meetRoomExists: async () => true } as unknown as RoomService;
+const roomService = {
+	meetRoomExists: async () => true,
+	getMeetRoom: async () => ({})
+} as unknown as RoomService;
 const roomAccessService = {
-	getAuthenticatedRoomMemberPermissions: async () => ({}) as MeetRoomMemberPermissions
+	getAuthenticatedRoomMemberPermissions: async () => ({}) as MeetRoomMemberPermissions,
+	canUserAccessFetchedRoom: async () => true
 } as unknown as RoomAccessService;
 let requestSessionService: RequestSessionService;
 
 const inRequestValidatedAgainst = (roomId: string, check: () => Promise<unknown>) =>
 	requestSessionService.run(() => {
 		requestSessionService.setRoomMemberTokenInfo({ roomId } as MeetRoomMemberTokenMetadata);
-		requestSessionService.setRoom({ roomId } as RequestRoomSnapshot);
+		requestSessionService.setRoom({ roomId } as MeetRoom);
 		return check();
 	});
 
@@ -39,6 +51,25 @@ beforeAll(() => {
 	container.rebind(RoomService).toConstantValue(roomService);
 	container.rebind(RoomAccessService).toConstantValue(roomAccessService);
 	requestSessionService = container.get(RequestSessionService);
+});
+
+describe('authorizeRoomAccess', () => {
+	it.each([
+		['shares the room it read with the rest of the request when the user can access it', true],
+		['shares no room when the user cannot access it', false]
+	])('%s', async (_case, canAccess) => {
+		const room = { roomId: 'room-1' } as MeetRoom;
+		jest.spyOn(roomService, 'getMeetRoom').mockResolvedValue(room);
+		jest.spyOn(roomAccessService, 'canUserAccessFetchedRoom').mockResolvedValue(canAccess);
+
+		const sharedRoom = await requestSessionService.run(async () => {
+			requestSessionService.setUser({ userId: 'user-1' } as MeetUser);
+			await authorizeRoomAccess(requestFor('room-1'), mockResponse(), jest.fn() as unknown as NextFunction);
+			return requestSessionService.getRoom('room-1');
+		});
+
+		expect(sharedRoom).toBe(canAccess ? room : undefined);
+	});
 });
 
 describe('withRoomPermission', () => {

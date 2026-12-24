@@ -1,4 +1,5 @@
 import type {
+	MeetRoom,
 	MeetRoomMemberPermissions,
 	MeetRoomMemberTokenMetadata,
 	MeetRoomMemberUIBadge,
@@ -6,7 +7,7 @@ import type {
 } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
-import type { RequestContext, RequestRoomSnapshot } from '../models/request-context.model.js';
+import type { RequestContext } from '../models/request-context.model.js';
 import { requestContextStorage } from '../utils/request-context.utils.js';
 import { LoggerService } from './logger.service.js';
 
@@ -144,10 +145,10 @@ export class RequestSessionService {
 	}
 
 	/**
-	 * Sets the room the room member token was validated against in the current request context.
+	 * Sets the room the request was authenticated or authorized against, read whole, in the current request context.
 	 * If called outside a request context, this operation is silently ignored.
 	 */
-	setRoom(room: RequestRoomSnapshot): void {
+	setRoom(room: MeetRoom): void {
 		const context = this.getContext();
 
 		if (context) {
@@ -156,12 +157,12 @@ export class RequestSessionService {
 	}
 
 	/**
-	 * Gets the room the room member token was validated against from the current request context, when it is the
-	 * given room.
+	 * Gets the room the request was authenticated or authorized against from the current request context, when it is
+	 * the given room.
 	 *
 	 * @param roomId - The ID of the room the caller is about to act on
 	 */
-	getRoom(roomId: string): RequestRoomSnapshot | undefined {
+	getRoom(roomId: string): MeetRoom | undefined {
 		const room = this.getContext()?.room;
 		return room?.roomId === roomId ? room : undefined;
 	}
