@@ -94,7 +94,7 @@ describe('deploy-to-backend script', () => {
 		);
 	});
 
-	it('deploys each bundle compressed with Brotli, no older than the bundle it holds', () => {
+	it('deploys each bundle compressed with Brotli, named after the hash of the bundle it holds', () => {
 		writeBuild('esm v1', 'loader v1');
 		deploy();
 
@@ -102,26 +102,35 @@ describe('deploy-to-backend script', () => {
 			['openvidu-meet.esm.bundle.min.js', 'esm v1'],
 			['openvidu-meet.loader.min.js', 'loader v1']
 		]) {
-			const bundlePath = path.join(destDir, name);
+			const compressed = fs.readFileSync(path.join(destDir, `${name}.${sha256(content)}.br`));
 
-			expect(zlib.brotliDecompressSync(fs.readFileSync(`${bundlePath}.br`)).toString()).toBe(content);
-			expect(fs.statSync(`${bundlePath}.br`).mtimeMs).toBeGreaterThanOrEqual(fs.statSync(bundlePath).mtimeMs);
+			expect(zlib.brotliDecompressSync(compressed).toString()).toBe(content);
 		}
 	});
 
-	it('a dev build deploys no compressed bundle and removes the one of an earlier build', () => {
+	it('a redeploy removes the compressed bundles of the previous one', () => {
 		writeBuild('esm v1', 'loader v1');
 		deploy();
 
-		writeBuild('esm dev', 'loader dev');
-		deploy({ WC_DEV: '1' });
+		writeBuild('esm v2', 'loader v2');
+		deploy();
 
-		expect(fs.readdirSync(destDir).sort()).toEqual([
-			'openvidu-meet.esm.bundle.min.js',
-			'openvidu-meet.esm.bundle.min.js.sha256',
-			'openvidu-meet.loader.min.js',
-			'openvidu-meet.loader.min.js.sha256'
+		expect(fs.readdirSync(destDir).filter((name) => name.endsWith('.br'))).toEqual([
+			`openvidu-meet.esm.bundle.min.js.${sha256('esm v2')}.br`,
+			`openvidu-meet.loader.min.js.${sha256('loader v2')}.br`
 		]);
+	});
+
+	it('a dev build deploys no compressed bundle and removes the ones of an earlier build', () => {
+		writeBuild('esm v1', 'loader v1');
+		deploy();
+
+		for (const build of ['v1', 'dev']) {
+			writeBuild(`esm ${build}`, `loader ${build}`);
+			deploy({ WC_DEV: '1' });
+
+			expect(fs.readdirSync(destDir).filter((name) => name.endsWith('.br'))).toEqual([]);
+		}
 	});
 
 	it('leaves no temp files behind (atomic copy + rename)', () => {

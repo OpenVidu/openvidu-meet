@@ -122,15 +122,13 @@ export const getWebcomponentBundleEtag = (bundlePath: string): string | null => 
 };
 
 /**
- * Returns the path of the bundle compressed with Brotli by the deploy step, `<bundlePath>.br`, or `null`
- * when there is none or it is older than the bundle: one read between the bundle rename and its own
- * during a deploy, or left by an earlier build, holds other content.
+ * Returns the bundle with the given ETag as the deploy step compressed it with Brotli, or `null` when it
+ * left none. The file is named after the hash the ETag holds, `<bundlePath>.<sha256>.br`, so one left by
+ * another deploy is never taken for this bundle.
  */
-export const getBrotliBundlePath = (bundlePath: string): string | null => {
-	const brotliPath = `${bundlePath}.br`;
-
+export const readBrotliBundle = (bundlePath: string, etag: string): Buffer | null => {
 	try {
-		return fs.statSync(brotliPath).mtimeMs >= fs.statSync(bundlePath).mtimeMs ? brotliPath : null;
+		return fs.readFileSync(`${bundlePath}.${etag.slice(1, -1)}.br`);
 	} catch {
 		return null;
 	}

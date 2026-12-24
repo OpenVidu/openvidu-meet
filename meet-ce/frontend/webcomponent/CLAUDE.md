@@ -29,9 +29,10 @@ Two artifacts are produced and deployed into `meet-ce/backend/public/webcomponen
 
 The deploy script writes a `.sha256` sidecar next to each file; the backend serves both `no-cache`
 with that hash as a strong ETag. Backend unit tests and the `bundle-caching` e2e spec lock this down.
-It also writes each file compressed with Brotli at its highest quality (`<file>.br`), which the backend
-sends as is to a client that accepts Brotli unless it is older than the file; the dev watch loop
-(`WC_DEV`) writes none and removes the one a production build left.
+It also writes each file compressed with Brotli at its highest quality, named after that hash
+(`<file>.<sha256>.br`), which the backend sends as is to a client that accepts Brotli; the name ties it
+to the content, so it is never sent for another build. The dev watch loop (`WC_DEV`) writes none and
+removes the ones a production build left.
 
 The ESM is deliberately ONE file: esbuild `splitting: true` was tried and reverted (product decision)
 because the emitted `chunk-*.js` files would need more public URLs, and the distribution surface stays
