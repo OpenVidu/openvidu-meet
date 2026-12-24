@@ -22,8 +22,9 @@ $control-height: 40px;
 		margin-left: auto;
 	}
 
-	@include design-tokens.ov-mobile-down {
+	@include design-tokens.ov-tablet-down {
 		.search-field {
+			flex: 1 1 100%;
 			max-width: none;
 		}
 
@@ -108,6 +109,10 @@ $control-height: 40px;
 	@extend %ov-data-table;
 	min-width: 860px;
 	table-layout: fixed;
+
+	@include design-tokens.ov-tablet-down {
+		min-width: 0;
+	}
 
 	.mat-mdc-header-cell,
 	.mat-mdc-cell {

@@ -234,7 +234,7 @@
 
 				<ng-container matColumnDef="sender">
 					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_SENDER' | translate }}</th>
-					<td mat-cell *matCellDef="let entry">
+					<td mat-cell *matCellDef="let entry" [attr.data-label]="'ROOMS.FILES.COLUMN_SENDER' | translate">
 						@if (!entry.sender.formerMember && entry.sender.participantName; as name) {
 							<span class="sender">
 								<span class="sender-avatar" aria-hidden="true">{{ initialsOf(name) }}</span>
@@ -258,7 +258,7 @@
 
 				<ng-container matColumnDef="chat">
 					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_CHAT' | translate }}</th>
-					<td mat-cell *matCellDef="let entry">
+					<td mat-cell *matCellDef="let entry" [attr.data-label]="'ROOMS.FILES.COLUMN_CHAT' | translate">
 						<span class="chat-badge" [class.moderators]="entry.channel === 'moderators'">
 							<mat-icon class="material-symbols-outlined">{{
 								entry.channel === 'moderators' ? 'shield_person' : 'groups'
@@ -270,7 +270,7 @@
 
 				<ng-container matColumnDef="sent">
 					<th mat-header-cell *matHeaderCellDef>{{ 'ROOMS.FILES.COLUMN_SENT' | translate }}</th>
-					<td mat-cell *matCellDef="let entry">
+					<td mat-cell *matCellDef="let entry" [attr.data-label]="'ROOMS.FILES.COLUMN_SENT' | translate">
 						<div class="date-info">
 							<span class="date">{{ entry.sendDate | date: 'mediumDate' }}</span>
 							<span class="time">{{ entry.sendDate | date: 'shortTime' }}</span>
