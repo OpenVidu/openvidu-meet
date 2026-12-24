@@ -24,6 +24,20 @@ mat-toolbar {
 	@extend %meet-toolbar;
 	--mat-toolbar-standard-height: var(--ov-console-toolbar-height);
 	--mat-toolbar-mobile-height: var(--ov-console-toolbar-height);
+
+	.toolbar-logo {
+		min-width: 0;
+		object-fit: contain;
+		object-position: left center;
+	}
+
+	@include design-tokens.ov-tablet-down {
+		padding: 0 var(--ov-meet-spacing-xs);
+
+		.toolbar-logo {
+			height: 36px;
+		}
+	}
 }
 
 .icon-division {
@@ -72,6 +86,16 @@ mat-sidenav-content {
 	@extend %ov-sidenav-content;
 	box-sizing: border-box;
 	padding-top: var(--ov-console-toolbar-height);
+
+	@include design-tokens.ov-tablet-down {
+		.page-content {
+			padding: var(--ov-meet-spacing-md);
+
+			::ng-deep .ov-page-container {
+				padding: 0;
+			}
+		}
+	}
 
 	// The room wizard draws its own sticky header and action bar edge to edge
 	.page-content:has(ov-room-wizard) {

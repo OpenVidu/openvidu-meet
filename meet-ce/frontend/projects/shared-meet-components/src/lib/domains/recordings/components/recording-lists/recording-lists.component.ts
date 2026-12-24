@@ -30,7 +30,6 @@ import { RowLinkDirective } from '../../../../shared/directives/row-link.directi
 import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-rows/skeleton-rows.component';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
-import { ViewportService } from '../../../meeting/openvidu-components';
 import {
 	RECORDING_FILTER_DEFAULTS,
 	RECORDINGS_BULK_MAX_ITEMS,
@@ -93,7 +92,6 @@ import { RecordingsMaterialSymbol } from '../../icons/recordings-material-symbol
 	}
 })
 export class RecordingListsComponent implements OnInit {
-	private viewportService = inject(ViewportService);
 	private destroyRef = inject(DestroyRef);
 	private readonly translateService = inject(TranslateService);
 
@@ -289,8 +287,6 @@ export class RecordingListsComponent implements OnInit {
 			label: this.translateService.translate('RECORDINGS.LIST.STATUS_LIMIT_REACHED')
 		}
 	];
-
-	protected isMobileView = this.viewportService.isMobileView;
 
 	// Make RecordingUiUtils available in template
 	protected readonly RecordingUiUtils = RecordingUiUtils;

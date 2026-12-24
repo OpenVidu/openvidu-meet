@@ -17,7 +17,7 @@
 		flex-direction: column;
 		gap: var(--ov-meet-spacing-md);
 
-		@media (min-width: 768px) {
+		@include ov-desktop-up {
 			flex-direction: row;
 			align-items: center;
 			justify-content: space-between;
@@ -80,18 +80,38 @@
 			display: flex;
 			align-items: center;
 			gap: var(--ov-meet-spacing-xs);
+			white-space: nowrap;
 
 			mat-icon {
 				@include ov-icon(sm);
 			}
 
-			span {
+			&:not(.primary-btn) span {
 				display: none;
 
 				@media (min-width: 768px) {
 					display: inline;
 				}
 			}
+		}
+
+		@include ov-tablet-down {
+			> span:first-child {
+				flex: 1;
+
+				.primary-btn {
+					width: 100%;
+				}
+			}
+
+			.action-btn:not(.primary-btn) {
+				min-width: 40px;
+				padding: 0 var(--ov-meet-spacing-sm);
+			}
+		}
+
+		@include ov-mobile-down {
+			gap: var(--ov-meet-spacing-xs);
 		}
 
 		.icon-action-btn {
@@ -130,12 +150,8 @@
 
 		.info-grid {
 			display: grid;
-			grid-template-columns: 1fr;
+			grid-template-columns: repeat(2, 1fr);
 			gap: var(--ov-meet-spacing-lg);
-
-			@media (min-width: 768px) {
-				grid-template-columns: repeat(2, 1fr);
-			}
 
 			@media (min-width: 1024px) {
 				grid-template-columns: repeat(4, 1fr);
@@ -327,6 +343,27 @@
 				.no-data {
 					@extend %ov-no-data;
 				}
+
+				@include ov-tablet-down {
+					margin: 0;
+					min-width: 0;
+
+					&:first-child {
+						grid-column: 1 / -1;
+					}
+
+					.info-label {
+						text-align: left;
+					}
+
+					.info-value-wrap {
+						justify-content: flex-start;
+					}
+
+					.info-value.monospace {
+						overflow-wrap: anywhere;
+					}
+				}
 			}
 		}
 	}
@@ -340,6 +377,11 @@
 			box-shadow: none;
 		}
 
+		@include ov-tablet-down {
+			padding: 0;
+			background: transparent;
+		}
+
 		::ng-deep {
 			.mat-mdc-tab-group {
 				.mat-mdc-tab-labels {
@@ -348,6 +390,11 @@
 
 				.mat-mdc-tab {
 					min-width: 160px;
+
+					@include ov-tablet-down {
+						min-width: 0;
+						padding: 0 var(--ov-meet-spacing-sm);
+					}
 
 					.tab-icon {
 						@include ov-icon(sm);
@@ -374,6 +421,10 @@
 
 		.tab-content {
 			padding: var(--ov-meet-spacing-lg);
+
+			@include ov-tablet-down {
+				padding: var(--ov-meet-spacing-md) 0 0;
+			}
 
 			// Drop the empty-state card box-shadow/hover so it blends into the tab.
 			::ng-deep .no-recordings-state,

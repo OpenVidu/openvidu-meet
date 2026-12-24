@@ -127,10 +127,7 @@
 	background-color: transparent !important;
 	box-shadow: none !important;
 	border: none !important;
-	min-width: 50px !important;
-	width: 50px !important;
-	max-width: 50px !important;
-	padding: 4px 0 !important;
+	padding: 4px 8px !important;
 	display: grid !important;
 }
 
@@ -139,14 +136,14 @@
 	.panel-menu-item {
 		background-color: var(--ov-primary-action-color) !important;
 		color: var(--ov-text-primary-color) !important;
-		border-radius: var(--ov-toolbar-buttons-radius) !important;
-		min-height: 36px !important;
-		padding: 8px !important;
-		margin: 5px 0;
-		height: 36px !important;
-		width: 36px !important;
+		border-radius: 20px !important;
+		min-height: 40px !important;
+		padding: 0 14px 0 10px !important;
+		margin: 4px 0;
+		height: 40px !important;
 		display: flex !important;
-		// box-shadow: 0 2px 4px color-mix(in srgb, var(--ov-text-primary-color) 100%, transparent);
+		gap: 8px;
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 		transition:
 			box-shadow 0.2s ease,
 			transform 0.2s ease;
@@ -184,9 +181,37 @@
 			margin: -4px !important;
 		}
 
-		// Remove default mat-menu-item styles
 		.mat-mdc-menu-item-text {
-			display: none !important;
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			font-size: 14px;
+			font-weight: 500;
+			color: inherit;
+		}
+
+		.mention-mark {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 18px;
+			height: 18px;
+			border-radius: 50%;
+			background-color: var(--ov-warn-color);
+
+			mat-icon {
+				font-size: 12px !important;
+				width: 12px !important;
+				height: 12px !important;
+				color: var(--ov-text-on-accent-color) !important;
+			}
+		}
+
+		.waiting-dot {
+			width: 10px;
+			height: 10px;
+			border-radius: 50%;
+			background-color: var(--ov-warn-color);
 		}
 
 		// Remove focus outline

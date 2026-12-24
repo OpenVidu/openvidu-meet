@@ -380,7 +380,7 @@
 				<!-- Owner Column -->
 				<ng-container matColumnDef="owner">
 					<th mat-header-cell *matHeaderCellDef class="owner-header" id="owner-header">{{ 'ROOMS.LIST.COLUMN_OWNER' | translate }}</th>
-					<td mat-cell *matCellDef="let room" class="owner-cell" id="owner-cell-{{ room.roomId }}">
+					<td mat-cell [attr.data-label]="'ROOMS.LIST.COLUMN_OWNER' | translate" *matCellDef="let room" class="owner-cell" id="owner-cell-{{ room.roomId }}">
 						<div class="owner-info" id="owner-info-{{ room.roomId }}">
 							<div class="owner-avatar" id="owner-avatar-{{ room.roomId }}">
 								<span>{{ RoomUiUtils.getOwnerInitials(room) }}</span>
@@ -407,7 +407,7 @@
 				<!-- Status Column -->
 				<ng-container matColumnDef="status">
 					<th mat-header-cell *matHeaderCellDef id="status-header">{{ 'ROOMS.LIST.COLUMN_STATUS' | translate }}</th>
-					<td mat-cell *matCellDef="let room" id="status-cell-{{ room.roomId }}">
+					<td mat-cell [attr.data-label]="'ROOMS.LIST.COLUMN_STATUS' | translate" *matCellDef="let room" id="status-cell-{{ room.roomId }}">
 						<div class="status-container" id="status-container-{{ room.roomId }}">
 							<div
 								class="status-badge"
@@ -445,7 +445,7 @@
 				<!-- Creation Date Column -->
 				<ng-container matColumnDef="creationDate">
 					<th mat-header-cell *matHeaderCellDef mat-sort-header="creationDate" id="creation-date-header">{{ 'ROOMS.LIST.COLUMN_CREATED' | translate }}</th>
-					<td mat-cell *matCellDef="let room" id="creation-date-cell-{{ room.roomId }}">
+					<td mat-cell [attr.data-label]="'ROOMS.LIST.COLUMN_CREATED' | translate" *matCellDef="let room" id="creation-date-cell-{{ room.roomId }}">
 						@if (room.creationDate) {
 							<div class="date-info" id="date-info-{{ room.roomId }}">
 								<span class="date" id="creation-date-{{ room.roomId }}">{{
@@ -464,7 +464,7 @@
 				<!-- Auto Deletion Column -->
 				<ng-container matColumnDef="autoDeletionDate">
 					<th mat-header-cell *matHeaderCellDef mat-sort-header="autoDeletionDate" id="auto-deletion-header">{{ 'ROOMS.LIST.COLUMN_AUTO_DELETION' | translate }}</th>
-					<td mat-cell *matCellDef="let room" id="auto-deletion-cell-{{ room.roomId }}">
+					<td mat-cell [attr.data-label]="'ROOMS.LIST.COLUMN_AUTO_DELETION' | translate" *matCellDef="let room" id="auto-deletion-cell-{{ room.roomId }}">
 						<div class="auto-deletion-content" id="auto-deletion-content-{{ room.roomId }}">
 							<div class="auto-deletion-info" id="auto-deletion-info-{{ room.roomId }}">
 								<div

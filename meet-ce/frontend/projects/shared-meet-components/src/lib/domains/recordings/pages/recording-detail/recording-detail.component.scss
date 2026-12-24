@@ -65,7 +65,7 @@
 		flex-direction: column;
 		gap: var(--ov-meet-spacing-md);
 
-		@media (min-width: 768px) {
+		@include ov-desktop-up {
 			flex-direction: row;
 			align-items: center;
 			justify-content: space-between;
@@ -122,12 +122,14 @@
 			mat-icon {
 				@include ov-icon(sm);
 			}
+		}
 
-			span {
-				display: none;
+		@include ov-tablet-down {
+			> span:has(.action-btn) {
+				flex: 1;
 
-				@media (min-width: 768px) {
-					display: inline;
+				.action-btn {
+					width: 100%;
 				}
 			}
 		}
@@ -171,11 +173,11 @@
 
 	.stats-grid {
 		display: grid;
-		grid-template-columns: repeat(2, 1fr);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--ov-meet-spacing-md);
 
 		@media (min-width: 768px) {
-			grid-template-columns: repeat(4, 1fr);
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
 
 		.stat-item {
@@ -183,6 +185,7 @@
 			align-items: flex-start;
 			gap: var(--ov-meet-spacing-sm);
 			padding: var(--ov-meet-spacing-sm) 0;
+			min-width: 0;
 
 			.stat-icon {
 				@include ov-icon(md);
@@ -214,19 +217,24 @@
 					white-space: nowrap;
 					overflow: hidden;
 					text-overflow: ellipsis;
+
+					@include ov-tablet-down {
+						&:not(.room-link) {
+							white-space: normal;
+						}
+					}
 				}
 
 				// Navigable room name link inside the stat
 				.room-link {
-					display: inline-flex;
-					align-items: center;
-					gap: 2px;
+					display: block;
 					color: var(--ov-meet-color-primary);
 					text-decoration: none;
 					@include ov-theme-transition;
 
 					.nav-icon {
 						@include ov-icon(xs);
+						vertical-align: middle;
 						opacity: 0.7;
 					}
 

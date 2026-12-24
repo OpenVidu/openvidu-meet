@@ -89,11 +89,18 @@
 		background-color: var(--ov-warn-color);
 	}
 
-	/* Styles for XS screens */
+	/* On XS screens the info container is an empty spacer as wide as the panels button, so the media buttons stay centred */
 	@media (max-width: 599px) {
-		/* Hide info-container */
+		.info-container,
+		.menu-buttons-container {
+			flex: 0 0 36px;
+		}
+
 		.info-container {
-			display: none;
+			flex-shrink: 1;
+			min-width: 0;
+			visibility: hidden;
+			overflow: hidden;
 		}
 	}
 
