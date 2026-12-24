@@ -8,7 +8,7 @@ const { compileEntryWhileStreaming } = createRequire(path.resolve('package.json'
 
 describe('compileEntryWhileStreaming', () => {
 	const helper = 'var once=(e,t)=>()=>(e&&(t=e(e=0)),t);';
-	const lazyChunk = 'var lazy=once(()=>{a=1});';
+	const lazyChunk = 'var lazy=once(()=>{a="😀"});';
 
 	it('parenthesizes the function of the module the bundle runs on load and no other', () => {
 		const bundle = `${helper}${lazyChunk}var entry=once(()=>{b=()=>2});entry();export{b};`;
@@ -18,9 +18,12 @@ describe('compileEntryWhileStreaming', () => {
 		);
 	});
 
-	it('fails when the bundle does not wrap its entry module that way', () => {
+	it('fails when the bundle does not wrap one entry module that way', () => {
 		expect(() => compileEntryWhileStreaming(`${helper}${lazyChunk}b=()=>2;export{b};`)).toThrow(
 			'expected the bundle to wrap one entry module, found 0'
 		);
+		expect(() =>
+			compileEntryWhileStreaming(`${helper}var entry=once(()=>{b=2});entry();${lazyChunk}lazy();export{b};`)
+		).toThrow('expected the bundle to wrap one entry module, found 2');
 	});
 });

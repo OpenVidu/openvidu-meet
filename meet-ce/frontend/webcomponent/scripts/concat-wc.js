@@ -96,7 +96,7 @@ const build = async () => {
   try {
     await build();
   } catch (err) {
-    console.error('[concat-wc] esbuild failed:', err.message);
+    console.error('[concat-wc] failed:', err.message);
     process.exit(1);
   }
 })();

@@ -56,7 +56,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Cross-origin access:** `Content-Disposition` and `ETag` are exposed to other origins, and `<openvidu-meet>` downloads recordings under the name the server gives them.
 - **Reserved name:** `all` is refused as a room member name, and a participant joining as `all` gets a numeric suffix.
 - **List response times:** Listing rooms, room members, recordings and users reads only the requested page from the database, so lists with more items than a page respond faster.
-- **Webcomponent start-up:** `<openvidu-meet>` shows its first screen sooner: the browser compiles the bundle while it downloads instead of on the main thread afterwards.
+- **Webcomponent start-up:** `<openvidu-meet>` shows its first screen sooner in Chromium browsers.
 
 #### UI
 

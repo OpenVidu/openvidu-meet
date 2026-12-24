@@ -4,9 +4,10 @@ const isCallOf = (node, argumentCount) => ts.isCallExpression(node) && node.argu
 
 /**
  * The lazy chunks import from the entry module, so esbuild wraps the entry in a function and calls it once, at
- * the end of the bundle. A browser compiles a function when it is first called, on the main thread, after
- * having already skimmed it while the bundle streamed in; wrapped in parentheses, it is compiled while the
- * bundle streams in, off the main thread.
+ * the end of the bundle. V8 (Chromium) compiles a function when it is first called, on the main thread, after
+ * having already skimmed it while the bundle streamed in; a function in parentheses it compiles while the
+ * bundle streams in, off the main thread. Measured in Chromium only; to other engines the parentheses mean
+ * nothing.
  *
  * @param {string} bundle the minified ESM bundle
  * @returns {string} the bundle with its entry module's function parenthesized

@@ -21,9 +21,9 @@ The embedded API itself is specified elsewhere, and this file does not repeat it
 `build:wc:post` (`scripts/concat-wc.js` bundles with esbuild, then `scripts/deploy-to-backend.js`).
 
 esbuild wraps the entry module of the ESM in a function, because the lazy chunks import from it.
-`scripts/eager-entry.js` parenthesizes that function in the minified bundle, which makes browsers compile
-it while the bundle streams in instead of on the main thread when it first runs; a dev build
-(`WC_DEV`) is left as esbuild wrote it.
+`scripts/eager-entry.js` parenthesizes that function in the minified bundle, for the reason its comment
+gives, and fails the build when esbuild stops wrapping the entry that way; a dev build (`WC_DEV`) is left
+as esbuild wrote it.
 
 Two artifacts are produced and deployed into `meet-ce/backend/public/webcomponent/`:
 
