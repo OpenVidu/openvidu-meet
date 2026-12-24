@@ -22,9 +22,8 @@ import { RequestSessionService } from '../../../src/services/request-session.ser
 import { RoomService } from '../../../src/services/room.service.js';
 
 /**
- * A request authenticated with a room member token has already read its room in the validator, so the fields of
- * that room it asks for come from there when the room holds every one of them. Any other request, a room that
- * lacks a field, or another room, still reads the room from MongoDB.
+ * A request has already read its room when it was authenticated or authorized against it, so the fields of that room
+ * it asks for come from there. Any other request, or another room, still reads the room from MongoDB.
  */
 describe('RoomService.getRequestRoom', () => {
 	const sharedConfig = { reactions: { enabled: true } } as MeetRoomConfig;
