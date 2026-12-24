@@ -342,7 +342,12 @@
 					<th mat-header-cell *matHeaderCellDef id="members-role-header">
 						{{ 'ROOM_MEMBERS.LIST.COLUMN_ROLE' | translate }}
 					</th>
-					<td mat-cell *matCellDef="let member" id="members-role-cell-{{ member.memberId }}">
+					<td
+						mat-cell
+						[attr.data-label]="'ROOM_MEMBERS.LIST.COLUMN_ROLE' | translate"
+						*matCellDef="let member"
+						id="members-role-cell-{{ member.memberId }}"
+					>
 						<span
 							class="role-badge"
 							[class]="RoomMemberUiUtils.getRoleClass(member.baseRole)"
@@ -361,7 +366,12 @@
 					<th mat-header-cell *matHeaderCellDef id="members-type-header">
 						{{ 'ROOM_MEMBERS.LIST.COLUMN_TYPE' | translate }}
 					</th>
-					<td mat-cell *matCellDef="let member" id="members-type-cell-{{ member.memberId }}">
+					<td
+						mat-cell
+						[attr.data-label]="'ROOM_MEMBERS.LIST.COLUMN_TYPE' | translate"
+						*matCellDef="let member"
+						id="members-type-cell-{{ member.memberId }}"
+					>
 						<div class="member-type" id="member-type-{{ member.memberId }}">
 							<mat-icon class="type-icon material-symbols-outlined">{{
 								RoomMemberUiUtils.getMemberTypeIcon(member)
@@ -376,7 +386,12 @@
 					<th mat-header-cell *matHeaderCellDef mat-sort-header="membershipDate" id="members-date-header">
 						{{ 'ROOM_MEMBERS.LIST.COLUMN_ADDED' | translate }}
 					</th>
-					<td mat-cell *matCellDef="let member" id="members-date-cell-{{ member.memberId }}">
+					<td
+						mat-cell
+						[attr.data-label]="'ROOM_MEMBERS.LIST.COLUMN_ADDED' | translate"
+						*matCellDef="let member"
+						id="members-date-cell-{{ member.memberId }}"
+					>
 						@if (member.membershipDate) {
 							<div class="date-info" id="members-date-info-{{ member.memberId }}">
 								<span class="date">{{ member.membershipDate | date: 'mediumDate' }}</span>

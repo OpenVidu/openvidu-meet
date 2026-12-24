@@ -39,7 +39,7 @@
 				.error-main-icon {
 					@include design-tokens.ov-icon(xl);
 					color: var(--ov-meet-color-error);
-					background: rgba(var(--ov-meet-color-error), 0.1);
+					background: color-mix(in srgb, var(--ov-meet-color-error) 10%, transparent);
 					border-radius: var(--ov-meet-radius-circle);
 					padding: var(--ov-meet-spacing-md);
 					width: 64px;

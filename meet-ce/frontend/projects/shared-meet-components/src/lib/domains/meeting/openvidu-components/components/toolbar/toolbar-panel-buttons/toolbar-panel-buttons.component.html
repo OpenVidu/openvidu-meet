@@ -33,6 +33,7 @@
 						[class.active-menu-item]="isActivitiesOpened()"
 					>
 						<mat-icon>category</mat-icon>
+						<span>{{ 'TOOLBAR.ACTIVITIES' | translate }}</span>
 					</button>
 				}
 
@@ -48,6 +49,7 @@
 						[class.active-menu-item]="isParticipantsOpened()"
 					>
 						<mat-icon aria-hidden="false">people</mat-icon>
+						<span>{{ 'TOOLBAR.PARTICIPANTS' | translate }}</span>
 						@if (waitingParticipants() > 0) {
 							<span class="waiting-dot" aria-hidden="true"></span>
 						}
@@ -71,6 +73,7 @@
 						>
 							chat
 						</mat-icon>
+						<span>{{ 'TOOLBAR.CHAT' | translate }}</span>
 						@if (hasUnreadMention()) {
 							<span
 								class="mention-mark"
