@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 
 /**
  * Contract tests for scripts/deploy-to-backend.js, the step that publishes the
@@ -91,6 +92,45 @@ describe('deploy-to-backend script', () => {
 		expect(fs.readFileSync(path.join(destDir, 'openvidu-meet.loader.min.js.sha256'), 'utf8')).toBe(
 			sha256('loader v2')
 		);
+	});
+
+	it('deploys each bundle compressed with Brotli, named after the hash of the bundle it holds', () => {
+		writeBuild('esm v1', 'loader v1');
+		deploy();
+
+		for (const [name, content] of [
+			['openvidu-meet.esm.bundle.min.js', 'esm v1'],
+			['openvidu-meet.loader.min.js', 'loader v1']
+		]) {
+			const compressed = fs.readFileSync(path.join(destDir, `${name}.${sha256(content)}.br`));
+
+			expect(zlib.brotliDecompressSync(compressed).toString()).toBe(content);
+		}
+	});
+
+	it('a redeploy removes the compressed bundles of the previous one', () => {
+		writeBuild('esm v1', 'loader v1');
+		deploy();
+
+		writeBuild('esm v2', 'loader v2');
+		deploy();
+
+		expect(fs.readdirSync(destDir).filter((name) => name.endsWith('.br'))).toEqual([
+			`openvidu-meet.esm.bundle.min.js.${sha256('esm v2')}.br`,
+			`openvidu-meet.loader.min.js.${sha256('loader v2')}.br`
+		]);
+	});
+
+	it('a dev build deploys no compressed bundle and removes the ones of an earlier build', () => {
+		writeBuild('esm v1', 'loader v1');
+		deploy();
+
+		for (const build of ['v1', 'dev']) {
+			writeBuild(`esm ${build}`, `loader ${build}`);
+			deploy({ WC_DEV: '1' });
+
+			expect(fs.readdirSync(destDir).filter((name) => name.endsWith('.br'))).toEqual([]);
+		}
 	});
 
 	it('leaves no temp files behind (atomic copy + rename)', () => {

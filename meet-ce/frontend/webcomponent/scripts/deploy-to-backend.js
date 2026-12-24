@@ -20,12 +20,15 @@
  * already in place (shrinks the cross-file version-skew window):
  *   dist/openvidu-meet-wc.esm.js → openvidu-meet.esm.bundle.min.js
  *   dist/openvidu-meet-loader.js → openvidu-meet.loader.min.js
+ * each with a `<bundle>.sha256` and a `<bundle>.<sha256>.br` (the bundle
+ * compressed with Brotli at its highest quality, which the backend serves as is).
  * (Override the backend public dir with MEET_BACKEND_PUBLIC_DIR if needed.)
  */
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const root = path.resolve(__dirname, '..');
 
@@ -64,24 +67,53 @@ if (!fs.existsSync(backendPublic)) {
   process.exit(0);
 }
 
+const compress = !process.env.WC_DEV;
+
+// Write to a temp file in the SAME dir, then rename over the destination.
+// rename() is atomic within a filesystem, so a running backend never reads a
+// half-written file (which would also poison the content-hash ETag cache).
+const writeAtomically = (name, content) => {
+  const tmp = path.join(destDir, `.${name}.tmp`);
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, path.join(destDir, name));
+};
+
 fs.mkdirSync(destDir, { recursive: true });
 for (const { src, destName } of bundles) {
-  const dest = path.join(destDir, destName);
-  // Copy to a temp file in the SAME dir, then rename over the destination.
-  // rename() is atomic within a filesystem, so a running backend never reads a
-  // half-written bundle (which would also poison the content-hash ETag cache).
-  const tmp = path.join(destDir, `.${destName}.tmp`);
-  fs.copyFileSync(src, tmp);
-  fs.renameSync(tmp, dest);
-  console.log(`[deploy:backend] copied bundle → ${dest}`);
+  const bundle = fs.readFileSync(src);
+  const hash = crypto.createHash('sha256').update(bundle).digest('hex');
+
+  // The bundle compressed with Brotli, which the backend sends as is. Its name
+  // carries the hash of the bundle it holds, so the backend can only pair it
+  // with that bundle, whatever the order or the overlap of the deploys. The dev
+  // watch loop writes none: compressing takes seconds.
+  const brotliName = `${destName}.${hash}.br`;
+  if (compress) {
+    writeAtomically(
+      brotliName,
+      zlib.brotliCompressSync(bundle, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY,
+          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bundle.length,
+        },
+      })
+    );
+  }
+
+  writeAtomically(destName, bundle);
+  console.log(`[deploy:backend] copied bundle → ${path.join(destDir, destName)}`);
 
   // Write a content-hash sidecar (`<bundle>.sha256`) so the backend answers the
   // ETag from a 64-byte read instead of re-hashing the multi-MB bundle on the
   // event loop (see getWebcomponentBundleEtag). Written AFTER the bundle rename,
   // and atomically, so its mtime is never older than the bundle it describes —
   // the backend treats an older sidecar as stale and recomputes.
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
-  const sidecarTmp = path.join(destDir, `.${destName}.sha256.tmp`);
-  fs.writeFileSync(sidecarTmp, hash);
-  fs.renameSync(sidecarTmp, `${dest}.sha256`);
+  writeAtomically(`${destName}.sha256`, hash);
+
+  for (const name of fs.readdirSync(destDir)) {
+    const ofAnotherBundle = name.startsWith(`${destName}.`) && name.endsWith('.br') && name !== brotliName;
+    if (ofAnotherBundle || (name === brotliName && !compress)) {
+      fs.rmSync(path.join(destDir, name), { force: true });
+    }
+  }
 }

@@ -122,6 +122,19 @@ export const getWebcomponentBundleEtag = (bundlePath: string): string | null => 
 };
 
 /**
+ * Returns the bundle with the given ETag as the deploy step compressed it with Brotli, or `null` when it
+ * left none. The file is named after the hash the ETag holds, `<bundlePath>.<sha256>.br`, so one left by
+ * another deploy is never taken for this bundle.
+ */
+export const readBrotliBundle = (bundlePath: string, etag: string): Buffer | null => {
+	try {
+		return fs.readFileSync(`${bundlePath}.${etag.slice(1, -1)}.br`);
+	} catch {
+		return null;
+	}
+};
+
+/**
  * True when the request's `If-None-Match` header matches the given ETag, so the
  * route can answer `304 Not Modified` instead of resending the bundle body.
  */

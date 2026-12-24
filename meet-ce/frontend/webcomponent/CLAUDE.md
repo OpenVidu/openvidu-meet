@@ -34,6 +34,10 @@ Two artifacts are produced and deployed into `meet-ce/backend/public/webcomponen
 
 The deploy script writes a `.sha256` sidecar next to each file; the backend serves both `no-cache`
 with that hash as a strong ETag. Backend unit tests and the `bundle-caching` e2e spec lock this down.
+It also writes each file compressed with Brotli at its highest quality, named after that hash
+(`<file>.<sha256>.br`), which the backend sends as is to a client that accepts Brotli; the name ties it
+to the content, so it is never sent for another build. The dev watch loop (`WC_DEV`) writes none and
+removes the ones a production build left.
 
 The ESM is deliberately ONE file: esbuild `splitting: true` was tried and reverted (product decision)
 because the emitted `chunk-*.js` files would need more public URLs, and the distribution surface stays
@@ -124,7 +128,7 @@ pnpm run test:e2e          # Playwright, project `webcomponent`
 ## Tests
 
 - **Unit** (`tests/unit/`): loader delegation, wrapper API and the `deploy-to-backend` script
-  contract (stable names + `.sha256` sidecars, exercised hermetically via `MEET_WC_DIST_DIR` /
+  contract (stable names + `.sha256` sidecars + `.br` files, exercised hermetically via `MEET_WC_DIST_DIR` /
   `MEET_BACKEND_PUBLIC_DIR`): framework-agnostic logic. The Angular shell is covered by e2e instead
   of a TestBed. Config: `jest.config.mjs` (ts-jest ESM, typings mapped to source, SCSS stubbed).
 - **E2E** (`tests/e2e/`): `attributes`, `bundle-caching`, `command-results`, `commands`, `events`,
