@@ -24,7 +24,7 @@
 ## 4. Frontend: the meeting
 
 - [ ] 4.1 Show "File deleted" for a file with `deleteDate` in the message (`chat-file`, `chat-file-card`), leave it out where a text stands for the message and out of the viewer's files, with the translation in every language file; add unit tests for the three scenarios added to `How files show in a message` and `Message with a deleted file`
-- [ ] 4.2 Apply the `systemFileDelete` signals in `ChatService` and `meeting-events.service.ts`: mark the file deleted in the message it holds, also when its signal arrives before the history and when a page loaded after a reconnection carries it for a message already shown (`chat-channel-state.ts`), drop the file from `chat-file-list.service.ts`, close the viewer on it and emit the embedded `chatMessageUpdated`; unit-test each in their specs
+- [ ] 4.2 Apply the `systemFileDelete` signals in `ChatService` and `meeting-events.service.ts`: mark the file deleted in the message it holds, also when its signal arrives before the history and when a page loaded after a reconnection carries it for a message already shown (`chat-channel-state.ts`), without emitting the event in that last case, drop the file from `chat-file-list.service.ts`, close the viewer on it and emit the embedded `chatMessageUpdated`; unit-test each in their specs
 - [ ] 4.3 Move `chat-file-list.service.ts` and `chat-file-list.component.ts` to `chatListMeetingFiles` and the new item shape; verify `./meet.sh test-unit-frontend` passes
 - [ ] 4.4 Add e2e tests to `e2e/chat-files.test.ts` (a file deleted through the REST API shows "File deleted", leaves the open list, closes the viewer, a participant who joins later finds it deleted, a participant who reconnects finds it deleted, and a file deleted in the moderators chat reaches the moderators and no speaker's host) and to the webcomponent `events.test.ts` (the host receives `chatMessageUpdated`), and run them narrowed with `-g` on a stack
 
@@ -34,7 +34,7 @@
 - [ ] 5.2 Add the `room-files-list` component (rows, search, type and chat filters, Load more, refresh, selection bar, row menu with Copy file ID, the three empty states) and the Shared files tab in `room-detail`, with its `tab` query value, its icons in `rooms-material-symbols.ts` and its translations in every language file; verify `./meet.sh lint-frontend` passes
 - [ ] 5.3 Make the meeting's renderers read content through an injectable source bound to `ChatFilesService` in the meeting, and add the preview dialog (dynamic import, the renderers, video and audio, arrows between the previewable loaded files, Download and Delete); verify the build keeps the initial bundle within its budget and `./meet.sh test-unit-frontend` passes
 - [ ] 5.4 Add the delete confirmation (one file, a selection, from the preview), the ZIP download of a selection and the 100-file limit, with the notice of what could not be deleted
-- [ ] 5.5 Add `e2e/console/room-files.test.ts` with the scenarios of the five console requirements and the new scenarios of `Console room detail page` and `Room detail keeps its tab in the URL`, add it and the path `${DOMAINS}rooms/**/*files*` to the `chat-files` entry of `scripts/dev/test-areas.mjs`, and run it on a stack
+- [ ] 5.5 Add `e2e/console/room-files.test.ts` with the scenarios of the six console requirements and the new scenarios of `Console room detail page` and `Room detail keeps its tab in the URL`, add it and the path `${DOMAINS}rooms/**/*files*` to the `chat-files` entry of `scripts/dev/test-areas.mjs`, and run it on a stack
 
 ## 6. Release surfaces
 

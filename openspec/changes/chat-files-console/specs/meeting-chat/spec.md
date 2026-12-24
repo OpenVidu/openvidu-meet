@@ -4,7 +4,7 @@
 
 ### Requirement: chatMessageUpdated webhook and embedded event
 
-Each edit, and each deletion of one of a message's files through the REST API (`chat-files`), SHALL dispatch the embedded event `chatMessageUpdated`, whose payload is the message after the change (see the typings), to each embedded participant holding `chatRead` who sees it, in any room with chat, their own edits included. In a room that saves its chat, each edit and each such deletion the server stores SHALL send the webhook of the same name at most once, carrying the message as stored (see the OpenAPI). Edits loaded with the history SHALL emit nothing.
+Each edit, and each deletion of one of a message's files through the REST API (`chat-files`), SHALL dispatch the embedded event `chatMessageUpdated`, whose payload is the message after the change (see the typings), to each embedded participant holding `chatRead` who sees it, in any room with chat, their own edits included. In a room that saves its chat, each edit and each such deletion the server stores SHALL send the webhook of the same name at most once, carrying the message as stored (see the OpenAPI). Edits and file deletions loaded with the history SHALL emit nothing.
 
 #### Scenario: Event for an edit
 
