@@ -695,7 +695,7 @@ export class MeetingViewComponent implements OnDestroy, AfterViewInit {
 				this.onParticipantConnected.emit(localParticipant);
 			}
 		} catch (error: any) {
-			if (this.destroyed) return;
+			if (error?.code === 'CANCELLED') return;
 
 			// The technical detail goes to the log; the user gets a translated, actionable message.
 			this.log.e('There was an error connecting to the meeting:', error?.code, error?.message, error);

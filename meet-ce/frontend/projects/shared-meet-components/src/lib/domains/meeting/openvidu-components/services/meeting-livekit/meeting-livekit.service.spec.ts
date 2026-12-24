@@ -480,8 +480,14 @@ describe('MeetingLiveKitService', () => {
 			const connecting = service.connect();
 			await service.teardown();
 
-			await expectAsync(connecting).toBeRejected();
+			await expectAsync(connecting).toBeRejectedWith(jasmine.objectContaining({ code: 'CANCELLED' }));
 			expect(livekitSdkService.connectRoom).not.toHaveBeenCalled();
+		});
+
+		it('reports a connection that leaving cut short as cancelled', async () => {
+			livekitSdkService.connectRoom.and.rejectWith(ConnectionError.cancelled('Client initiated disconnect'));
+
+			await expectAsync(service.connect()).toBeRejectedWith(jasmine.objectContaining({ code: 'CANCELLED' }));
 		});
 
 		it('keeps the LiveKit failure as the cause of the error it throws', async () => {
