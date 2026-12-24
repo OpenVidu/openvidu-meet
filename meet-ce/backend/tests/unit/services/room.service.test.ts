@@ -4,6 +4,7 @@ import type {
 	MeetRoomAccess,
 	MeetRoomAccessConfig,
 	MeetRoomConfig,
+	MeetRoomMemberTokenMetadata,
 	MeetRoomOptions,
 	MeetRoomRoles
 } from '@openvidu-meet/typings';
@@ -110,6 +111,39 @@ describe('RoomService.getRequestRoom', () => {
 		);
 
 		expect(room).toEqual({ roomId: 'room-1', roomName: 'Shared name' });
+		expect(findByRoomId).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[
+			'the order asked for to a room member token that asks only for the fields every token request used to read',
+			true,
+			['status', 'roomName'],
+			['status', 'roomName']
+		],
+		[
+			'the stored order to a room member token that asks for any other field',
+			true,
+			['creationDate', 'roomId'],
+			['roomId', 'creationDate']
+		],
+		['the stored order to any other request', false, ['status', 'roomName'], ['roomName', 'status']]
+	] as const)('lists the fields in %s', async (_case, withToken, asked, listed) => {
+		const room = await requestSessionService.run(() => {
+			if (withToken) {
+				requestSessionService.setRoomMemberTokenInfo({ roomId: 'room-1' } as MeetRoomMemberTokenMetadata);
+			}
+
+			requestSessionService.setRoom({
+				roomId: 'room-1',
+				roomName: 'Shared name',
+				creationDate: 1,
+				status: MeetRoomStatus.OPEN
+			} as MeetRoom);
+			return roomService.getRequestRoom('room-1', asked);
+		});
+
+		expect(Object.keys(room)).toEqual(listed);
 		expect(findByRoomId).not.toHaveBeenCalled();
 	});
 

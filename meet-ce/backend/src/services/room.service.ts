@@ -40,6 +40,7 @@ import {
 	toMeetError
 } from '../models/error.model.js';
 import type { MeetRoomDeletionOptions } from '../models/request-context.model.js';
+import { REQUEST_ROOM_FIELDS } from '../models/request-context.model.js';
 import { ChatMessageRepository } from '../repositories/chat-message.repository.js';
 import { RoomMemberRepository } from '../repositories/room-member.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
@@ -569,6 +570,9 @@ export class RoomService {
 	 * request was authenticated or authorized against instead of reading it again, when it is that same room. That room
 	 * was read earlier in the request, so never use it as the room a write starts from.
 	 *
+	 * The fields keep the order responses have always listed them in: the order asked for when a room member token
+	 * asks only for {@link REQUEST_ROOM_FIELDS}, the stored order otherwise.
+	 *
 	 * @param roomId - The ID of the room
 	 * @param fields - The fields to retrieve
 	 * @throws The `404` room not found error when the room does not exist
@@ -580,8 +584,14 @@ export class RoomService {
 		const requestRoom = this.requestSessionService.getRoom(roomId);
 
 		if (requestRoom) {
+			const inOrderAsked =
+				this.requestSessionService.getRoomIdFromMember() === roomId &&
+				fields.every((field) => (REQUEST_ROOM_FIELDS as readonly MeetRoomField[]).includes(field));
+			const ordered = inOrderAsked ? fields : (Object.keys(requestRoom) as MeetRoomField[]);
 			const room = Object.fromEntries(
-				Object.entries(requestRoom).filter(([field]) => fields.includes(field as MeetRoomField))
+				ordered
+					.filter((field) => fields.includes(field) && field in requestRoom)
+					.map((field) => [field, requestRoom[field]])
 			);
 			return room as ProjectedMeetRoom<TFields>;
 		}
