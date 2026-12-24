@@ -99,8 +99,9 @@ it, it gets one on `roomId` and `storedDate` over the messages that carry files.
 
 ### The ZIP
 
-The ZIP writer moves out of `RecordingService` into a small shared service that both features use, with its
-guard. `RecordingService` is exported to PRO with `ZipEntry`, `ZipEntries` and `zipEntriesOf`: they stay
+The ZIP writer moves out of `RecordingService` into a function both features use (`utils/zip.utils.ts`),
+with its guard. A service was discarded: a new dependency would change the constructor of `RecordingService`,
+which PRO extends. `RecordingService` is exported to PRO with `ZipEntry`, `ZipEntries` and `zipEntriesOf`: they stay
 exported and overridable. The ZIP's entries are the requested files that the API-key path of `fileDownload`
 would serve. A name already in the ZIP gets a numbered suffix before its extension.
 

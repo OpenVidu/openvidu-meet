@@ -102,6 +102,9 @@ None.
 - Where a text stands for a message (the list of chats, a reply's quote), a deleted file does not count:
   "slides.pdf and 2 more" counts only the files that are still there, and a message whose files are all
   deleted and that has no text reads "File deleted".
+- After a reconnection the meeting reloads its newest messages, as it does for edits and deleted messages
+  today. A file deleted meanwhile in a message further back keeps its card until the chat is reloaded, and
+  its download says the file is no longer available.
 - The meeting's viewer closes when the file it shows is deleted, as it does when its message is deleted,
   and its arrows skip the deleted files of a message.
 - The console previews the types the meeting's viewer shows, and plays video and audio, as the canvas shows
@@ -109,5 +112,12 @@ None.
   tab has loaded and can preview.
 - The console's search matches any part of the name, in any letter case.
 - A tab whose list cannot be loaded shows a notice, as the Recordings and Room Members tabs do.
+- "Edit room" in an empty state is disabled while the room has a meeting in progress, as the edit button of
+  the page's header (User, 2026-12-24).
+- A ZIP whose files were all deleted meanwhile answers `400`, which the browser saves as `files.zip`, as the
+  recordings ZIP does today (User, 2026-12-24).
+- In an encrypted room the "does not keep its files" state leaves out the hint about saving the chat, which
+  would not make it keep them. "No files shared yet" offers Refresh. A row's download checks first that the
+  file is still there.
 - The console tab does not update on its own while a meeting shares files: it has a refresh button, as the
   canvas shows.
