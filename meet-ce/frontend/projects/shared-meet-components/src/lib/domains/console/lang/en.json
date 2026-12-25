@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "We're preparing your customization options...",
     "VISUAL_THEME": "Visual Theme",
     "VISUAL_THEME_SUBTITLE": "Create a custom theme that represents your brand and style",
-    "CUSTOM_THEME": "Custom Theme",
     "USE_OWN_DESIGN": "Use my own visual design",
-    "ENABLE_TOOLTIP": "Enable this option to customize the colors and appearance of your room",
+    "USE_OWN_DESIGN_HINT": "Give every meeting your own base style and colors",
     "BACKGROUND_STYLE": "Background Style",
     "BACKGROUND_STYLE_DESC": "Choose whether you prefer a light or dark background as the starting point for your customization.",
-    "BACKGROUND_STYLE_LABEL": "Background style",
-    "BACKGROUND_STYLE_REQUIRED": "Please select a background style",
+    "BASE_LIGHT": "Light",
+    "BASE_DARK": "Dark",
     "COLOR_CUSTOMIZATION": "Color Customization",
-    "COLOR_CUSTOMIZATION_DESC": "Click on any color to change it and adapt it to your brand or preferences.",
+    "COLOR_CUSTOMIZATION_DESC": "Pick each color or type its hexadecimal code, with or without transparency.",
+    "PICK_COLOR": "{name}: color picker",
+    "HEX_INVALID": "Invalid hex color",
+    "PREVIEW": "Preview",
     "SAVE_CHANGES": "Save Changes",
     "RESET_COLORS": "Reset Colors",
+    "RETRY": "Retry",
     "COLORS": {
       "BACKGROUND_LABEL": "Meeting background",
       "BACKGROUND_DESC": "Sets the background color of your meeting screen",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Failed to load visual settings",
-      "FIX_FORM": "Please fix the form errors before saving",
       "SAVED": "Visual settings saved successfully",
       "SAVE_FAILED": "Failed to save visual settings"
     }

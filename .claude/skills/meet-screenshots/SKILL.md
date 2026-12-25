@@ -110,7 +110,7 @@ retries up to 3× with backoff (data-heavy pages occasionally stall late in a lo
 | `users` | users | `/users` | admin | — | `#users-heading` |
 | `users-new` | users | `/users/new` | admin | — | `h1:has-text("Create User")` |
 | `profile` | users | `/profile` | login | — | `h1:text-is("Profile")` |
-| `config` | console | `/config` | admin | — | `h1:has-text("Visual Customization")` |
+| `config` | images/meet/rooms/management (png) | `/config` with the custom design turned on (not saved), viewport as tall as the card | admin | — | `ov-appearance-preview` |
 | `embedded` | console | `/embedded` | admin | — | `h1:has-text("Embedded")` |
 | `overview` | console | `/overview` | admin | **3 rooms** | `#create-room-button` |
 | `rooms-list` | rooms | `/rooms` | login | **3 rooms** | `#rooms-table` |

@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "Estamos a preparar as suas opções de personalização...",
     "VISUAL_THEME": "Tema visual",
     "VISUAL_THEME_SUBTITLE": "Crie um tema personalizado que represente a sua marca e estilo",
-    "CUSTOM_THEME": "Tema personalizado",
     "USE_OWN_DESIGN": "Usar meu próprio design visual",
-    "ENABLE_TOOLTIP": "Ative esta opção para personalizar as cores e o aspeto da sua sala",
+    "USE_OWN_DESIGN_HINT": "Aplique o seu estilo de fundo e as suas cores a todas as reuniões",
     "BACKGROUND_STYLE": "Estilo de fundo",
     "BACKGROUND_STYLE_DESC": "Escolha se prefere um fundo claro ou escuro como ponto de partida para a sua personalização.",
-    "BACKGROUND_STYLE_LABEL": "Estilo de fundo",
-    "BACKGROUND_STYLE_REQUIRED": "Selecione um estilo de fundo",
+    "BASE_LIGHT": "Claro",
+    "BASE_DARK": "Escuro",
     "COLOR_CUSTOMIZATION": "Personalização de cores",
-    "COLOR_CUSTOMIZATION_DESC": "Clique em qualquer cor para a alterar e adaptar à sua marca ou preferências.",
+    "COLOR_CUSTOMIZATION_DESC": "Escolha cada cor ou escreva o seu código hexadecimal, com ou sem transparência.",
+    "PICK_COLOR": "{name}: seletor de cor",
+    "HEX_INVALID": "Cor inválida",
+    "PREVIEW": "Pré-visualização",
     "SAVE_CHANGES": "Guardar alterações",
     "RESET_COLORS": "Repor cores",
+    "RETRY": "Tentar novamente",
     "COLORS": {
       "BACKGROUND_LABEL": "Fundo da reunião",
       "BACKGROUND_DESC": "Define a cor de fundo do ecrã da reunião",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Falha ao carregar as definições visuais",
-      "FIX_FORM": "Corrija os erros do formulário antes de guardar",
       "SAVED": "Definições visuais guardadas com sucesso",
       "SAVE_FAILED": "Falha ao guardar as definições visuais"
     }

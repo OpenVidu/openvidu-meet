@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "Stiamo preparando le tue opzioni di personalizzazione...",
     "VISUAL_THEME": "Tema visivo",
     "VISUAL_THEME_SUBTITLE": "Crea un tema personalizzato che rappresenti il tuo marchio e il tuo stile",
-    "CUSTOM_THEME": "Tema personalizzato",
     "USE_OWN_DESIGN": "Usa il mio design visivo",
-    "ENABLE_TOOLTIP": "Abilita questa opzione per personalizzare i colori e l'aspetto della tua stanza",
+    "USE_OWN_DESIGN_HINT": "Applica il tuo stile di sfondo e i tuoi colori a tutte le riunioni",
     "BACKGROUND_STYLE": "Stile dello sfondo",
     "BACKGROUND_STYLE_DESC": "Scegli se preferisci uno sfondo chiaro o scuro come punto di partenza per la tua personalizzazione.",
-    "BACKGROUND_STYLE_LABEL": "Stile dello sfondo",
-    "BACKGROUND_STYLE_REQUIRED": "Seleziona uno stile dello sfondo",
+    "BASE_LIGHT": "Chiaro",
+    "BASE_DARK": "Scuro",
     "COLOR_CUSTOMIZATION": "Personalizzazione dei colori",
-    "COLOR_CUSTOMIZATION_DESC": "Fai clic su un colore qualsiasi per modificarlo e adattarlo al tuo marchio o alle tue preferenze.",
+    "COLOR_CUSTOMIZATION_DESC": "Scegli ogni colore o digita il suo codice esadecimale, con o senza trasparenza.",
+    "PICK_COLOR": "{name}: selettore colore",
+    "HEX_INVALID": "Colore non valido",
+    "PREVIEW": "Anteprima",
     "SAVE_CHANGES": "Salva modifiche",
     "RESET_COLORS": "Reimposta colori",
+    "RETRY": "Riprova",
     "COLORS": {
       "BACKGROUND_LABEL": "Sfondo della riunione",
       "BACKGROUND_DESC": "Imposta il colore di sfondo della schermata della riunione",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Impossibile caricare le impostazioni visive",
-      "FIX_FORM": "Correggi gli errori del modulo prima di salvare",
       "SAVED": "Impostazioni visive salvate con successo",
       "SAVE_FAILED": "Impossibile salvare le impostazioni visive"
     }

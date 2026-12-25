@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "Nous préparons vos options de personnalisation...",
     "VISUAL_THEME": "Thème visuel",
     "VISUAL_THEME_SUBTITLE": "Créez un thème personnalisé qui représente votre marque et votre style",
-    "CUSTOM_THEME": "Thème personnalisé",
     "USE_OWN_DESIGN": "Utiliser mon propre design visuel",
-    "ENABLE_TOOLTIP": "Activez cette option pour personnaliser les couleurs et l'apparence de votre salle",
+    "USE_OWN_DESIGN_HINT": "Appliquez votre style de fond et vos couleurs à toutes les réunions",
     "BACKGROUND_STYLE": "Style d'arrière-plan",
     "BACKGROUND_STYLE_DESC": "Choisissez si vous préférez un arrière-plan clair ou sombre comme point de départ de votre personnalisation.",
-    "BACKGROUND_STYLE_LABEL": "Style d'arrière-plan",
-    "BACKGROUND_STYLE_REQUIRED": "Veuillez sélectionner un style d'arrière-plan",
+    "BASE_LIGHT": "Clair",
+    "BASE_DARK": "Sombre",
     "COLOR_CUSTOMIZATION": "Personnalisation des couleurs",
-    "COLOR_CUSTOMIZATION_DESC": "Cliquez sur n'importe quelle couleur pour la modifier et l'adapter à votre marque ou à vos préférences.",
+    "COLOR_CUSTOMIZATION_DESC": "Choisissez chaque couleur ou saisissez son code hexadécimal, avec ou sans transparence.",
+    "PICK_COLOR": "{name} : sélecteur de couleur",
+    "HEX_INVALID": "Couleur non valide",
+    "PREVIEW": "Aperçu",
     "SAVE_CHANGES": "Enregistrer les modifications",
     "RESET_COLORS": "Réinitialiser les couleurs",
+    "RETRY": "Réessayer",
     "COLORS": {
       "BACKGROUND_LABEL": "Arrière-plan de la réunion",
       "BACKGROUND_DESC": "Définit la couleur d'arrière-plan de votre écran de réunion",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Échec du chargement des paramètres visuels",
-      "FIX_FORM": "Veuillez corriger les erreurs du formulaire avant d'enregistrer",
       "SAVED": "Paramètres visuels enregistrés avec succès",
       "SAVE_FAILED": "Échec de l'enregistrement des paramètres visuels"
     }

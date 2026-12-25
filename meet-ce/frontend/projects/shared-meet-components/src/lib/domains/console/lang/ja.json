@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "カスタマイズオプションを準備しています...",
     "VISUAL_THEME": "ビジュアルテーマ",
     "VISUAL_THEME_SUBTITLE": "ブランドやスタイルを表すカスタムテーマを作成します",
-    "CUSTOM_THEME": "カスタムテーマ",
     "USE_OWN_DESIGN": "独自のビジュアルデザインを使用する",
-    "ENABLE_TOOLTIP": "このオプションを有効にすると、ルームの色や外観をカスタマイズできます",
+    "USE_OWN_DESIGN_HINT": "すべてのミーティングに独自の背景スタイルと色を適用します",
     "BACKGROUND_STYLE": "背景スタイル",
     "BACKGROUND_STYLE_DESC": "カスタマイズの出発点として、明るい背景と暗い背景のどちらを使用するか選択してください。",
-    "BACKGROUND_STYLE_LABEL": "背景スタイル",
-    "BACKGROUND_STYLE_REQUIRED": "背景スタイルを選択してください",
+    "BASE_LIGHT": "ライト",
+    "BASE_DARK": "ダーク",
     "COLOR_CUSTOMIZATION": "色のカスタマイズ",
-    "COLOR_CUSTOMIZATION_DESC": "色をクリックして変更し、ブランドや好みに合わせて調整できます。",
+    "COLOR_CUSTOMIZATION_DESC": "各色を選択するか、16進数コードを入力してください（透明度の指定も可能）。",
+    "PICK_COLOR": "{name}：カラーピッカー",
+    "HEX_INVALID": "無効な色コードです",
+    "PREVIEW": "プレビュー",
     "SAVE_CHANGES": "変更を保存",
     "RESET_COLORS": "色をリセット",
+    "RETRY": "再試行",
     "COLORS": {
       "BACKGROUND_LABEL": "会議の背景",
       "BACKGROUND_DESC": "会議画面の背景色を設定します",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "ビジュアル設定の読み込みに失敗しました",
-      "FIX_FORM": "保存する前にフォームのエラーを修正してください",
       "SAVED": "ビジュアル設定を保存しました",
       "SAVE_FAILED": "ビジュアル設定の保存に失敗しました"
     }

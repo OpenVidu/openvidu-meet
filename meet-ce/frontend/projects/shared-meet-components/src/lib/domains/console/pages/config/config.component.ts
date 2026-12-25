@@ -1,20 +1,33 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, computed, inject, linkedSignal, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { MatDividerModule } from '@angular/material/divider';
+import { ErrorStateMatcher } from '@angular/material/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
-import { MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatTooltipModule } from '@angular/material/tooltip';
-import { MeetAppearanceConfig, MeetRoomTheme, MeetRoomThemeMode } from '@openvidu-meet/typings';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MeetRoomTheme, MeetRoomThemeMode } from '@openvidu-meet/typings';
 import { ColorField, ThemeColors } from '../../../../shared/models';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { GlobalConfigService, NotificationService, TranslateService } from '../../../../shared/services';
-import { MEETING_DARK_THEME, MEETING_LIGHT_THEME } from '../../../meeting/openvidu-components';
+import { AppearancePreviewComponent } from '../../components/appearance-preview/appearance-preview.component';
+import {
+	COLOR_FIELDS,
+	colorsAfterBaseChange,
+	colorsFrom,
+	DEFAULT_THEME_COLORS,
+	haveSameColors,
+	isHexColor,
+	themeToStore,
+	toPickerColor,
+	withDefaultColors
+} from '../../utils/appearance-theme.utils';
+
+type PageStatus = 'loading' | 'failed' | 'ready' | 'saving';
+
+const NOTHING_STORED: MeetRoomTheme = { name: 'default', enabled: false, baseTheme: MeetRoomThemeMode.LIGHT };
 
 @Component({
 	selector: 'ov-config',
@@ -24,13 +37,11 @@ import { MEETING_DARK_THEME, MEETING_LIGHT_THEME } from '../../../meeting/openvi
 		MatIconModule,
 		MatInputModule,
 		MatFormFieldModule,
-		MatSelectModule,
 		MatSlideToggleModule,
-		MatTooltipModule,
 		MatProgressSpinnerModule,
-		MatDividerModule,
-		ReactiveFormsModule,
-		TranslatePipe
+		FormsModule,
+		TranslatePipe,
+		AppearancePreviewComponent
 	],
 	templateUrl: './config.component.html',
 	styleUrl: './config.component.scss'
@@ -40,28 +51,21 @@ export class ConfigComponent implements OnInit {
 	protected notificationService = inject(NotificationService);
 	private readonly translateService = inject(TranslateService);
 
-	isLoading = signal(true);
-	hasFormChanges = signal(false);
-	hasColorChanges = signal(false);
+	protected readonly baseThemes = [
+		{
+			mode: MeetRoomThemeMode.LIGHT,
+			label: 'CONFIG.BASE_LIGHT',
+			colors: DEFAULT_THEME_COLORS[MeetRoomThemeMode.LIGHT]
+		},
+		{
+			mode: MeetRoomThemeMode.DARK,
+			label: 'CONFIG.BASE_DARK',
+			colors: DEFAULT_THEME_COLORS[MeetRoomThemeMode.DARK]
+		}
+	];
 
-	appearanceForm = new FormGroup({
-		enabled: new FormControl<boolean>(false, { nonNullable: true }),
-		baseTheme: new FormControl<MeetRoomThemeMode>(MeetRoomThemeMode.LIGHT, {
-			validators: [Validators.required],
-			nonNullable: true
-		}),
-		backgroundColor: new FormControl<string>('', { nonNullable: true }),
-		primaryColor: new FormControl<string>('', { nonNullable: true }),
-		secondaryColor: new FormControl<string>('', { nonNullable: true }),
-		accentColor: new FormControl<string>('', { nonNullable: true }),
-		surfaceColor: new FormControl<string>('', { nonNullable: true })
-	});
-
-	baseThemeOptions: MeetRoomThemeMode[] = [MeetRoomThemeMode.LIGHT, MeetRoomThemeMode.DARK];
-
-	// Color picker configuration
 	// `label`/`description` hold translation keys; the template pipes them through `translate`.
-	colorFields: Array<{ key: ColorField; label: string; description: string }> = [
+	protected readonly colorFields: Array<{ key: ColorField; label: string; description: string }> = [
 		{
 			key: 'backgroundColor',
 			label: 'CONFIG.COLORS.BACKGROUND_LABEL',
@@ -89,270 +93,120 @@ export class ConfigComponent implements OnInit {
 		}
 	];
 
-	private initialFormValue: MeetRoomTheme | null = null;
+	protected readonly status = signal<PageStatus>('loading');
+	protected readonly saving = computed(() => this.status() === 'saving');
 
-	// Default color values based on theme
-	private readonly defaultColors: Record<MeetRoomThemeMode, ThemeColors> = {
-		[MeetRoomThemeMode.LIGHT]: {
-			backgroundColor: MEETING_LIGHT_THEME['--ov-background-color'] as string,
-			primaryColor: MEETING_LIGHT_THEME['--ov-primary-action-color'] as string,
-			secondaryColor: MEETING_LIGHT_THEME['--ov-secondary-action-color'] as string,
-			accentColor: MEETING_LIGHT_THEME['--ov-accent-action-color'] as string,
-			surfaceColor: MEETING_LIGHT_THEME['--ov-surface-color'] as string
-		},
-		[MeetRoomThemeMode.DARK]: {
-			backgroundColor: MEETING_DARK_THEME['--ov-background-color'] as string,
-			primaryColor: MEETING_DARK_THEME['--ov-primary-action-color'] as string,
-			secondaryColor: MEETING_DARK_THEME['--ov-secondary-action-color'] as string,
-			accentColor: MEETING_DARK_THEME['--ov-accent-action-color'] as string,
-			surfaceColor: MEETING_DARK_THEME['--ov-surface-color'] as string
-		}
+	protected readonly enabled = signal(NOTHING_STORED.enabled);
+	protected readonly baseTheme = signal(NOTHING_STORED.baseTheme);
+	/** The five colors as typed, valid or not. */
+	protected readonly colors = signal(DEFAULT_THEME_COLORS[NOTHING_STORED.baseTheme]);
+	private readonly stored = signal(NOTHING_STORED);
+
+	/** The last valid value of each color, which is what the swatches and the preview paint. */
+	protected readonly validColors = linkedSignal<ThemeColors, ThemeColors>({
+		source: this.colors,
+		computation: (typed, previous) =>
+			colorsFrom((field) => (isHexColor(typed[field]) || !previous ? typed[field] : previous.value[field]))
+	});
+	protected readonly pickerColors = computed(() => colorsFrom((field) => toPickerColor(this.validColors()[field])));
+
+	private readonly resetColorsTarget = computed(() => withDefaultColors(this.stored(), this.baseTheme()));
+	protected readonly canReset = computed(() => !haveSameColors(this.colors(), this.resetColorsTarget()));
+
+	private readonly differsFromStored = computed(() => {
+		const stored = this.stored();
+		return (
+			this.enabled() !== stored.enabled ||
+			this.baseTheme() !== stored.baseTheme ||
+			!haveSameColors(this.colors(), withDefaultColors(stored, stored.baseTheme))
+		);
+	});
+	protected readonly canSave = computed(
+		() =>
+			this.status() === 'ready' &&
+			this.differsFromStored() &&
+			COLOR_FIELDS.every((field) => isHexColor(this.colors()[field]))
+	);
+
+	protected readonly invalidColor: ErrorStateMatcher = {
+		isErrorState: (control) => typeof control?.value === 'string' && !isHexColor(control.value)
 	};
 
-	private lastBaseThemeValue: MeetRoomThemeMode | null = null;
-	private isUpdatingColors = false; // Flag to prevent infinite loops
-
-	constructor() {
-		// Track form changes
-		this.appearanceForm.valueChanges.subscribe(() => {
-			// Prevent infinite loops when updating colors programmatically
-			if (!this.isUpdatingColors) {
-				this.checkForChanges();
-			}
-		});
-	}
-
 	async ngOnInit() {
-		this.isLoading.set(true);
-
-		try {
-			await this.loadAppearanceConfig();
-		} catch (error) {
-			console.error('Error during component initialization:', error);
-			this.notificationService.showMessage(this.translateService.translate('CONFIG.ERRORS.LOAD_FAILED'));
-		} finally {
-			this.isLoading.set(false);
-		}
+		await this.loadStoredTheme();
 	}
 
-	// Form state getters
-	get isThemeEnabled(): boolean {
-		return this.appearanceForm.get('enabled')?.value ?? false;
-	}
+	protected async loadStoredTheme(): Promise<void> {
+		this.status.set('loading');
 
-	// Color management methods
-	getColorValue(colorField: ColorField): string {
-		const formValue = this.appearanceForm.get(colorField)?.value;
-
-		if (formValue?.trim()) {
-			return formValue;
-		}
-
-		const baseTheme = this.appearanceForm.get('baseTheme')?.value || MeetRoomThemeMode.LIGHT;
-		return this.defaultColors[baseTheme][colorField];
-	}
-
-	focusColorInput(colorField: ColorField): void {
-		const inputElement = document.getElementById(colorField) as HTMLInputElement;
-		inputElement?.click();
-	}
-
-	/**
-	 *
-	 * Checks if a color was customized from the current theme defaults
-	 * @param colorField
-	 * @returns
-	 */
-	hasCustomColor(colorField: ColorField): boolean {
-		const formValue = this.appearanceForm.get(colorField)?.value;
-		const baseTheme = this.appearanceForm.get('baseTheme')?.value || MeetRoomThemeMode.LIGHT;
-		return formValue?.trim() !== '' && formValue !== this.defaultColors[baseTheme][colorField];
-	}
-
-	/**
-	 * Checks if a color was customized from the last theme defaults
-	 * @param colorField The color field to check
-	 * @returns true if the color differs from the last theme's default
-	 */
-	private wasColorCustomizedFromLastTheme(colorField: ColorField): boolean {
-		if (!this.lastBaseThemeValue) return false;
-
-		const defaultValue = this.defaultColors[this.lastBaseThemeValue][colorField];
-		const currentValue = this.appearanceForm.get(colorField)?.value?.trim() || '';
-
-		return currentValue !== '' && currentValue !== defaultValue;
-	}
-
-	// Configuration management
-	private async loadAppearanceConfig(): Promise<void> {
 		try {
 			const { appearance } = await this.configService.getRoomsAppearanceConfig();
-
-			if (appearance.themes.length > 0) {
-				const themeConfig = appearance.themes[0];
-				this.appearanceForm.patchValue({
-					enabled: themeConfig.enabled,
-					baseTheme: themeConfig.baseTheme,
-					backgroundColor: themeConfig.backgroundColor || '',
-					primaryColor: themeConfig.primaryColor || '',
-					secondaryColor: themeConfig.secondaryColor || '',
-					accentColor: themeConfig.accentColor || '',
-					surfaceColor: themeConfig.surfaceColor || ''
-				});
-			} else {
-				// Set default values
-				this.appearanceForm.patchValue({
-					enabled: false,
-					baseTheme: MeetRoomThemeMode.LIGHT,
-					backgroundColor: '',
-					primaryColor: '',
-					secondaryColor: '',
-					accentColor: '',
-					surfaceColor: ''
-				});
-			}
-
-			this.storeInitialValues();
+			this.stored.set(appearance.themes[0] ?? NOTHING_STORED);
+			this.showTheme(this.stored());
+			this.status.set('ready');
 		} catch (error) {
 			console.error('Error loading appearance config:', error);
-			this.appearanceForm.patchValue({
-				enabled: false,
-				baseTheme: MeetRoomThemeMode.LIGHT,
-				backgroundColor: '',
-				primaryColor: '',
-				secondaryColor: '',
-				accentColor: '',
-				surfaceColor: ''
-			});
-			this.storeInitialValues();
-			throw error;
+			this.status.set('failed');
 		}
 	}
 
-	private storeInitialValues(): void {
-		this.initialFormValue = { ...this.appearanceForm.value } as MeetRoomTheme;
-		this.lastBaseThemeValue = this.initialFormValue.baseTheme;
-		this.hasFormChanges.set(false);
-		this.hasColorChanges.set(false);
-	}
-
-	private checkForChanges(): void {
-		if (!this.initialFormValue) return;
-
-		this.handleThemeChange();
-		this.updateColorChangesState();
-		this.updateFormChangeState();
-	}
-
-	private updateFormChangeState(): void {
-		const currentFormValue = this.appearanceForm.value;
-		const hasChanges = JSON.stringify(currentFormValue) !== JSON.stringify(this.initialFormValue);
-		this.hasFormChanges.set(hasChanges);
-	}
-
-	/**
-	 * Handles theme change by updating non-customized colors
-	 */
-	private handleThemeChange(): void {
-		const newBaseTheme = this.appearanceForm.value.baseTheme || MeetRoomThemeMode.LIGHT;
-
-		if (newBaseTheme === this.lastBaseThemeValue) return;
-
-		const newDefaults = this.defaultColors[newBaseTheme];
-
-		// Build update object with only non-customized colors
-		const updatedColors = this.colorFields.reduce((acc, { key }) => {
-			if (!this.wasColorCustomizedFromLastTheme(key)) {
-				acc[key] = newDefaults[key];
-			}
-
-			return acc;
-		}, {} as Partial<MeetRoomTheme>);
-
-		// Check if there are any colors to update
-		if (Object.keys(updatedColors).length === 0) {
+	protected async toggleCustomDesign(enabled: boolean): Promise<void> {
+		if (enabled || !this.stored().enabled) {
+			this.enabled.set(enabled);
 			return;
 		}
 
-		// Apply updates atomically
-		this.applyColorUpdates(updatedColors, newBaseTheme);
-	}
+		const disabledTheme = themeToStore({ ...this.stored(), enabled });
+		this.showTheme(disabledTheme);
 
-	/**
-	 * Applies color updates without triggering infinite loops
-	 */
-	private applyColorUpdates(updatedColors: Partial<MeetRoomTheme>, newBaseTheme: MeetRoomThemeMode): void {
-		this.isUpdatingColors = true;
-		this.appearanceForm.patchValue(updatedColors);
-		this.lastBaseThemeValue = newBaseTheme;
-		this.isUpdatingColors = false;
-	}
-
-	/**
-	 * Updates color changes state efficiently
-	 */
-	private updateColorChangesState(): void {
-		const colorKeys: ColorField[] = this.colorFields.map((field) => field.key);
-		const hasColorChanges = colorKeys.some((key) => this.appearanceForm.value[key] !== this.initialFormValue![key]);
-		this.hasColorChanges.set(hasColorChanges);
-	}
-
-	onToggleTheme(event: MatSlideToggleChange): void {
-		// If theme was initially enabled and now disabled, save immediately
-		if (this.initialFormValue?.enabled && !event.checked) {
-			this.appearanceForm.patchValue({ ...this.initialFormValue, enabled: false });
-			this.onSaveAppearanceConfig();
+		if (!(await this.store(disabledTheme))) {
+			this.showTheme(this.stored());
 		}
 	}
 
-	onResetColors(): void {
-		if (this.initialFormValue) {
-			this.appearanceForm.patchValue({
-				backgroundColor: this.initialFormValue.backgroundColor,
-				primaryColor: this.initialFormValue.primaryColor,
-				secondaryColor: this.initialFormValue.secondaryColor,
-				accentColor: this.initialFormValue.accentColor,
-				surfaceColor: this.initialFormValue.surfaceColor
-			});
-			this.hasColorChanges.set(false);
-		}
+	protected selectBaseTheme(baseTheme: MeetRoomThemeMode): void {
+		this.colors.update((colors) => colorsAfterBaseChange(colors, this.baseTheme(), baseTheme));
+		this.baseTheme.set(baseTheme);
 	}
 
-	async onSaveAppearanceConfig(): Promise<void> {
-		if (this.appearanceForm.invalid) {
-			this.notificationService.showMessage(this.translateService.translate('CONFIG.ERRORS.FIX_FORM'));
-			return;
-		}
+	protected setColor(field: ColorField, color: string): void {
+		this.colors.update((colors) => ({ ...colors, [field]: color }));
+	}
 
-		const formData = this.appearanceForm.value;
+	protected resetColors(): void {
+		this.colors.set(this.resetColorsTarget());
+	}
+
+	protected async save(): Promise<void> {
+		if (!this.canSave()) return;
+
+		await this.store(themeToStore({ enabled: this.enabled(), baseTheme: this.baseTheme(), ...this.colors() }));
+	}
+
+	private showTheme(theme: MeetRoomTheme): void {
+		this.enabled.set(theme.enabled);
+		this.baseTheme.set(theme.baseTheme);
+		this.colors.set(withDefaultColors(theme, theme.baseTheme));
+	}
+
+	private async store(theme: MeetRoomTheme): Promise<boolean> {
+		this.status.set('saving');
 
 		try {
-			const appearanceConfig: MeetAppearanceConfig = {
-				themes: [this.createThemeFromFormData(formData as MeetRoomTheme)]
-			};
-
-			await this.configService.saveRoomsAppearanceConfig(appearanceConfig);
-			this.notificationService.showMessage(this.translateService.translate('CONFIG.ERRORS.SAVED'));
-			this.storeInitialValues();
+			await this.configService.saveRoomsAppearanceConfig({ themes: [theme] });
+			this.stored.set(theme);
+			this.notify('CONFIG.ERRORS.SAVED');
+			return true;
 		} catch (error) {
 			console.error('Error saving appearance config:', error);
-			this.notificationService.showMessage(this.translateService.translate('CONFIG.ERRORS.SAVE_FAILED'));
+			this.notify('CONFIG.ERRORS.SAVE_FAILED');
+			return false;
+		} finally {
+			this.status.set('ready');
 		}
 	}
 
-	private createThemeFromFormData(formData: MeetRoomTheme): MeetRoomTheme {
-		const baseTheme = formData.baseTheme ?? MeetRoomThemeMode.LIGHT;
-		const defaults = this.defaultColors[baseTheme];
-
-		return {
-			name: 'default',
-			enabled: formData.enabled,
-			baseTheme,
-			backgroundColor: formData.backgroundColor?.trim() || defaults.backgroundColor,
-			primaryColor: formData.primaryColor?.trim() || defaults.primaryColor,
-			secondaryColor: formData.secondaryColor?.trim() || defaults.secondaryColor,
-			accentColor: formData.accentColor?.trim() || defaults.accentColor,
-			surfaceColor: formData.surfaceColor?.trim() || defaults.surfaceColor
-		};
+	private notify(key: string): void {
+		this.notificationService.showMessage(this.translateService.translate(key));
 	}
 }

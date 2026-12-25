@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "Estamos preparando tus opciones de personalización...",
     "VISUAL_THEME": "Tema visual",
     "VISUAL_THEME_SUBTITLE": "Crea un tema personalizado que represente tu marca y estilo",
-    "CUSTOM_THEME": "Tema personalizado",
     "USE_OWN_DESIGN": "Usar mi propio diseño visual",
-    "ENABLE_TOOLTIP": "Activa esta opción para personalizar los colores y la apariencia de tu sala",
+    "USE_OWN_DESIGN_HINT": "Aplica tu estilo de fondo y tus colores a todas las reuniones",
     "BACKGROUND_STYLE": "Estilo de fondo",
     "BACKGROUND_STYLE_DESC": "Elige si prefieres un fondo claro u oscuro como punto de partida para tu personalización.",
-    "BACKGROUND_STYLE_LABEL": "Estilo de fondo",
-    "BACKGROUND_STYLE_REQUIRED": "Por favor, selecciona un estilo de fondo",
+    "BASE_LIGHT": "Claro",
+    "BASE_DARK": "Oscuro",
     "COLOR_CUSTOMIZATION": "Personalización de colores",
-    "COLOR_CUSTOMIZATION_DESC": "Haz clic en cualquier color para cambiarlo y adaptarlo a tu marca o preferencias.",
+    "COLOR_CUSTOMIZATION_DESC": "Elige cada color o escribe su código hexadecimal, con o sin transparencia.",
+    "PICK_COLOR": "{name}: selector de color",
+    "HEX_INVALID": "Color no válido",
+    "PREVIEW": "Vista previa",
     "SAVE_CHANGES": "Guardar cambios",
     "RESET_COLORS": "Restablecer colores",
+    "RETRY": "Reintentar",
     "COLORS": {
       "BACKGROUND_LABEL": "Fondo de la reunión",
       "BACKGROUND_DESC": "Establece el color de fondo de la pantalla de la reunión",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Error al cargar los ajustes visuales",
-      "FIX_FORM": "Por favor, corrige los errores del formulario antes de guardar",
       "SAVED": "Ajustes visuales guardados correctamente",
       "SAVE_FAILED": "Error al guardar los ajustes visuales"
     }
