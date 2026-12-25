@@ -7,7 +7,7 @@
 		<p class="subtitle">{{ 'CONFIG.SUBTITLE' | translate }}</p>
 	</div>
 
-	@if (isLoading()) {
+	@if (status() === 'loading') {
 		<div class="ov-page-loading">
 			<div class="loading-content">
 				<div class="loading-header">
@@ -23,9 +23,21 @@
 				</div>
 			</div>
 		</div>
+	} @else if (status() === 'failed') {
+		<div class="load-error">
+			<div class="empty-content">
+				<mat-icon class="empty-icon">warning</mat-icon>
+				<p role="alert">{{ 'CONFIG.ERRORS.LOAD_FAILED' | translate }}</p>
+				<div class="action-buttons">
+					<button mat-stroked-button class="refresh-btn" (click)="loadStoredTheme()">
+						<mat-icon>refresh</mat-icon>
+						{{ 'CONFIG.RETRY' | translate }}
+					</button>
+				</div>
+			</div>
+		</div>
 	} @else {
 		<div class="page-content">
-			<!-- Theme Configuration Section -->
 			<mat-card class="section-card theme-config-card">
 				<mat-card-header>
 					<div mat-card-avatar>
@@ -36,94 +48,141 @@
 				</mat-card-header>
 
 				<mat-card-content class="ov-mt-sm">
-					<form [formGroup]="appearanceForm" class="theme-form">
-						<!-- Enable/Disable Toggle -->
-						<h4 class="section-title">{{ 'CONFIG.CUSTOM_THEME' | translate }}</h4>
-						<div class="theme-toggle ov-mt-xs">
-							<span>{{ 'CONFIG.USE_OWN_DESIGN' | translate }}</span>
-							<mat-slide-toggle
-								formControlName="enabled"
-								(change)="onToggleTheme($event)"
-								[matTooltip]="!isThemeEnabled ? ('CONFIG.ENABLE_TOOLTIP' | translate) : ''"
-								[matTooltipDisabled]="isThemeEnabled"
-							/>
+					<div class="theme-toggle">
+						<div class="toggle-text">
+							<span class="toggle-label" id="custom-design-label">
+								{{ 'CONFIG.USE_OWN_DESIGN' | translate }}
+							</span>
+							<span class="toggle-hint" id="custom-design-hint">
+								{{ 'CONFIG.USE_OWN_DESIGN_HINT' | translate }}
+							</span>
 						</div>
+						<mat-slide-toggle
+							aria-labelledby="custom-design-label"
+							aria-describedby="custom-design-hint"
+							[checked]="enabled()"
+							[disabled]="saving()"
+							(change)="toggleCustomDesign($event.checked)"
+						/>
+					</div>
 
-						<!-- Theme Configuration Form -->
-						@if (isThemeEnabled) {
-							<!-- Base theme (light / dark) -->
-							<div class="theme-section">
-								<h4 class="section-title">{{ 'CONFIG.BACKGROUND_STYLE' | translate }}</h4>
-								<p class="section-description ov-mt-xs">{{ 'CONFIG.BACKGROUND_STYLE_DESC' | translate }}</p>
-								<mat-form-field appearance="outline" class="full-width">
-									<mat-label>{{ 'CONFIG.BACKGROUND_STYLE_LABEL' | translate }}</mat-label>
-									<mat-select formControlName="baseTheme">
-										@for (theme of baseThemeOptions; track theme) {
-											<mat-option [value]="theme">
-												{{ theme.charAt(0).toUpperCase() + theme.slice(1).toLowerCase() }}
-											</mat-option>
-										}
-									</mat-select>
-									@if (appearanceForm.get('baseTheme')?.hasError('required')) {
-										<mat-error>{{ 'CONFIG.BACKGROUND_STYLE_REQUIRED' | translate }}</mat-error>
-									}
-								</mat-form-field>
-							</div>
-
-							<!-- Color Pickers -->
-							<div class="theme-section">
-								<h4 class="section-title">{{ 'CONFIG.COLOR_CUSTOMIZATION' | translate }}</h4>
-								<p class="section-description ov-mt-xs">{{ 'CONFIG.COLOR_CUSTOMIZATION_DESC' | translate }}</p>
-								<div class="color-picker-grid ov-mt-md">
-									@for (colorConfig of colorFields; track colorConfig.key) {
-										<div class="color-picker-item" (click)="focusColorInput(colorConfig.key)">
-											<div class="color-label-container">
-												<span class="color-label">{{ colorConfig.label | translate }}</span>
-												<mat-icon
-													class="info-icon"
-													[matTooltip]="colorConfig.description | translate"
-													matTooltipPosition="above"
-													matTooltipClass="color-info-tooltip"
-													(click)="$event.stopPropagation()"
-												>
-													info
-												</mat-icon>
-											</div>
-											<div class="color-circle-wrapper">
+					@if (enabled()) {
+						<div class="theme-editor">
+							<div class="editor-layout">
+								<section class="base-section">
+									<h4 class="section-title" id="base-theme-title">
+										{{ 'CONFIG.BACKGROUND_STYLE' | translate }}
+									</h4>
+									<p class="section-description">{{ 'CONFIG.BACKGROUND_STYLE_DESC' | translate }}</p>
+									<div class="base-options" role="radiogroup" aria-labelledby="base-theme-title">
+										@for (base of baseThemes; track base.mode) {
+											<label class="base-option" [class.selected]="base.mode === baseTheme()">
 												<input
-													[id]="colorConfig.key"
-													type="color"
-													[formControlName]="colorConfig.key"
-													[value]="getColorValue(colorConfig.key)"
-													class="color-input"
+													type="radio"
+													name="base-theme"
+													[value]="base.mode"
+													[checked]="base.mode === baseTheme()"
+													[disabled]="saving()"
+													(change)="selectBaseTheme(base.mode)"
 												/>
-												<div
-													class="color-circle"
-													[style.background-color]="getColorValue(colorConfig.key)"
-													[class.has-custom-color]="hasCustomColor(colorConfig.key)"
-												></div>
-											</div>
-										</div>
-									}
+												<span
+													class="base-thumbnail"
+													aria-hidden="true"
+													[style.--thumbnail-background]="base.colors.backgroundColor"
+													[style.--thumbnail-surface]="base.colors.surfaceColor"
+													[style.--thumbnail-control]="base.colors.primaryColor"
+												>
+													<span class="thumbnail-tile"></span>
+													<span class="thumbnail-tile"></span>
+													<span class="thumbnail-panel"></span>
+													<span class="thumbnail-toolbar"><i></i><i></i><i></i></span>
+												</span>
+												<span class="base-name">{{ base.label | translate }}</span>
+											</label>
+										}
+									</div>
+								</section>
+
+								<div class="preview-column">
+									<figure class="preview-figure">
+										<ov-appearance-preview [baseTheme]="baseTheme()" [colors]="validColors()" />
+										<figcaption>{{ 'CONFIG.PREVIEW' | translate }}</figcaption>
+									</figure>
 								</div>
+
+								<section class="colors-section">
+									<h4 class="section-title">{{ 'CONFIG.COLOR_CUSTOMIZATION' | translate }}</h4>
+									<p class="section-description">
+										{{ 'CONFIG.COLOR_CUSTOMIZATION_DESC' | translate }}
+									</p>
+									<ul class="color-list">
+										@for (field of colorFields; track field.key) {
+											<li class="color-row" [attr.data-color]="field.key">
+												<label class="color-swatch">
+													<span
+														class="swatch-color"
+														[style.background-color]="validColors()[field.key]"
+													></span>
+													<input
+														#picker
+														type="color"
+														[attr.aria-label]="
+															'CONFIG.PICK_COLOR'
+																| translate: { name: (field.label | translate) }
+														"
+														[attr.aria-describedby]="field.key + '-description'"
+														[value]="pickerColors()[field.key]"
+														[disabled]="saving()"
+														(input)="setColor(field.key, picker.value)"
+													/>
+												</label>
+												<div class="color-text">
+													<span class="color-name" [id]="field.key + '-name'">
+														{{ field.label | translate }}
+													</span>
+													<span class="color-description" [id]="field.key + '-description'">
+														{{ field.description | translate }}
+													</span>
+												</div>
+												<mat-form-field
+													class="color-field"
+													appearance="outline"
+													subscriptSizing="dynamic"
+												>
+													<input
+														matInput
+														class="color-code"
+														spellcheck="false"
+														autocomplete="off"
+														[attr.aria-labelledby]="field.key + '-name'"
+														[aria-describedby]="field.key + '-description'"
+														[errorStateMatcher]="invalidColor"
+														[ngModel]="colors()[field.key]"
+														[disabled]="saving()"
+														(ngModelChange)="setColor(field.key, $event)"
+													/>
+													<mat-error>{{ 'CONFIG.HEX_INVALID' | translate }}</mat-error>
+												</mat-form-field>
+											</li>
+										}
+									</ul>
+								</section>
 							</div>
-						}
-					</form>
+						</div>
+					}
 				</mat-card-content>
 
-				@if (isThemeEnabled) {
-					<!-- Action Buttons -->
+				@if (enabled()) {
 					<mat-card-actions>
-						<button
-							mat-button
-							class="primary-button"
-							(click)="onSaveAppearanceConfig()"
-							[disabled]="appearanceForm.invalid || !hasFormChanges()"
-						>
-							<mat-icon>save</mat-icon>
+						<button mat-button class="primary-button" [disabled]="!canSave()" (click)="save()">
+							@if (saving()) {
+								<mat-spinner matButtonIcon diameter="18" />
+							} @else {
+								<mat-icon>save</mat-icon>
+							}
 							{{ 'CONFIG.SAVE_CHANGES' | translate }}
 						</button>
-						<button mat-stroked-button (click)="onResetColors()" [disabled]="!hasColorChanges()">
+						<button mat-stroked-button [disabled]="saving() || !canReset()" (click)="resetColors()">
 							<mat-icon>undo</mat-icon>
 							{{ 'CONFIG.RESET_COLORS' | translate }}
 						</button>

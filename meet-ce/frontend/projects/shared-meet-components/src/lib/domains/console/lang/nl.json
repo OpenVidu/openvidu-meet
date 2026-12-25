@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "We bereiden uw aanpassingsopties voor...",
     "VISUAL_THEME": "Visueel thema",
     "VISUAL_THEME_SUBTITLE": "Maak een aangepast thema dat uw merk en stijl vertegenwoordigt",
-    "CUSTOM_THEME": "Aangepast thema",
     "USE_OWN_DESIGN": "Mijn eigen visuele ontwerp gebruiken",
-    "ENABLE_TOOLTIP": "Schakel deze optie in om de kleuren en het uiterlijk van uw kamer aan te passen",
+    "USE_OWN_DESIGN_HINT": "Geef elke vergadering je eigen basisstijl en kleuren",
     "BACKGROUND_STYLE": "Achtergrondstijl",
     "BACKGROUND_STYLE_DESC": "Kies of u liever een lichte of donkere achtergrond als uitgangspunt voor uw aanpassing gebruikt.",
-    "BACKGROUND_STYLE_LABEL": "Achtergrondstijl",
-    "BACKGROUND_STYLE_REQUIRED": "Selecteer een achtergrondstijl",
+    "BASE_LIGHT": "Licht",
+    "BASE_DARK": "Donker",
     "COLOR_CUSTOMIZATION": "Kleuraanpassing",
-    "COLOR_CUSTOMIZATION_DESC": "Klik op een willekeurige kleur om deze te wijzigen en aan te passen aan uw merk of voorkeuren.",
+    "COLOR_CUSTOMIZATION_DESC": "Kies elke kleur of typ de hexadecimale code, met of zonder transparantie.",
+    "PICK_COLOR": "{name}: kleurkiezer",
+    "HEX_INVALID": "Ongeldige kleur",
+    "PREVIEW": "Voorbeeld",
     "SAVE_CHANGES": "Wijzigingen opslaan",
     "RESET_COLORS": "Kleuren resetten",
+    "RETRY": "Opnieuw proberen",
     "COLORS": {
       "BACKGROUND_LABEL": "Meetingachtergrond",
       "BACKGROUND_DESC": "Stelt de achtergrondkleur van uw meetingscherm in",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Visuele instellingen laden mislukt",
-      "FIX_FORM": "Corrigeer de formulierfouten voordat u opslaat",
       "SAVED": "Visuele instellingen succesvol opgeslagen",
       "SAVE_FAILED": "Visuele instellingen opslaan mislukt"
     }

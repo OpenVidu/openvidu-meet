@@ -66,6 +66,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Live captions:** Captions roll up in a three-line band, grouped by speaker.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
 - **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
+- **Room appearance:** The Configuration page previews the meeting with the chosen colors, takes each color as a hexadecimal value, transparency included, and offers the light and dark base as two choices.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
 - **Console on phones:** The room, recording, user and room member lists show each entry as a card, and pages, toolbars and dialogs fit the width of the screen.
 - **Meeting on phones:** The panels menu names each panel, and the toolbar buttons stay centred.
@@ -88,6 +89,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Console menu:** Fixed the console menu covering part of the page on phones.
 - **Recording details:** Fixed the video covering the recording page of the console on phones.
 - **Live broadcasting:** Fixed the server upload estimate of the room wizard and the meeting, which assumed 720p; it now follows the room's broadcast encoding.
+- **Room appearance:** A theme that could not be read is no longer replaced by the defaults on save, and the custom design switch returns to on when turning it off fails.
 
 ## 3.10.0
 

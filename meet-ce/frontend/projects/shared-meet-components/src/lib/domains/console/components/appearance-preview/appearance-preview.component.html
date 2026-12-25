@@ -1,0 +1,29 @@
+<div class="preview-screen">
+	@for (tile of [1, 2]; track tile) {
+		<div class="preview-tile">
+			<span class="preview-avatar"></span>
+			<span class="preview-name"><span class="preview-line"></span></span>
+		</div>
+	}
+
+	<div class="preview-panel">
+		<span class="preview-line preview-title"></span>
+		@for (item of [1, 2, 3, 4]; track item) {
+			<span class="preview-item" [class.is-active]="item === 2">
+				<span class="preview-dot"></span>
+				<span class="preview-line"></span>
+			</span>
+		}
+	</div>
+
+	<div class="preview-toolbar">
+		<span class="preview-logo"><mat-icon>video_chat</mat-icon></span>
+		<span class="preview-controls">
+			<span class="preview-control"><mat-icon>mic</mat-icon></span>
+			<span class="preview-control"><mat-icon>videocam</mat-icon></span>
+			<span class="preview-control is-active"><mat-icon>screen_share</mat-icon></span>
+			<span class="preview-control"><mat-icon>chat</mat-icon></span>
+			<span class="preview-leave"><mat-icon>call_end</mat-icon></span>
+		</span>
+	</div>
+</div>

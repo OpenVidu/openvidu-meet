@@ -1,0 +1,152 @@
+// Every size is relative to the width of the drawing (cqw), so it scales as a picture does
+:host {
+	display: block;
+	container-type: inline-size;
+}
+
+.preview-screen {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28%;
+	grid-template-rows: minmax(0, 1fr) auto;
+	gap: 2cqw;
+	aspect-ratio: 16 / 10;
+	padding: 2cqw;
+	overflow: hidden;
+	border: 1px solid var(--ov-meet-border-color);
+	border-radius: var(--ov-meet-radius-md);
+	background-color: var(--preview-background);
+}
+
+.preview-screen,
+.preview-screen * {
+	transition:
+		background-color var(--ov-meet-transition-slow),
+		color var(--ov-meet-transition-slow);
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}
+
+// The tiles keep the dark background the meeting draws them on, whatever the theme
+.preview-tile {
+	position: relative;
+	display: grid;
+	place-items: center;
+	border-radius: 1cqw;
+	background: linear-gradient(145deg, #1a1a1f 0%, #0f0f12 100%);
+
+	.preview-avatar {
+		width: 36%;
+		aspect-ratio: 1;
+		border-radius: var(--ov-meet-radius-circle);
+		// Neutral, so that only the colors of the theme stand out
+		background: #3f3f46;
+	}
+}
+
+.preview-line {
+	display: block;
+	width: 10cqw;
+	height: 1.2cqw;
+	border-radius: 1cqw;
+	background-color: currentColor;
+	opacity: 0.85;
+}
+
+.preview-name {
+	position: absolute;
+	bottom: 1.2cqw;
+	left: 1.2cqw;
+	padding: 1.2cqw 1.5cqw;
+	border-radius: 0.8cqw;
+	background-color: var(--preview-secondary);
+	color: var(--preview-text);
+}
+
+.preview-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 1cqw;
+	padding: 2cqw 1.5cqw;
+	border-radius: 1cqw;
+	background-color: var(--preview-surface);
+	color: var(--preview-surface-text);
+
+	.preview-title {
+		height: 1.8cqw;
+		margin: 0 0 1cqw 1cqw;
+	}
+
+	.preview-item {
+		display: flex;
+		align-items: center;
+		gap: 1.5cqw;
+		padding: 1cqw;
+		border-radius: 1cqw;
+
+		&.is-active {
+			background-color: var(--preview-accent);
+		}
+	}
+
+	.preview-dot {
+		flex-shrink: 0;
+		width: 4cqw;
+		height: 4cqw;
+		border-radius: var(--ov-meet-radius-circle);
+		background-color: currentColor;
+		opacity: 0.35;
+	}
+}
+
+.preview-toolbar {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	color: var(--preview-text);
+
+	mat-icon {
+		width: 3.6cqw;
+		height: 3.6cqw;
+		font-size: 3.6cqw;
+	}
+}
+
+.preview-logo,
+.preview-control,
+.preview-leave {
+	display: grid;
+	place-items: center;
+	height: 7cqw;
+}
+
+.preview-logo {
+	justify-self: start;
+	width: 7cqw;
+	border-radius: 1cqw;
+	background-color: var(--preview-secondary);
+}
+
+.preview-controls {
+	display: flex;
+	gap: 1.5cqw;
+}
+
+.preview-control {
+	width: 7cqw;
+	border-radius: var(--ov-meet-radius-circle);
+	background-color: var(--preview-primary);
+
+	&.is-active {
+		background-color: var(--preview-accent);
+	}
+}
+
+.preview-leave {
+	width: 10cqw;
+	border-radius: 2cqw;
+	background-color: var(--preview-leave);
+	color: #ffffff;
+}

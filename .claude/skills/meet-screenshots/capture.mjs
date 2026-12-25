@@ -108,7 +108,7 @@ const ALL_SCENES = [
 	{ id: 'users', shots: [{ domain: 'users', path: '/users', base: 'users', waitFor: '#users-heading' }] },
 	{ id: 'users-new', shots: [{ domain: 'users', path: '/users/new', base: 'users-new', waitFor: 'h1:has-text("Create User")' }] },
 	{ id: 'profile', shots: [{ domain: 'users', path: '/profile', base: 'profile', waitFor: 'h1:text-is("Profile")' }] },
-	{ id: 'config', shots: [{ domain: 'console', path: '/config', base: 'config', waitFor: 'h1:has-text("Visual Customization")' }] },
+	{ id: 'config', scripted: captureConfig, outputs: ['images/meet/rooms/management/room-appearance'] },
 	{ id: 'embedded', shots: [{ domain: 'console', path: '/embedded', base: 'embedded', waitFor: 'h1:has-text("Embedded")' }] },
 
 	// --- populated scenes (need >=3 demo rooms) ---
@@ -657,6 +657,27 @@ async function openDeviceView(page, url, name) {
 }
 async function shotTo(target, rel, opts) {
 	console.log(`  ✓ ${await saveShot(target, rel, opts)}`);
+}
+
+// The Configuration page with the custom design turned on and nothing saved, as tall as its card.
+async function captureConfig(token, theme) {
+	const { context, page } = await newThemedPage(browser, theme, true);
+	try {
+		await page.goto(`${APP}/config`, { waitUntil: 'domcontentloaded' });
+		const customDesign = page.getByRole('switch');
+		await customDesign.waitFor({ timeout: TIMEOUT });
+		if (!(await customDesign.isChecked())) await customDesign.click();
+		const card = page.locator('.theme-config-card');
+		await page.locator('ov-appearance-preview').waitFor({ timeout: TIMEOUT });
+		const { y, height } = await card.boundingBox();
+		await page.setViewportSize({ width: WIDTH, height: Math.max(HEIGHT, Math.ceil(y + height) + 40) });
+		await page.mouse.move(0, 0);
+		await page.evaluate(() => document.activeElement?.blur());
+		await page.waitForTimeout(900);
+		await shotTo(page, `images/meet/rooms/management/room-appearance-${theme}`, { format: 'png' });
+	} finally {
+		await context.close();
+	}
 }
 
 // The device view card, with the camera and microphone controls and the moving microphone level.

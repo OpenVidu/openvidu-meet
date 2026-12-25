@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "Wir bereiten Ihre Anpassungsoptionen vor...",
     "VISUAL_THEME": "Visuelles Thema",
     "VISUAL_THEME_SUBTITLE": "Erstellen Sie ein benutzerdefiniertes Thema, das Ihre Marke und Ihren Stil repräsentiert",
-    "CUSTOM_THEME": "Benutzerdefiniertes Thema",
     "USE_OWN_DESIGN": "Mein eigenes visuelles Design verwenden",
-    "ENABLE_TOOLTIP": "Aktivieren Sie diese Option, um die Farben und das Erscheinungsbild Ihres Raums anzupassen",
+    "USE_OWN_DESIGN_HINT": "Geben Sie jeder Besprechung Ihren eigenen Grundstil und Ihre Farben",
     "BACKGROUND_STYLE": "Hintergrundstil",
     "BACKGROUND_STYLE_DESC": "Wählen Sie, ob Sie einen hellen oder dunklen Hintergrund als Ausgangspunkt für Ihre Anpassung bevorzugen.",
-    "BACKGROUND_STYLE_LABEL": "Hintergrundstil",
-    "BACKGROUND_STYLE_REQUIRED": "Bitte wählen Sie einen Hintergrundstil",
+    "BASE_LIGHT": "Hell",
+    "BASE_DARK": "Dunkel",
     "COLOR_CUSTOMIZATION": "Farbanpassung",
-    "COLOR_CUSTOMIZATION_DESC": "Klicken Sie auf eine beliebige Farbe, um sie zu ändern und an Ihre Marke oder Vorlieben anzupassen.",
+    "COLOR_CUSTOMIZATION_DESC": "Wählen Sie jede Farbe aus oder geben Sie ihren Hexadezimalcode ein, mit oder ohne Transparenz.",
+    "PICK_COLOR": "{name}: Farbwähler",
+    "HEX_INVALID": "Ungültige Farbe",
+    "PREVIEW": "Vorschau",
     "SAVE_CHANGES": "Änderungen speichern",
     "RESET_COLORS": "Farben zurücksetzen",
+    "RETRY": "Erneut versuchen",
     "COLORS": {
       "BACKGROUND_LABEL": "Meeting-Hintergrund",
       "BACKGROUND_DESC": "Legt die Hintergrundfarbe Ihres Meeting-Bildschirms fest",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "Visuelle Einstellungen konnten nicht geladen werden",
-      "FIX_FORM": "Bitte beheben Sie die Formularfehler vor dem Speichern",
       "SAVED": "Visuelle Einstellungen erfolgreich gespeichert",
       "SAVE_FAILED": "Visuelle Einstellungen konnten nicht gespeichert werden"
     }

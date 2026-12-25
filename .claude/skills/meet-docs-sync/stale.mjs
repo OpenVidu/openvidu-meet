@@ -86,7 +86,7 @@ const AREAS = [
 	[/^images\/meet\/rooms\/access\//, [...MEETING_VIEW, `${L}/domains/meeting/components/share-room-access-link`]],
 	[/\/room-list$/, ROOM_LIST],
 	[/\/room-details$/, [`${L}/domains/rooms/pages/room-detail`]],
-	[/\/room-appearance$/, [`${L}/domains/console/pages/config`]],
+	[/\/room-appearance$/, [`${L}/domains/console/pages/config`, `${L}/domains/console/components/appearance-preview`]],
 	[/^images\/meet\/rooms\//, [...WIZARD, `${L}/domains/rooms/pages/room-detail`]],
 	[/\/users-list$/, USER_LIST],
 	[/^images\/meet\/users\//, [`${L}/domains/users/pages`, `${L}/domains/auth`]],

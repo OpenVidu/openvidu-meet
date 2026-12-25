@@ -60,17 +60,20 @@
     "LOADING_SUBTITLE": "我们正在准备您的自定义选项...",
     "VISUAL_THEME": "视觉主题",
     "VISUAL_THEME_SUBTITLE": "创建代表您品牌和风格的自定义主题",
-    "CUSTOM_THEME": "自定义主题",
     "USE_OWN_DESIGN": "使用我自己的视觉设计",
-    "ENABLE_TOOLTIP": "启用此选项以自定义房间的颜色和外观",
+    "USE_OWN_DESIGN_HINT": "为所有会议应用您自己的基础样式和颜色",
     "BACKGROUND_STYLE": "背景样式",
     "BACKGROUND_STYLE_DESC": "选择您偏好浅色还是深色背景作为自定义的起点。",
-    "BACKGROUND_STYLE_LABEL": "背景样式",
-    "BACKGROUND_STYLE_REQUIRED": "请选择背景样式",
+    "BASE_LIGHT": "浅色",
+    "BASE_DARK": "深色",
     "COLOR_CUSTOMIZATION": "颜色自定义",
-    "COLOR_CUSTOMIZATION_DESC": "点击任意颜色进行更改，使其符合您的品牌或偏好。",
+    "COLOR_CUSTOMIZATION_DESC": "选择每种颜色，或输入其十六进制代码（可带或不带透明度）。",
+    "PICK_COLOR": "{name}：颜色选择器",
+    "HEX_INVALID": "颜色无效",
+    "PREVIEW": "预览",
     "SAVE_CHANGES": "保存更改",
     "RESET_COLORS": "重置颜色",
+    "RETRY": "重试",
     "COLORS": {
       "BACKGROUND_LABEL": "会议背景",
       "BACKGROUND_DESC": "设置会议界面的背景颜色",
@@ -85,7 +88,6 @@
     },
     "ERRORS": {
       "LOAD_FAILED": "加载视觉设置失败",
-      "FIX_FORM": "保存前请修正表单中的错误",
       "SAVED": "视觉设置已成功保存",
       "SAVE_FAILED": "保存视觉设置失败"
     }
