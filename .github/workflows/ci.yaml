@@ -13,6 +13,9 @@ on:
       suites:
         description: 'Suites to run, comma-separated (backend-unit, frontend-unit, wc-unit, backend-integration, frontend-e2e, console-e2e, wc-e2e), or all'
         default: 'all'
+      openvidu-server-tag:
+        description: 'Tag of openvidu/openvidu-server in Docker Hub to test with'
+        default: 'main'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
@@ -250,9 +253,11 @@ jobs:
 
       - &start-local-deployment
         name: Setup OpenVidu Local Deployment
-        uses: OpenVidu/actions/start-openvidu-local-deployment@ab83f2051f75bfd39f9c89f397bccbb0ebe8aff1 # v1.0.28
+        uses: OpenVidu/actions/start-openvidu-local-deployment@395c60b7a2ef1a706d8985964fc5e66485875b6f # OpenVidu/actions#71
         with:
           ref-openvidu-local-deployment: development
+          tags-openvidu-local-deployment: >-
+            {"openvidu": "${{ inputs.openvidu-server-tag || 'main' }}"}
           pre_startup_commands: |
             cat <<'BASH' > pre_startup_commands.sh
             #!/bin/bash
@@ -367,9 +372,11 @@ jobs:
           fi
 
       - name: Setup OpenVidu Local Deployment
-        uses: OpenVidu/actions/start-openvidu-local-deployment@ab83f2051f75bfd39f9c89f397bccbb0ebe8aff1 # v1.0.28
+        uses: OpenVidu/actions/start-openvidu-local-deployment@395c60b7a2ef1a706d8985964fc5e66485875b6f # OpenVidu/actions#71
         with:
           ref-openvidu-local-deployment: development
+          tags-openvidu-local-deployment: >-
+            {"openvidu": "${{ inputs.openvidu-server-tag || 'main' }}"}
           pre_startup_commands: |
             cat <<'BASH' > pre_startup_commands.sh
             #!/bin/bash
