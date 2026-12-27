@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import type { MeetWebhook, MeetWebhookOptions } from '@openvidu-meet/typings';
 import { randomUUID } from 'crypto';
-import type { StringValue } from 'ms';
 import { LockAcquisitionError } from 'redlock-universal';
 import { setInternalConfig } from '../../../src/config/internal-config.js';
 import { MEET_ENV } from '../../../src/environment.js';
@@ -192,29 +191,23 @@ describe('WebhookRegistryService.initializeDefaultWebhook (runs on every start)'
 	});
 
 	it('registers one webhook when two replicas start at the same time', async () => {
-		setInternalConfig({ STORAGE_INIT_LOCK_RETRY_DELAY: '10ms' as StringValue });
+		const repository = new FakeWebhookRepository();
+		const mutex = realMutexOverFakeRedis();
+		const replica = () =>
+			new StorageInitService(
+				...([
+					noopLogger,
+					mutex,
+					{ initializeGlobalConfig: async () => {} },
+					{ initializeAdminUser: async () => {} },
+					{ initializeApiKey: async () => {} },
+					seededService(repository, mutex)
+				] as unknown as ConstructorParameters<typeof StorageInitService>)
+			);
 
-		try {
-			const repository = new FakeWebhookRepository();
-			const mutex = realMutexOverFakeRedis();
-			const replica = () =>
-				new StorageInitService(
-					...([
-						noopLogger,
-						mutex,
-						{ initializeGlobalConfig: async () => {} },
-						{ initializeAdminUser: async () => {} },
-						{ initializeApiKey: async () => {} },
-						seededService(repository, mutex)
-					] as unknown as ConstructorParameters<typeof StorageInitService>)
-				);
+		await Promise.all([replica().initializeStorage(), replica().initializeStorage()]);
 
-			await Promise.all([replica().initializeStorage(), replica().initializeStorage()]);
-
-			expect(repository.documents).toHaveLength(1);
-		} finally {
-			setInternalConfig({ STORAGE_INIT_LOCK_RETRY_DELAY: '2s' as StringValue });
-		}
+		expect(repository.documents).toHaveLength(1);
 	});
 
 	it('leaves a deployment that already registered a webhook of its own alone', async () => {

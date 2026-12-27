@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'crypto';
+import ms from 'ms';
 import { LockAcquisitionError } from 'redlock-universal';
+import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
 import { RedisDistributedLock, type RedisRedlock } from '../../../src/models/redis-lock.model.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 import { MutexService } from '../../../src/services/mutex.service.js';
@@ -398,4 +400,70 @@ describe('MutexService lock registry', () => {
 		expect(redis.entries.size).toBe(25);
 	});
 	/* eslint-enable @typescript-eslint/no-deprecated */
+});
+
+describe('Boot-time locks', () => {
+	const KEY = 'ov_meet_lock:boot';
+
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
+	const startWaiting = async (lock: 'MIGRATION' | 'STORAGE_INIT') => {
+		jest.useFakeTimers({ now: 0 });
+		const redis = new InMemoryLockRedisService();
+		const ttl = ms(INTERNAL_CONFIG[`${lock}_LOCK_TTL`]);
+		const held = await redis.createRedlock().acquire([KEY], ttl);
+		const mutex = new MutexService(redis as unknown as RedisService, buildLogger().logger);
+		const onTaken = jest.fn(async () => true);
+		const contender = mutex.withRetryLock(
+			KEY,
+			ttl,
+			onTaken,
+			INTERNAL_CONFIG[`${lock}_LOCK_MAX_ATTEMPTS`],
+			ms(INTERNAL_CONFIG[`${lock}_LOCK_RETRY_DELAY`])
+		);
+		await jest.advanceTimersByTimeAsync(0);
+		return { held, onTaken, contender };
+	};
+
+	it.each(['MIGRATION', 'STORAGE_INIT'] as const)(
+		'lets a replica take the %s lock as soon as another one releases it',
+		async (lock) => {
+			const { held, onTaken } = await startWaiting(lock);
+
+			await held.release();
+			await jest.advanceTimersByTimeAsync(100);
+
+			expect(onTaken).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each(['MIGRATION', 'STORAGE_INIT'] as const)(
+		'frees the %s lock of a replica that died holding it within half a minute',
+		async (lock) => {
+			const { onTaken } = await startWaiting(lock);
+
+			await jest.advanceTimersByTimeAsync(ms('30s') + 100);
+
+			expect(onTaken).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each([
+		['MIGRATION', '6m'],
+		['STORAGE_INIT', '1m']
+	] as const)('waits for the %s lock for about %s before giving up', async (lock, budget) => {
+		const { held, onTaken, contender } = await startWaiting(lock);
+		await held.extend(ms('1h'));
+
+		let gaveUp = false;
+		void contender.then(() => (gaveUp = true));
+
+		await jest.advanceTimersByTimeAsync(ms(budget) - ms('1s'));
+		expect(gaveUp).toBe(false);
+		await jest.advanceTimersByTimeAsync(ms('1s'));
+		expect(gaveUp).toBe(true);
+		expect(onTaken).not.toHaveBeenCalled();
+	});
 });

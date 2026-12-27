@@ -71,6 +71,10 @@ moderators, reactions, replies, mentions and emoji.
 - **Console on phones:** The room, recording, user and room member lists show each entry as a card, and pages, toolbars and dialogs fit the width of the screen.
 - **Meeting on phones:** The panels menu names each panel, and the toolbar buttons stay centred.
 
+#### Deployment
+
+- **Server start-up:** Replicas that start at the same time are ready several seconds sooner, and a server stopped while it was starting delays the next start by up to 30 seconds instead of 5 minutes.
+
 ### Fixed
 
 #### Integration
