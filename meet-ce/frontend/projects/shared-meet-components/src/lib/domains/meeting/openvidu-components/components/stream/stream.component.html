@@ -13,7 +13,13 @@
 		[class.hand-raised]="handPosition()"
 		[class.screen-source]="stream.isScreenStream"
 		[class.camera-source]="stream.isCameraStream"
+		[class.floating]="isFloating()"
 		[id]="'stream-' + stream.source + '-' + stream.streamId"
+		[attr.role]="isFloating() ? 'group' : null"
+		[attr.tabindex]="isFloating() ? 0 : null"
+		[attr.aria-label]="isFloating() ? ('STREAM.FLOATING_LABEL' | translate) : null"
+		(focusin)="onFocusIn($event)"
+		(focusout)="onFocusOut($event)"
 		#streamContainer
 	>
 		@if (showParticipantName()) {
@@ -91,7 +97,7 @@
 			</div>
 		}
 
-		@if (showVideoControls() && mouseHovering() && !stream.participant.hasEncryptionError) {
+		@if (showVideoControls() && controlsRevealed() && !stream.participant.hasEncryptionError) {
 			<div class="stream-video-controls" (mouseenter)="keepControlsVisible()" (mouseleave)="releaseControls()">
 				<div class="flex-container">
 					@if (stream.isScreenStream && stream.zoom; as zoom) {
@@ -132,6 +138,7 @@
 						[id]="stream.isPinned ? 'unpin-btn' : 'pin-btn'"
 						(click)="toggleVideoPinned()"
 						[matTooltip]="stream.isPinned ? ('STREAM.UNPIN' | translate) : ('STREAM.PIN' | translate)"
+						[attr.aria-label]="(stream.isPinned ? 'STREAM.UNPIN' : 'STREAM.PIN') | translate"
 					>
 						@if (stream.isPinned) {
 							<mat-icon fontSet="material-symbols-outlined" fontIcon="keep">keep_off</mat-icon>
@@ -167,6 +174,7 @@
 							[matTooltip]="
 								stream.isFloating ? ('STREAM.DOCK' | translate) : ('STREAM.FLOAT' | translate)
 							"
+							[attr.aria-label]="(stream.isFloating ? 'STREAM.DOCK' : 'STREAM.FLOAT') | translate"
 						>
 							@if (stream.isFloating) {
 								<mat-icon id="dock-icon" fontSet="material-symbols-outlined">grid_view</mat-icon>

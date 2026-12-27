@@ -405,6 +405,22 @@ export const dockStream = async (page: Page): Promise<void> => {
 	await expect(localCameraStream(page)).not.toHaveClass(/OV_floating/);
 };
 
+/** Waits until the floating local video rests at a corner of the layout, with the same margin on both sides. */
+export const expectFloatingCorner = async (
+	page: Page,
+	corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+): Promise<void> => {
+	await expect(async () => {
+		const tile = (await page.locator('.local_participant.OV_floating').boundingBox())!;
+		const layout = (await page.locator('#layout').boundingBox())!;
+		const horizontal = corner.endsWith('left') ? tile.x - layout.x : layout.x + layout.width - tile.x - tile.width;
+		const vertical = corner.startsWith('top') ? tile.y - layout.y : layout.y + layout.height - tile.y - tile.height;
+
+		expect(horizontal).toBeCloseTo(12, 0);
+		expect(vertical).toBeCloseTo(12, 0);
+	}).toPass({ timeout: 8_000 });
+};
+
 /**
  * Drags a resize handle on the floating local video by the given pixel delta.
  * {@link handleClass} should be one of: resize-se, resize-sw, resize-ne, resize-nw.

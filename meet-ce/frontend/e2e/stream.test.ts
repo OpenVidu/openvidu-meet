@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openFloatingWithCaptions, type LayoutBox } from './helpers/captions.helper';
+import { openFloatingWithCaptions } from './helpers/captions.helper';
 import {
 	dismissMicMutedSpeakingAlert,
 	muteRemoteParticipant,
@@ -16,6 +16,7 @@ import {
 	countMutedRemoteAudios,
 	dockStream,
 	dragStream,
+	expectFloatingCorner,
 	expectLocalStreamCount,
 	expectScreenShareCount,
 	expectStreamCount,
@@ -352,156 +353,154 @@ test.describe('Stream E2E Tests', () => {
 			await page.close();
 		});
 
-		test('should float the LOCAL video', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-
-			// Get initial stream dimensions
-			const localContainer = page.locator('.local_participant:has(.OV_stream_video.local)').first();
-			const initialBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(initialBox).not.toBeNull();
-
-			// Hover and click float
-			await floatStream(page);
-
-			// Verify stream is floating
-			await expect(localContainer).toHaveClass(/OV_floating/);
-
-			// The bottom-right placement runs asynchronously (rAF + a 150ms re-place after the
-			// 0.1s resize transition, plus layout reflow), so RETRY the position assertions until
-			// they settle instead of measuring once after a fixed delay (which flaked under load).
-			await expect(async () => {
-				const floatingBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-				const layoutBox = await getElementBoundingBox(page, '#layout');
-				expect(floatingBox).not.toBeNull();
-				expect(layoutBox).not.toBeNull();
-				// Flush to the right edge (within the 5px margin) and the bottom, not the left.
-				expect(floatingBox!.x + floatingBox!.width).toBeCloseTo(layoutBox!.x + layoutBox!.width - 5, -1);
-				expect(floatingBox!.x).toBeGreaterThan(layoutBox!.x + 100);
-				expect(floatingBox!.y + floatingBox!.height).toBeCloseTo(layoutBox!.y + layoutBox!.height, -1);
-				// Floats at the minimum allowed size (~160px wide).
-				expect(floatingBox!.width).toBeCloseTo(160, -1);
-				expect(floatingBox!.height).toBeGreaterThan(0);
-			}).toPass({ timeout: 8_000, intervals: [200, 300, 500, 1000] });
-
-			await page.close();
-		});
-
-		test('should be able to drag the floating LOCAL video', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-
-			// Float stream
-			await hoverStream(page, '.local_participant .OV_stream_video.local');
-			await floatStream(page);
-
-			const beforeDragBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-
-			// Drag to new position
-			await dragStream(page, '.local_participant', 300, 300);
-
-			// Verify stream was dragged
-			const streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(Math.abs(streamBox.x - beforeDragBox.x)).toBeGreaterThan(40);
-			expect(Math.abs(streamBox.y - beforeDragBox.y)).toBeGreaterThan(40);
-
-			await page.close();
-		});
-
-		test('should be the FLOATING video ALWAYS VISIBLE when toggling panels', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-
-			// Float stream
-			await hoverStream(page, '.local_participant .OV_stream_video.local');
-			await floatStream(page);
-
-			// Drag to right
-			await dragStream(page, '.local_participant', 900, 0);
-
-			// Verify position after drag — video must remain fully visible inside the layout
-			let streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			const layoutBox = await getSettledBoundingBox(page, '#layout');
-			expect(streamBox.y).toBeGreaterThanOrEqual(layoutBox.y - 1);
-			expect(streamBox.y + streamBox.height).toBeLessThanOrEqual(layoutBox.y + layoutBox.height + 1);
-
-			// Open chat panel
-			await page.locator('#chat-panel-btn').click();
-
-			// Stream should adjust position when panel opens
-			streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			const xWithPanelOpen = streamBox.x;
-			expect(xWithPanelOpen).toBeGreaterThanOrEqual(0);
-
-			// Close chat panel
-			await page.locator('#chat-panel-btn').click();
-
-			// Stream should return to right side
-			streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(streamBox.x).toBeGreaterThanOrEqual(xWithPanelOpen);
-
-			await page.close();
-		});
-
-		test('should be the FLOATING video go to the right when panel closes', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-
-			// Open chat panel first
-			await page.locator('#chat-panel-btn').click();
-
-			// Float stream
-			await hoverStream(page, '.local_participant .OV_stream_video.local');
-			await floatStream(page);
-
-			// Drag to right
-			await dragStream(page, '.local_participant', 600, 0);
-
-			// Verify position after drag
-			let streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			const draggedX = streamBox.x;
-
-			// Close chat panel
-			await page.locator('#chat-panel-btn').click();
-
-			// Stream should move to right
-			streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(streamBox.x).toBeGreaterThanOrEqual(draggedX);
-
-			await page.close();
-		});
-
-		test('should be the FLOATING video ALWAYS VISIBLE when toggling from small to bigger panel', async ({
+		test('should float the LOCAL video at the bottom-right corner, sized by the layout and without its name', async ({
 			page
 		}) => {
 			await openMeeting(page, accessUrl);
-
-			// Float stream
-			await hoverStream(page, '.local_participant .OV_stream_video.local');
 			await floatStream(page);
+			await expectFloatingCorner(page, 'bottom-right');
 
-			// Drag to right
-			await dragStream(page, '.local_participant', 900, 0);
+			const tile = page.locator('.local_participant.OV_floating');
+			const width = async () => (await tile.boundingBox())!.width;
+			const layout = (await getElementBoundingBox(page, '#layout'))!;
+			expect(await width()).toBeCloseTo(layout.width * 0.16, 0);
 
-			// Open chat panel
+			const resizeMark = () =>
+				tile
+					.locator('.resize-handle')
+					.first()
+					.evaluate((handle) => getComputedStyle(handle, '::after').opacity);
+
+			await tile.hover();
+			await expect(tile.locator('.participant-name')).toHaveCSS('opacity', '1');
+			await expect.poll(resizeMark).toBe('1');
+			await page.mouse.move(300, 300);
+			await expect(tile.locator('.participant-name')).toHaveCSS('opacity', '0');
+			await expect.poll(resizeMark).toBe('0');
+			await expect(tile.locator('.stream-video-controls')).toHaveCount(0);
+
+			await page.setViewportSize({ width: 400, height: 800 });
+			await expect.poll(width).toBeCloseTo(160, 0);
+		});
+
+		test('should take the floating LOCAL video to the nearest corner when it is released', async ({ page }) => {
+			await openMeeting(page, accessUrl);
+			await floatStream(page);
+			await expectFloatingCorner(page, 'bottom-right');
+
+			await dragStream(page, '.local_participant', 400, 250);
+			await expectFloatingCorner(page, 'top-left');
+
+			await dragStream(page, '.local_participant', 900, 250);
+			await expectFloatingCorner(page, 'top-right');
+		});
+
+		test('should remember the corner and the size, except when docked by hand', async ({ page }) => {
+			const tile = page.locator('.local_participant.OV_floating');
+			const width = async () => (await tile.boundingBox())!.width;
+
+			await openMeeting(page, accessUrl);
+			await floatStream(page);
+			await expectFloatingCorner(page, 'bottom-right');
+			const defaultWidth = await width();
+
+			await dragStream(page, '.local_participant', 400, 250);
+			await expectFloatingCorner(page, 'top-left');
+			await resizeStream(page, 'resize-se', 200, 0);
+			await expectFloatingCorner(page, 'top-left');
+			expect(await width()).toBeCloseTo(defaultWidth + 200, -1);
+
+			await test.step('Pinning it docks it and keeps them', async () => {
+				await hoverStream(page, '.local_participant .OV_stream_video.local');
+				await page.locator('#pin-btn').click();
+				await expect(tile).toHaveCount(0);
+				await hoverStream(page, '.local_participant .OV_stream_video.local');
+				await page.locator('#unpin-btn').click();
+				await floatStream(page);
+				await expectFloatingCorner(page, 'top-left');
+				expect(await width()).toBeCloseTo(defaultWidth + 200, -1);
+			});
+
+			await test.step('The next meeting in the browser starts with them', async () => {
+				await leaveMeeting(page);
+				await openMeeting(page, accessUrl);
+				await floatStream(page);
+				await expectFloatingCorner(page, 'top-left');
+				expect(await width()).toBeCloseTo(defaultWidth + 200, -1);
+			});
+
+			await test.step('A size that does not fit comes back when there is room', async () => {
+				await page.setViewportSize({ width: 400, height: 800 });
+				await expect.poll(width).toBeLessThan(370);
+				await expectFloatingCorner(page, 'top-left');
+				await page.setViewportSize({ width: 1366, height: 900 });
+				await expect.poll(width).toBeCloseTo(defaultWidth + 200, -1);
+			});
+
+			await test.step('Docking it by hand forgets them', async () => {
+				await dockStream(page);
+				await floatStream(page);
+				await expectFloatingCorner(page, 'bottom-right');
+				expect(await width()).toBeCloseTo(defaultWidth, 0);
+			});
+		});
+
+		test('should move and dock the floating LOCAL video with the keyboard', async ({ page }) => {
+			await openMeeting(page, accessUrl);
+			await floatStream(page);
+			await expectFloatingCorner(page, 'bottom-right');
+
+			const tile = page.locator('.local_participant.OV_floating');
+			const focusable = tile.getByRole('group', { name: 'Your video' });
+
+			await test.step('A click does not leave the controls shown', async () => {
+				await focusable.click({ position: { x: 100, y: 30 } });
+				await page.mouse.move(300, 300);
+				await expect(tile.locator('.stream-video-controls')).toHaveCount(0);
+			});
+
+			await test.step('The arrows change its corner', async () => {
+				await page.keyboard.press('Shift+Tab');
+				await page.keyboard.press('Tab');
+				await expect(focusable).toBeFocused();
+				await expect(tile.locator('.stream-video-controls')).toBeVisible();
+				await expect(tile.locator('.participant-name')).toHaveCSS('opacity', '1');
+
+				await page.keyboard.press('ArrowLeft');
+				await expectFloatingCorner(page, 'bottom-left');
+				await page.keyboard.press('ArrowUp');
+				await expectFloatingCorner(page, 'top-left');
+			});
+
+			await test.step('Its dock button is reached with Tab', async () => {
+				await page.keyboard.press('Tab');
+				await expect(tile.getByRole('button', { name: 'Pin' })).toBeFocused();
+				await page.keyboard.press('Tab');
+				await expect(tile.getByRole('button', { name: 'Dock' })).toBeFocused();
+				await page.keyboard.press('Enter');
+				await expect(tile).toHaveCount(0);
+				await page.keyboard.press('Enter');
+				await expect(tile).toHaveCount(1);
+			});
+		});
+
+		test('should keep the FLOATING video at its corner, clear of the panel, when a panel opens and closes', async ({
+			page
+		}) => {
+			await openMeeting(page, accessUrl);
+			await floatStream(page);
+			await dragStream(page, '.local_participant', 900, 250);
+			await expectFloatingCorner(page, 'top-right');
+			const layoutWidth = async () => (await getElementBoundingBox(page, '#layout'))!.width;
+			const widthWithoutPanel = await layoutWidth();
+
 			await page.locator('#chat-panel-btn').click();
-			let streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			const posXChat = streamBox.x;
+			await expect.poll(layoutWidth).toBeLessThan(widthWithoutPanel - 100);
+			await expectFloatingCorner(page, 'top-right');
 
-			// Open settings panel
-			await page.locator('#more-options-btn').click();
-			await expect(page.locator('.mat-mdc-menu-content')).toBeVisible();
-
-			streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			const posXSettings = streamBox.x;
-
-			// Settings panel should push video further left
-			expect(posXSettings).toBeLessThanOrEqual(posXChat);
-
-			// Close all panels
-			await page.keyboard.press('Escape');
-
-			// Stream should move back to right
-			streamBox = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(streamBox.x).toBeGreaterThanOrEqual(posXSettings);
-
-			await page.close();
+			await page.locator('#chat-panel-btn').click();
+			await expect.poll(layoutWidth).toBeCloseTo(widthWithoutPanel, 0);
+			await expectFloatingCorner(page, 'top-right');
 		});
 
 		test('should DOCK the local video after drag (reset position to layout)', async ({ page }) => {
@@ -518,9 +517,6 @@ test.describe('Stream E2E Tests', () => {
 			// Drag to right
 			await dragStream(page, '.local_participant', 300, 300);
 
-			// Verify stream was dragged — while floating it is the small (~160px) PiP tile.
-			const floatedWidth = (await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local')).width;
-
 			// Dock (restore)
 			await hoverStream(page, '.local_participant .OV_stream_video.local');
 			await dockStream(page);
@@ -534,7 +530,6 @@ test.describe('Stream E2E Tests', () => {
 			await expect(async () => {
 				const streamBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
 				expect(streamBox).not.toBeNull();
-				expect(streamBox!.width).toBeGreaterThan(floatedWidth + 50);
 				expect(streamBox!.height).toBeGreaterThan(cornerBox.height);
 				expect(streamBox!.y).toBeLessThan(cornerBox.y);
 				expect(streamBox!.width).toBeCloseTo(initialBox.width, -1);
@@ -621,18 +616,7 @@ test.describe('Stream E2E Tests', () => {
 				const localContainer = pageA.locator('.local_participant:has(.OV_stream_video.local)').first();
 				await expect(localContainer).toHaveClass(/OV_floating/, { timeout: 5_000 });
 
-				// The bottom-right placement runs asynchronously (rAF + a 150ms re-place after the
-				// resize transition, plus layout reflow), so RETRY the position assertions until they
-				// settle instead of measuring once after a fixed delay (which flaked under load).
-				await expect(async () => {
-					const floatingBox = await getElementBoundingBox(pageA, '.local_participant .OV_stream_video.local');
-					const layoutBox = await getElementBoundingBox(pageA, '#layout');
-					expect(floatingBox).not.toBeNull();
-					expect(layoutBox).not.toBeNull();
-					expect(floatingBox!.x + floatingBox!.width).toBeCloseTo(layoutBox!.x + layoutBox!.width - 5, -1);
-					expect(floatingBox!.x).toBeGreaterThan(layoutBox!.x + 100);
-					expect(floatingBox!.y + floatingBox!.height).toBeCloseTo(layoutBox!.y + layoutBox!.height, -1);
-				}).toPass({ timeout: 8_000, intervals: [200, 300, 500, 1000] });
+				await expectFloatingCorner(pageA, 'bottom-right');
 			} finally {
 				await removeAllParticipants();
 			}
@@ -664,8 +648,7 @@ test.describe('Stream E2E Tests', () => {
 
 				await resumeRenderingFrames(pageA);
 
-				// The frames the auto-float deferred are delivered only now, after the tile docked:
-				// the corner placement they carry must not move the docked tile out of the layout.
+				// The layout's deferred frames are delivered only now, after the tile docked.
 				const tileBox = await getSettledBoundingBox(pageA, '.local_participant .OV_stream_video.local');
 				const layoutBox = await getSettledBoundingBox(pageA, '#layout');
 				expect(tileBox.x).toBeGreaterThanOrEqual(layoutBox.x - 2);
@@ -717,66 +700,19 @@ test.describe('Stream E2E Tests', () => {
 			}
 		});
 
-		test('should keep the FLOATING video inside the layout when the browser window shrinks', async ({ page }) => {
+		test('should keep the FLOATING video at its corner when the browser window shrinks', async ({ page }) => {
 			await openMeeting(page, accessUrl);
-
-			// Float: the tile lands at the bottom-right corner of the current (large) layout.
 			await floatStream(page);
-			await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-
-			// Un-maximize: shrink the browser window. The layout viewport shrinks with it, so the
-			// tile's old bottom-right position now falls OUTSIDE the new bounds.
-			await page.setViewportSize({ width: 1000, height: 600 });
-
-			// The corner-parked tile must be re-anchored to the NEW bottom-right corner; otherwise
-			// it is off-screen and the user can never reach it again.
-			await expect(async () => {
-				const tileBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-				const layoutBox = await getElementBoundingBox(page, '#layout');
-				expect(tileBox).not.toBeNull();
-				expect(layoutBox).not.toBeNull();
-				expect(tileBox!.x + tileBox!.width).toBeCloseTo(layoutBox!.x + layoutBox!.width - 5, -1);
-				expect(tileBox!.y + tileBox!.height).toBeCloseTo(layoutBox!.y + layoutBox!.height, -1);
-			}).toPass({ timeout: 8_000, intervals: [200, 300, 500, 1000] });
-
-			await page.close();
-		});
-
-		test('should keep the FLOATING video in its dragged zone when the window shrinks', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-
-			await floatStream(page);
-			await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-
-			// Park the tile in the bottom-LEFT quadrant — a deliberate user-chosen position.
-			await dragStream(page, '.local_participant', 300, 700);
-
-			const layoutBefore = await getSettledBoundingBox(page, '#layout');
-			const tileBefore = await getSettledBoundingBox(page, '.local_participant .OV_stream_video.local');
-			expect(tileBefore.x + tileBefore.width / 2).toBeLessThan(layoutBefore.x + layoutBefore.width / 2);
+			await expectFloatingCorner(page, 'bottom-right');
 
 			await page.setViewportSize({ width: 1000, height: 600 });
+			await expectFloatingCorner(page, 'bottom-right');
 
-			// The tile must stay in the zone the user chose (bottom-left), just re-fitted into the
-			// smaller layout — NOT re-anchored to the right edge, and never out of view.
-			await expect(async () => {
-				const tileBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-				const layoutBox = await getElementBoundingBox(page, '#layout');
-				const boundsBox = await getElementBoundingBox(page, '#layout-container');
-				expect(tileBox).not.toBeNull();
-				expect(layoutBox).not.toBeNull();
-				expect(boundsBox).not.toBeNull();
-				// Fully visible…
-				expect(tileBox!.x).toBeGreaterThanOrEqual(boundsBox!.x - 2);
-				expect(tileBox!.y).toBeGreaterThanOrEqual(boundsBox!.y - 2);
-				expect(tileBox!.x + tileBox!.width).toBeLessThanOrEqual(boundsBox!.x + boundsBox!.width + 2);
-				expect(tileBox!.y + tileBox!.height).toBeLessThanOrEqual(boundsBox!.y + boundsBox!.height + 2);
-				// …and still in the left half / bottom half where the user parked it.
-				expect(tileBox!.x + tileBox!.width / 2).toBeLessThan(layoutBox!.x + layoutBox!.width / 2);
-				expect(tileBox!.y + tileBox!.height / 2).toBeGreaterThan(layoutBox!.y + layoutBox!.height / 2);
-			}).toPass({ timeout: 8_000, intervals: [200, 300, 500, 1000] });
+			await dragStream(page, '.local_participant', 200, 450);
+			await expectFloatingCorner(page, 'bottom-left');
 
-			await page.close();
+			await page.setViewportSize({ width: 800, height: 500 });
+			await expectFloatingCorner(page, 'bottom-left');
 		});
 
 		test('should resize the floating LOCAL video using the SE corner handle', async ({ page }) => {
@@ -825,98 +761,19 @@ test.describe('Stream E2E Tests', () => {
 
 			await page.close();
 		});
-
-		test('should RESET the floating video size to default after dock and re-float', async ({ page }) => {
-			await openMeeting(page, accessUrl);
-			await floatStream(page);
-
-			// Record the default floating size
-			const defaultBox = await getSettledBoundingBox(page, '.local_participant:has(.OV_stream_video.local)');
-
-			// Resize to a larger size
-			await resizeStream(page, 'resize-se', 100, 56);
-
-			const resizedBox = await getSettledBoundingBox(page, '.local_participant:has(.OV_stream_video.local)');
-			expect(resizedBox.width).toBeGreaterThan(defaultBox.width + 50);
-
-			// Dock then re-float
-			await dockStream(page);
-			await floatStream(page);
-
-			// Size should be back to the default minimum (~160px wide)
-			const resetBox = await getSettledBoundingBox(page, '.local_participant:has(.OV_stream_video.local)');
-			expect(Math.abs(resetBox.width - defaultBox.width)).toBeLessThan(20);
-			expect(Math.abs(resetBox.height - defaultBox.height)).toBeLessThan(20);
-
-			await page.close();
-		});
 	});
 
 	test.describe('Stream UI controls - Floating video with captions enabled', () => {
-		// Enabling live captions renders the <ov-meeting-captions> footer, which reserves a
-		// fixed-height band at the bottom of the layout and shrinks the smart-layout grid
-		// (#layout). The floating (PiP) local video must still be draggable across the WHOLE
-		// layout area (#layout-container) — including OVER the captions band — exactly like it
-		// is when captions are disabled. Enabling captions relies on the global captions flag
-		// and an AI captions assistant, both environment-dependent, so mockCaptionsBackend()
-		// stubs those backend calls to make the flow deterministic.
-
-		const bottom = (b: LayoutBox): number => b.y + b.height;
-		const right = (b: LayoutBox): number => b.x + b.width;
-
-		test('should let the floating LOCAL video reach the bottom-RIGHT corner over the captions footer', async ({
-			page
-		}) => {
-			const { roomId: captionsRoomId, layoutBox, gridBox } = await openFloatingWithCaptions(page);
+		test('should rest above the captions band when it is released over it', async ({ page }) => {
+			const { roomId: captionsRoomId, layoutBox } = await openFloatingWithCaptions(page);
 			createdRoomIds.push(captionsRoomId);
+			const bottom = layoutBox.y + layoutBox.height;
 
-			// Over-target well past the bottom-right corner of the FULL layout so CDK clamps the
-			// tile flush to that boundary.
-			await dragStream(page, '.local_participant', right(layoutBox) + 400, bottom(layoutBox) + 400);
+			await dragStream(page, '.local_participant', layoutBox.x + layoutBox.width - 150, bottom - 60);
+			await expectFloatingCorner(page, 'bottom-right');
 
-			await expect(async () => {
-				const tileBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-				expect(tileBox).not.toBeNull();
-
-				// Core assertion: the tile is dragged far BELOW the caption-shrunk grid, i.e. down into
-				// the captions band. Before the fix its boundary was the grid (#layout), so it stayed
-				// pinned at/above the grid bottom and this failed.
-				expect(bottom(tileBox!)).toBeGreaterThan(bottom(gridBox) + 100);
-				// It reaches (near) the very bottom of the full layout area — the tile is clamped
-				// inside the boundary so its bottom lands within roughly one tile-height of the edge
-				// (the captions footer reflow leaves a small, environment-dependent slack).
-				expect(bottom(tileBox!)).toBeGreaterThan(bottom(layoutBox) - 100);
-				// …and the right edge of the full layout area.
-				expect(right(tileBox!)).toBeGreaterThan(right(layoutBox) - 20);
-			}).toPass({ timeout: 8_000 });
-
-			await page.close();
-		});
-
-		test('should let the floating LOCAL video reach the bottom-LEFT corner over the captions footer', async ({
-			page
-		}) => {
-			const { roomId: captionsRoomId, layoutBox, gridBox } = await openFloatingWithCaptions(page);
-			createdRoomIds.push(captionsRoomId);
-
-			// Over-target well past the bottom-left corner of the FULL layout so CDK clamps the
-			// tile flush to that boundary.
-			await dragStream(page, '.local_participant', layoutBox.x - 400, bottom(layoutBox) + 400);
-
-			await expect(async () => {
-				const tileBox = await getElementBoundingBox(page, '.local_participant .OV_stream_video.local');
-				expect(tileBox).not.toBeNull();
-
-				expect(bottom(tileBox!)).toBeGreaterThan(bottom(gridBox) + 100);
-				expect(bottom(tileBox!)).toBeGreaterThan(bottom(layoutBox) - 100);
-				// …and on the LEFT side of the layout. We assert the left half rather than the exact
-				// left edge: with the captions footer the layout area can reflow partly off-screen to
-				// the left, so the pointer (clamped to the viewport) cannot always reach the exact edge,
-				// but the tile clearly lands in the left half — the opposite corner from the RIGHT test.
-				expect(right(tileBox!)).toBeLessThan(layoutBox.x + layoutBox.width / 2);
-			}).toPass({ timeout: 8_000 });
-
-			await page.close();
+			await dragStream(page, '.local_participant', layoutBox.x + 150, bottom - 60);
+			await expectFloatingCorner(page, 'bottom-left');
 		});
 	});
 

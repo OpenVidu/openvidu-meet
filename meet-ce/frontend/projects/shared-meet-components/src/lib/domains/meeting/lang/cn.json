@@ -73,6 +73,7 @@
 		"UNPIN": "取消固定",
 		"FLOAT": "浮动",
 		"DOCK": "停靠",
+		"FLOATING_LABEL": "您的视频。使用方向键可将其移动到其他角落。",
 		"SCREEN_LABEL": "屏幕",
 		"YOUR_SCREEN_LABEL": "您的屏幕"
 	},

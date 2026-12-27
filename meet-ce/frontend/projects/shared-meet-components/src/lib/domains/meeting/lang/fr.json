@@ -73,6 +73,7 @@
 		"UNPIN": "Détacher",
 		"FLOAT": "Détacher",
 		"DOCK": "Ancrer",
+		"FLOATING_LABEL": "Votre vidéo. Utilisez les touches fléchées pour la déplacer vers un autre coin.",
 		"SCREEN_LABEL": "écran",
 		"YOUR_SCREEN_LABEL": "votre écran"
 	},

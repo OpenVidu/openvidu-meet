@@ -5,6 +5,8 @@
 
 .container {
 	height: 100%;
+	/* The floating tile is sized from the area of the videos. */
+	container-type: size;
 }
 
 /**
@@ -69,90 +71,106 @@
 	height: 0px !important;
 }
 
+/** At its corner of the layout, over the geometry the layout engine wrote while it was in the grid. */
 .OV_floating {
-	// Width/height use CSS custom properties so the resize feature can override them
-	// while !important still beats the inline styles the layout engine writes.
-	// The fallbacks are the minimum allowed size (160px wide), so a freshly floated
-	// tile starts as small as possible until the user resizes it.
-	position: relative;
-	width: var(--ov-min-w, 160px) !important;
-	height: var(--ov-min-h, calc(160px * 123 / 218)) !important;
-	bottom: 0 !important;
-	right: 0 !important;
-	top: 0 !important;
-	left: 0 !important;
+	--ov-floating-margin: 12px;
+	--ov-floating-ratio: 218 / 123;
+
+	position: absolute;
+	inset: auto !important;
+	width: min(
+		max(160px, var(--ov-floating-width, clamp(160px, 16cqw, 280px))),
+		90cqw,
+		(100cqh - 2 * var(--ov-floating-margin)) * var(--ov-floating-ratio)
+	) !important;
+	height: auto !important;
+	aspect-ratio: var(--ov-floating-ratio);
 	z-index: 1000 !important;
-	cursor: move;
+	cursor: grab;
 
-	.resize-handle {
+	&:active {
+		cursor: grabbing;
+	}
+
+	&[data-corner^='top'] {
+		top: var(--ov-floating-margin) !important;
+	}
+
+	&[data-corner^='bottom'] {
+		bottom: var(--ov-floating-margin) !important;
+	}
+
+	&[data-corner$='left'] {
+		left: var(--ov-floating-margin) !important;
+	}
+
+	&[data-corner$='right'] {
+		right: var(--ov-floating-margin) !important;
+	}
+}
+
+.resize-handle {
+	position: absolute;
+	width: 20px;
+	height: 20px;
+	z-index: 1001;
+
+	&::after {
+		content: '';
 		position: absolute;
-		width: 20px;
-		height: 20px;
-		z-index: 1001;
+		inset: 5px;
+		border: 0 solid rgba(255, 255, 255, 0.85);
+		filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+		transition: opacity 0.15s ease;
+	}
+}
 
-		&::after {
-			content: '';
-			position: absolute;
-		}
+.resize-nw {
+	top: 0;
+	left: 0;
+	cursor: nw-resize;
 
-		&.resize-se {
-			bottom: 0;
-			right: 0;
-			cursor: se-resize;
+	&::after {
+		border-width: 2px 0 0 2px;
+		border-top-left-radius: 7px;
+	}
+}
 
-			&::after {
-				bottom: 3px;
-				right: 3px;
-				width: 8px;
-				height: 8px;
-				border-right: 2px solid rgba(255, 255, 255, 0.65);
-				border-bottom: 2px solid rgba(255, 255, 255, 0.65);
-			}
-		}
+.resize-ne {
+	top: 0;
+	right: 0;
+	cursor: ne-resize;
 
-		&.resize-sw {
-			bottom: 0;
-			left: 0;
-			cursor: sw-resize;
+	&::after {
+		border-width: 2px 2px 0 0;
+		border-top-right-radius: 7px;
+	}
+}
 
-			&::after {
-				bottom: 3px;
-				left: 3px;
-				width: 8px;
-				height: 8px;
-				border-left: 2px solid rgba(255, 255, 255, 0.65);
-				border-bottom: 2px solid rgba(255, 255, 255, 0.65);
-			}
-		}
+.resize-sw {
+	bottom: 0;
+	left: 0;
+	cursor: sw-resize;
 
-		&.resize-ne {
-			top: 0;
-			right: 0;
-			cursor: ne-resize;
+	&::after {
+		border-width: 0 0 2px 2px;
+		border-bottom-left-radius: 7px;
+	}
+}
 
-			&::after {
-				top: 3px;
-				right: 3px;
-				width: 8px;
-				height: 8px;
-				border-right: 2px solid rgba(255, 255, 255, 0.65);
-				border-top: 2px solid rgba(255, 255, 255, 0.65);
-			}
-		}
+.resize-se {
+	bottom: 0;
+	right: 0;
+	cursor: se-resize;
 
-		&.resize-nw {
-			top: 0;
-			left: 0;
-			cursor: nw-resize;
+	&::after {
+		border-width: 0 2px 2px 0;
+		border-bottom-right-radius: 7px;
+	}
+}
 
-			&::after {
-				top: 3px;
-				left: 3px;
-				width: 8px;
-				height: 8px;
-				border-left: 2px solid rgba(255, 255, 255, 0.65);
-				border-top: 2px solid rgba(255, 255, 255, 0.65);
-			}
-		}
+@media (hover: hover) {
+	.OV_floating:not(:hover, :has(:focus-visible)) .resize-handle::after {
+		opacity: 0;
 	}
 }

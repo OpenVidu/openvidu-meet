@@ -7,37 +7,35 @@
 
 		@if (localParticipant(); as participant) {
 			@for (stream of participant.streams(); track trackParticipantElement($index, stream)) {
+				@let floating = floatsOverLayout(stream);
 				<div
-					#localLayoutElement
+					#localTile
 					class="local_participant OV_root OV_publisher"
-					[class.OV_floating]="floatsOverLayout(stream)"
+					[class.OV_floating]="floating"
 					[class.OV_big]="stream.isPinned"
 					[class.OV_screen]="stream.isScreenStream"
 					[id]="'participant-' + stream.participant.identity"
+					[attr.data-corner]="floating ? floatingPlacement().corner : null"
+					[style.--ov-floating-width.px]="floatingPlacement().width"
+					(keydown)="onFloatingKeydown($event, floating)"
 					cdkDrag
 					cdkDragBoundary="#layout-container"
-					[cdkDragDisabled]="!floatsOverLayout(stream)"
-					[cdkDragFreeDragPosition]="floatsOverLayout(stream) ? currentDragPosition() : ZERO_DRAG_POSITION"
-					(cdkDragReleased)="onDragReleased($event)"
+					[cdkDragDisabled]="!floating"
+					(cdkDragStarted)="stopGlide()"
+					(cdkDragEnded)="onDragEnded($event)"
 				>
 					<ng-container *ngTemplateOutlet="streamTemplate(); context: { $implicit: stream }" />
-					@if (floatsOverLayout(stream)) {
-						<div class="resize-handle resize-se"
-							(pointerdown)="onResizeStart($event, 'se')"
-							(mousedown)="$event.stopPropagation()"
-							(touchstart)="$event.stopPropagation(); $event.preventDefault()"></div>
-						<div class="resize-handle resize-sw"
-							(pointerdown)="onResizeStart($event, 'sw')"
-							(mousedown)="$event.stopPropagation()"
-							(touchstart)="$event.stopPropagation(); $event.preventDefault()"></div>
-						<div class="resize-handle resize-ne"
-							(pointerdown)="onResizeStart($event, 'ne')"
-							(mousedown)="$event.stopPropagation()"
-							(touchstart)="$event.stopPropagation(); $event.preventDefault()"></div>
-						<div class="resize-handle resize-nw"
-							(pointerdown)="onResizeStart($event, 'nw')"
-							(mousedown)="$event.stopPropagation()"
-							(touchstart)="$event.stopPropagation(); $event.preventDefault()"></div>
+					@if (floating) {
+						@for (handle of resizeHandles; track handle) {
+							<div
+								class="resize-handle resize-{{ handle }}"
+								(pointerdown)="onResizeStart($event, handle, localTile)"
+								(pointermove)="onResizeMove($event)"
+								(lostpointercapture)="onResizeEnd()"
+								(mousedown)="$event.stopPropagation()"
+								(touchstart)="$event.stopPropagation(); $event.preventDefault()"
+							></div>
+						}
 					}
 				</div>
 			}
@@ -72,7 +70,6 @@
 			<ng-container *ngTemplateOutlet="template" />
 		}
 	</div>
-
 </div>
 
 <!-- Built-in default stream template — used when no #stream is provided via content projection or TemplateRegistry. -->

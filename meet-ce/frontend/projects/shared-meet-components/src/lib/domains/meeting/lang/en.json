@@ -73,6 +73,7 @@
 		"UNPIN": "Unpin",
 		"FLOAT": "Float",
 		"DOCK": "Dock",
+		"FLOATING_LABEL": "Your video. Use the arrow keys to move it to another corner.",
 		"SCREEN_LABEL": "screen",
 		"YOUR_SCREEN_LABEL": "your screen"
 	},

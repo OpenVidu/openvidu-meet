@@ -73,6 +73,7 @@
 		"UNPIN": "ピンの解除",
 		"FLOAT": "フロート",
 		"DOCK": "ドッキング",
+		"FLOATING_LABEL": "あなたのビデオ。矢印キーで別の隅に移動できます。",
 		"SCREEN_LABEL": "画面",
 		"YOUR_SCREEN_LABEL": "あなたの画面"
 	},

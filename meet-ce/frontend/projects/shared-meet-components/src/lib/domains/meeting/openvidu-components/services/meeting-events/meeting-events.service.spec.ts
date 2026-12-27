@@ -1347,7 +1347,10 @@ describe('MeetingEventsService (remote roster across a full reconnect)', () => {
 				{ provide: MeetingUiConfigService, useValue: {} },
 				{ provide: RecordingService, useValue: {} },
 				{ provide: BroadcastStateService, useValue: {} },
-				{ provide: MeetStorageService, useValue: { getLocalTileFloating: () => null } }
+				{
+					provide: MeetStorageService,
+					useValue: { getLocalTileFloating: () => null, getFloatingTilePlacement: () => null }
+				}
 			]
 		});
 

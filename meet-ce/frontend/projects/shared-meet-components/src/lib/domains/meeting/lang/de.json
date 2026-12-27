@@ -73,6 +73,7 @@
 		"UNPIN": "Loslösen",
 		"FLOAT": "Abdocken",
 		"DOCK": "Andocken",
+		"FLOATING_LABEL": "Ihr Video. Verschieben Sie es mit den Pfeiltasten in eine andere Ecke.",
 		"SCREEN_LABEL": "Bildschirm",
 		"YOUR_SCREEN_LABEL": "Ihr Bildschirm"
 	},

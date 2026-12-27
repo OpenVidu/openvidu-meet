@@ -6,6 +6,7 @@ import { E2eeService } from '../e2ee/e2ee.service';
 import { LocalDevice } from '../../models/local-device.model';
 import type { LocalAudioTrack, LocalVideoTrack, RemoteParticipant, TrackPublication } from '../livekit';
 import { Track } from '../livekit';
+import { FloatingTileService } from '../layout/floating-tile.service';
 import { StreamLayoutStateService } from '../layout/stream-layout-state.service';
 import { LocalMediaService } from '../local-media/local-media.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
@@ -65,7 +66,15 @@ describe('ParticipantService', () => {
 				StreamLayoutStateService,
 				{ provide: MeetingLiveKitService, useValue: meetingLiveKit },
 				{ provide: LocalMediaService, useValue: localMedia },
-				{ provide: MeetStorageService, useValue: { getLocalTileFloating: () => undefined } },
+				{
+					provide: MeetStorageService,
+					useValue: {
+						getLocalTileFloating: () => undefined,
+						setLocalTileFloating: () => {},
+						getFloatingTilePlacement: () => null,
+						setFloatingTilePlacement: () => {}
+					}
+				},
 				{
 					provide: E2eeService,
 					useValue: { decrypt: (name: string, identity: string) => decrypt(name, identity) }
@@ -74,6 +83,17 @@ describe('ParticipantService', () => {
 			]
 		});
 		service = TestBed.inject(ParticipantService);
+	});
+
+	it('forgets the corner and size of the floating camera only when it is docked by hand', () => {
+		const tile = TestBed.inject(FloatingTileService);
+		tile.moveTo('top-left');
+
+		service.setLocalCameraFloating(true);
+		expect(tile.placement().corner).toBe('top-left');
+
+		service.setLocalCameraFloating(false);
+		expect(tile.placement()).toEqual({ corner: 'bottom-right' });
 	});
 
 	it('reports a published track as soon as a participant already in the meeting publishes one', () => {

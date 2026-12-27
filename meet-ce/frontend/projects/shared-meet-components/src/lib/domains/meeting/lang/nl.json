@@ -73,6 +73,7 @@
 		"UNPIN": "Losmaken",
 		"FLOAT": "Losmaken",
 		"DOCK": "Vastzetten",
+		"FLOATING_LABEL": "Je video. Gebruik de pijltjestoetsen om deze naar een andere hoek te verplaatsen.",
 		"SCREEN_LABEL": "scherm",
 		"YOUR_SCREEN_LABEL": "jouw scherm"
 	},
