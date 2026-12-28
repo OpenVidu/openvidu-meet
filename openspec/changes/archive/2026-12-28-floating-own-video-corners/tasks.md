@@ -13,4 +13,4 @@
 
 - [x] 2.1 `CHANGELOG.md`, 3.11.0 Improved > UI
 - [x] 2.2 openvidu.io `docs/meet/features/meetings/smart-layout.md`, "Your own video", on `next`
-- [ ] 2.3 Recapture the two `own-video` videos of that page with the media sync of the release
+- [x] 2.3 Recapture the two `own-video` videos of that page with the media sync of the release

@@ -117,6 +117,7 @@ const ALL_FLOWS = [
 	// needs the non-optimized development build on the backend.
 	{ id: 'enable-captions', kind: 'live', out: 'media/meet/meetings/live-captions', roomName: 'Live Captions Demo', count: 2,
 		roomConfig: { captions: { enabled: true } }, drive: driveEnableCaptions },
+	{ id: 'own-video', kind: 'live', out: 'media/meet/meetings/smart-layout', pace: 0.8, roomName: 'Product Demo', count: 2, drive: driveOwnVideo },
 	// Starts inside the meeting and zooms onto More options and Start recording.
 	{ id: 'start-recording', kind: 'live', out: 'media/meet/recordings/management', roomName: 'Product Demo', count: 2, drive: driveStartRecording },
 	{ id: 'add-member', kind: 'ui', out: 'media/meet/room-members/management', pace: 0.6,
@@ -317,7 +318,8 @@ async function parkCursor(page) {
 	await page.waitForTimeout(P(150));
 }
 // Eased glide from the tracked position to (x,y); many small mouse.move steps make the injected
-// cursor follow smoothly. Duration scales with distance (and PACE).
+// cursor follow smoothly. Duration scales with distance (and PACE) and is kept by the clock, because a
+// busy meeting page answers each mouse.move late.
 async function moveCursor(page, x, y, { duration } = {}) {
 	x = Math.round(x);
 	y = Math.round(y);
@@ -325,14 +327,22 @@ async function moveCursor(page, x, y, { duration } = {}) {
 	const dist = Math.hypot(x - from.x, y - from.y);
 	if (dist < 1) { cursorPos = { x, y }; return; }
 	const dur = P(duration ?? Math.max(260, Math.min(1100, dist * 1.15)));
-	const steps = Math.max(10, Math.min(70, Math.round(dist / 11)));
-	const stepDelay = Math.max(6, Math.round(dur / steps));
-	for (let i = 1; i <= steps; i++) {
-		const t = easeInOutQuad(i / steps);
+	const startedAt = Date.now();
+	for (let progress = 0; progress < 1; ) {
+		await page.waitForTimeout(10);
+		progress = Math.min(1, (Date.now() - startedAt) / dur);
+		const t = easeInOutQuad(progress);
 		await page.mouse.move(Math.round(from.x + (x - from.x) * t), Math.round(from.y + (y - from.y) * t));
-		await page.waitForTimeout(stepDelay);
 	}
 	cursorPos = { x, y };
+}
+// Presses the mouse at one point, glides to another and releases it there.
+async function dragCursor(page, from, to) {
+	await moveCursor(page, from.x, from.y);
+	await page.waitForTimeout(P(350));
+	await page.mouse.down();
+	await moveCursor(page, to.x, to.y, { duration: 1500 });
+	await page.mouse.up();
 }
 // Glides to an element's centre, then performs a real click (dispatches the mouse events the
 // injected cursor animates). Uses locator.click for actionability so the click is reliable.
@@ -1149,6 +1159,35 @@ async function driveEnableCaptions(page, url, roster) {
 		'#7cc4ff'
 	);
 	await page.waitForTimeout(P(1600)); // hold on the final caption
+}
+
+// Own-video (live, 2 ppl): the floating own video is dropped halfway and settles in the nearest corner,
+// is resized from a corner of its own, then docked in the grid and floated again from the Layout tab.
+async function driveOwnVideo(page, url, roster) {
+	await joinMeeting(page, url, { name: roster[0].name });
+	await remoteTiles(page, 1);
+	const tile = page.locator('.local_participant.OV_floating');
+	await tile.waitFor({ state: 'visible', timeout: TIMEOUT });
+	await parkCursor(page);
+	await page.waitForTimeout(P(1800)); // settle the 2-person layout
+	startVideoHere();
+	await page.waitForTimeout(P(700));
+	const start = await tile.boundingBox();
+	const grab = { x: start.x + start.width / 2, y: start.y + 12 };
+	await dragCursor(page, grab, { x: WIDTH * 0.36, y: HEIGHT * 0.3 });
+	await page.waitForTimeout(P(1100)); // the glide to the corner
+	const placed = await tile.boundingBox();
+	const corner = { x: placed.x + placed.width - 4, y: placed.y + placed.height - 4 };
+	await dragCursor(page, corner, { x: corner.x + 170, y: corner.y + 96 });
+	await page.waitForTimeout(P(900));
+	await clickSelector(page, '#more-options-btn');
+	await clickSelector(page, '#grid-layout-settings-btn');
+	await page.waitForSelector('#own-video-docked', { state: 'visible', timeout: TIMEOUT });
+	await page.waitForTimeout(P(700));
+	await clickSelector(page, '#own-video-docked', { zoom: true });
+	await page.waitForTimeout(P(1700));
+	await clickSelector(page, '#own-video-floating');
+	await page.waitForTimeout(P(1600));
 }
 
 // Start-recording (live, 2 ppl): the clip begins inside the meeting. The moderator opens more options
