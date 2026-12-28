@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'crypto';
-import { LockAcquisitionError } from 'redlock-universal';
-import { RedisDistributedLock, type RedisRedlock } from '../../../src/models/redis-lock.model.js';
+import ms from 'ms';
+import type { Redis } from 'ioredis';
+import { IoredisAdapter, LockAcquisitionError } from 'redlock-universal';
+import { INTERNAL_CONFIG } from '../../../src/config/internal-config.js';
+import { RedisDistributedLock, RedisRedlock } from '../../../src/models/redis-lock.model.js';
 import type { LoggerService } from '../../../src/services/logger.service.js';
 import { MutexService } from '../../../src/services/mutex.service.js';
 import type { RedisService } from '../../../src/services/redis.service.js';
@@ -13,6 +16,8 @@ import type { RedisService } from '../../../src/services/redis.service.js';
  */
 class InMemoryLockRedisService {
 	private readonly held = new Map<string, { value: string; expiresAt: number }>();
+	/** While Redis is away an extension waits for it to come back, as ioredis queues the command. */
+	awayUntil = 0;
 
 	createRedlock(): RedisRedlock {
 		const engine = {
@@ -34,6 +39,10 @@ class InMemoryLockRedisService {
 				return true;
 			},
 			extendLock: async (lock: RedisDistributedLock, ttl: number): Promise<boolean> => {
+				if (this.awayUntil > Date.now()) {
+					await new Promise((resolve) => setTimeout(resolve, this.awayUntil - Date.now()));
+				}
+
 				if (this.holder(lock.resources[0]) !== lock.value) {
 					return false;
 				}
@@ -138,6 +147,18 @@ describe('MutexService', () => {
 
 		expect(result).toBeNull();
 		expect(lines.warn.some((line) => line.includes(KEY))).toBe(true);
+	});
+
+	it('warns once, not on every retry, when the lock cannot be taken for any other reason', async () => {
+		const { logger, lines } = buildLogger();
+		const mutex = new MutexService(new UnreachableRedisService() as unknown as RedisService, logger);
+
+		expect(await mutex.withRetryLock(KEY, 1000, async () => 'never', 4, 1)).toBeNull();
+		expect(lines.warn).toHaveLength(1);
+		expect(lines.debug.filter((line) => line.startsWith('Error acquiring'))).toHaveLength(3);
+
+		await mutex.withRetryLock(KEY, 1000, async () => 'never', 2, 1);
+		expect(lines.warn).toHaveLength(2);
 	});
 
 	it('does not warn on the retries of a contended lock either', async () => {
@@ -398,4 +419,116 @@ describe('MutexService lock registry', () => {
 		expect(redis.entries.size).toBe(25);
 	});
 	/* eslint-enable @typescript-eslint/no-deprecated */
+});
+
+describe('RedisRedlock', () => {
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
+	it('extends a lock when Redis comes back from an outage without its cached scripts', async () => {
+		jest.useFakeTimers({ now: 0 });
+		const onceBack = async <T>(answer: () => T): Promise<T> => {
+			await new Promise((resolve) => setTimeout(resolve, ms('40s')));
+			return answer();
+		};
+		const client = {
+			evalsha: () =>
+				onceBack(() => {
+					throw new Error('NOSCRIPT No matching script');
+				}),
+			eval: () => onceBack(() => 1)
+		} as unknown as Redis;
+		const engine = new RedisRedlock(new IoredisAdapter(client), client, 0, 0);
+		const extension = new RedisDistributedLock(engine, ['ov_meet_lock:any'], 'value', 0)
+			.extend(ms('1m'))
+			.catch((error: Error) => error);
+
+		await jest.advanceTimersByTimeAsync(ms('40s'));
+
+		expect(await extension).toBe(true);
+	});
+});
+
+describe('Boot-time locks', () => {
+	const KEY = 'ov_meet_lock:boot';
+
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
+	const startWaiting = async (lock: 'MIGRATION' | 'STORAGE_INIT') => {
+		jest.useFakeTimers({ now: 0 });
+		const redis = new InMemoryLockRedisService();
+		const ttl = ms(INTERNAL_CONFIG[`${lock}_LOCK_TTL`]);
+		const held = await redis.createRedlock().acquire([KEY], ttl);
+		const mutex = new MutexService(redis as unknown as RedisService, buildLogger().logger);
+		const onTaken = jest.fn(async () => true);
+		const contender = mutex.withRetryLock(
+			KEY,
+			ttl,
+			onTaken,
+			INTERNAL_CONFIG[`${lock}_LOCK_MAX_ATTEMPTS`],
+			ms(INTERNAL_CONFIG[`${lock}_LOCK_RETRY_DELAY`])
+		);
+		await jest.advanceTimersByTimeAsync(0);
+		return { held, onTaken, contender };
+	};
+
+	it.each(['MIGRATION', 'STORAGE_INIT'] as const)(
+		'lets a replica take the %s lock as soon as another one releases it',
+		async (lock) => {
+			const { held, onTaken } = await startWaiting(lock);
+
+			await held.release();
+			await jest.advanceTimersByTimeAsync(100);
+
+			expect(onTaken).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each(['MIGRATION', 'STORAGE_INIT'] as const)(
+		'frees the %s lock of a replica that died holding it within a minute',
+		async (lock) => {
+			const { onTaken } = await startWaiting(lock);
+
+			await jest.advanceTimersByTimeAsync(ms('1m') + 100);
+
+			expect(onTaken).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each(['19.9s', '29.9s', '39.9s'] as const)(
+		'keeps the migration lock through 40 seconds without Redis that begin at %s',
+		async (outageStart) => {
+			jest.useFakeTimers({ now: 0 });
+			const redis = new InMemoryLockRedisService();
+			const mutex = new MutexService(redis as unknown as RedisService, buildLogger().logger);
+			const ttl = ms(INTERNAL_CONFIG.MIGRATION_LOCK_TTL);
+			void mutex.withLock(KEY, ttl, () => new Promise<never>(() => {}));
+
+			await jest.advanceTimersByTimeAsync(ms(outageStart));
+			redis.awayUntil = Date.now() + ms('40s');
+			await jest.advanceTimersByTimeAsync(ms('40s'));
+
+			expect(await mutex.withLock(KEY, ttl, async () => 'taken')).toBeNull();
+		}
+	);
+
+	it.each([
+		['MIGRATION', '6m'],
+		['STORAGE_INIT', '1m']
+	] as const)('waits for the %s lock for about %s before giving up', async (lock, budget) => {
+		const { held, onTaken, contender } = await startWaiting(lock);
+		await held.extend(ms('1h'));
+
+		let gaveUp = false;
+		void contender.then(() => (gaveUp = true));
+
+		await jest.advanceTimersByTimeAsync(ms(budget) - ms('1s'));
+		expect(gaveUp).toBe(false);
+		await jest.advanceTimersByTimeAsync(ms('1s'));
+		expect(gaveUp).toBe(true);
+		expect(onTaken).not.toHaveBeenCalled();
+	});
 });
