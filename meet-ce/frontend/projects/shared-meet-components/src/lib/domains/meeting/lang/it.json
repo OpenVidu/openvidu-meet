@@ -73,6 +73,7 @@
 		"UNPIN": "Sgancia",
 		"FLOAT": "Stacca",
 		"DOCK": "Aggancia",
+		"FLOATING_LABEL": "Il tuo video. Usa i tasti freccia per spostarlo in un altro angolo.",
 		"SCREEN_LABEL": "schermo",
 		"YOUR_SCREEN_LABEL": "il tuo schermo"
 	},

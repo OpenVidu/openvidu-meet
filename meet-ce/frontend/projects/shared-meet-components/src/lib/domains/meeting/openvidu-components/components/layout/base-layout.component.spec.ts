@@ -41,9 +41,12 @@ describe('BaseLayoutComponent', () => {
 		besideVideos = signal(false);
 		storage = jasmine.createSpyObj<MeetStorageService>('MeetStorageService', [
 			'getLocalTileFloating',
-			'setLocalTileFloating'
+			'setLocalTileFloating',
+			'getFloatingTilePlacement',
+			'setFloatingTilePlacement'
 		]);
 		storage.getLocalTileFloating.and.returnValue(true);
+		storage.getFloatingTilePlacement.and.returnValue({ corner: 'top-left', width: 300 });
 		TestBed.configureTestingModule({
 			providers: [
 				provideZonelessChangeDetection(),
@@ -73,8 +76,6 @@ describe('BaseLayoutComponent', () => {
 		});
 		fixture = TestBed.createComponent(BaseLayoutComponent);
 		await settle();
-		// The tile glides to its corner on the next frame, which the tests start from.
-		await new Promise((resolve) => requestAnimationFrame(resolve));
 	});
 
 	describe('the own video beside the file viewer', () => {
@@ -92,19 +93,85 @@ describe('BaseLayoutComponent', () => {
 		});
 
 		it('floats again where it was, at its size and with the choice remembered, when the viewer closes', async () => {
-			fixture.componentInstance.currentDragPosition.set({ x: 120, y: 80 });
-			local().style.setProperty('--ov-min-w', '300px');
-			await settle();
-
 			besideVideos.set(true);
 			await settle();
 			besideVideos.set(false);
 			await settle();
 
 			expect(local().classList).toContain('OV_floating');
-			expect(local().style.transform).toContain('translate3d(120px, 80px, 0px)');
-			expect(local().style.getPropertyValue('--ov-min-w')).toBe('300px');
+			expect(local().dataset['corner']).toBe('top-left');
+			expect(local().style.getPropertyValue('--ov-floating-width')).toBe('300px');
 			expect(storage.setLocalTileFloating).not.toHaveBeenCalled();
+			expect(storage.setFloatingTilePlacement).not.toHaveBeenCalled();
 		});
+	});
+
+	describe('resizing the own video', () => {
+		const handle = () => local().querySelector<HTMLElement>('.resize-se')!;
+
+		const drag = (x: number) => {
+			handle().setPointerCapture = () => {};
+
+			handle().dispatchEvent(new PointerEvent('pointerdown', { clientX: 0 }));
+			handle().dispatchEvent(new PointerEvent('pointermove', { clientX: x }));
+		};
+
+		const release = () => handle().dispatchEvent(new PointerEvent('lostpointercapture'));
+
+		beforeEach(() => {
+			Object.assign(fixture.nativeElement.style, { display: 'block', width: '800px', height: '600px' });
+		});
+
+		it('remembers the size it is given', () => {
+			drag(100);
+			release();
+
+			expect(local().offsetWidth).toBe(400);
+			expect(storage.setFloatingTilePlacement).toHaveBeenCalledOnceWith({ corner: 'top-left', width: 400 });
+		});
+
+		it('keeps the remembered size when it cannot grow any further', () => {
+			fixture.nativeElement.style.width = '300px';
+			expect(local().offsetWidth).toBe(270);
+
+			drag(50);
+			release();
+			expect(storage.setFloatingTilePlacement).not.toHaveBeenCalled();
+
+			fixture.nativeElement.style.width = '800px';
+			expect(local().offsetWidth).toBe(300);
+		});
+
+		it('keeps the remembered size when the area shrinks under a handle that does not move', () => {
+			drag(0);
+			fixture.nativeElement.style.width = '300px';
+			release();
+
+			expect(storage.setFloatingTilePlacement).not.toHaveBeenCalled();
+		});
+
+		it('gives up when the video stops floating halfway', async () => {
+			drag(-100);
+			besideVideos.set(true);
+			await settle();
+
+			expect(local().style.transform).toBe('');
+
+			besideVideos.set(false);
+			await settle();
+			handle().dispatchEvent(new PointerEvent('pointermove', { clientX: 50 }));
+
+			expect(local().offsetWidth).toBe(300);
+			expect(storage.setFloatingTilePlacement).not.toHaveBeenCalled();
+		});
+	});
+
+	it('leaves the keys to the browser once the own video is in the grid', async () => {
+		besideVideos.set(true);
+		await settle();
+		const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+		local().dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBeFalse();
 	});
 });

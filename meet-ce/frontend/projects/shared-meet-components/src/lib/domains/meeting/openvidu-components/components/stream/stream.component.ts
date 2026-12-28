@@ -49,6 +49,11 @@ export class StreamComponent implements OnDestroy {
 	readonly showAudioDetection = this.libService.displayAudioDetectionSignal;
 	readonly showVideoControls = this.libService.streamVideoControlsSignal;
 	readonly mouseHovering = signal(false);
+	/** Whether the tile floats over the layout; beside the file viewer it is one more of the videos. */
+	protected readonly isFloating = computed(() => !!this.stream()?.isFloating && !this.fileViewer.besideVideos());
+	/** Whether the keyboard focus is on the tile or on its controls. */
+	private readonly keyboardFocused = signal(false);
+	protected readonly controlsRevealed = computed(() => this.mouseHovering() || this.keyboardFocused());
 
 	/**
 	 * Avatar poster descriptor for {@link VideoElementComponent}, derived from the participant
@@ -132,6 +137,16 @@ export class StreamComponent implements OnDestroy {
 		}
 
 		this.hoverBoundElement?.removeEventListener('mousemove', this.onContainerMouseMove);
+	}
+
+	protected onFocusIn(event: FocusEvent): void {
+		this.keyboardFocused.set((event.target as HTMLElement).matches(':focus-visible'));
+	}
+
+	protected onFocusOut(event: FocusEvent): void {
+		const tile = event.currentTarget as HTMLElement;
+
+		if (!tile.contains(event.relatedTarget as Node | null)) this.keyboardFocused.set(false);
 	}
 
 	/**

@@ -73,6 +73,7 @@
 		"UNPIN": "Desafixar",
 		"FLOAT": "Flutuar",
 		"DOCK": "Encaixar",
+		"FLOATING_LABEL": "O seu vídeo. Use as teclas de seta para movê-lo para outro canto.",
 		"SCREEN_LABEL": "ecrã",
 		"YOUR_SCREEN_LABEL": "o seu ecrã"
 	},
