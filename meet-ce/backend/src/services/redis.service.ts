@@ -25,7 +25,7 @@ export class RedisService extends EventEmitter {
 		this.client = new Redis(redisOptions);
 
 		// Shared distributed-lock adapter over the shared client. Reused
-		// across every Redlock so the release/extend Lua scripts stay EVALSHA-cached.
+		// across every Redlock so the release Lua script stays EVALSHA-cached.
 		this.redlockAdapter = new IoredisAdapter(this.client);
 
 		this.setupEventHandlers();
@@ -74,7 +74,7 @@ export class RedisService extends EventEmitter {
 	 * @param retryDelay Delay between retries in milliseconds.
 	 */
 	createRedlock(retryCount = -1, retryDelay = 200): RedisRedlock {
-		return new RedisRedlock(this.redlockAdapter, Math.max(0, retryCount), retryDelay);
+		return new RedisRedlock(this.redlockAdapter, this.client, Math.max(0, retryCount), retryDelay);
 	}
 
 	public onReady(callback: () => void) {

@@ -6,6 +6,8 @@ import { RedisDistributedLock, RedisRedlock, type RedisLockRegistryData } from '
 import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
+type FailureLog = (message: string, error: unknown) => void;
+
 @injectable()
 export class MutexService {
 	protected redlockWithoutRetry: RedisRedlock;
@@ -37,16 +39,22 @@ export class MutexService {
 	 * @param key The resource to lock.
 	 * @param ttl The time-to-live (TTL) in milliseconds.
 	 * @param callback The function to execute while holding the lock.
+	 * @param logFailure Logs a lock that could not be taken for a reason other than another holder. Warns by default.
 	 * @returns A Promise resolving to the callback's return value, or null if the lock could not be acquired.
 	 */
-	async withLock<T>(key: string, ttl: number, callback: () => Promise<T>): Promise<T | null> {
-		const lock = await this.acquire(key, ttl);
+	async withLock<T>(
+		key: string,
+		ttl: number,
+		callback: () => Promise<T>,
+		logFailure?: FailureLog
+	): Promise<T | null> {
+		const lock = await this.acquire(key, ttl, logFailure);
 
 		if (!lock) {
 			return null;
 		}
 
-		const keepAlive = setInterval(() => void this.extend(lock, ttl), ttl / 2);
+		const keepAlive = setInterval(() => void this.extend(lock, ttl), ttl / 3);
 
 		try {
 			return await callback();
@@ -75,8 +83,10 @@ export class MutexService {
 		maxAttempts = 3,
 		delayMs = 200
 	): Promise<T | null> {
+		const logFailure = this.warnOnce();
+
 		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-			const result = await this.withLock(key, ttl, callback);
+			const result = await this.withLock(key, ttl, callback, logFailure);
 
 			if (result !== null) return result;
 
@@ -89,6 +99,15 @@ export class MutexService {
 		}
 
 		return null;
+	}
+
+	private warnOnce(): FailureLog {
+		let warned = false;
+
+		return (message, error) => {
+			this.logger[warned ? 'debug' : 'warn'](message, error);
+			warned = true;
+		};
 	}
 
 	async lockExists(key: string): Promise<boolean> {
@@ -276,9 +295,14 @@ export class MutexService {
 	 *
 	 * @param key The resource to acquire a lock for.
 	 * @param ttl The time-to-live (TTL) for the lock in milliseconds.
+	 * @param logFailure Logs a lock that could not be taken for a reason other than another holder. Warns by default.
 	 * @returns A Promise that resolves to the acquired Lock, or null if it cannot be acquired.
 	 */
-	protected async acquire(key: string, ttl: number = this.TTL_MS): Promise<RedisDistributedLock | null> {
+	protected async acquire(
+		key: string,
+		ttl: number = this.TTL_MS,
+		logFailure: FailureLog = this.warnOnce()
+	): Promise<RedisDistributedLock | null> {
 		try {
 			this.logger.debug(`Requesting local lock: ${key}`);
 			return await this.redlockWithoutRetry.acquire([key], ttl);
@@ -286,7 +310,7 @@ export class MutexService {
 			if (await this.lockExists(key)) {
 				this.logger.debug(`Lock '${key}' is held by another contender`);
 			} else {
-				this.logger.warn(`Error acquiring local lock '${key}':`, error);
+				logFailure(`Error acquiring local lock '${key}':`, error);
 			}
 
 			return null;

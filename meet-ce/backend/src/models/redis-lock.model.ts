@@ -1,4 +1,11 @@
+import type { Redis } from 'ioredis';
 import { createLock, type IoredisAdapter } from 'redlock-universal';
+
+const EXTEND_IF_HELD_SCRIPT = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+	return redis.call("PEXPIRE", KEYS[1], ARGV[2])
+end
+return 0`;
 
 /**
  * Shape of a lock entry persisted in the Redis registry for long-lived locks.
@@ -67,12 +74,13 @@ export type RedisLock = RedisDistributedLock;
  * exposed to {@link MutexService}.
  *
  * A single ioredis-backed adapter is shared across all acquisitions so the Lua
- * release/extend scripts stay cached (EVALSHA); each acquisition binds its own
+ * release script stays cached (EVALSHA); each acquisition binds its own
  * key and TTL via `createLock`, which is a cheap, allocation-only operation.
  */
 export class RedisRedlock {
 	constructor(
 		private readonly adapter: IoredisAdapter,
+		private readonly client: Pick<Redis, 'eval'>,
 		/** Number of retries beyond the first attempt (matches the old `retryCount`). */
 		private readonly retryAttempts: number,
 		/** Delay between retries in ms. */
@@ -110,7 +118,11 @@ export class RedisRedlock {
 		return this.adapter.delIfMatch(lock.resources[0], lock.value);
 	}
 
-	extendLock(lock: RedisDistributedLock, ttl: number): Promise<boolean> {
-		return this.adapter.extendIfMatch(lock.resources[0], lock.value, ttl);
+	/**
+	 * Sends the whole script instead of its hash: an extension queued while Redis is away may run on a
+	 * server that has never seen the script, too late for the adapter to send it again.
+	 */
+	async extendLock(lock: RedisDistributedLock, ttl: number): Promise<boolean> {
+		return (await this.client.eval(EXTEND_IF_HELD_SCRIPT, 1, lock.resources[0], lock.value, ttl)) === 1;
 	}
 }
