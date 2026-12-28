@@ -167,33 +167,15 @@ export const joinSpeechAgent = async (
 	};
 };
 
-/** Bounding box shape returned by {@link getElementBoundingBox}. */
-export type LayoutBox = { x: number; y: number; width: number; height: number };
-
-export interface FloatingCaptionsLayout {
-	/** Room id of the captions-enabled room created for the scenario; register it for cleanup. */
-	roomId: string;
-	/** Full-height layout viewport (#layout-container) box, measured AFTER floating. */
-	layoutBox: LayoutBox;
-	/** Caption-shrunk participant grid (#layout) box, measured AFTER floating. */
-	gridBox: LayoutBox;
-}
-
 /**
  * End-to-end scenario setup for the "floating video with captions" tests: creates a
  * captions-enabled room, opens it with the captions backend mocked (see
  * {@link mockCaptionsBackend}), turns captions on, and floats the local video.
  *
- * Returns the created room id (register it with the suite's cleanup list) plus the
- * full-height layout box (#layout-container) and the caption-shrunk grid box (#layout).
- *
- * NOTE: the boxes are read AFTER floating on purpose. With the captions footer present the
- * mat-sidenav content reflows once the local tile floats (the whole layout area can shift a
- * few hundred px), so a box captured before floating would not share the tile's coordinate
- * frame. Reading #layout-container and #layout in the same post-float frame as the tile keeps
- * assertions frame-relative and robust.
+ * Returns the created room id (register it with the suite's cleanup list) and the
+ * full-height layout box (#layout-container), captions band included.
  */
-export const openFloatingWithCaptions = async (page: Page): Promise<FloatingCaptionsLayout> => {
+export const openFloatingWithCaptions = async (page: Page) => {
 	await mockCaptionsBackend(page);
 	const { room, accessUrl } = await createRoomAndGetAnonymousAccessUrl({
 		config: { captions: { enabled: true } }
@@ -210,9 +192,8 @@ export const openFloatingWithCaptions = async (page: Page): Promise<FloatingCapt
 	expect(layoutBox).not.toBeNull();
 	expect(gridBox).not.toBeNull();
 
-	// Sanity check: the captions footer must actually shrink the grid well above the full layout
-	// bottom, otherwise there is no "trap" for these tests to guard against.
+	// Without a band well below the grid there would be no captions to release the video over.
 	expect(gridBox!.y + gridBox!.height).toBeLessThan(layoutBox!.y + layoutBox!.height - 100);
 
-	return { roomId: room.roomId, layoutBox: layoutBox!, gridBox: gridBox! };
+	return { roomId: room.roomId, layoutBox: layoutBox! };
 };

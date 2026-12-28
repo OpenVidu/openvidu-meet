@@ -194,6 +194,7 @@ A failed take prints the failing line of `record.mjs` and the path of a screensh
 | `join-meeting` | live (3 ppl) | media/meet/getting-started | Two participants already in; the filmed one types a name, sees the device view, **Join**. |
 | `access-room` | live (2 ppl), filmed as the admin | media/meet/meetings/overview | Rooms list (David already in the meeting) → access button → join view → device view → **Join**. |
 | `enable-captions` | live (2 ppl) | media/meet/meetings/live-captions | Moderator turns captions on; the other participant's words stream in. Captions are stubbed and injected through `window.ng`, so the backend must serve the **development** build. |
+| `own-video` | live (2 ppl) | media/meet/meetings/smart-layout | The floating own video is dragged, settles in the nearest corner and is resized; the Layout tab docks it in the grid and floats it again. |
 | `start-recording` | live (2 ppl) | media/meet/recordings/management | Starts inside the meeting; **More options** → **Start recording** with the zoom and blur focus; the Activities panel goes from starting to active. |
 | `live-meeting` | live (4 ppl) | extra/meeting | Mic and camera off/on, chat message, participants panel. |
 | `console-tour` | ui, seeds 3 rooms | extra/console | Clicks through Rooms, Recordings, Users, Configuration and back. |

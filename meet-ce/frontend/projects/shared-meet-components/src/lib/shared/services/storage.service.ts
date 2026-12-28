@@ -1,5 +1,6 @@
 import { inject, Service } from '@angular/core';
 import type { SmartLayoutMode } from '../../domains/meeting/openvidu-components';
+import type { FloatingTilePlacement } from '../../domains/meeting/openvidu-components/models/layout/floating-tile.model';
 import type { MeetingThemeMode } from '../../domains/meeting/openvidu-components/models/theme.model';
 import { MeetStorageKeys } from '../models/storage.model';
 import { BrowserStorageService } from './browser-storage.service';
@@ -91,5 +92,14 @@ export class MeetStorageService {
 	/** Persists the user's explicit choice for their local tile (floating vs docked). */
 	setLocalTileFloating(floating: boolean): void {
 		this.storage.set(MeetStorageKeys.LOCAL_TILE_FLOATING, floating);
+	}
+
+	/** Corner and size of the participant's own floating video, or null when they never changed them. */
+	getFloatingTilePlacement(): FloatingTilePlacement | null {
+		return this.storage.get<FloatingTilePlacement>(MeetStorageKeys.FLOATING_TILE_PLACEMENT);
+	}
+
+	setFloatingTilePlacement(placement: FloatingTilePlacement): void {
+		this.storage.set(MeetStorageKeys.FLOATING_TILE_PLACEMENT, placement);
 	}
 }

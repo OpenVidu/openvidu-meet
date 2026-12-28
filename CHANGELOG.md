@@ -64,6 +64,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Joining a meeting:** The meeting shows as soon as the connection is established; a camera or microphone that cannot be sent turns off with a notice.
 - **Chat panel:** Shows whether messages are saved, warns about participants with a different encryption key and keeps the reading position when new messages arrive.
 - **Live captions:** Captions roll up in a three-line band, grouped by speaker.
+- **Own floating video:** Rests at the nearest corner of the layout, sized to the screen and clear of the captions, with its corner and size remembered per browser, and can be moved and docked with the keyboard.
 - **Locked rooms:** A waiting screen duplicated into another tab takes over the wait.
 - **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
 - **Room appearance:** The Configuration page previews the meeting with the chosen colors, takes each color as a hexadecimal value, transparency included, and offers the light and dark base as two choices.

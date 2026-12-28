@@ -5,6 +5,7 @@ import { E2eeService } from '../e2ee/e2ee.service';
 import type { LocalParticipant, Participant, RemoteParticipant, SendTextOptions } from '../livekit';
 import { ConnectionQuality, Track } from '../livekit';
 import { LocalMediaService } from '../local-media/local-media.service';
+import { FloatingTileService } from '../layout/floating-tile.service';
 import { StreamLayoutStateService } from '../layout/stream-layout-state.service';
 import { MeetingLiveKitService } from '../meeting-livekit/meeting-livekit.service';
 import { LoggerService } from '../../../../../shared/services/logger.service';
@@ -36,6 +37,7 @@ export class ParticipantService {
 	private readonly meetingLiveKitService = inject(MeetingLiveKitService);
 	private readonly localMedia = inject(LocalMediaService);
 	private readonly streamLayoutService = inject(StreamLayoutStateService);
+	private readonly floatingTileService = inject(FloatingTileService);
 	private readonly meetStorageService = inject(MeetStorageService);
 	private readonly e2eeService = inject(E2eeService);
 	private readonly log = inject(LoggerService).get('ParticipantService');
@@ -162,7 +164,7 @@ export class ParticipantService {
 		}
 	}
 
-	/** Floats the local camera video over the layout or docks it into the grid, and remembers the choice. */
+	/** Floats the local camera video over the layout or docks it into the grid, which forgets its corner and size, and remembers the choice. */
 	setLocalCameraFloating(floating: boolean): void {
 		const local = this._localParticipant();
 
@@ -170,6 +172,7 @@ export class ParticipantService {
 			this.streamLayoutService.floatLocalCameraVideo(local);
 		} else {
 			this.streamLayoutService.dockLocalCameraVideo(local);
+			this.floatingTileService.reset();
 		}
 
 		this.meetStorageService.setLocalTileFloating(floating);

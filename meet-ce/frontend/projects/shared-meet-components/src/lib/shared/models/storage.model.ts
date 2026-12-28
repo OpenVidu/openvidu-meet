@@ -21,7 +21,8 @@ export enum MeetStorageKeys {
 	LANG = 'lang',
 	THEME = 'theme',
 	LAST_PARTICIPANT_NAME = 'lastParticipantName',
-	LOCAL_TILE_FLOATING = 'localTileFloating'
+	LOCAL_TILE_FLOATING = 'localTileFloating',
+	FLOATING_TILE_PLACEMENT = 'floatingTilePlacement'
 }
 
 /**
