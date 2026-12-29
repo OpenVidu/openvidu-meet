@@ -116,7 +116,7 @@ jobs:
           version: 11.29.1
       - &install-safe-chain
         name: Install safe-chain
-        uses: OpenVidu/actions/install-safe-chain@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/install-safe-chain@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
 
       - name: Install dependencies
         run: ./meet.sh install
@@ -253,7 +253,7 @@ jobs:
 
       - &start-local-deployment
         name: Setup OpenVidu Local Deployment
-        uses: OpenVidu/actions/start-openvidu-local-deployment@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-local-deployment@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
         with:
           ref-openvidu-local-deployment: development
           tags-openvidu-local-deployment: >-
@@ -269,7 +269,7 @@ jobs:
             chmod +x pre_startup_commands.sh && ./pre_startup_commands.sh
 
       - name: Setup OpenVidu Meet
-        uses: OpenVidu/actions/start-openvidu-meet@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-meet@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
 
       - name: Run tests
         run: pnpm run test:integration-backend-${{ matrix.shard }}
@@ -372,7 +372,7 @@ jobs:
           fi
 
       - name: Setup OpenVidu Local Deployment
-        uses: OpenVidu/actions/start-openvidu-local-deployment@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-local-deployment@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
         with:
           ref-openvidu-local-deployment: development
           tags-openvidu-local-deployment: >-
@@ -408,7 +408,7 @@ jobs:
             chmod +x pre_startup_commands.sh && ./pre_startup_commands.sh
 
       - name: Setup OpenVidu Meet
-        uses: OpenVidu/actions/start-openvidu-meet@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-meet@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
         env: &storage-env
           MEET_BLOB_STORAGE_MODE: ${{ matrix.storage-provider }}
           # ABS variables
@@ -474,7 +474,7 @@ jobs:
 
       - &start-meet
         name: Build and Start OpenVidu Meet
-        uses: OpenVidu/actions/start-openvidu-meet@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-meet@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
 
       # Playwright only transpiles, so this is the sole type-check the e2e suites ever get
       # (same hole test:types closes for the backend's tests/**).
@@ -593,13 +593,13 @@ jobs:
       - *start-local-deployment
 
       - name: Build and Start OpenVidu Meet
-        uses: OpenVidu/actions/start-openvidu-meet@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-meet@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
         env:
           MEET_INITIAL_WEBHOOK_ENABLED: true
           MEET_INITIAL_WEBHOOK_URL: 'http://localhost:5080/webhook'
 
       - name: Start OpenVidu Meet Testapp
-        uses: OpenVidu/actions/start-openvidu-meet-testapp@008d2af430b7d6de880dc88fac5400adf2cbd9e3 # v1.0.30
+        uses: OpenVidu/actions/start-openvidu-meet-testapp@1c24a66b446d908382f0b2f87c6c53c25040f869 # v1.0.31
         with:
           skip_install: 'true'
           skip_checkout: 'true'
