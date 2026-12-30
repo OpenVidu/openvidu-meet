@@ -144,37 +144,16 @@ export class RedisService extends EventEmitter {
 	}
 
 	/**
-	 * Checks existence for multiple keys using a pipeline to reduce Redis roundtrips.
+	 * Checks existence for multiple keys at once.
 	 *
 	 * @param keys - Keys to verify
 	 * @returns Boolean existence flags ordered as input keys
+	 * @throws {internalError} If any key could not be checked
 	 */
 	async existsMany(keys: string[]): Promise<boolean[]> {
-		if (keys.length === 0) {
-			return [];
-		}
-
 		try {
-			const pipeline = this.client.pipeline();
-
-			for (const key of keys) {
-				pipeline.exists(key);
-			}
-
-			const pipelineResults = await pipeline.exec();
-
-			if (!pipelineResults) {
-				return keys.map(() => false);
-			}
-
-			return pipelineResults.map(([error, result], index) => {
-				if (error) {
-					this.logger.warn(`Error checking existence for Redis key '${keys[index]}'`, error);
-					return false;
-				}
-
-				return Number(result) === 1;
-			});
+			const results = await Promise.all(keys.map((key) => this.client.exists(key)));
+			return results.map((result) => result === 1);
 		} catch (error) {
 			this.logger.error('Error checking multiple key existence in Redis', error);
 			throw internalError('checking multiple key existence in Redis');

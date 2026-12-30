@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { EventEmitter } from 'events';
-import type { RedisOptions } from 'ioredis';
+import { Redis, type RedisOptions } from 'ioredis';
 import { MEET_ENV } from '../../../src/environment.js';
 import { RedisService } from '../../../src/services/redis.service.js';
 
@@ -114,5 +114,34 @@ describe('RedisService connection events', () => {
 		expect(exit).not.toHaveBeenCalled();
 		expect(disconnected).toHaveBeenCalledTimes(1);
 		expect(ready).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('RedisService.existsMany', () => {
+	/** A RedisService whose client answers each EXISTS from the given replies, without a connection. */
+	const answering = (replies: Record<string, number | Error>) => {
+		const { service } = unconnected();
+		const client = new Redis({ lazyConnect: true });
+		jest.spyOn(client, 'sendCommand').mockImplementation((command) => {
+			const reply = replies[String(command.args[0])];
+
+			if (reply instanceof Error) command.reject(reply);
+			else command.resolve(reply);
+
+			return command.promise;
+		});
+		return Object.assign(service, { client });
+	};
+
+	it('tells which keys exist, in the order they were given', async () => {
+		const service = answering({ first: 1, missing: 0, last: 1 });
+
+		expect(await service.existsMany(['first', 'missing', 'last'])).toEqual([true, false, true]);
+	});
+
+	it('fails when a key cannot be checked instead of reporting it as missing', async () => {
+		const service = answering({ first: 1, unchecked: new Error('Command aborted due to connection close') });
+
+		await expect(service.existsMany(['first', 'unchecked'])).rejects.toThrow('checking multiple key existence');
 	});
 });
