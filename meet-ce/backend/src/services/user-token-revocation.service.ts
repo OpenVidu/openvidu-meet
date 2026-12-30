@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { inject, injectable } from 'inversify';
 import ms from 'ms';
 import { MEET_ENV } from '../environment.js';
@@ -33,7 +34,7 @@ export class UserTokenRevocationService {
 	claimRefreshToken(rid: string): Promise<boolean> {
 		return this.redisService.setIfNotExists(
 			`${RedisKeyName.REFRESH_TOKEN_USED}${rid}`,
-			Date.now().toString(),
+			randomUUID(),
 			this.getMarkLifetimeMs()
 		);
 	}
