@@ -3,11 +3,11 @@ import { inject, injectable } from 'inversify';
 import type { RedisOptions, SentinelAddress } from 'ioredis';
 import { Redis } from 'ioredis';
 import ms from 'ms';
-import { IoredisAdapter } from 'redlock-universal';
+import type { IoredisAdapter } from 'redlock-universal';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MEET_ENV } from '../environment.js';
 import { internalError } from '../models/error.model.js';
-import { RedisRedlock } from '../models/redis-lock.model.js';
+import { RedisRedlock, ResendSafeIoredisAdapter } from '../models/redis-lock.model.js';
 import { LoggerService } from './logger.service.js';
 
 @injectable()
@@ -26,7 +26,7 @@ export class RedisService extends EventEmitter {
 
 		// Shared distributed-lock adapter over the shared client. Reused
 		// across every Redlock so the release/extend Lua scripts stay EVALSHA-cached.
-		this.redlockAdapter = new IoredisAdapter(this.client);
+		this.redlockAdapter = new ResendSafeIoredisAdapter(this.client);
 
 		this.setupEventHandlers();
 	}
@@ -286,21 +286,15 @@ export class RedisService extends EventEmitter {
 	 * Atomically sets a value only if the key doesn't exist (SET with NX option).
 	 *
 	 * @param {string} key - The key to set
-	 * @param {string} value - The value to set
-	 * @param {number} [ttlMs] - Optional TTL in milliseconds
-	 * @returns {Promise<boolean>} - True if the key was set, false if it already existed
+	 * @param {string} value - The value to set, unique to this call: it is what tells its own write from that of
+	 * another caller when the connection closes before the reply and ioredis sends the command again
+	 * @param {number} ttlMs - TTL in milliseconds
+	 * @returns {Promise<boolean>} - True if this call set the key, false if it already existed
 	 */
-	async setIfNotExists(key: string, value: string, ttlMs?: number): Promise<boolean> {
+	async setIfNotExists(key: string, value: string, ttlMs: number): Promise<boolean> {
 		try {
-			let result: string | null;
-
-			if (ttlMs) {
-				result = await this.client.set(key, value, 'PX', ttlMs, 'NX');
-			} else {
-				result = (await this.client.setnx(key, value)) ? 'OK' : null;
-			}
-
-			return result === 'OK';
+			const result = await this.client.set(key, value, 'PX', ttlMs, 'NX');
+			return result === 'OK' || (await this.client.get(key)) === value;
 		} catch (error) {
 			this.logger.error(`Error setting value with NX option in Redis for key '${key}'`, error);
 			throw error;
