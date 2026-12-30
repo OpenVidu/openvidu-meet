@@ -143,33 +143,18 @@
 // ─── Role Chip ────────────────────────────────────────────────────────────────
 
 .role-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-xs);
-	padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-	border-radius: var(--ov-meet-radius-sm);
-	font-size: var(--ov-meet-font-size-xs);
-	font-weight: var(--ov-meet-font-weight-medium);
-	text-transform: uppercase;
-	background-color: var(--ov-meet-surface-variant);
+	@extend %ov-tinted-badge;
 	color: var(--ov-meet-text-secondary);
 
-	.role-chip-icon {
-		@include design-tokens.ov-icon(sm);
-	}
-
 	&.role-admin {
-		background-color: color-mix(in srgb, var(--ov-meet-color-primary), transparent 85%);
 		color: var(--ov-meet-color-primary);
 	}
 
 	&.role-room_manager {
-		background-color: color-mix(in srgb, var(--ov-meet-color-success), transparent 85%);
 		color: var(--ov-meet-color-success);
 	}
 
 	&.role-room_member {
-		background-color: color-mix(in srgb, var(--ov-meet-color-warning), transparent 85%);
 		color: var(--ov-meet-color-warning);
 	}
 }
@@ -179,13 +164,11 @@
 .badge {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px var(--ov-meet-spacing-xs);
-	border-radius: var(--ov-meet-border-radius-pill, 9999px);
-	font-size: 10px;
-	font-weight: var(--ov-meet-font-weight-semibold);
-	line-height: 1;
-	text-transform: uppercase;
-	letter-spacing: 0.05em;
+	padding: 1px 6px;
+	border-radius: var(--ov-meet-radius-xl);
+	font-size: 11px;
+	font-weight: var(--ov-meet-font-weight-medium);
+	line-height: 14px;
 
 	&.badge-root {
 		background-color: color-mix(in srgb, var(--ov-meet-color-primary) 12%, transparent);

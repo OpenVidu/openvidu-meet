@@ -69,6 +69,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Room wizard:** Redesigned the room creation wizard, which now also sets the format and quality of recordings and live broadcasts.
 - **Room appearance:** The Configuration page previews the meeting with the chosen colors, takes each color as a hexadecimal value, transparency included, and offers the light and dark base as two choices.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
+- **Console appearance:** Redesigned the console and its sign-in page, with a clearer navigation, a single accent color, status labels easier to tell apart and a new dark theme.
 - **Console on phones:** The room, recording, user and room member lists show each entry as a card, and pages, toolbars and dialogs fit the width of the screen.
 - **Meeting on phones:** The panels menu names each panel, and the toolbar buttons stay centred.
 

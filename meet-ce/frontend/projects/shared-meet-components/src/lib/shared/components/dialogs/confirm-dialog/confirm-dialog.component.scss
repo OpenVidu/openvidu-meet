@@ -183,7 +183,7 @@
 
 		// Confirm/Primary button
 		&.confirm-button {
-			color: var(--ov-meet-text-on-primary);
+			color: var(--ov-meet-text-on-secondary);
 
 			&:hover {
 				@include design-tokens.ov-hover-lift(-1px);
@@ -197,6 +197,7 @@
 			&.force {
 				background: var(--ov-meet-color-warning) !important;
 				border-color: var(--ov-meet-color-warning) !important;
+				color: var(--ov-meet-text-on-primary);
 
 				&:hover {
 					background: var(--ov-meet-color-warning) !important;

@@ -85,7 +85,7 @@
 	display: flex;
 	align-items: center;
 	gap: var(--ov-meet-spacing-md);
-	padding: 0 var(--ov-meet-spacing-sm);
+	margin-bottom: var(--ov-meet-spacing-lg);
 
 	.refresh-time {
 		font-size: var(--ov-meet-font-size-sm);
@@ -94,7 +94,6 @@
 
 	button {
 		@include design-tokens.ov-button-base;
-		min-height: 44px;
 	}
 
 	.spinning {
@@ -133,7 +132,6 @@
 
 // Dashboard State Styles
 .dashboard-content {
-	padding: 5px;
 	.quick-actions {
 		@include design-tokens.ov-flex-center;
 		gap: var(--ov-meet-spacing-md);
@@ -165,7 +163,7 @@
 
 		.stat-icon {
 			mat-icon {
-				@include design-tokens.ov-icon(xl);
+				@include design-tokens.ov-icon-tile(48px, 26px);
 			}
 		}
 
@@ -174,17 +172,14 @@
 		}
 
 		mat-card-actions {
-			padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-lg) var(--ov-meet-spacing-md);
-			gap: var(--ov-meet-spacing-xs);
+			margin-top: auto;
+			padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-lg) var(--ov-meet-spacing-lg);
+			gap: var(--ov-meet-spacing-sm);
 			flex-wrap: wrap;
 
 			button {
 				@include design-tokens.ov-button-base;
 				white-space: nowrap;
-
-				mat-icon {
-					margin-left: var(--ov-meet-spacing-xs);
-				}
 			}
 		}
 	}
@@ -202,8 +197,8 @@
 		.status-bar {
 			display: flex;
 			gap: 3px;
-			height: 12px;
-			border-radius: var(--ov-meet-radius-sm);
+			height: 8px;
+			border-radius: var(--ov-meet-radius-xs);
 			overflow: hidden;
 			background: var(--ov-meet-border-color);
 
@@ -225,7 +220,7 @@
 				display: flex;
 				align-items: center;
 				gap: var(--ov-meet-spacing-sm);
-				font-size: var(--ov-meet-font-size-md);
+				font-size: var(--ov-meet-font-size-sm);
 			}
 
 			.legend-swatch {
@@ -281,7 +276,7 @@
 		gap: 2px;
 		padding-top: var(--ov-meet-spacing-md);
 		border-top: 1px solid var(--ov-meet-border-color);
-		font-size: var(--ov-meet-font-size-md);
+		font-size: var(--ov-meet-font-size-sm);
 
 		.expiring-next-label {
 			font-size: var(--ov-meet-font-size-sm);
@@ -357,6 +352,10 @@
 
 // Responsive Design using design tokens breakpoints
 @include design-tokens.ov-tablet-down {
+	.overview-header {
+		gap: 0;
+	}
+
 	.refresh-toolbar {
 		flex: 1 1 100%;
 		justify-content: space-between;

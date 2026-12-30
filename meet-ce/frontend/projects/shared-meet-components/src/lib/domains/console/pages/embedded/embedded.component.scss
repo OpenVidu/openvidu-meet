@@ -294,10 +294,10 @@
 
 // Card Actions - responsive button layout
 .mat-mdc-card-actions {
-	padding: var(--ov-meet-spacing-lg) var(--ov-meet-spacing-xl);
+	padding: var(--ov-meet-spacing-md) 0 0;
 	gap: var(--ov-meet-spacing-sm);
+	margin-top: var(--ov-meet-spacing-lg);
 	border-top: 1px solid var(--ov-meet-border-color);
-	margin: auto;
 
 	#revoke-key-btn {
 		color: var(--ov-meet-color-error);

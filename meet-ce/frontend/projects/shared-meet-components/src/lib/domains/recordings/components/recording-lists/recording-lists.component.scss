@@ -90,31 +90,7 @@
 }
 
 .status-badge {
-	@extend %ov-status-badge;
-	display: flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-xs);
-	font-weight: var(--ov-meet-font-weight-medium);
-	text-transform: uppercase;
-	letter-spacing: 0.5px;
-
-	.status-icon {
-		@include design-tokens.ov-icon(sm);
-		margin: 0;
-	}
-
-	.status-label {
-		font-size: var(--ov-meet-font-size-xxs);
-	}
-
-	@include design-tokens.ov-mobile-down {
-		padding: var(--ov-meet-spacing-xxs) var(--ov-meet-spacing-xs);
-		font-size: var(--ov-meet-font-size-xs);
-
-		.status-icon {
-			@include design-tokens.ov-icon(xs);
-		}
-	}
+	@extend %ov-tinted-badge;
 }
 
 // === UTILITY EXTENSIONS ===

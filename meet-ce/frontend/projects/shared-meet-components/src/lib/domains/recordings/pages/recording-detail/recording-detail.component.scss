@@ -81,30 +81,10 @@
 			flex-direction: row;
 			align-items: center;
 		}
-
-		h1 {
-			margin: 0;
-			font-size: var(--ov-meet-font-size-xxl);
-			font-weight: var(--ov-meet-font-weight-regular);
-			color: var(--ov-meet-text-primary);
-		}
 	}
 
 	.status-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--ov-meet-spacing-xs);
-		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-		border-radius: var(--ov-meet-radius-md);
-		font-size: var(--ov-meet-font-size-xs);
-		font-weight: var(--ov-meet-font-weight-semibold);
-		text-transform: uppercase;
-		width: fit-content;
-		background-color: color-mix(in srgb, currentColor 10%, transparent);
-
-		.status-icon {
-			@include ov-icon(sm);
-		}
+		@extend %ov-tinted-badge;
 	}
 
 	.actions {
@@ -168,7 +148,7 @@
 // =====================
 
 .stats-card {
-	background-color: var(--ov-meet-surface-container);
+	border: 1px solid var(--ov-meet-border-color);
 	margin-top: var(--ov-meet-spacing-lg);
 
 	.stats-grid {
@@ -204,8 +184,6 @@
 					font-size: var(--ov-meet-font-size-xs);
 					font-weight: var(--ov-meet-font-weight-semibold);
 					color: var(--ov-meet-text-secondary);
-					text-transform: uppercase;
-					letter-spacing: 0.05em;
 					margin: 0;
 				}
 
@@ -304,8 +282,6 @@
 					font-size: var(--ov-meet-font-size-xs);
 					font-weight: var(--ov-meet-font-weight-semibold);
 					color: var(--ov-meet-text-secondary);
-					text-transform: uppercase;
-					letter-spacing: 0.05em;
 					margin: 0;
 				}
 
@@ -427,8 +403,6 @@
 						font-size: var(--ov-meet-font-size-xs);
 						font-weight: var(--ov-meet-font-weight-semibold);
 						color: var(--ov-meet-text-secondary);
-						text-transform: uppercase;
-						letter-spacing: 0.05em;
 						margin: 0;
 					}
 
@@ -455,8 +429,6 @@
 					font-size: var(--ov-meet-font-size-xs);
 					font-weight: var(--ov-meet-font-weight-semibold);
 					color: var(--ov-meet-text-secondary);
-					text-transform: uppercase;
-					letter-spacing: 0.05em;
 					margin: 0 0 2px;
 				}
 

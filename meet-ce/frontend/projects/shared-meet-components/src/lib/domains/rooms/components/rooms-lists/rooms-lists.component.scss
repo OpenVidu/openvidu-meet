@@ -105,8 +105,8 @@
 		width: 32px;
 		height: 32px;
 		border-radius: var(--ov-meet-radius-circle);
-		background-color: var(--ov-meet-color-primary);
-		color: white;
+		background-color: color-mix(in srgb, var(--ov-meet-color-primary) 14%, transparent);
+		color: var(--ov-meet-color-primary);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -180,15 +180,7 @@
 }
 
 .status-badge {
-	@extend %ov-status-badge;
-	padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-	border-radius: var(--ov-meet-radius-sm);
-	font-size: var(--ov-meet-font-size-xs);
-	width: fit-content;
-
-	.status-icon {
-		@include design-tokens.ov-icon(sm);
-	}
+	@extend %ov-tinted-badge;
 }
 
 .meeting-end-info-icon {
@@ -213,24 +205,10 @@
 	gap: var(--ov-meet-spacing-xs);
 
 	.deletion-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--ov-meet-spacing-xs);
-		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-		border-radius: var(--ov-meet-radius-sm);
-		font-size: var(--ov-meet-font-size-xs);
-		font-weight: var(--ov-meet-font-weight-medium);
-		width: fit-content;
-		text-transform: uppercase;
-
-		.deletion-icon {
-			@include design-tokens.ov-icon(sm);
-		}
+		@extend %ov-tinted-badge;
 	}
 
 	.deletion-date-time {
-		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-
 		.deletion-date {
 			font-size: var(--ov-meet-font-size-sm);
 			color: var(--ov-meet-text-primary);

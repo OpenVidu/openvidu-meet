@@ -41,9 +41,10 @@ mat-toolbar {
 }
 
 .icon-division {
-	height: 30%;
-	border: 1px solid var(--ov-meet-text-hint);
-	margin: 2px;
+	width: 1px;
+	height: 20px;
+	background: var(--ov-meet-border-color-strong);
+	margin: 0 var(--ov-meet-spacing-sm);
 }
 
 .expanded {
@@ -51,7 +52,7 @@ mat-toolbar {
 }
 
 .collapsed {
-	width: 80px;
+	width: 72px;
 }
 
 a {
@@ -62,6 +63,7 @@ a {
 mat-sidenav {
 	@extend %ov-sidenav;
 	padding-top: var(--ov-console-toolbar-height);
+	border-right: 1px solid var(--ov-meet-border-color);
 
 	.entry {
 		@extend .nav-entry;
@@ -79,6 +81,7 @@ mat-sidenav {
 mat-sidenav .mat-mdc-nav-list {
 	box-sizing: border-box;
 	height: calc(100% - var(--ov-console-footer-height));
+	padding: 12px;
 }
 
 // Move the content down so that it won't be hidden by the toolbar
@@ -126,7 +129,7 @@ mat-sidenav-content {
 }
 
 :host {
-	--ov-console-toolbar-height: 50px;
+	--ov-console-toolbar-height: 56px;
 	--ov-console-footer-height: 60px;
 }
 

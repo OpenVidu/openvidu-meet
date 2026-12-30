@@ -22,18 +22,22 @@
 	min-height: 124px;
 	padding: 16px 18px;
 	border: 1px solid var(--ov-meet-border-color);
-	border-radius: var(--ov-meet-radius-md);
+	border-radius: var(--ov-meet-radius-lg);
 	background: var(--ov-meet-surface-color);
+	box-shadow: var(--ov-meet-shadow-sm);
 	color: var(--ov-meet-text-primary);
 	font: inherit;
 	text-align: left;
 
 	&:is(button) {
 		cursor: pointer;
-		transition: background-color var(--ov-meet-transition-fast);
+		transition:
+			border-color var(--ov-meet-transition-fast),
+			box-shadow var(--ov-meet-transition-fast);
 
 		&:hover {
-			background: var(--ov-meet-surface-hover);
+			border-color: var(--ov-meet-border-color-strong);
+			box-shadow: var(--ov-meet-shadow-hover);
 		}
 
 		&:focus-visible {
@@ -56,13 +60,13 @@
 	width: 32px;
 	height: 32px;
 	border-radius: var(--ov-meet-radius-md);
-	background: color-mix(in srgb, var(--figure-color) 15%, transparent);
+	background: color-mix(in srgb, var(--figure-color) 12%, transparent);
 	color: var(--figure-color);
 
 	mat-icon {
-		font-size: var(--ov-meet-icon-size-md);
-		width: var(--ov-meet-icon-size-md);
-		height: var(--ov-meet-icon-size-md);
+		font-size: 20px;
+		width: 20px;
+		height: 20px;
 	}
 }
 
@@ -89,9 +93,11 @@
 }
 
 .tile-count {
-	font-size: 32px;
+	font-size: var(--ov-meet-font-size-hero);
 	line-height: 1.2;
-	font-weight: var(--ov-meet-font-weight-regular);
+	font-weight: var(--ov-meet-font-weight-semibold);
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
 }
 
 .tile-share {
@@ -186,7 +192,8 @@
 .card-total-count {
 	font-size: var(--ov-meet-font-size-hero);
 	line-height: 1.1;
-	font-weight: var(--ov-meet-font-weight-light);
+	font-weight: var(--ov-meet-font-weight-semibold);
+	letter-spacing: -0.02em;
 }
 
 .card-total-unit {

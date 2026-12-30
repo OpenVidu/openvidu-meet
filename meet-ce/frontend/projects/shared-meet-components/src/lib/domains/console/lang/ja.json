@@ -109,7 +109,7 @@
     "GENERATE_API_KEY": "API キーを生成",
     "REGENERATE_KEY": "キーを再生成",
     "REVOKE_KEY": "キーを取り消す",
-    "WEBHOOKS_TITLE": "WEBHOOK",
+    "WEBHOOKS_TITLE": "Webhook",
     "WEBHOOKS_SUBTITLE": "ミーティング、参加者、録画のイベントを自分のサーバーに送信します",
     "NO_WEBHOOKS_TITLE": "登録済みのWebhookはありません",
     "NO_WEBHOOKS_DESC": "Webhookを登録すると、サーバーでイベント通知をリアルタイムに受け取れます。",

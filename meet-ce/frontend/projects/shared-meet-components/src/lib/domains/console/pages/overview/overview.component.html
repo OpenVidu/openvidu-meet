@@ -104,7 +104,7 @@
 								<mat-icon>add</mat-icon>
 								{{ 'OVERVIEW.CREATE_ROOM' | translate }}
 							</button>
-							<button mat-button (click)="navigateTo('rooms')" id="view-all-rooms-button">
+							<button mat-stroked-button (click)="navigateTo('rooms')" id="view-all-rooms-button">
 								{{ 'OVERVIEW.VIEW_ALL' | translate }}
 								<mat-icon class="ov-navigation-icon">arrow_forward</mat-icon>
 							</button>
@@ -126,7 +126,7 @@
 							[ngTemplateOutletContext]="{ $implicit: recordingBreakdown(), idPrefix: 'recordings' }"
 						/>
 						<mat-card-actions>
-							<button mat-button (click)="navigateTo('recordings')" id="view-all-recordings-button">
+							<button mat-stroked-button (click)="navigateTo('recordings')" id="view-all-recordings-button">
 								<mat-icon class="ov-navigation-icon">arrow_forward</mat-icon>
 								{{ 'OVERVIEW.VIEW_ALL' | translate }}
 							</button>
@@ -156,7 +156,7 @@
 							}
 						</div>
 						<mat-card-actions>
-							<button mat-button (click)="navigateTo('rooms')" id="view-expiring-rooms-button">
+							<button mat-stroked-button (click)="navigateTo('rooms')" id="view-expiring-rooms-button">
 								{{ 'OVERVIEW.VIEW_ROOMS' | translate }}
 								<mat-icon class="ov-navigation-icon">arrow_forward</mat-icon>
 							</button>
