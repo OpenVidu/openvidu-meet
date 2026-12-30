@@ -286,21 +286,15 @@ export class RedisService extends EventEmitter {
 	 * Atomically sets a value only if the key doesn't exist (SET with NX option).
 	 *
 	 * @param {string} key - The key to set
-	 * @param {string} value - The value to set
-	 * @param {number} [ttlMs] - Optional TTL in milliseconds
-	 * @returns {Promise<boolean>} - True if the key was set, false if it already existed
+	 * @param {string} value - The value to set, unique to this call: it is what tells its own write from that of
+	 * another caller when the connection closes before the reply and ioredis sends the command again
+	 * @param {number} ttlMs - TTL in milliseconds
+	 * @returns {Promise<boolean>} - True if this call set the key, false if it already existed
 	 */
-	async setIfNotExists(key: string, value: string, ttlMs?: number): Promise<boolean> {
+	async setIfNotExists(key: string, value: string, ttlMs: number): Promise<boolean> {
 		try {
-			let result: string | null;
-
-			if (ttlMs) {
-				result = await this.client.set(key, value, 'PX', ttlMs, 'NX');
-			} else {
-				result = (await this.client.setnx(key, value)) ? 'OK' : null;
-			}
-
-			return result === 'OK';
+			const result = await this.client.set(key, value, 'PX', ttlMs, 'NX');
+			return result === 'OK' || (await this.client.get(key)) === value;
 		} catch (error) {
 			this.logger.error(`Error setting value with NX option in Redis for key '${key}'`, error);
 			throw error;

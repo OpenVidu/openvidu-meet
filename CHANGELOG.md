@@ -80,10 +80,11 @@ moderators, reactions, replies, mentions and emoji.
 - **Participants:** Fixed errors and duplicated names on simultaneous joins and reconnections, and very long names blocking anonymous participants.
 - **Screen sharing:** Fixed `mediaScreenShareStatusChanged` not being sent, and the audio of the shared screen still being sent, when a share is stopped as soon as it starts.
 - **Raise hand:** Fixed a room member token of another room being able to change a participant's hand, and unreported hand changes.
-- **Recordings:** Fixed rooms that could refuse new recordings for up to 24 hours after a recording ended, and rooms already being recorded that could accept a second recording. With S3, a recording deletion refused by the storage is now answered with an error.
+- **Recordings:** Fixed rooms that could refuse new recordings for up to 24 hours, and rooms already being recorded that could accept a second recording. With S3, a recording deletion refused by the storage is now answered with an error.
 
 #### UI
 
+- **Session:** Fixed users signed out when the connection to Redis dropped while their session was being renewed.
 - **Chat and captions:** Fixed lost chat messages right after `chatRead` is granted, and captions overwritten or shown after being turned off.
 - **Leaving a meeting:** Fixed a connection error shown after leaving a meeting that was still starting, and the warning of a meeting about to reach its duration limit sounding after leaving it.
 - **Side panels:** Fixed toolbar buttons left marked as open after closing a panel.
