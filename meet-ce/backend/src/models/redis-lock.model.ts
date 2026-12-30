@@ -15,6 +15,16 @@ export type RedisLockRegistryData = {
 };
 
 /**
+ * A lock entry as read from the registry. `payload` is its stored text, which identifies this entry
+ * among the ones later holders of the same lock write under the same `registryKey`.
+ */
+export type RedisLockRegistryEntry = {
+	registryKey: string;
+	payload: string;
+	data: RedisLockRegistryData;
+};
+
+/**
  * Distributed lock handle exposing the surface the {@link MutexService} and its
  * consumers depend on (`resources`, `value`, `expiration`, `release()`).
  *

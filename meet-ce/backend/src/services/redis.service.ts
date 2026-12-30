@@ -274,6 +274,15 @@ export class RedisService extends EventEmitter {
 	}
 
 	/**
+	 * Atomically deletes a key only while it still holds the given value.
+	 *
+	 * @returns `true` if the key was deleted, `false` if it was gone or holds another value
+	 */
+	deleteIfEquals(key: string, value: string): Promise<boolean> {
+		return this.redlockAdapter.delIfMatch(key, value);
+	}
+
+	/**
 	 * Atomically sets a value only if the key doesn't exist (SET with NX option).
 	 *
 	 * @param {string} key - The key to set
