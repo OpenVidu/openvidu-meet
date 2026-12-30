@@ -170,6 +170,7 @@ export class RecordingService {
 			return recordingInfo;
 		} catch (error) {
 			this.logger.debug(`Error starting recording in room '${roomId}'`, error);
+
 			// Only the egress request can have left a recording behind: nothing before it creates one
 			if (egressRequested) {
 				await this.releaseLockIfNoEgress(roomId, lock);
