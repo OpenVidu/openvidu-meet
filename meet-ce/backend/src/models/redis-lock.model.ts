@@ -1,4 +1,4 @@
-import { createLock, type IoredisAdapter } from 'redlock-universal';
+import { createLock, IoredisAdapter } from 'redlock-universal';
 
 /**
  * Shape of a lock entry persisted in the Redis registry for long-lived locks.
@@ -122,5 +122,16 @@ export class RedisRedlock {
 
 	extendLock(lock: RedisDistributedLock, ttl: number): Promise<boolean> {
 		return this.adapter.extendIfMatch(lock.resources[0], lock.value, ttl);
+	}
+}
+
+/**
+ * Adapter that recognises its own lock. When the connection closes before the reply of a `SET NX`,
+ * ioredis sends it again, and Redis refuses it because of the lock that the first one took.
+ */
+export class ResendSafeIoredisAdapter extends IoredisAdapter {
+	override async setNX(key: string, value: string, ttl: number): Promise<string | null> {
+		const reply = await super.setNX(key, value, ttl);
+		return reply ?? ((await this.get(key)) === value ? 'OK' : null);
 	}
 }
