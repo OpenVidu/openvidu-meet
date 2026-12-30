@@ -80,7 +80,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Participants:** Fixed errors and duplicated names on simultaneous joins and reconnections, and very long names blocking anonymous participants.
 - **Screen sharing:** Fixed `mediaScreenShareStatusChanged` not being sent, and the audio of the shared screen still being sent, when a share is stopped as soon as it starts.
 - **Raise hand:** Fixed a room member token of another room being able to change a participant's hand, and unreported hand changes.
-- **Recordings:** With S3, a recording deletion refused by the storage is now answered with an error.
+- **Recordings:** Fixed a room refusing new recordings for up to 24 hours when a recording had started just as the previous one ended. With S3, a recording deletion refused by the storage is now answered with an error.
 
 #### UI
 

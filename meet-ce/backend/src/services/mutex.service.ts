@@ -2,7 +2,12 @@ import { inject, injectable } from 'inversify';
 import ms from 'ms';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { MeetLock } from '../helpers/redis.helper.js';
-import { RedisDistributedLock, RedisRedlock, type RedisLockRegistryData } from '../models/redis-lock.model.js';
+import {
+	RedisDistributedLock,
+	RedisRedlock,
+	type RedisLockRegistryData,
+	type RedisLockRegistryEntry
+} from '../models/redis-lock.model.js';
 import { LoggerService } from './logger.service.js';
 import { RedisService } from './redis.service.js';
 
@@ -157,21 +162,20 @@ export class MutexService {
 	 * @returns A Promise that resolves when the lock is released.
 	 */
 	async releaseWithRegistry(key: string): Promise<void> {
-		const registryKey = MeetLock.getRegistryLock(key);
-		const lock = await this.buildLock(registryKey);
+		const entry = await this.getRegistryEntry(MeetLock.getRegistryLock(key));
 
-		if (!lock) {
+		if (!entry) {
 			this.logger.warn(`Lock not found for resource: ${key}. May be expired or released by another process.`);
 			return;
 		}
 
 		try {
-			await lock.release();
+			await this.buildLock(entry).release();
 			this.logger.verbose(`Lock ${key} successfully released.`);
 		} catch (error) {
 			this.logger.error(`Error releasing lock for key '${key}'`, error);
 		} finally {
-			await this.redisService.delete(registryKey);
+			await this.redisService.deleteIfEquals(entry.registryKey, entry.payload);
 		}
 	}
 
@@ -192,7 +196,7 @@ export class MutexService {
 			return [];
 		}
 
-		const lockEntries: Array<{ registryKey: string; data: RedisLockRegistryData }> = [];
+		const lockEntries: RedisLockRegistryEntry[] = [];
 
 		for (let i = 0; i < keys.length; i += this.LOCK_REGISTRY_BATCH_SIZE) {
 			const keyBatch = keys.slice(i, i + this.LOCK_REGISTRY_BATCH_SIZE);
@@ -205,10 +209,10 @@ export class MutexService {
 					continue;
 				}
 
-				const parsed = await this.parseRegistryLockData(keyBatch[j], payload);
+				const data = await this.parseRegistryLockData(keyBatch[j], payload);
 
-				if (parsed) {
-					lockEntries.push({ registryKey: keyBatch[j], data: parsed });
+				if (data) {
+					lockEntries.push({ registryKey: keyBatch[j], payload, data });
 				}
 			}
 		}
@@ -226,18 +230,11 @@ export class MutexService {
 			const hasMissingResource = entry.data.resources.some((resource) => !resourceExistenceMap.get(resource));
 
 			if (hasMissingResource) {
-				await this.cleanupRegistryKey(entry.registryKey, 'lock resources are missing');
+				await this.cleanupRegistryKey(entry.registryKey, entry.payload, 'lock resources are missing');
 				continue;
 			}
 
-			locks.push(
-				new RedisDistributedLock(
-					this.redlockWithoutRetry,
-					entry.data.resources,
-					entry.data.value,
-					entry.data.expiration
-				)
-			);
+			locks.push(this.buildLock(entry));
 		}
 
 		return locks;
@@ -256,17 +253,16 @@ export class MutexService {
 	 */
 	async getLockCreatedAtFromRegistry(key: string): Promise<number | null> {
 		const registryKey = MeetLock.getRegistryLock(key);
-		const redisLockData = await this.getRegistryLockData(registryKey);
+		const entry = await this.getRegistryEntry(registryKey);
 
-		if (!redisLockData) {
+		if (!entry) {
 			this.logger.warn(
 				`Lock not found for resource: ${registryKey}. May be expired or released by another process.`
 			);
 			return null;
 		}
 
-		const { createdAt } = redisLockData;
-		return createdAt;
+		return entry.data.createdAt;
 	}
 
 	/**
@@ -310,73 +306,57 @@ export class MutexService {
 		}
 	}
 
-	/**
-	 * Builds a Lock instance from the lock data stored in the registry for the given key.
-	 *
-	 * @param registryKey - The resource key to retrieve the lock data for.
-	 * @returns A promise that resolves to a `Lock` instance or null if not found.
-	 */
-	protected async buildLock(registryKey: string): Promise<RedisDistributedLock | null> {
-		const registryLockData = await this.getRegistryLockData(registryKey);
-
-		if (!registryLockData) {
-			return null;
-		}
-
-		const { resources, value, expiration } = registryLockData;
-		return new RedisDistributedLock(this.redlockWithoutRetry, resources, value, expiration);
+	protected buildLock({ data }: RedisLockRegistryEntry): RedisDistributedLock {
+		return new RedisDistributedLock(this.redlockWithoutRetry, data.resources, data.value, data.expiration);
 	}
 
-	protected async getRegistryLockData(registryKey: string): Promise<RedisLockRegistryData | null> {
-		let redisLockData: string | null;
+	protected async getRegistryEntry(registryKey: string): Promise<RedisLockRegistryEntry | null> {
+		let payload: string | null;
 
 		try {
-			redisLockData = await this.redisService.get(registryKey);
+			payload = await this.redisService.get(registryKey);
 		} catch (error) {
 			this.logger.warn(`Error reading lock registry '${registryKey}'`, error);
 			return null;
 		}
 
-		if (!redisLockData) {
+		if (!payload) {
 			return null;
 		}
 
-		const parsedLockData = await this.parseRegistryLockData(registryKey, redisLockData);
+		const data = await this.parseRegistryLockData(registryKey, payload);
 
-		if (!parsedLockData) {
+		if (!data) {
 			return null;
 		}
 
-		const resourcesExist = await this.redisService.existsMany(parsedLockData.resources);
+		const resourcesExist = await this.redisService.existsMany(data.resources);
 
 		if (resourcesExist.some((exists) => !exists)) {
-			await this.cleanupRegistryKey(registryKey, 'lock resources are missing');
+			await this.cleanupRegistryKey(registryKey, payload, 'lock resources are missing');
 			return null;
 		}
 
-		return parsedLockData;
+		return { registryKey, payload, data };
 	}
 
-	protected async parseRegistryLockData(
-		registryKey: string,
-		redisLockData: string
-	): Promise<RedisLockRegistryData | null> {
+	protected async parseRegistryLockData(registryKey: string, payload: string): Promise<RedisLockRegistryData | null> {
 		let parsedLockData: unknown;
 
 		try {
-			parsedLockData = JSON.parse(redisLockData);
+			parsedLockData = JSON.parse(payload);
 		} catch {
-			await this.cleanupRegistryKey(registryKey, 'registry payload is invalid JSON');
+			await this.cleanupRegistryKey(registryKey, payload, 'registry payload is invalid JSON');
 			return null;
 		}
 
 		if (!this.isValidRegistryLockData(parsedLockData)) {
-			await this.cleanupRegistryKey(registryKey, 'registry payload is incomplete');
+			await this.cleanupRegistryKey(registryKey, payload, 'registry payload is incomplete');
 			return null;
 		}
 
 		if (parsedLockData.expiration <= Date.now()) {
-			await this.cleanupRegistryKey(registryKey, 'registry lock is expired');
+			await this.cleanupRegistryKey(registryKey, payload, 'registry lock is expired');
 			return null;
 		}
 
@@ -404,8 +384,7 @@ export class MutexService {
 	 * @returns
 	 */
 	protected async hasActiveLockFromRegistry(registryKey: string): Promise<boolean> {
-		const lockData = await this.getRegistryLockData(registryKey);
-		return !!lockData;
+		return !!(await this.getRegistryEntry(registryKey));
 	}
 
 	/**
@@ -428,10 +407,11 @@ export class MutexService {
 		);
 	}
 
-	protected async cleanupRegistryKey(registryKey: string, reason: string): Promise<void> {
+	protected async cleanupRegistryKey(registryKey: string, payload: string, reason: string): Promise<void> {
 		try {
-			await this.redisService.delete(registryKey);
-			this.logger.debug(`Deleted orphaned lock registry '${registryKey}': ${reason}`);
+			if (await this.redisService.deleteIfEquals(registryKey, payload)) {
+				this.logger.debug(`Deleted orphaned lock registry '${registryKey}': ${reason}`);
+			}
 		} catch (error) {
 			this.logger.warn(`Error deleting lock registry '${registryKey}'`, error);
 		}
