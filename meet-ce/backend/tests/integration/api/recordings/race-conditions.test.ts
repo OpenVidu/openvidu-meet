@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { MeetRecordingStatus } from '@openvidu-meet/typings';
 import { container } from '../../../../src/config/dependency-injector.config.js';
+import { MeetLock } from '../../../../src/helpers/redis.helper.js';
+import { MutexService } from '../../../../src/services/mutex.service.js';
 import { RecordingScheduledTasksService } from '../../../../src/services/recording-scheduled-tasks.service.js';
 import { RecordingService } from '../../../../src/services/recording.service.js';
 import { errorRecordingAlreadyStarted, errorRecordingNotFound } from '../../../../src/models/error.model.js';
@@ -55,14 +57,15 @@ describe('Recording API Race Conditions Tests', () => {
 			.mockImplementation(async () => {
 				throw new Error('Failed to start egress');
 			});
-		const releaseLockSpy = jest.spyOn(recordingService, 'releaseRecordingLockIfNoEgress');
 
 		const result = await startRecording(roomData.room.roomId);
 
 		expect(startEgressSpy).toHaveBeenCalledTimes(1);
-		expect(releaseLockSpy).toHaveBeenCalledWith(roomData.room.roomId);
 		expect(result.status).toBe(500);
 		expect(result.body.error).toContain('Internal Server Error');
+
+		const lockKey = MeetLock.getRecordingActiveLock(roomData.room.roomId);
+		expect(await container.get(MutexService).lockExists(lockKey)).toBe(false);
 	});
 
 	it('should leave the room available again after a start that LiveKit refused', async () => {

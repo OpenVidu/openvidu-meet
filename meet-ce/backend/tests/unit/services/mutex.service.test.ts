@@ -261,9 +261,12 @@ describe('MutexService lock registry', () => {
 	};
 
 	/* eslint-disable @typescript-eslint/no-deprecated */
+	const hold = async (mutex: MutexService) => (await mutex.acquireWithRegistry(KEY, 60_000))!;
+
 	const expectHeldAndReleasable = async (redis: RegistryRedisService, mutex: MutexService) => {
-		expect(await mutex.lockRegistryExists(KEY)).toBe(true);
-		await mutex.releaseWithRegistry(KEY);
+		const entry = await mutex.getRegistryEntry(KEY);
+		expect(entry).not.toBeNull();
+		await mutex.releaseWithRegistry(entry!);
 		expect(await redis.exists(KEY)).toBe(false);
 		expect(redis.entries.size).toBe(0);
 	};
@@ -273,18 +276,18 @@ describe('MutexService lock registry', () => {
 		const holder = new MutexService(redis as unknown as RedisService, buildLogger().logger);
 		const before = Date.now();
 
-		expect(await holder.acquireWithRegistry(KEY, 60_000)).not.toBeNull();
+		const held = await hold(holder);
 
-		expect(await mutex.lockRegistryExists(KEY)).toBe(true);
-		expect(await mutex.getLockCreatedAtFromRegistry(KEY)).toBeGreaterThanOrEqual(before);
+		const seen = await mutex.getRegistryEntry(KEY);
+		expect(seen).toEqual(held);
+		expect(seen!.data.createdAt).toBeGreaterThanOrEqual(before);
 		expect(await mutex.getRegistryLocksByPrefix('ov_meet_lock:recording_active_*')).toHaveLength(1);
 
-		await mutex.releaseWithRegistry(KEY);
+		await mutex.releaseWithRegistry(seen!);
 
 		expect(await redis.exists(KEY)).toBe(false);
 		expect(redis.entries.has(REGISTRY_KEY)).toBe(false);
-		expect(await mutex.lockRegistryExists(KEY)).toBe(false);
-		expect(await mutex.getLockCreatedAtFromRegistry(KEY)).toBeNull();
+		expect(await mutex.getRegistryEntry(KEY)).toBeNull();
 	});
 
 	it('gives the lock back when it cannot record it in the registry', async () => {
@@ -315,10 +318,10 @@ describe('MutexService lock registry', () => {
 	it('keeps the registry entry when giving back its lock fails, so that it can be released later', async () => {
 		const { redis, mutex } = build();
 		const { redlockWithoutRetry } = mutex as unknown as { redlockWithoutRetry: RedisRedlock };
-		await mutex.acquireWithRegistry(KEY, 60_000);
+		const lock = await hold(mutex);
 		jest.spyOn(redlockWithoutRetry, 'releaseLock').mockRejectedValueOnce(new Error('Redis down'));
 
-		await mutex.releaseWithRegistry(KEY);
+		await mutex.releaseWithRegistry(lock);
 
 		expect(await redis.exists(KEY)).toBe(true);
 		await expectHeldAndReleasable(redis, mutex);
@@ -341,34 +344,32 @@ describe('MutexService lock registry', () => {
 		it('keeps the entry of the next holder on release', async () => {
 			const { redis, mutex } = build();
 			const { redlockWithoutRetry } = mutex as unknown as { redlockWithoutRetry: RedisRedlock };
-			await mutex.acquireWithRegistry(KEY, 60_000);
-			after(redlockWithoutRetry, 'releaseLock', () => mutex.acquireWithRegistry(KEY, 60_000));
+			const lock = await hold(mutex);
+			after(redlockWithoutRetry, 'releaseLock', () => hold(mutex));
 
-			await mutex.releaseWithRegistry(KEY);
+			await mutex.releaseWithRegistry(lock);
 
 			await expectHeldAndReleasable(redis, mutex);
 		});
 
-		it('keeps the entry of the next holder when the lock is released twice', async () => {
+		it('keeps the lock and the entry of the next holder when the previous lock is released twice', async () => {
 			const { redis, mutex } = build();
-			await mutex.acquireWithRegistry(KEY, 60_000);
-			after(redis, 'existsMany', async () => {
-				await mutex.releaseWithRegistry(KEY);
-				await mutex.acquireWithRegistry(KEY, 60_000);
-			});
+			const lock = await hold(mutex);
+			await mutex.releaseWithRegistry(lock);
+			await hold(mutex);
 
-			await mutex.releaseWithRegistry(KEY);
+			await mutex.releaseWithRegistry(lock);
 
 			await expectHeldAndReleasable(redis, mutex);
 		});
 
 		it.each([
-			['looking up a lock', (mutex: MutexService) => mutex.lockRegistryExists(KEY)],
+			['looking up a lock', (mutex: MutexService) => mutex.getRegistryEntry(KEY)],
 			['listing the locks', (mutex: MutexService) => mutex.getRegistryLocksByPrefix(`${KEY}*`)]
 		])('keeps the entry of the next holder when %s cleans up a stale one', async (_case, read) => {
 			const { redis, mutex } = build();
 			redis.entries.set(REGISTRY_KEY, JSON.stringify(valid));
-			after(redis, 'existsMany', () => mutex.acquireWithRegistry(KEY, 60_000));
+			after(redis, 'existsMany', () => hold(mutex));
 
 			await read(mutex);
 
@@ -381,8 +382,7 @@ describe('MutexService lock registry', () => {
 		await mutex.acquireWithRegistry(KEY, 60_000);
 		redis.get = async () => Promise.reject(new Error('Redis down'));
 
-		expect(await mutex.lockRegistryExists(KEY)).toBe(false);
-		expect(await mutex.getLockCreatedAtFromRegistry(KEY)).toBeNull();
+		expect(await mutex.getRegistryEntry(KEY)).toBeNull();
 	});
 
 	it('refuses a lock that is already held, leaving its registry entry alone', async () => {
@@ -392,15 +392,6 @@ describe('MutexService lock registry', () => {
 
 		expect(await mutex.acquireWithRegistry(KEY, 60_000)).toBeNull();
 		expect(redis.entries.get(REGISTRY_KEY)).toBe(entry);
-	});
-
-	it('reports releasing a lock that is gone without touching anything', async () => {
-		const { redis, mutex, lines } = build();
-
-		await mutex.releaseWithRegistry(KEY);
-
-		expect(redis.entries.size).toBe(0);
-		expect(lines.warn).toEqual([expect.stringContaining(`Lock not found for resource: ${KEY}`)]);
 	});
 
 	it.each([
@@ -419,7 +410,7 @@ describe('MutexService lock registry', () => {
 		await mutex.acquireWithRegistry(KEY, 60_000);
 
 		redis.entries.set(REGISTRY_KEY, payload);
-		expect(await mutex.lockRegistryExists(KEY)).toBe(false);
+		expect(await mutex.getRegistryEntry(KEY)).toBeNull();
 		expect(redis.entries.has(REGISTRY_KEY)).toBe(false);
 
 		redis.entries.set(REGISTRY_KEY, payload);
@@ -431,7 +422,7 @@ describe('MutexService lock registry', () => {
 		const { redis, mutex } = build();
 		redis.entries.set(REGISTRY_KEY, JSON.stringify(valid));
 
-		expect(await mutex.lockRegistryExists(KEY)).toBe(false);
+		expect(await mutex.getRegistryEntry(KEY)).toBeNull();
 		expect(redis.entries.has(REGISTRY_KEY)).toBe(false);
 
 		redis.entries.set(REGISTRY_KEY, JSON.stringify(valid));

@@ -10,6 +10,7 @@ import {
 	errorRecordingAlreadyStopped,
 	errorRecordingStopInProgress
 } from '../../../src/models/error.model.js';
+import type { RedisLockRegistryEntry } from '../../../src/models/redis-lock.model.js';
 import { RecordingService } from '../../../src/services/recording.service.js';
 
 const noopLogger = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {}, verbose: () => {} };
@@ -49,17 +50,30 @@ class FakeRecordingRepository {
 	}
 }
 
+const LOCK_UID = 'a1b2c3d4e5';
+
+const recordingLock = ({ uid = LOCK_UID, age = 60_000 } = {}): RedisLockRegistryEntry => ({
+	registryKey: 'registry',
+	payload: uid,
+	data: {
+		resources: ['ov_meet_lock:recording_active_room-1'],
+		value: `${uid}f6a7b8c9d0e1f2a3b4c5d6`,
+		expiration: 9e15,
+		createdAt: Date.now() - age
+	}
+});
+
 class FakeMutexService {
-	released: string[] = [];
+	released: RedisLockRegistryEntry[] = [];
 
-	constructor(private held = true) {}
+	constructor(public holder: RedisLockRegistryEntry | null = recordingLock()) {}
 
-	async lockRegistryExists(): Promise<boolean> {
-		return this.held;
+	async getRegistryEntry(): Promise<RedisLockRegistryEntry | null> {
+		return this.holder;
 	}
 
-	async releaseWithRegistry(key: string): Promise<void> {
-		this.released.push(key);
+	async releaseWithRegistry(lock: RedisLockRegistryEntry): Promise<void> {
+		this.released.push(lock);
 	}
 }
 
@@ -87,7 +101,7 @@ describe('RecordingService.releaseRecordingLockIfNoEgress — B3: STARTING egres
 
 		await service.releaseRecordingLockIfNoEgress('room-1');
 
-		expect(mutex.released).toEqual([expect.stringContaining('room-1')]);
+		expect(mutex.released).toEqual([mutex.holder]);
 	});
 
 	it('keeps the lock held while a new egress is still STARTING, not just ACTIVE', async () => {
@@ -125,7 +139,7 @@ describe('RecordingService.releaseRecordingLockIfNoEgress — B3: STARTING egres
 describe('RecordingService.releaseRecordingLockIfNoEgress - S6: a lock nobody holds is not released', () => {
 	it('returns before querying LiveKit or the registry when the lock is not held', async () => {
 		const livekit = new FakeLiveKitService([]);
-		const mutex = new FakeMutexService(false);
+		const mutex = new FakeMutexService(null);
 		const service = buildService(livekit, mutex);
 
 		await service.releaseRecordingLockIfNoEgress('room-1');
@@ -142,7 +156,45 @@ describe('RecordingService.releaseRecordingLockIfNoEgress - S6: a lock nobody ho
 		await service.releaseRecordingLockIfNoEgress('room-1');
 
 		expect(livekit.egressQueries).toBe(1);
-		expect(mutex.released).toEqual([expect.stringContaining('room-1')]);
+		expect(mutex.released).toEqual([mutex.holder]);
+	});
+});
+
+describe('RecordingService.releaseRecordingLockIfNoEgress (a release never frees the lock of the next recording)', () => {
+	it('releases the lock it read before checking the egresses, not the one taken meanwhile', async () => {
+		const livekit = new FakeLiveKitService([]);
+		const lock = recordingLock();
+		const mutex = new FakeMutexService(lock);
+		const service = buildService(livekit, mutex);
+		livekit.getInProgressRecordingsEgress = async () => {
+			mutex.holder = recordingLock({ uid: 'ffffffffff' });
+			return [];
+		};
+
+		await service.releaseRecordingLockIfNoEgress('room-1');
+
+		expect(mutex.released).toEqual([lock]);
+	});
+
+	it.each([
+		['when a meeting ends', undefined],
+		['when an earlier recording ends', RECORDING_ID]
+	])('keeps the lock of a start LiveKit has not accepted yet %s', async (_case, endedRecordingId) => {
+		const mutex = new FakeMutexService(recordingLock({ age: 29_000 }));
+		const service = buildService(new FakeLiveKitService([]), mutex);
+
+		await service.releaseRecordingLockIfNoEgress('room-1', endedRecordingId);
+
+		expect(mutex.released).toEqual([]);
+	});
+
+	it('releases the lock of a recording that ends right after its start', async () => {
+		const mutex = new FakeMutexService(recordingLock({ age: 0 }));
+		const service = buildService(new FakeLiveKitService([]), mutex);
+
+		await service.releaseRecordingLockIfNoEgress('room-1', `room-1--EG_1--${LOCK_UID}`);
+
+		expect(mutex.released).toEqual([mutex.holder]);
 	});
 });
 
@@ -185,7 +237,7 @@ describe('RecordingService.getInProgressEgresses (an egress LiveKit lists after 
 
 		await service.releaseRecordingLockIfNoEgress('room-1');
 
-		expect(mutex.released).toEqual([expect.stringContaining('room-1')]);
+		expect(mutex.released).toEqual([mutex.holder]);
 	});
 
 	it('answers 409 to a stop of that recording without stopping its egress', async () => {
@@ -234,23 +286,20 @@ class FakeStartLiveKitService {
 }
 
 class FakeLockMutexService {
-	released: string[] = [];
+	readonly lock = recordingLock({ age: 0 });
+	released: RedisLockRegistryEntry[] = [];
 	acquirable = true;
 
 	async lockExists(): Promise<boolean> {
 		return !this.acquirable;
 	}
 
-	async acquireWithRegistry(key: string): Promise<object | null> {
-		return this.acquirable ? { key } : null;
+	async acquireWithRegistry(): Promise<RedisLockRegistryEntry | null> {
+		return this.acquirable ? this.lock : null;
 	}
 
-	async lockRegistryExists(): Promise<boolean> {
-		return true;
-	}
-
-	async releaseWithRegistry(key: string): Promise<void> {
-		this.released.push(key);
+	async releaseWithRegistry(lock: RedisLockRegistryEntry): Promise<void> {
+		this.released.push(lock);
 	}
 }
 
@@ -316,7 +365,7 @@ describe('RecordingService.startRecording — B8: the deliberate-stop latch is r
 		expect(latch.reads).toEqual([[ROOM_ID, MEETING_ID]]);
 		expect(livekit.egressStarts).toEqual([]);
 		expect(frontendEvents.signals).toEqual([]);
-		expect(mutex.released).toEqual([expect.stringContaining(ROOM_ID)]);
+		expect(mutex.released).toEqual([mutex.lock]);
 	});
 
 	it('lets an auto-start proceed while the latch is clear', async () => {
@@ -379,6 +428,33 @@ describe('RecordingService.startRecording (the guards that say no)', () => {
 	});
 });
 
+describe('RecordingService.startRecording (the recording is named after its lock)', () => {
+	it('requests a file whose uid comes from the lock, so the end of the recording recognizes it', async () => {
+		const { service, livekit } = buildStartService(false);
+		const requests: StartEgressRequest[] = [];
+		Object.assign(service, {
+			validateRoomForStartRecording: async () => ({}),
+			blobStorageService: { getRecordingOutputPath: (_roomId: string, name: string) => `recordings/${name}.mp4` },
+			roomRepository: { findByRoomId: async () => ({ roomName: 'Room 1' }) }
+		});
+		Object.assign(livekit, {
+			startEgress: async (request: StartEgressRequest) => {
+				requests.push(request);
+				return new EgressInfo({
+					egressId: 'EG_1',
+					roomName: ROOM_ID,
+					request: { case: 'egress', value: request }
+				});
+			}
+		});
+
+		const { recordingId } = await service.startRecording(ROOM_ID);
+
+		expect(recordingId).toBe(`${ROOM_ID}--EG_1--${LOCK_UID}`);
+		expect(requests).toHaveLength(1);
+	});
+});
+
 describe('RecordingService.startRecording (a failed start releases the room hold)', () => {
 	it('releases the hold without asking the media server when it fails before requesting the egress', async () => {
 		const { service, livekit, mutex } = buildStartService(false);
@@ -390,7 +466,33 @@ describe('RecordingService.startRecording (a failed start releases the room hold
 		await expect(service.startRecording(ROOM_ID)).rejects.toMatchObject({ statusCode: 503 });
 
 		expect(livekit.egressQueries).toBe(0);
-		expect(mutex.released).toEqual([expect.stringContaining(ROOM_ID)]);
+		expect(mutex.released).toEqual([mutex.lock]);
+	});
+
+	it('releases its own hold when the media server refuses the egress', async () => {
+		const { service, livekit, mutex } = buildStartService(false);
+		Object.assign(service, {
+			validateRoomForStartRecording: async () => ({}),
+			generateFileOutputFromRequest: () => ({})
+		});
+
+		await expect(service.startRecording(ROOM_ID)).rejects.toThrow('unexpected egress start');
+
+		expect(livekit.egressQueries).toBe(1);
+		expect(mutex.released).toEqual([mutex.lock]);
+	});
+
+	it('answers the error of the start, keeping the hold, when the egresses cannot be listed either', async () => {
+		const { service, livekit, mutex } = buildStartService(false);
+		Object.assign(service, {
+			validateRoomForStartRecording: async () => ({}),
+			generateFileOutputFromRequest: () => ({})
+		});
+		livekit.getInProgressRecordingsEgress = async () => Promise.reject(new Error('LiveKit down'));
+
+		await expect(service.startRecording(ROOM_ID)).rejects.toThrow('unexpected egress start');
+
+		expect(mutex.released).toEqual([]);
 	});
 
 	it('keeps the hold while the media server reports an egress the failed request left behind', async () => {
@@ -515,7 +617,11 @@ describe('RecordingService.startAutoRecordingIfNeeded (who counts towards the th
 });
 
 describe('RecordingService.finishRecording', () => {
-	const ended = { recordingId: 'room-1--EG_1--uid', roomId: 'room-1', status: MeetRecordingStatus.ABORTED };
+	const ended = {
+		recordingId: `room-1--EG_1--${LOCK_UID}`,
+		roomId: 'room-1',
+		status: MeetRecordingStatus.ABORTED
+	};
 
 	const buildFinishService = ({
 		stored = true,
@@ -533,9 +639,9 @@ describe('RecordingService.finishRecording', () => {
 			findByRecordingId: async () => (status ? { status } : null)
 		};
 		const events: unknown[][] = [];
-		const mutex = new FakeMutexService();
-		mutex.releaseWithRegistry = async (key: string) => {
-			events.push(['release', key]);
+		const mutex = new FakeMutexService(recordingLock({ age: 0 }));
+		mutex.releaseWithRegistry = async (lock: RedisLockRegistryEntry) => {
+			events.push(['release', lock.data.resources[0]]);
 		};
 		const frontendEvents = {
 			sendRecordingUpdatedSignal: async (...args: unknown[]) => {

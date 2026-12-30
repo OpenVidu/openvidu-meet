@@ -23,7 +23,6 @@ import {
 } from 'livekit-server-sdk';
 import ms from 'ms';
 import type { Readable, Writable } from 'stream';
-import { uid } from 'uid';
 import { INTERNAL_CONFIG } from '../config/internal-config.js';
 import { EncodingConverter } from '../helpers/encoding-converter.helper.js';
 import { MeetParticipantHelper } from '../helpers/participant.helper.js';
@@ -45,7 +44,7 @@ import {
 	OpenViduMeetError
 } from '../models/error.model.js';
 import type { MeetRecordingAccess } from '../models/mongoose-schemas/recording.schema.js';
-import type { RedisLock } from '../models/redis-lock.model.js';
+import type { RedisLockRegistryEntry } from '../models/redis-lock.model.js';
 import { RecordingRepository } from '../repositories/recording.repository.js';
 import { RoomRepository } from '../repositories/room.repository.js';
 import type {
@@ -145,9 +144,9 @@ export class RecordingService {
 		},
 		autoStartMeetingId?: string
 	): Promise<MeetRecordingInfo> {
-		const acquiredLock = await this.acquireRoomRecordingActiveLock(roomId);
+		const lock = await this.acquireRoomRecordingActiveLock(roomId);
 
-		if (!acquiredLock) throw errorRecordingAlreadyStarted(roomId);
+		if (!lock) throw errorRecordingAlreadyStarted(roomId);
 
 		let egressRequested = false;
 
@@ -157,7 +156,12 @@ export class RecordingService {
 			}
 
 			const roomRecordingConfig = await this.validateRoomForStartRecording(roomId);
-			const request = this.generateEgressRequest(roomId, roomRecordingConfig, configOverride);
+			const request = this.generateEgressRequest(
+				roomId,
+				this.getRecordingUid(lock),
+				roomRecordingConfig,
+				configOverride
+			);
 			egressRequested = true;
 			const egressInfo = await this.livekitService.startEgress(request);
 			const recordingInfo = await this.toRecordingInfo(egressInfo);
@@ -166,10 +170,15 @@ export class RecordingService {
 			return recordingInfo;
 		} catch (error) {
 			this.logger.debug(`Error starting recording in room '${roomId}'`, error);
+
 			// Only the egress request can have left a recording behind: nothing before it creates one
-			await (egressRequested
-				? this.releaseRecordingLockIfNoEgress(roomId)
-				: this.releaseRecordingActiveLock(roomId));
+			if (egressRequested) {
+				await this.releaseLockIfNoEgress(roomId, lock);
+			} else {
+				// eslint-disable-next-line @typescript-eslint/no-deprecated
+				await this.mutexService.releaseWithRegistry(lock);
+			}
+
 			throw error;
 		}
 	}
@@ -783,7 +792,7 @@ export class RecordingService {
 			return false;
 		}
 
-		await this.releaseRecordingLockIfNoEgress(recording.roomId);
+		await this.releaseRecordingLockIfNoEgress(recording.roomId, recording.recordingId);
 
 		if (!finished) return false;
 
@@ -862,11 +871,11 @@ export class RecordingService {
 	 * This lock will be used to prevent multiple recording start requests from being processed
 	 * simultaneously for the same room.
 	 *
-	 * The active recording lock will be released when the recording ends (handleEgressEnded) or when the room is finished (handleMeetingFinished).
+	 * The start request releases it if it fails, and {@link releaseRecordingLockIfNoEgress} afterwards.
 	 *
 	 * @param roomId - The name of the room to acquire the lock for.
 	 */
-	protected async acquireRoomRecordingActiveLock(roomId: string): Promise<RedisLock | null> {
+	protected async acquireRoomRecordingActiveLock(roomId: string): Promise<RedisLockRegistryEntry | null> {
 		const lockName = MeetLock.getRecordingActiveLock(roomId);
 
 		try {
@@ -886,57 +895,65 @@ export class RecordingService {
 	}
 
 	/**
-	 * Releases the active recording lock for a specified room, but only if the lock is held and
-	 * there are no in-progress recording egress operations.
+	 * Releases the active recording lock of a room, but only if no recording egress is in progress
+	 * (STARTING, ACTIVE or ENDING) in it.
 	 *
-	 * Every meeting end asks for this release, recorded or not, so a room that never took the lock
-	 * returns before reaching LiveKit or the lock registry.
-	 *
-	 * The egress check covers any in-progress state (STARTING, ACTIVE or ENDING), not just ACTIVE:
-	 * a duplicate/stale `egress_ended` for a previous egress arriving while a new one is still
-	 * STARTING must not release the lock a concurrent request could then re-acquire, starting a
-	 * second recording.
+	 * A start request holds its lock before LiveKit lists its egress, so a lock younger than the grace
+	 * period is only released by the end of its own recording. Every meeting end asks for this release,
+	 * recorded or not, so a room that never took the lock returns before reaching LiveKit.
 	 *
 	 * Never throws: a lock it cannot release is left to the orphaned-locks clean-up.
+	 *
+	 * @param endedRecordingId - The recording whose end asks for the release, if any
 	 */
-	async releaseRecordingLockIfNoEgress(roomId: string): Promise<void> {
+	async releaseRecordingLockIfNoEgress(roomId: string, endedRecordingId?: string): Promise<void> {
 		if (!roomId) return;
 
-		const lockName = MeetLock.getRecordingActiveLock(roomId);
-
 		try {
-			if (!(await this.mutexService.lockRegistryExists(lockName))) {
+			const lock = await this.mutexService.getRegistryEntry(MeetLock.getRecordingActiveLock(roomId));
+
+			if (!lock) {
 				this.logger.verbose(`No recording active lock held for room '${roomId}'`);
 				return;
 			}
 
+			const isLockOfEndedRecording = endedRecordingId?.endsWith(`--${this.getRecordingUid(lock)}`);
+			const lockAge = Date.now() - lock.data.createdAt;
+
+			if (!isLockOfEndedRecording && lockAge < ms(INTERNAL_CONFIG.RECORDING_ORPHANED_ACTIVE_LOCK_GRACE_PERIOD)) {
+				this.logger.debug(`Recording lock of room '${roomId}' is too recent (${ms(lockAge)}), keeping it`);
+				return;
+			}
+
+			await this.releaseLockIfNoEgress(roomId, lock);
+		} catch (error) {
+			this.logger.warn(`Failed to read recording lock of room '${roomId}'`, error);
+		}
+	}
+
+	protected async releaseLockIfNoEgress(roomId: string, lock: RedisLockRegistryEntry): Promise<void> {
+		try {
 			const egress = await this.getInProgressEgresses(roomId);
 
 			if (egress.length > 0) {
 				this.logger.verbose(
-					`In-progress recording egress found for room '${roomId}': ${egress.map((e) => e.egressId).join(', ')}`
+					`Keeping recording lock of room '${roomId}', in-progress egress found: ${egress.map((e) => e.egressId).join(', ')}`
 				);
-				this.logger.debug(`Cannot release recording lock for room '${roomId}'. Recording is still active.`);
 				return;
 			}
-		} catch (error) {
-			this.logger.warn(`Failed to release recording lock for room '${roomId}'`, error);
-			return;
-		}
 
-		await this.releaseRecordingActiveLock(roomId);
-	}
-
-	protected async releaseRecordingActiveLock(roomId: string): Promise<void> {
-		try {
 			// Releases the long-lived recording_active lock acquired by another request or
 			// replica, so it must go through the Redis registry rather than a local Lock.
 			// eslint-disable-next-line @typescript-eslint/no-deprecated
-			await this.mutexService.releaseWithRegistry(MeetLock.getRecordingActiveLock(roomId));
-			this.logger.verbose(`Recording active lock released for room '${roomId}'`);
+			await this.mutexService.releaseWithRegistry(lock);
 		} catch (error) {
-			this.logger.warn(`Error releasing recording lock for room '${roomId}'`, error);
+			this.logger.warn(`Failed to release recording lock for room '${roomId}'`, error);
 		}
+	}
+
+	/** The uid that names a recording comes from its lock, so the end of a recording recognizes its own lock. */
+	protected getRecordingUid(lock: RedisLockRegistryEntry): string {
+		return lock.data.value.slice(0, 10);
 	}
 
 	/**
@@ -961,11 +978,13 @@ export class RecordingService {
 	 * template. If configOverride is provided, its values will take precedence over room configuration.
 	 *
 	 * @param roomId  The room to record
+	 * @param uid  The unique part of the recording's id and of its file name
 	 * @param roomRecordingConfig  The recording configuration defined for the room
 	 * @param configOverride  Optional configuration override from the request
 	 */
 	protected generateEgressRequest(
 		roomId: string,
+		uid: string,
 		roomRecordingConfig: MeetRecordingConfig,
 		configOverride?: {
 			layout?: MeetRecordingLayout;
@@ -979,20 +998,15 @@ export class RecordingService {
 			roomName: roomId,
 			source: { case: 'template', value: new TemplateSource({ layout }) },
 			encoding: EncodingConverter.toLivekit(encoding),
-			outputs: [new Output({ config: { case: 'file', value: this.generateFileOutputFromRequest(roomId) } })]
+			outputs: [new Output({ config: { case: 'file', value: this.generateFileOutputFromRequest(roomId, uid) } })]
 		});
 	}
 
 	/**
-	 * Generates a file output object based on the provided room name and file name.
-	 * @param recordingId - The recording id.
-	 * @param fileName - The name of the file (default is 'recording').
-	 * @returns The generated file output object.
+	 * Generates a file output object whose file is named after the room and the uid of the recording.
 	 */
-	protected generateFileOutputFromRequest(roomId: string): FileOutput {
-		// Added unique identifier to the file path for avoiding overwriting
-		const recordingName = `${roomId}--${uid(10)}`;
-
+	protected generateFileOutputFromRequest(roomId: string, uid: string): FileOutput {
+		const recordingName = `${roomId}--${uid}`;
 		const filepath = this.blobStorageService.getRecordingOutputPath(roomId, recordingName);
 
 		return new FileOutput({
