@@ -871,7 +871,7 @@ export class RecordingService {
 	 * This lock will be used to prevent multiple recording start requests from being processed
 	 * simultaneously for the same room.
 	 *
-	 * The active recording lock will be released when the recording ends (handleEgressEnded) or when the room is finished (handleMeetingFinished).
+	 * The start request releases it if it fails, and {@link releaseRecordingLockIfNoEgress} afterwards.
 	 *
 	 * @param roomId - The name of the room to acquire the lock for.
 	 */

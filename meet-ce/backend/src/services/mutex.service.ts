@@ -149,7 +149,7 @@ export class MutexService {
 	 *
 	 * @deprecated Use {@link release} with the Lock instance returned by {@link acquire},
 	 * or use {@link withLock} which handles release automatically.
-	 * This method performs a cross-instance release by reading from the Redis registry, which is only
+	 * This method releases a lock from its registry entry, whichever instance took it, which is only
 	 * needed for long-lived locks like `recording_active`.
 	 *
 	 * @param entry - The registry entry of the lock to release. A later holder of the same lock keeps it.
@@ -159,9 +159,9 @@ export class MutexService {
 		const key = entry.data.resources.join(', ');
 
 		try {
-			await this.buildLock(entry).release();
+			const released = await this.buildLock(entry).release();
 			await this.redisService.deleteIfEquals(entry.registryKey, entry.payload);
-			this.logger.verbose(`Lock ${key} successfully released.`);
+			this.logger.verbose(`Lock ${key} ${released ? 'successfully released' : 'was no longer held'}`);
 		} catch (error) {
 			this.logger.error(`Error releasing lock for key '${key}'`, error);
 		}

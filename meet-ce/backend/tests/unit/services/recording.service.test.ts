@@ -617,7 +617,11 @@ describe('RecordingService.startAutoRecordingIfNeeded (who counts towards the th
 });
 
 describe('RecordingService.finishRecording', () => {
-	const ended = { recordingId: 'room-1--EG_1--uid', roomId: 'room-1', status: MeetRecordingStatus.ABORTED };
+	const ended = {
+		recordingId: `room-1--EG_1--${LOCK_UID}`,
+		roomId: 'room-1',
+		status: MeetRecordingStatus.ABORTED
+	};
 
 	const buildFinishService = ({
 		stored = true,
@@ -635,7 +639,7 @@ describe('RecordingService.finishRecording', () => {
 			findByRecordingId: async () => (status ? { status } : null)
 		};
 		const events: unknown[][] = [];
-		const mutex = new FakeMutexService();
+		const mutex = new FakeMutexService(recordingLock({ age: 0 }));
 		mutex.releaseWithRegistry = async (lock: RedisLockRegistryEntry) => {
 			events.push(['release', lock.data.resources[0]]);
 		};
