@@ -92,87 +92,12 @@ export class RecordingScheduledTasksService {
 			const lockPrefix = lockPattern.replaceAll('*', '');
 			const roomIds = recordingLocks.map((lock) => lock.resources[0].replace(lockPrefix, ''));
 
-			await runConcurrently(
-				roomIds,
-				async (roomId) => {
-					try {
-						await this.evaluateAndReleaseOrphanedLock(roomId, lockPrefix);
-						this.logger.verbose(`Processed orphaned lock for room '${roomId}' successfully`);
-					} catch (error) {
-						this.logger.warn(`Failed to process lock for room ${roomId}:`, error);
-						// Continue processing other locks even if one fails
-					}
-				},
-				{ concurrency: INTERNAL_CONFIG.CONCURRENCY_ORPHANED_LOCKS_GC, failFast: true }
-			);
+			await runConcurrently(roomIds, (roomId) => this.recordingService.releaseRecordingLockIfNoEgress(roomId), {
+				concurrency: INTERNAL_CONFIG.CONCURRENCY_ORPHANED_LOCKS_GC,
+				failFast: true
+			});
 		} catch (error) {
 			this.logger.error('Error retrieving recording locks:', error);
-		}
-	}
-
-	/**
-	 * Evaluates and releases orphaned active recording locks for a specific room.
-	 *
-	 * @param roomId - The ID of the room associated with the lock.
-	 * @param lockPrefix - The prefix used to identify the lock.
-	 */
-	protected async evaluateAndReleaseOrphanedLock(roomId: string, lockPrefix: string): Promise<void> {
-		const lockKey = `${lockPrefix}${roomId}`;
-		const gracePeriodMs = ms(INTERNAL_CONFIG.RECORDING_ORPHANED_ACTIVE_LOCK_GRACE_PERIOD);
-
-		const safeLockRelease = async (lockKey: string) => {
-			const stillExists = await this.mutexService.lockRegistryExists(lockKey);
-
-			if (stillExists) {
-				// Garbage-collecting a recording_active lock left behind by another replica: there
-				// is no local Lock instance to release, only the Redis registry entry.
-				// eslint-disable-next-line @typescript-eslint/no-deprecated
-				await this.mutexService.releaseWithRegistry(lockKey);
-			}
-		};
-
-		try {
-			// Verify if the lock still exists
-			const lockExists = await this.mutexService.lockRegistryExists(lockKey);
-
-			if (!lockExists) {
-				this.logger.debug(`Lock for room ${roomId} no longer exists, skipping cleanup`);
-				return;
-			}
-
-			// Get the lock creation timestamp
-			const lockCreatedAt = await this.mutexService.getLockCreatedAtFromRegistry(lockKey);
-
-			if (lockCreatedAt == null) {
-				this.logger.warn(
-					`Lock for room ${roomId} reported as existing but has no creation date. Treating as orphaned.`
-				);
-				await safeLockRelease(lockKey);
-				return;
-			}
-
-			// Verify if the lock is too recent
-			const lockAge = Date.now() - lockCreatedAt;
-
-			if (lockAge < gracePeriodMs) {
-				this.logger.debug(
-					`Lock for room ${roomId} is too recent (${ms(lockAge)}), skipping orphan lock cleanup`
-				);
-				return;
-			}
-
-			const inProgressRecordings = await this.recordingService.getInProgressEgresses(roomId);
-
-			if (inProgressRecordings.length > 0) {
-				this.logger.debug(`Room ${roomId} has in-progress recordings, keeping lock`);
-				return;
-			}
-
-			this.logger.verbose(`Room '${roomId}' has no in-progress recordings, releasing orphaned lock`);
-			await safeLockRelease(lockKey);
-		} catch (error) {
-			this.logger.warn(`Error processing orphan lock for room ${roomId}:`, error);
-			throw error;
 		}
 	}
 

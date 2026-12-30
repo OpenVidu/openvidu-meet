@@ -829,7 +829,6 @@ describe('Webhook Integration Tests', () => {
 			const mutexService = container.get(MutexService);
 			const webhookEvent = createWebhookEvent('releasable-event-id', 'release-room');
 			const lockKey = MeetLock.getWebhookLock(webhookEvent);
-			const registryKey = MeetLock.getRegistryLock(lockKey);
 
 			const webhookReceiver = getWebhookReceiver(livekitWebhookService);
 
@@ -839,12 +838,12 @@ describe('Webhook Integration Tests', () => {
 
 			await lkWebhookHandler(createMockRequest(webhookEvent), createMockResponse());
 			expect(await mutexService.lockExists(lockKey)).toBe(false);
-			expect(await mutexService.lockRegistryExists(registryKey)).toBe(false);
+			expect(await mutexService.getRegistryEntry(lockKey)).toBeNull();
 
 			await lkWebhookHandler(createMockRequest(webhookEvent), createMockResponse());
 			expect(handleRoomStartedMock).toHaveBeenCalledTimes(2);
 			expect(await mutexService.lockExists(lockKey)).toBe(false);
-			expect(await mutexService.lockRegistryExists(registryKey)).toBe(false);
+			expect(await mutexService.getRegistryEntry(lockKey)).toBeNull();
 		});
 
 		it('should keep the lock past its TTL while the callback runs and free it once it finishes', async () => {

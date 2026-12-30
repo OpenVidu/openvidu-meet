@@ -379,9 +379,7 @@ export const waitForRecordingToStop = async (
 				MeetRecordingStatus.FAILED,
 				MeetRecordingStatus.ABORTED
 			].includes(recording.status);
-			return (
-				isFinal && !(await mutexService.lockRegistryExists(MeetLock.getRecordingActiveLock(recording.roomId)))
-			);
+			return isFinal && !(await mutexService.getRegistryEntry(MeetLock.getRecordingActiveLock(recording.roomId)));
 		},
 		{ timeoutMs, errorMessage: `Recording '${recordingId}' did not stop` }
 	);

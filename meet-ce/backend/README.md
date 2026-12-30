@@ -173,7 +173,7 @@ The recording feature is based on the following key concepts:
    Each room can only have one active recording at a time. When a new recording starts, a lock is acquired to mark that room as actively recording. Any attempt to start another recording for the same room while the lock is active will be rejected.
 
 2. **Lock lifetime**:
-   The lock has no lifetime of its own. It is held until the recording's `egress_ended` webhook arrives or the room meeting ends, however long the recording runs. The start request itself does not wait for the recording to be recording: it completes as soon as LiveKit accepts the egress, which is returned in the `starting` status and turns `active` when the first published track reaches it. A room where nobody publishes keeps it `starting`, and LiveKit reports the outcome either way (`egress_updated` when it activates, `egress_ended` when it fails or the room closes), so OpenVidu Meet never decides on its own that a recording failed to start.
+   The lock has no lifetime of its own. It is held until the recording's `egress_ended` webhook arrives, however long the recording runs. The end of the meeting also releases it when LiveKit has no recording egress in progress in the room, unless the lock is younger than a grace period of 30 seconds: it may belong to a recording that is just starting. The start request itself does not wait for the recording to be recording: it completes as soon as LiveKit accepts the egress, which is returned in the `starting` status and turns `active` when the first published track reaches it. A room where nobody publishes keeps it `starting`, and LiveKit reports the outcome either way (`egress_updated` when it activates, `egress_ended` when it fails or the room closes), so OpenVidu Meet never decides on its own that a recording failed to start.
 
 ```mermaid
 flowchart TD
@@ -185,11 +185,11 @@ flowchart TD
   E -- "Egress accepted (starting)" --> G["Resolve Request"] --> H{"Monitor recording events"}
   H -- "egress_updated (active)" --> H
   H -- "egress_ended" --> J["Release lock"]
-  H -- "room_finished" --> J["Release lock"]
+  H -- "room_finished, no egress in progress and lock old enough" --> J["Release lock"]
 ```
 
 3. **Failure handling**:
-   If an OpenVidu instance crashes while a recording is active, or the `egress_ended` webhook is lost, the lock remains in place. This scenario can block subsequent recording attempts if the lock is not released promptly. To mitigate this issue, a lock garbage collector is implemented to periodically clean up orphaned locks: a lock older than a grace period whose room has no recording egress in progress in LiveKit is released. An in-progress egress keeps the lock whatever the room looks like, since an egress waiting for its first track has no publishers yet and LiveKit ends every egress of a room that closes.
+   If an OpenVidu instance crashes while a recording is active, or the `egress_ended` webhook is lost, the lock remains in place. This scenario can block subsequent recording attempts if the lock is not released promptly. To mitigate this issue, a lock garbage collector is implemented to periodically clean up orphaned locks: a lock older than the grace period whose room has no recording egress in progress in LiveKit is released. An in-progress egress keeps the lock whatever the room looks like, since an egress waiting for its first track has no publishers yet and LiveKit ends every egress of a room that closes.
 
     The garbage collector runs when the OpenVidu deployment starts, and then every 15 minutes.
 

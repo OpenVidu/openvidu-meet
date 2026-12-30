@@ -66,12 +66,6 @@ export class RedisDistributedLock {
 }
 
 /**
- * Convenience alias for the lock handle exposed to services outside the lock
- * layer (recording, scheduled tasks, etc.).
- */
-export type RedisLock = RedisDistributedLock;
-
-/**
  * Thin distributed-lock engine backed by `redlock-universal`, preserving the
  * `acquire([key], ttl)` surface that `@sesamecare-oss/redlock`'s `Redlock`
  * exposed to {@link MutexService}.
