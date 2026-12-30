@@ -343,7 +343,7 @@ describe('Recording Auto-Start Tests', () => {
 		await stopRecording(recordings[0].recordingId);
 
 		await waitForNoInProgressEgress(room.roomId);
-		await recordingService.releaseRecordingLockIfNoEgress(room.roomId);
+		await recordingService.releaseRecordingLockIfNoEgress(room.roomId, recordings[0].recordingId);
 
 		// A manual stop is a deliberate decision: a later join reaching the same threshold again
 		// must not auto-restart the recording.
@@ -379,7 +379,7 @@ describe('Recording Auto-Start Tests', () => {
 		expect(responses.map((response) => response.status).sort()).toEqual([202, 409]);
 
 		await waitForNoInProgressEgress(room.roomId);
-		await recordingService.releaseRecordingLockIfNoEgress(room.roomId);
+		await recordingService.releaseRecordingLockIfNoEgress(room.roomId, recordings[0].recordingId);
 
 		// The rejected stop must not have undone the disarm the accepted one wrote
 		const lkRoom = await livekitService.getRoom(room.roomId);
@@ -403,7 +403,7 @@ describe('Recording Auto-Start Tests', () => {
 
 		await stopRecording(firstRecordingId);
 		await waitForNoInProgressEgress(room.roomId);
-		await recordingService.releaseRecordingLockIfNoEgress(room.roomId);
+		await recordingService.releaseRecordingLockIfNoEgress(room.roomId, firstRecordingId);
 
 		// The disarm is scoped to the meeting, not to the room: once the meeting ends
 		// (room_finished, invoked directly like the joins above), a join in the next meeting
@@ -454,7 +454,7 @@ describe('Recording Auto-Start Tests', () => {
 		expect(await recAutoStartStateService.isDisabled(room.roomId, lkRoom.sid)).toBe(false);
 
 		await waitForNoInProgressEgress(room.roomId);
-		await recordingService.releaseRecordingLockIfNoEgress(room.roomId);
+		await recordingService.releaseRecordingLockIfNoEgress(room.roomId, firstRecordingId);
 
 		// The threshold is still met, so the next join relaunches the recording
 		await joinFakeParticipant(room.roomId, 'SECOND_PARTICIPANT');

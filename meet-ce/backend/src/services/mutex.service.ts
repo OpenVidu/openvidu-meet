@@ -111,28 +111,22 @@ export class MutexService {
 	 *
 	 * @param key The resource to acquire a lock for.
 	 * @param ttl The time-to-live (TTL) for the lock in milliseconds. Defaults to the TTL value of the MutexService.
-	 * @returns A Promise that resolves to the acquired Lock object. If the lock cannot be acquired, it resolves to null.
+	 * @returns A Promise that resolves to the registry entry of the acquired lock. If the lock cannot be acquired, it resolves to null.
 	 */
-	async acquireWithRegistry(key: string, ttl: number = this.TTL_MS): Promise<RedisDistributedLock | null> {
+	async acquireWithRegistry(key: string, ttl: number = this.TTL_MS): Promise<RedisLockRegistryEntry | null> {
 		const registryKey = MeetLock.getRegistryLock(key);
 
 		try {
 			this.logger.debug(`Requesting lock: ${key}`);
 			const lock = await this.redlockWithoutRetry.acquire([key], ttl);
+			const { resources, value, expiration } = lock;
+			const data = { resources, value, expiration, createdAt: Date.now() };
+			const payload = JSON.stringify(data);
 
 			try {
 				// Store lock details in the registry for later retrieval and management in others instances
-				await this.redisService.set(
-					registryKey,
-					JSON.stringify({
-						resources: lock.resources,
-						value: lock.value,
-						expiration: lock.expiration,
-						createdAt: Date.now()
-					}),
-					ttl
-				);
-				return lock;
+				await this.redisService.set(registryKey, payload, ttl);
+				return { registryKey, payload, data };
 			} catch (error) {
 				this.logger.warn(`Error storing lock registry for key '${key}'`, error);
 
@@ -158,16 +152,11 @@ export class MutexService {
 	 * This method performs a cross-instance release by reading from the Redis registry, which is only
 	 * needed for long-lived locks like `recording_active`.
 	 *
-	 * @param key - The resource to release the lock on.
+	 * @param entry - The registry entry of the lock to release. A later holder of the same lock keeps it.
 	 * @returns A Promise that resolves when the lock is released.
 	 */
-	async releaseWithRegistry(key: string): Promise<void> {
-		const entry = await this.getRegistryEntry(MeetLock.getRegistryLock(key));
-
-		if (!entry) {
-			this.logger.warn(`Lock not found for resource: ${key}. May be expired or released by another process.`);
-			return;
-		}
+	async releaseWithRegistry(entry: RedisLockRegistryEntry): Promise<void> {
+		const key = entry.data.resources.join(', ');
 
 		try {
 			await this.buildLock(entry).release();
@@ -239,29 +228,40 @@ export class MutexService {
 		return locks;
 	}
 
-	lockRegistryExists(key: string): Promise<boolean> {
-		const registryKey = MeetLock.getRegistryLock(key);
-		return this.hasActiveLockFromRegistry(registryKey);
-	}
-
 	/**
-	 * Retrieves the creation timestamp of a lock identified by the given key.
+	 * Reads who holds a lock taken with {@link acquireWithRegistry}, on any replica.
 	 *
-	 * @param key - The unique identifier for the lock
-	 * @returns A Promise that resolves to the creation timestamp (as a number) of the lock, or null if the lock doesn't exist or has expired
+	 * @returns The registry entry of the holder, or null if nobody holds the lock.
 	 */
-	async getLockCreatedAtFromRegistry(key: string): Promise<number | null> {
+	async getRegistryEntry(key: string): Promise<RedisLockRegistryEntry | null> {
 		const registryKey = MeetLock.getRegistryLock(key);
-		const entry = await this.getRegistryEntry(registryKey);
+		let payload: string | null;
 
-		if (!entry) {
-			this.logger.warn(
-				`Lock not found for resource: ${registryKey}. May be expired or released by another process.`
-			);
+		try {
+			payload = await this.redisService.get(registryKey);
+		} catch (error) {
+			this.logger.warn(`Error reading lock registry '${registryKey}'`, error);
 			return null;
 		}
 
-		return entry.data.createdAt;
+		if (!payload) {
+			return null;
+		}
+
+		const data = await this.parseRegistryLockData(registryKey, payload);
+
+		if (!data) {
+			return null;
+		}
+
+		const resourcesExist = await this.redisService.existsMany(data.resources);
+
+		if (resourcesExist.some((exists) => !exists)) {
+			await this.cleanupRegistryKey(registryKey, payload, 'lock resources are missing');
+			return null;
+		}
+
+		return { registryKey, payload, data };
 	}
 
 	/**
@@ -309,36 +309,6 @@ export class MutexService {
 		return new RedisDistributedLock(this.redlockWithoutRetry, data.resources, data.value, data.expiration);
 	}
 
-	protected async getRegistryEntry(registryKey: string): Promise<RedisLockRegistryEntry | null> {
-		let payload: string | null;
-
-		try {
-			payload = await this.redisService.get(registryKey);
-		} catch (error) {
-			this.logger.warn(`Error reading lock registry '${registryKey}'`, error);
-			return null;
-		}
-
-		if (!payload) {
-			return null;
-		}
-
-		const data = await this.parseRegistryLockData(registryKey, payload);
-
-		if (!data) {
-			return null;
-		}
-
-		const resourcesExist = await this.redisService.existsMany(data.resources);
-
-		if (resourcesExist.some((exists) => !exists)) {
-			await this.cleanupRegistryKey(registryKey, payload, 'lock resources are missing');
-			return null;
-		}
-
-		return { registryKey, payload, data };
-	}
-
 	protected async parseRegistryLockData(registryKey: string, payload: string): Promise<RedisLockRegistryData | null> {
 		let parsedLockData: unknown;
 
@@ -375,15 +345,6 @@ export class MutexService {
 		}
 
 		return existenceMap;
-	}
-
-	/**
-	 * Checks if there is an active lock for the given registry key by verifying the existence and validity of the lock data in Redis.
-	 * @param registryKey
-	 * @returns
-	 */
-	protected async hasActiveLockFromRegistry(registryKey: string): Promise<boolean> {
-		return !!(await this.getRegistryEntry(registryKey));
 	}
 
 	/**
