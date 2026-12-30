@@ -82,7 +82,7 @@
 
 			@if (apiKeyData()) {
 				<mat-card-actions>
-					<button mat-raised-button color="primary" (click)="regenerateApiKey()">
+					<button mat-stroked-button (click)="regenerateApiKey()">
 						<mat-icon>refresh</mat-icon>
 						{{ 'EMBEDDED.REGENERATE_KEY' | translate }}
 					</button>

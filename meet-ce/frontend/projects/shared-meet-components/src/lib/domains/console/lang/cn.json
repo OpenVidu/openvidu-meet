@@ -109,7 +109,7 @@
     "GENERATE_API_KEY": "生成 API 密钥",
     "REGENERATE_KEY": "重新生成密钥",
     "REVOKE_KEY": "吊销密钥",
-    "WEBHOOKS_TITLE": "WEBHOOK",
+    "WEBHOOKS_TITLE": "Webhook",
     "WEBHOOKS_SUBTITLE": "将会议、参与者和录制事件发送到你自己的服务器",
     "NO_WEBHOOKS_TITLE": "未注册任何 Webhook",
     "NO_WEBHOOKS_DESC": "注册一个 Webhook,以便在您的服务器上实时接收事件通知。",

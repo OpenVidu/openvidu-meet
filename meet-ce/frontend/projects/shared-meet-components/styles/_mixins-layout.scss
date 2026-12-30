@@ -51,6 +51,21 @@
 	}
 }
 
+// An icon centered on a rounded tile tinted with its own color
+@mixin ov-icon-tile($size: 40px, $icon-size: var(--ov-meet-icon-size-md)) {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: $size;
+	height: $size;
+	margin: 0;
+	border-radius: var(--ov-meet-radius-md);
+	background: color-mix(in srgb, currentColor 12%, transparent);
+	font-size: $icon-size;
+}
+
 // Mixin for icons with consistent sizes
 @mixin ov-icon($size: md) {
 	margin: initial;

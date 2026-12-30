@@ -1,12 +1,11 @@
 
 @use '_design-tokens.scss';
+@use '_console-theme.scss';
 
 ::ng-deep {
+	@include console-theme.emit('ov-console');
+
 	mat-slide-toggle {
 		@extend %ov-slide-toggle-success;
-	}
-
-	.mat-mdc-nav-list {
-		@extend %ov-nav-list-clean;
 	}
 }

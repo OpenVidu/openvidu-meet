@@ -36,15 +36,7 @@
 	}
 
 	.status-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--ov-meet-spacing-xs);
-		padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-		border-radius: var(--ov-meet-radius-md);
-		font-size: var(--ov-meet-font-size-xs);
-		font-weight: var(--ov-meet-font-weight-semibold);
-		text-transform: uppercase;
-		width: fit-content;
+		@extend %ov-tinted-badge;
 
 		.status-main {
 			display: inline-flex;
@@ -146,32 +138,29 @@
 	margin-top: var(--ov-meet-spacing-lg);
 
 	.info-card {
-		background-color: var(--ov-meet-surface-container);
+		border: 1px solid var(--ov-meet-border-color);
 
 		.info-grid {
 			display: grid;
 			grid-template-columns: repeat(2, 1fr);
 			gap: var(--ov-meet-spacing-lg);
+			padding: var(--ov-meet-spacing-sm);
 
 			@media (min-width: 1024px) {
-				grid-template-columns: repeat(4, 1fr);
+				grid-template-columns: 2fr repeat(3, 1fr);
 			}
 
 			.info-item {
 				display: flex;
 				flex-direction: column;
 				gap: var(--ov-meet-spacing-xs);
-				margin: 0 auto;
+				min-width: 0;
 
 				.info-label {
-					font-size: var(--ov-meet-font-size-xs);
-					font-weight: var(--ov-meet-font-weight-semibold);
+					font-size: 13px;
+					font-weight: var(--ov-meet-font-weight-medium);
 					color: var(--ov-meet-text-secondary);
-					text-transform: uppercase;
-					letter-spacing: 0.05em;
-					margin: 0;
-					text-align: center;
-					margin-bottom: var(--ov-meet-spacing-xs);
+					margin: 0 0 var(--ov-meet-spacing-xs);
 				}
 
 				.info-value {
@@ -194,7 +183,6 @@
 				.info-value-wrap {
 					display: flex;
 					align-items: center;
-					justify-content: center;
 					gap: var(--ov-meet-spacing-xs);
 
 					.info-value {
@@ -227,8 +215,8 @@
 						width: 32px;
 						height: 32px;
 						border-radius: var(--ov-meet-radius-circle);
-						background-color: var(--ov-meet-color-primary);
-						color: white;
+						background-color: color-mix(in srgb, var(--ov-meet-color-primary) 14%, transparent);
+						color: var(--ov-meet-color-primary);
 						display: flex;
 						align-items: center;
 						justify-content: center;
@@ -284,24 +272,10 @@
 					gap: var(--ov-meet-spacing-xs);
 
 					.deletion-badge {
-						display: inline-flex;
-						align-items: center;
-						gap: var(--ov-meet-spacing-xs);
-						padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-						border-radius: var(--ov-meet-radius-sm);
-						font-size: var(--ov-meet-font-size-xs);
-						font-weight: var(--ov-meet-font-weight-medium);
-						width: fit-content;
-						text-transform: uppercase;
-
-						.deletion-icon {
-							@include ov-icon(sm);
-						}
+						@extend %ov-tinted-badge;
 					}
 
 					.deletion-date-time {
-						padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-sm);
-
 						.deletion-date {
 							font-size: var(--ov-meet-font-size-sm);
 							color: var(--ov-meet-text-primary);
@@ -345,19 +319,8 @@
 				}
 
 				@include ov-tablet-down {
-					margin: 0;
-					min-width: 0;
-
 					&:first-child {
 						grid-column: 1 / -1;
-					}
-
-					.info-label {
-						text-align: left;
-					}
-
-					.info-value-wrap {
-						justify-content: flex-start;
 					}
 
 					.info-value.monospace {
@@ -403,28 +366,24 @@
 
 					.tab-count {
 						margin-left: var(--ov-meet-spacing-xs);
-						background-color: var(--ov-meet-background-elevated);
+						background-color: var(--ov-meet-surface-hover);
 						color: var(--ov-meet-text-secondary);
 						padding: 2px 8px;
-						border-radius: var(--ov-meet-radius-sm);
+						border-radius: var(--ov-meet-radius-xl);
 						font-size: var(--ov-meet-font-size-xs);
 						font-weight: var(--ov-meet-font-weight-semibold);
 					}
 
 					&.mat-mdc-tab-active .tab-count {
-						background-color: var(--ov-meet-color-primary);
-						color: white;
+						background-color: color-mix(in srgb, var(--ov-meet-color-primary) 14%, transparent);
+						color: var(--ov-meet-color-primary);
 					}
 				}
 			}
 		}
 
 		.tab-content {
-			padding: var(--ov-meet-spacing-lg);
-
-			@include ov-tablet-down {
-				padding: var(--ov-meet-spacing-md) 0 0;
-			}
+			padding-top: var(--ov-meet-spacing-md);
 
 			// Drop the empty-state card box-shadow/hover so it blends into the tab.
 			::ng-deep .no-recordings-state,

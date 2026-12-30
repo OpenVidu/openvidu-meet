@@ -1,4 +1,9 @@
 @use '_design-tokens.scss';
+@use '_console-theme.scss';
+
+::ng-deep {
+	@include console-theme.emit('ov-login');
+}
 
 // Login Page Container - Full height centered layout
 .ov-page-container {
@@ -27,20 +32,18 @@
 	}
 
 	h1 {
-		font-size: var(--ov-meet-font-size-hero);
-		font-weight: var(--ov-meet-font-weight-light);
 		margin-bottom: var(--ov-meet-spacing-sm);
 	}
 
 	.subtitle {
-		font-size: var(--ov-meet-font-size-lg);
-		color: var(--ov-meet-text-secondary);
 		margin: 0;
 	}
 }
 
 // Login Form Container - Side by side layout
 .login-form-container {
+	// The brand logo is drawn in white, so its panel is dark in both themes
+	--login-brand-background: #22262e;
 	display: flex;
 	width: 100%;
 	max-width: 800px;
@@ -56,6 +59,7 @@
 	@include design-tokens.ov-theme-transition;
 	flex: 1;
 	box-shadow: none;
+	border: none;
 	border-radius: 0;
 	border-top-left-radius: var(--ov-meet-radius-lg);
 	border-bottom-left-radius: var(--ov-meet-radius-lg);
@@ -105,7 +109,7 @@
 	@include design-tokens.ov-flex-center;
 	@include design-tokens.ov-theme-transition;
 	flex: 1;
-	background: var(--ov-meet-color-secondary);
+	background: var(--login-brand-background);
 	padding: var(--ov-meet-spacing-xl);
 	border-top-right-radius: var(--ov-meet-radius-lg);
 	border-bottom-right-radius: var(--ov-meet-radius-lg);

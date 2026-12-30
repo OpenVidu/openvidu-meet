@@ -93,8 +93,8 @@ test.describe('Console Embedded page placeholders E2E Tests', () => {
 
 		await gotoEmbedded(page);
 
-		await expect(page.locator('.api-key-section mat-card-title')).toHaveText('API KEY');
-		await expect(page.locator('.webhooks-section mat-card-title')).toHaveText('WEBHOOKS');
+		await expect(page.locator('.api-key-section mat-card-title')).toHaveText('API key');
+		await expect(page.locator('.webhooks-section mat-card-title')).toHaveText('Webhooks');
 		await expect(page.locator('.api-key-section ov-skeleton-rows .row')).toHaveCount(1);
 		await expect(page.locator('.webhooks-section ov-skeleton-rows .row')).toHaveCount(3);
 

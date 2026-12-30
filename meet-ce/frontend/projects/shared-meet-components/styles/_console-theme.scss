@@ -1,0 +1,239 @@
+// Visual theme of the console and the pages that lead to it. The meeting and the webcomponent keep the base
+// tokens, so a page publishes this theme on the body while it is on screen: its dialogs and menus get it too.
+
+@use '@angular/material' as mat;
+
+@mixin _light-tokens {
+	--ov-meet-color-primary: #1462d0;
+	--ov-meet-color-primary-light: #4d8fec;
+	--ov-meet-color-primary-dark: #1053b2;
+	--ov-meet-color-secondary: #1462d0;
+	--ov-meet-color-secondary-light: #98a1b0;
+	--ov-meet-color-accent: #7440c4;
+	--ov-meet-color-warn: #c4281c;
+	--ov-meet-color-error: #c4281c;
+	--ov-meet-color-success: #17733f;
+	--ov-meet-color-warning: #9c5004;
+	--ov-meet-color-info: #1462d0;
+
+	--ov-meet-background-color: #f6f7f9;
+	--ov-meet-background-secondary: #eef0f4;
+	--ov-meet-surface-color: #ffffff;
+	--ov-meet-surface-elevated: #ffffff;
+	--ov-meet-surface-variant: #f6f7f9;
+	--ov-meet-surface-container: #ffffff;
+	--ov-meet-surface-hover: #f1f3f7;
+
+	--ov-meet-text-primary: #171a21;
+	--ov-meet-text-secondary: #5a6272;
+	--ov-meet-text-hint: #616979;
+	--ov-meet-text-disabled: #a5adba;
+	--ov-meet-text-on-primary: #ffffff;
+	--ov-meet-text-on-secondary: #ffffff;
+	--ov-meet-text-on-accent: #1462d0;
+	--ov-meet-text-on-surface: #171a21;
+	--ov-meet-text-on-background: #171a21;
+
+	--ov-meet-border-color: #e2e5eb;
+	--ov-meet-border-color-light: #eceef2;
+	--ov-meet-border-color-strong: #c5cbd6;
+
+	--ov-meet-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+	--ov-meet-shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08);
+	--ov-meet-shadow-lg: 0 16px 40px -8px rgba(16, 24, 40, 0.18);
+	--ov-meet-shadow-hover: 0 6px 16px -4px rgba(16, 24, 40, 0.1);
+}
+
+@mixin _dark-tokens {
+	--ov-meet-color-primary: #6ba6ff;
+	--ov-meet-color-primary-light: #93beff;
+	--ov-meet-color-primary-dark: #1f5bb8;
+	--ov-meet-color-secondary: #2468d0;
+	--ov-meet-color-secondary-light: #6b7383;
+	--ov-meet-color-accent: #b697f5;
+	--ov-meet-color-warn: #ff8078;
+	--ov-meet-color-error: #ff8078;
+	--ov-meet-color-success: #4fc38a;
+	--ov-meet-color-warning: #f0b25a;
+	--ov-meet-color-info: #6ba6ff;
+
+	--ov-meet-background-color: #101216;
+	--ov-meet-background-secondary: #0c0e11;
+	--ov-meet-surface-color: #181b21;
+	--ov-meet-surface-elevated: #181b21;
+	--ov-meet-surface-variant: #1d2128;
+	--ov-meet-surface-container: #181b21;
+	--ov-meet-surface-hover: #22262e;
+
+	--ov-meet-text-primary: #eceef2;
+	--ov-meet-text-secondary: #a4acba;
+	--ov-meet-text-hint: #8b93a2;
+	--ov-meet-text-disabled: #575e6b;
+	--ov-meet-text-on-primary: #0d1526;
+	--ov-meet-text-on-accent: #6ba6ff;
+	--ov-meet-text-on-surface: #eceef2;
+	--ov-meet-text-on-background: #eceef2;
+
+	--ov-meet-border-color: #2a2f38;
+	--ov-meet-border-color-light: #22262e;
+	--ov-meet-border-color-strong: #434a57;
+
+	--ov-meet-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+	--ov-meet-shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.4);
+	--ov-meet-shadow-lg: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
+	--ov-meet-shadow-hover: 0 6px 16px -4px rgba(0, 0, 0, 0.5);
+}
+
+// The base theme resolves these from the base colors on the root, so they are derived again from the console's
+@mixin _derived-tokens {
+	--ov-meet-radius-xs: 4px;
+	--ov-meet-radius-sm: 8px;
+	--ov-meet-radius-md: 10px;
+	--ov-meet-radius-lg: 14px;
+	--ov-meet-radius-xl: 20px;
+	--ov-meet-font-size-hero: 1.75rem;
+
+	--ov-meet-icon-rooms: var(--ov-meet-color-primary);
+	--ov-meet-icon-recordings: var(--ov-meet-color-accent);
+	--ov-meet-icon-developer: var(--ov-meet-color-warning);
+	--ov-meet-icon-users: var(--ov-meet-color-success);
+	--ov-meet-icon-settings: var(--ov-meet-text-secondary);
+
+	--ov-meet-card-border: 1px solid var(--ov-meet-border-color);
+	--ov-meet-card-border-radius: var(--ov-meet-radius-lg);
+	--ov-meet-card-shadow: var(--ov-meet-shadow-sm);
+	--ov-meet-card-shadow-hover: var(--ov-meet-shadow-hover);
+	--ov-meet-card-background: var(--ov-meet-surface-color);
+	--ov-meet-button-border-radius: var(--ov-meet-radius-sm);
+	--ov-meet-input-border-radius: var(--ov-meet-radius-sm);
+	--ov-meet-input-border-color: var(--ov-meet-border-color);
+	--ov-meet-input-border-color-focus: var(--ov-meet-color-primary);
+}
+
+@mixin _material-tokens {
+	@include mat.form-field-overrides(
+		(
+			outlined-container-shape: var(--ov-meet-radius-sm),
+			outlined-outline-color: var(--ov-meet-border-color-strong),
+			outlined-hover-outline-color: var(--ov-meet-text-hint),
+			outlined-focus-outline-color: var(--ov-meet-color-primary),
+			outlined-focus-label-text-color: var(--ov-meet-color-primary),
+			outlined-label-text-color: var(--ov-meet-text-secondary),
+			outlined-caret-color: var(--ov-meet-color-primary)
+		)
+	);
+	@include mat.button-overrides(
+		(
+			outlined-outline-color: var(--ov-meet-border-color-strong),
+			outlined-label-text-color: var(--ov-meet-text-primary),
+			text-label-text-color: var(--ov-meet-text-primary),
+			filled-container-color: var(--ov-meet-color-secondary),
+			filled-label-text-color: var(--ov-meet-text-on-secondary),
+			protected-container-color: var(--ov-meet-color-secondary),
+			protected-label-text-color: var(--ov-meet-text-on-secondary),
+			protected-container-elevation-shadow: none
+		)
+	);
+	@include mat.card-overrides(
+		(
+			elevated-container-color: var(--ov-meet-card-background),
+			elevated-container-shape: var(--ov-meet-card-border-radius),
+			elevated-container-elevation: var(--ov-meet-card-shadow)
+		)
+	);
+	@include mat.slide-toggle-overrides(
+		(
+			unselected-track-color: var(--ov-meet-border-color),
+			unselected-hover-track-color: var(--ov-meet-border-color),
+			unselected-focus-track-color: var(--ov-meet-border-color),
+			unselected-pressed-track-color: var(--ov-meet-border-color),
+			track-outline-color: var(--ov-meet-border-color-strong),
+			unselected-handle-color: var(--ov-meet-text-secondary),
+			unselected-hover-handle-color: var(--ov-meet-text-secondary),
+			unselected-focus-handle-color: var(--ov-meet-text-secondary),
+			unselected-pressed-handle-color: var(--ov-meet-text-secondary),
+			unselected-icon-color: var(--ov-meet-surface-color)
+		)
+	);
+	@include mat.list-overrides(
+		(
+			active-indicator-shape: var(--ov-meet-radius-md)
+		)
+	);
+	@include mat.sidenav-overrides(
+		(
+			container-shape: 0
+		)
+	);
+	@include mat.checkbox-overrides(
+		(
+			selected-icon-color: var(--ov-meet-color-primary),
+			selected-hover-icon-color: var(--ov-meet-color-primary),
+			selected-focus-icon-color: var(--ov-meet-color-primary),
+			selected-pressed-icon-color: var(--ov-meet-color-primary),
+			selected-checkmark-color: var(--ov-meet-text-on-primary),
+			unselected-icon-color: var(--ov-meet-border-color-strong),
+			unselected-hover-icon-color: var(--ov-meet-text-secondary)
+		)
+	);
+	@include mat.radio-overrides(
+		(
+			selected-icon-color: var(--ov-meet-color-primary),
+			selected-hover-icon-color: var(--ov-meet-color-primary),
+			selected-focus-icon-color: var(--ov-meet-color-primary)
+		)
+	);
+	@include mat.tabs-overrides(
+		(
+			active-indicator-color: var(--ov-meet-color-primary),
+			active-hover-indicator-color: var(--ov-meet-color-primary),
+			active-focus-indicator-color: var(--ov-meet-color-primary),
+			active-label-text-color: var(--ov-meet-text-primary),
+			active-hover-label-text-color: var(--ov-meet-text-primary),
+			active-focus-label-text-color: var(--ov-meet-text-primary),
+			inactive-label-text-color: var(--ov-meet-text-secondary)
+		)
+	);
+	@include mat.dialog-overrides(
+		(
+			container-color: var(--ov-meet-surface-color),
+			container-shape: var(--ov-meet-radius-lg),
+			container-elevation-shadow: var(--ov-meet-shadow-lg)
+		)
+	);
+	@include mat.menu-overrides(
+		(
+			container-color: var(--ov-meet-surface-color),
+			container-shape: var(--ov-meet-radius-md),
+			container-elevation-shadow: (
+				0 0 0 1px var(--ov-meet-border-color),
+				var(--ov-meet-shadow-lg)
+			),
+			item-label-text-size: var(--ov-meet-font-size-sm),
+			item-label-text-color: var(--ov-meet-text-primary),
+			item-hover-state-layer-color: var(--ov-meet-surface-hover)
+		)
+	);
+	@include mat.select-overrides(
+		(
+			panel-background-color: var(--ov-meet-surface-color),
+			container-elevation-shadow: (
+				0 0 0 1px var(--ov-meet-border-color),
+				var(--ov-meet-shadow-lg)
+			)
+		)
+	);
+}
+
+// $page: the element of the page that carries the theme
+@mixin emit($page) {
+	body:has(#{$page}) {
+		@include _light-tokens;
+		@include _derived-tokens;
+		@include _material-tokens;
+	}
+
+	html[data-theme='dark'] body:has(#{$page}) {
+		@include _dark-tokens;
+	}
+}

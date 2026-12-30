@@ -62,9 +62,9 @@
 
 			&.next-btn,
 			&.continue-btn {
-				background-color: var(--ov-meet-color-primary);
-				color: var(--ov-meet-text-on-primary);
-				box-shadow: var(--ov-meet-shadow-sm);
+				background-color: var(--ov-meet-color-secondary);
+				color: var(--ov-meet-text-on-secondary);
+				box-shadow: none;
 
 				&:hover {
 					background-color: var(--ov-meet-color-primary-dark);

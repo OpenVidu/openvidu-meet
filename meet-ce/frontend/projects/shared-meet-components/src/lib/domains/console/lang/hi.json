@@ -109,7 +109,7 @@
     "GENERATE_API_KEY": "API कुंजी जनरेट करें",
     "REGENERATE_KEY": "कुंजी पुनः जनरेट करें",
     "REVOKE_KEY": "कुंजी निरस्त करें",
-    "WEBHOOKS_TITLE": "WEBHOOKS",
+    "WEBHOOKS_TITLE": "Webhooks",
     "WEBHOOKS_SUBTITLE": "मीटिंग, प्रतिभागी और रिकॉर्डिंग इवेंट अपने सर्वर पर भेजें",
     "NO_WEBHOOKS_TITLE": "कोई वेबहुक पंजीकृत नहीं है",
     "NO_WEBHOOKS_DESC": "अपने सर्वर पर रीयल-टाइम इवेंट सूचनाएँ प्राप्त करने के लिए एक वेबहुक पंजीकृत करें।",

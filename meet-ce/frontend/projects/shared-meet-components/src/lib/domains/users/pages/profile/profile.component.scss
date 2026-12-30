@@ -114,8 +114,6 @@
 		font-size: var(--ov-meet-font-size-sm);
 		font-weight: var(--ov-meet-font-weight-medium);
 		color: var(--ov-meet-text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
 	}
 
 	.info-value {
@@ -133,33 +131,18 @@
 // ─── Role chip ────────────────────────────────────────────────────────────────
 
 .role-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-xs);
-	padding: var(--ov-meet-spacing-xs) var(--ov-meet-spacing-md);
-	border-radius: var(--ov-meet-radius-sm);
-	font-size: var(--ov-meet-font-size-xs);
-	font-weight: var(--ov-meet-font-weight-medium);
-	text-transform: uppercase;
-	background-color: var(--ov-meet-surface-variant);
+	@extend %ov-tinted-badge;
 	color: var(--ov-meet-text-secondary);
 
-	.role-chip-icon {
-		@include design-tokens.ov-icon(sm);
-	}
-
 	&.role-admin {
-		background-color: color-mix(in srgb, var(--ov-meet-color-primary), transparent 85%);
 		color: var(--ov-meet-color-primary);
 	}
 
 	&.role-room_manager {
-		background-color: color-mix(in srgb, var(--ov-meet-color-success), transparent 85%);
 		color: var(--ov-meet-color-success);
 	}
 
 	&.role-room_member {
-		background-color: color-mix(in srgb, var(--ov-meet-color-warning), transparent 85%);
 		color: var(--ov-meet-color-warning);
 	}
 }
@@ -186,8 +169,6 @@
 		font-size: var(--ov-meet-font-size-sm);
 		font-weight: var(--ov-meet-font-weight-medium);
 		color: var(--ov-meet-text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
 	}
 
 	.info-value {
@@ -292,7 +273,7 @@
 .warning-button {
 	@include design-tokens.ov-button-base;
 	background-color: var(--ov-meet-color-warning) !important;
-	color: #fff !important;
+	color: var(--ov-meet-text-on-primary) !important;
 
 	&.mat-mdc-button-disabled {
 		background-color: color-mix(in srgb, var(--ov-meet-color-warning) 50%, transparent) !important;
@@ -302,7 +283,7 @@
 .danger-button {
 	@include design-tokens.ov-button-base;
 	background-color: var(--ov-meet-color-error) !important;
-	color: #fff !important;
+	color: var(--ov-meet-text-on-primary) !important;
 
 	&.mat-mdc-button-disabled {
 		background-color: color-mix(in srgb, var(--ov-meet-color-error) 50%, transparent) !important;

@@ -17,9 +17,8 @@
 		margin-bottom: var(--ov-meet-spacing-xl);
 
 		.page-icon {
-			@include design-tokens.ov-icon(xxl);
+			@include design-tokens.ov-icon-tile;
 			color: var(--ov-meet-icon-rooms);
-			margin-top: var(--ov-meet-spacing-xs);
 		}
 
 		.page-title-group {
@@ -28,14 +27,14 @@
 			.page-title {
 				margin: 0 0 var(--ov-meet-spacing-sm) 0;
 				font-size: var(--ov-meet-font-size-xxl);
-				font-weight: var(--ov-meet-font-weight-medium);
+				font-weight: var(--ov-meet-font-weight-semibold);
 				color: var(--ov-meet-text-primary);
 				line-height: var(--ov-meet-line-height-tight);
 			}
 
 			.page-description {
 				margin: 0;
-				font-size: var(--ov-meet-font-size-lg);
+				font-size: var(--ov-meet-font-size-md);
 				color: var(--ov-meet-text-secondary);
 				line-height: var(--ov-meet-line-height-normal);
 			}
@@ -86,9 +85,9 @@
 					@include design-tokens.ov-button-base;
 					flex: 1;
 					max-width: 200px;
-					background-color: var(--ov-meet-color-success);
-					color: var(--ov-meet-text-on-primary);
-					box-shadow: var(--ov-meet-shadow-sm);
+					background-color: var(--ov-meet-color-secondary);
+					color: var(--ov-meet-text-on-secondary);
+					box-shadow: none;
 
 					mat-icon {
 						@include design-tokens.ov-icon(sm);
