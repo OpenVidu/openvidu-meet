@@ -171,11 +171,10 @@ export class MutexService {
 
 		try {
 			await this.buildLock(entry).release();
+			await this.redisService.deleteIfEquals(entry.registryKey, entry.payload);
 			this.logger.verbose(`Lock ${key} successfully released.`);
 		} catch (error) {
 			this.logger.error(`Error releasing lock for key '${key}'`, error);
-		} finally {
-			await this.redisService.deleteIfEquals(entry.registryKey, entry.payload);
 		}
 	}
 

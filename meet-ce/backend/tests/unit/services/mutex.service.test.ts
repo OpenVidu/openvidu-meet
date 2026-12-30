@@ -261,6 +261,13 @@ describe('MutexService lock registry', () => {
 	};
 
 	/* eslint-disable @typescript-eslint/no-deprecated */
+	const expectHeldAndReleasable = async (redis: RegistryRedisService, mutex: MutexService) => {
+		expect(await mutex.lockRegistryExists(KEY)).toBe(true);
+		await mutex.releaseWithRegistry(KEY);
+		expect(await redis.exists(KEY)).toBe(false);
+		expect(redis.entries.size).toBe(0);
+	};
+
 	it('lets another replica see, date and release a lock it did not take', async () => {
 		const { redis, mutex } = build();
 		const holder = new MutexService(redis as unknown as RedisService, buildLogger().logger);
@@ -305,16 +312,16 @@ describe('MutexService lock registry', () => {
 		expect(error).toHaveBeenCalledWith(`Error rolling back lock acquisition for key '${KEY}'`, expect.any(Error));
 	});
 
-	it('deletes the registry entry even when giving back its lock fails', async () => {
+	it('keeps the registry entry when giving back its lock fails, so that it can be released later', async () => {
 		const { redis, mutex } = build();
+		const { redlockWithoutRetry } = mutex as unknown as { redlockWithoutRetry: RedisRedlock };
 		await mutex.acquireWithRegistry(KEY, 60_000);
-		Object.assign(mutex, {
-			redlockWithoutRetry: { releaseLock: async () => Promise.reject(new Error('Redis down')) }
-		});
+		jest.spyOn(redlockWithoutRetry, 'releaseLock').mockRejectedValueOnce(new Error('Redis down'));
 
 		await mutex.releaseWithRegistry(KEY);
 
-		expect(redis.entries.has(REGISTRY_KEY)).toBe(false);
+		expect(await redis.exists(KEY)).toBe(true);
+		await expectHeldAndReleasable(redis, mutex);
 	});
 
 	describe('when the next holder takes the lock before the registry entry of the previous one is deleted', () => {
@@ -329,13 +336,6 @@ describe('MutexService lock registry', () => {
 					return result;
 				}
 			});
-		};
-
-		const expectHeldAndReleasable = async (redis: RegistryRedisService, mutex: MutexService) => {
-			expect(await mutex.lockRegistryExists(KEY)).toBe(true);
-			await mutex.releaseWithRegistry(KEY);
-			expect(await redis.exists(KEY)).toBe(false);
-			expect(redis.entries.size).toBe(0);
 		};
 
 		it('keeps the entry of the next holder on release', async () => {
