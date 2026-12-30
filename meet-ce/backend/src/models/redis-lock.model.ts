@@ -127,11 +127,12 @@ export class RedisRedlock {
 
 /**
  * Adapter that recognises its own lock. When the connection closes before the reply of a `SET NX`,
- * ioredis sends it again, and Redis refuses it because of the lock that the first one took.
+ * ioredis sends it again, and Redis refuses it because of the lock that the first one took. That lock
+ * is renewed, since part of its TTL went by during the reconnection.
  */
 export class ResendSafeIoredisAdapter extends IoredisAdapter {
 	override async setNX(key: string, value: string, ttl: number): Promise<string | null> {
 		const reply = await super.setNX(key, value, ttl);
-		return reply ?? ((await this.get(key)) === value ? 'OK' : null);
+		return reply ?? ((await this.extendIfMatch(key, value, ttl)) ? 'OK' : null);
 	}
 }
