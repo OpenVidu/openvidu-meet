@@ -22,6 +22,8 @@
 	--ov-meet-text-disabled: #bdbdbd;
 	--ov-meet-text-on-primary: #ffffff;
 	--ov-meet-text-on-secondary: #ffffff;
+	--ov-meet-text-on-error: #ffffff;
+	--ov-meet-color-error-solid: color-mix(in srgb, var(--ov-meet-color-error) 82%, #000);
 	--ov-meet-text-on-accent: #4ba3eb;
 	--ov-meet-text-on-surface: #494949;
 	--ov-meet-text-on-background: #212121;

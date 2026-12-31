@@ -85,5 +85,9 @@
 		"LABEL": "关键数据",
 		"NEXT": "下一个：",
 		"SHARE": "占{unit}的 {percent}%"
+	},
+	"SELECTION": {
+		"COUNT": "已选择 {count} 项",
+		"CLEAR": "清除选择"
 	}
 }

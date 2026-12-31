@@ -85,5 +85,9 @@
 		"LABEL": "मुख्य आँकड़े",
 		"NEXT": "अगला:",
 		"SHARE": "{unit} का {percent}%"
+	},
+	"SELECTION": {
+		"COUNT": "{count} चुने गए",
+		"CLEAR": "चयन हटाएँ"
 	}
 }

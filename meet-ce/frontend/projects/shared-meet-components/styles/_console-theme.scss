@@ -70,6 +70,7 @@
 	--ov-meet-text-hint: #8b93a2;
 	--ov-meet-text-disabled: #575e6b;
 	--ov-meet-text-on-primary: #0d1526;
+	--ov-meet-text-on-error: #3a0b07;
 	--ov-meet-text-on-accent: #6ba6ff;
 	--ov-meet-text-on-surface: #eceef2;
 	--ov-meet-text-on-background: #eceef2;
@@ -86,6 +87,7 @@
 
 // The base theme resolves these from the base colors on the root, so they are derived again from the console's
 @mixin _derived-tokens {
+	--ov-meet-color-error-solid: var(--ov-meet-color-error);
 	--ov-meet-radius-xs: 4px;
 	--ov-meet-radius-sm: 8px;
 	--ov-meet-radius-md: 10px;

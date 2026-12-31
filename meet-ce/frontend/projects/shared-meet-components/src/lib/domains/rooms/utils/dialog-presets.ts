@@ -8,7 +8,8 @@ export const deleteRoomDialogPreset = (t: Translator, roomId: string): DialogPre
 	iconOutlined: true,
 	message: t.translate('ROOMS.DIALOGS.DELETE_ROOM_MESSAGE', { roomId }),
 	confirmText: t.translate('ROOMS.DIALOGS.DELETE'),
-	cancelText: t.translate('ROOMS.COMMON.CANCEL')
+	cancelText: t.translate('ROOMS.COMMON.CANCEL'),
+	destructive: true
 });
 
 export const bulkDeleteRoomsDialogPreset = (t: Translator, count: number): DialogPreset => ({
@@ -17,7 +18,8 @@ export const bulkDeleteRoomsDialogPreset = (t: Translator, count: number): Dialo
 	iconOutlined: true,
 	message: t.translate('ROOMS.DIALOGS.DELETE_ROOMS_MESSAGE', { count }),
 	confirmText: t.translate('ROOMS.DIALOGS.DELETE'),
-	cancelText: t.translate('ROOMS.COMMON.CANCEL')
+	cancelText: t.translate('ROOMS.COMMON.CANCEL'),
+	destructive: true
 });
 
 export const removeMemberDialogPreset = (
@@ -32,7 +34,8 @@ export const removeMemberDialogPreset = (
 	warningTitle: t.translate('ROOMS.DIALOGS.MEETING_WARNING_TITLE'),
 	warningMessage: t.translate('ROOMS.DIALOGS.REMOVE_MEMBER_WARNING'),
 	confirmText: t.translate('ROOMS.DIALOGS.REMOVE'),
-	cancelText: t.translate('ROOMS.COMMON.CANCEL')
+	cancelText: t.translate('ROOMS.COMMON.CANCEL'),
+	destructive: true
 });
 
 export const regenerateMemberLinkDialogPreset = (t: Translator, memberName: string): DialogPreset => ({
@@ -66,7 +69,8 @@ export const bulkRemoveMembersDialogPreset = (
 	warningTitle: t.translate('ROOMS.DIALOGS.MEETING_WARNING_TITLE'),
 	warningMessage: t.translate('ROOMS.DIALOGS.REMOVE_MEMBERS_WARNING'),
 	confirmText: t.translate('ROOMS.DIALOGS.REMOVE'),
-	cancelText: t.translate('ROOMS.COMMON.CANCEL')
+	cancelText: t.translate('ROOMS.COMMON.CANCEL'),
+	destructive: true
 });
 
 export const deleteRoomFilesDialogPreset = (t: Translator, locale: string, fileNames: string[]): DialogPreset => {
@@ -82,6 +86,7 @@ export const deleteRoomFilesDialogPreset = (t: Translator, locale: string, fileN
 			{ names }
 		),
 		confirmText: t.translate('ROOMS.DIALOGS.DELETE_FILES_CONFIRM', { count }),
-		cancelText: t.translate('ROOMS.COMMON.CANCEL')
+		cancelText: t.translate('ROOMS.COMMON.CANCEL'),
+		destructive: true
 	};
 };

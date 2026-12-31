@@ -145,6 +145,34 @@ test.describe('Console Users list E2E Tests', () => {
 		await expect(page.locator('ov-users-lists')).toBeVisible({ timeout: 20_000 });
 		await expect(page.locator(`[id="select-user-${users[0].userId}"]`)).toBeVisible({ timeout: 20_000 });
 	});
+
+	test('ticking rows names how many are selected, and clearing the selection unticks them', async ({ page }) => {
+		await gotoConsolePage(page, 'users', 'ov-users-lists');
+		const first = page.locator(`[id="select-user-${users[0].userId}"]`);
+		await first.click();
+		await page.locator(`[id="select-user-${users[1].userId}"]`).click();
+
+		const bar = page.locator('ov-selection-bar');
+		await expect(bar.locator('.selection-summary')).toHaveText('2 selected');
+		await expect(first).toHaveClass(/mat-mdc-checkbox-checked/);
+		await expect(bar.locator('#bulk-delete-btn')).toContainText('Delete');
+
+		await bar.locator('.clear-selection-btn').click();
+
+		await expect(bar).toHaveCount(0);
+		await expect(first).not.toHaveClass(/mat-mdc-checkbox-checked/);
+	});
+
+	test('the confirmation of a deletion starts on Cancel, so Enter deletes nothing', async ({ page }) => {
+		await gotoConsolePage(page, 'users', 'ov-users-lists');
+		await page.locator(`[id="delete-user-btn-${users[0].userId}"]`).click();
+		await expect(page.locator('mat-dialog-container .cancel-button')).toBeFocused();
+
+		await page.keyboard.press('Enter');
+
+		await expect(page.locator('mat-dialog-container')).toHaveCount(0);
+		await expect(page.locator(`[id="select-user-${users[0].userId}"]`)).toBeVisible();
+	});
 });
 
 test.describe('Console user actions E2E Tests', () => {

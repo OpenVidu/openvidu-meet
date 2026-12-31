@@ -85,5 +85,9 @@
 		"LABEL": "Key figures",
 		"NEXT": "Next:",
 		"SHARE": "{percent}% of {unit}"
+	},
+	"SELECTION": {
+		"COUNT": "{count} selected",
+		"CLEAR": "Clear selection"
 	}
 }

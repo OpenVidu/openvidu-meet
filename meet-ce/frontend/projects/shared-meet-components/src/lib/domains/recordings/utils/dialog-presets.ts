@@ -6,7 +6,8 @@ export const deleteRecordingDialogPreset = (t: Translator, recordingId: string):
 	icon: 'delete_forever',
 	message: t.translate('RECORDINGS.DIALOGS.DELETE_RECORDING_MESSAGE', { recordingId }),
 	confirmText: t.translate('RECORDINGS.DIALOGS.DELETE'),
-	cancelText: t.translate('RECORDINGS.DIALOGS.CANCEL')
+	cancelText: t.translate('RECORDINGS.DIALOGS.CANCEL'),
+	destructive: true
 });
 
 export const bulkDeleteRecordingsDialogPreset = (t: Translator, count: number): DialogPreset => ({
@@ -19,5 +20,6 @@ export const bulkDeleteRecordingsDialogPreset = (t: Translator, count: number): 
 		{ count }
 	),
 	confirmText: t.translate('RECORDINGS.DIALOGS.DELETE'),
-	cancelText: t.translate('RECORDINGS.DIALOGS.CANCEL')
+	cancelText: t.translate('RECORDINGS.DIALOGS.CANCEL'),
+	destructive: true
 });

@@ -136,20 +136,19 @@
 
 		<!-- Center Section: Batch Actions (visible when items selected) -->
 		@if (showSelection() && selection.count() > 0) {
-			<div class="toolbar-center" id="toolbar-center">
-				<div class="batch-actions" id="batch-actions">
-					<button
-						mat-icon-button
-						color="warn"
-						(click)="bulkDeleteSelected()"
-						[disabled]="loading()"
-						[matTooltip]="'ROOMS.LIST.DELETE_SELECTED_ROOMS' | translate"
-						id="bulk-delete-btn"
-					>
-						<mat-icon [matBadge]="selection.count()" matBadgePosition="below after"> delete </mat-icon>
-					</button>
-				</div>
-			</div>
+			<ov-selection-bar id="batch-actions" [count]="selection.count()" (clear)="selection.clear()">
+				<button
+					mat-stroked-button
+					class="delete-action"
+					(click)="bulkDeleteSelected()"
+					[disabled]="loading()"
+					[matTooltip]="'ROOMS.LIST.DELETE_SELECTED_ROOMS' | translate"
+					id="bulk-delete-btn"
+				>
+					<mat-icon>delete</mat-icon>
+					{{ 'ROOMS.DIALOGS.DELETE' | translate }}
+				</button>
+			</ov-selection-bar>
 		}
 
 		<!-- Right Section: Create -->

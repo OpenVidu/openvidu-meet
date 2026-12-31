@@ -1,0 +1,37 @@
+@use '_design-tokens.scss';
+
+:host {
+	@extend %ov-selection-bar;
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+	gap: var(--ov-meet-spacing-lg);
+	min-height: 56px;
+
+	@include design-tokens.ov-tablet-down {
+		position: fixed;
+		right: var(--ov-meet-spacing-md);
+		bottom: var(--ov-meet-spacing-md);
+		left: var(--ov-meet-spacing-md);
+		z-index: 2;
+		box-shadow: var(--ov-meet-shadow-lg);
+	}
+}
+
+.selection-summary {
+	@extend %ov-selection-summary;
+}
+
+:host ::ng-deep {
+	button[mat-stroked-button] {
+		@extend %ov-selection-action;
+	}
+
+	.delete-action {
+		@extend %ov-selection-delete-action;
+	}
+
+	.selection-limit {
+		@extend %ov-selection-limit;
+	}
+}

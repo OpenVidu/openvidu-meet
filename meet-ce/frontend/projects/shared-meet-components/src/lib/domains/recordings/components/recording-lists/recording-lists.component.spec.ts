@@ -90,6 +90,9 @@ describe('RecordingListsComponent', () => {
 			expect(component.bulkDownloadDisabled()).toBeTrue();
 			expect(component.bulkDeleteTooltip()).toBe('RECORDINGS.LIST.BULK_LIMIT_EXCEEDED');
 			expect(component.bulkDownloadTooltip()).toBe('RECORDINGS.LIST.BULK_LIMIT_EXCEEDED');
+			expect(fixture.nativeElement.querySelector('.selection-limit').textContent).toContain(
+				'RECORDINGS.LIST.BULK_LIMIT_EXCEEDED'
+			);
 		});
 	});
 });

@@ -85,5 +85,9 @@
 		"LABEL": "Kennzahlen",
 		"NEXT": "Als Nächstes:",
 		"SHARE": "{percent}% der {unit}"
+	},
+	"SELECTION": {
+		"COUNT": "{count} ausgewählt",
+		"CLEAR": "Auswahl aufheben"
 	}
 }

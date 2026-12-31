@@ -97,6 +97,11 @@ mat-sidenav-content {
 			::ng-deep .ov-page-container {
 				padding: 0;
 			}
+
+			// The selection bar of a list is fixed over the end of the page at this width
+			&:has(ov-selection-bar) ::ng-deep .ov-page-container {
+				padding-bottom: 88px;
+			}
 		}
 	}
 

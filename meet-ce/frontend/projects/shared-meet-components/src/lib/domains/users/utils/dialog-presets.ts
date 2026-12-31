@@ -9,7 +9,8 @@ export const deleteUserDialogPreset = (t: Translator, name: string, userId: stri
 	warningTitle: t.translate('USERS.DIALOGS.WARNING_TITLE'),
 	warningMessage: t.translate('USERS.DIALOGS.DELETE_USER_WARNING'),
 	confirmText: t.translate('USERS.DIALOGS.DELETE'),
-	cancelText: t.translate('USERS.COMMON.CANCEL')
+	cancelText: t.translate('USERS.COMMON.CANCEL'),
+	destructive: true
 });
 
 export const bulkDeleteUsersDialogPreset = (t: Translator, count: number): DialogPreset => ({
@@ -23,5 +24,6 @@ export const bulkDeleteUsersDialogPreset = (t: Translator, count: number): Dialo
 	warningTitle: t.translate('USERS.DIALOGS.WARNING_TITLE'),
 	warningMessage: t.translate('USERS.DIALOGS.DELETE_USERS_WARNING'),
 	confirmText: t.translate('USERS.DIALOGS.DELETE'),
-	cancelText: t.translate('USERS.COMMON.CANCEL')
+	cancelText: t.translate('USERS.COMMON.CANCEL'),
+	destructive: true
 });
