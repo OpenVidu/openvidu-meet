@@ -115,7 +115,12 @@ const setupMeetingWithWaiter = async () => {
 	return { roomId, hostToken, speakerToken: `Bearer ${joined.body.token}` };
 };
 
+/**
+ * Ends the meeting of a room whose LiveKit room has just been created. It waits for the start first: a `room_started`
+ * webhook processed after the deletion would make the room active again for a moment.
+ */
 const deleteMeetingRoom = async (roomId: string) => {
+	await waitForMeetingToStart(roomId);
 	await container.get(LiveKitService).deleteRoom(roomId);
 	await waitForMeetingToEnd(roomId);
 };
