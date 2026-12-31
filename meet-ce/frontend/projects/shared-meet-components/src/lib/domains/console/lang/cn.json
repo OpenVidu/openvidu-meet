@@ -97,9 +97,8 @@
     "SUBTITLE": "将 OpenVidu Meet 嵌入到您的应用所需的一切。",
     "LOADING_TITLE": "正在加载设置",
     "API_KEY_TITLE": "API 密钥",
-    "API_KEY_SUBTITLE_PREFIX": "生成和管理用于",
-    "API_KEY_SUBTITLE_LINK": "REST API",
-    "API_KEY_SUBTITLE_SUFFIX": "访问的 API 密钥",
+    "API_KEY_SUBTITLE": "允许您的服务器调用 REST API，并为 Webhook 投递签名",
+    "REST_API_REFERENCE": "REST API 参考",
     "API_KEY_LABEL": "API 密钥",
     "API_KEY_GENERATED_ON": "生成于 {date}",
     "TOGGLE_VISIBILITY": "切换可见性",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "请输入有效的 HTTP(S) URL",
     "WEBHOOKS_NO_API_KEY_TITLE": "尚未生成 API 密钥",
     "WEBHOOKS_COUNT": "{total} 个中有 {active} 个已启用",
-    "WEBHOOK_COLUMN_ENDPOINT": "端点",
     "WEBHOOK_COLUMN_EVENTS": "事件",
     "WEBHOOK_COLUMN_ROOM": "房间",
-    "WEBHOOK_COLUMN_STATUS": "状态",
-    "WEBHOOK_COLUMN_ACTIONS": "操作",
     "WEBHOOK_ALL_ROOMS": "所有房间",
     "WEBHOOK_ACTIVE": "已启用",
     "WEBHOOK_PAUSED": "已暂停",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "删除 Webhook",
       "DELETE_WEBHOOK_MESSAGE": "确定要删除指向 <b>{url}</b> 的 Webhook 吗？它将立即停止接收事件通知。",
+      "REGENERATE_KEY_MESSAGE": "当前密钥将立即失效。您的应用程序需要使用新密钥，Webhook 投递也将使用新密钥签名。",
+      "REVOKE_KEY_MESSAGE": "您的应用程序将立即失去对 REST API 的访问权限，并且在生成新密钥之前不会投递 Webhook。",
       "DELETE": "删除"
     }
   }

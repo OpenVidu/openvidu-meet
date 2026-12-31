@@ -97,9 +97,8 @@
     "SUBTITLE": "OpenVidu Meet をアプリケーションに埋め込むために必要なすべてが揃っています。",
     "LOADING_TITLE": "設定を読み込んでいます",
     "API_KEY_TITLE": "API キー",
-    "API_KEY_SUBTITLE_PREFIX": "次のアクセス用に API キーを生成・管理します：",
-    "API_KEY_SUBTITLE_LINK": "REST API",
-    "API_KEY_SUBTITLE_SUFFIX": "アクセス",
+    "API_KEY_SUBTITLE": "サーバーからの REST API の利用を許可し、Webhook の配信に署名します",
+    "REST_API_REFERENCE": "REST API リファレンス",
     "API_KEY_LABEL": "API キー",
     "API_KEY_GENERATED_ON": "生成日: {date}",
     "TOGGLE_VISIBILITY": "表示を切り替える",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "有効な HTTP(S) URL を入力してください",
     "WEBHOOKS_NO_API_KEY_TITLE": "API キーがまだありません",
     "WEBHOOKS_COUNT": "{total} 件中 {active} 件が有効",
-    "WEBHOOK_COLUMN_ENDPOINT": "エンドポイント",
     "WEBHOOK_COLUMN_EVENTS": "イベント",
     "WEBHOOK_COLUMN_ROOM": "ルーム",
-    "WEBHOOK_COLUMN_STATUS": "ステータス",
-    "WEBHOOK_COLUMN_ACTIONS": "操作",
     "WEBHOOK_ALL_ROOMS": "すべてのルーム",
     "WEBHOOK_ACTIVE": "有効",
     "WEBHOOK_PAUSED": "一時停止",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "Webhook を削除",
       "DELETE_WEBHOOK_MESSAGE": "<b>{url}</b> を指す Webhook を削除してもよろしいですか？ただちにイベント通知が届かなくなります。",
+      "REGENERATE_KEY_MESSAGE": "現在のキーはすぐに使えなくなります。アプリケーションには新しいキーが必要になり、Webhook の配信は新しいキーで署名されます。",
+      "REVOKE_KEY_MESSAGE": "アプリケーションはすぐに REST API にアクセスできなくなり、新しいキーを生成するまで Webhook は配信されません。",
       "DELETE": "削除"
     }
   }

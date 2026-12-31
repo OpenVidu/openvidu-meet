@@ -97,9 +97,8 @@
     "SUBTITLE": "Tout ce dont vous avez besoin pour intégrer OpenVidu Meet à vos applications.",
     "LOADING_TITLE": "Chargement des paramètres",
     "API_KEY_TITLE": "Clé API",
-    "API_KEY_SUBTITLE_PREFIX": "Générez et gérez votre clé API pour l'accès à",
-    "API_KEY_SUBTITLE_LINK": "l'API REST",
-    "API_KEY_SUBTITLE_SUFFIX": "",
+    "API_KEY_SUBTITLE": "Permet à votre serveur d'utiliser l'API REST et signe les livraisons de vos webhooks",
+    "REST_API_REFERENCE": "Référence de l'API REST",
     "API_KEY_LABEL": "Clé API",
     "API_KEY_GENERATED_ON": "Générée le {date}",
     "TOGGLE_VISIBILITY": "Afficher/masquer",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "Veuillez saisir une URL HTTP(S) valide",
     "WEBHOOKS_NO_API_KEY_TITLE": "Pas encore de clé API",
     "WEBHOOKS_COUNT": "{active} sur {total} actifs",
-    "WEBHOOK_COLUMN_ENDPOINT": "Point de terminaison",
     "WEBHOOK_COLUMN_EVENTS": "Événements",
     "WEBHOOK_COLUMN_ROOM": "Salle",
-    "WEBHOOK_COLUMN_STATUS": "Statut",
-    "WEBHOOK_COLUMN_ACTIONS": "Actions",
     "WEBHOOK_ALL_ROOMS": "Toutes les salles",
     "WEBHOOK_ACTIVE": "Actif",
     "WEBHOOK_PAUSED": "En pause",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "Supprimer le webhook",
       "DELETE_WEBHOOK_MESSAGE": "Voulez-vous vraiment supprimer le webhook pointant vers <b>{url}</b> ? Il cessera immédiatement de recevoir les notifications d’événements.",
+      "REGENERATE_KEY_MESSAGE": "La clé actuelle cesse de fonctionner immédiatement. Vos applications auront besoin de la nouvelle clé, et les livraisons de webhook seront signées avec elle.",
+      "REVOKE_KEY_MESSAGE": "Vos applications perdent immédiatement l'accès à l'API REST et les webhooks ne sont plus livrés tant que vous ne générez pas de nouvelle clé.",
       "DELETE": "Supprimer"
     }
   }

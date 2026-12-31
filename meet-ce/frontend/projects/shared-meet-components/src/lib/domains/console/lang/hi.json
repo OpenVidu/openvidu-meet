@@ -97,9 +97,8 @@
     "SUBTITLE": "OpenVidu Meet को अपने अनुप्रयोगों में एम्बेड करने के लिए आवश्यक सब कुछ।",
     "LOADING_TITLE": "सेटिंग्स लोड हो रही हैं",
     "API_KEY_TITLE": "API कुंजी",
-    "API_KEY_SUBTITLE_PREFIX": "इसके लिए अपनी API कुंजी जनरेट करें और प्रबंधित करें",
-    "API_KEY_SUBTITLE_LINK": "REST API",
-    "API_KEY_SUBTITLE_SUFFIX": "पहुंच",
+    "API_KEY_SUBTITLE": "आपके सर्वर को REST API का उपयोग करने देती है और वेबहुक डिलीवरी पर हस्ताक्षर करती है",
+    "REST_API_REFERENCE": "REST API संदर्भ",
     "API_KEY_LABEL": "API कुंजी",
     "API_KEY_GENERATED_ON": "बनाई गई: {date}",
     "TOGGLE_VISIBILITY": "दृश्यता टॉगल करें",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "कृपया एक मान्य HTTP(S) URL दर्ज करें",
     "WEBHOOKS_NO_API_KEY_TITLE": "अभी तक कोई API कुंजी नहीं",
     "WEBHOOKS_COUNT": "{total} में से {active} सक्रिय",
-    "WEBHOOK_COLUMN_ENDPOINT": "एंडपॉइंट",
     "WEBHOOK_COLUMN_EVENTS": "इवेंट",
     "WEBHOOK_COLUMN_ROOM": "रूम",
-    "WEBHOOK_COLUMN_STATUS": "स्थिति",
-    "WEBHOOK_COLUMN_ACTIONS": "क्रियाएँ",
     "WEBHOOK_ALL_ROOMS": "सभी रूम",
     "WEBHOOK_ACTIVE": "सक्रिय",
     "WEBHOOK_PAUSED": "रोका गया",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "वेबहुक हटाएँ",
       "DELETE_WEBHOOK_MESSAGE": "क्या आप वाकई <b>{url}</b> की ओर इंगित करने वाला वेबहुक हटाना चाहते हैं? इसे तुरंत ईवेंट सूचनाएँ मिलना बंद हो जाएगा।",
+      "REGENERATE_KEY_MESSAGE": "मौजूदा कुंजी तुरंत काम करना बंद कर देगी। आपके एप्लिकेशन को नई कुंजी चाहिए होगी और वेबहुक डिलीवरी उसी से हस्ताक्षरित होंगी।",
+      "REVOKE_KEY_MESSAGE": "आपके एप्लिकेशन तुरंत REST API तक पहुंच खो देंगे और नई कुंजी जनरेट करने तक वेबहुक डिलीवर नहीं होंगे।",
       "DELETE": "हटाएँ"
     }
   }

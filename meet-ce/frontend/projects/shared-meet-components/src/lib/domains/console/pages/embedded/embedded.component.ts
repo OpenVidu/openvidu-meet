@@ -1,12 +1,10 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MeetApiKey, MeetWebhook } from '@openvidu-meet/typings';
@@ -32,19 +30,27 @@ const deleteWebhookDialogPreset = (t: Translator, url: string): DialogPreset => 
 	destructive: true
 });
 
+const apiKeyDialogPreset = (t: Translator, action: 'REGENERATE_KEY' | 'REVOKE_KEY'): DialogPreset => ({
+	title: t.translate(`EMBEDDED.${action}`),
+	icon: action === 'REVOKE_KEY' ? 'delete' : 'refresh',
+	message: t.translate(`EMBEDDED.DIALOGS.${action}_MESSAGE`),
+	confirmText: t.translate(`EMBEDDED.${action}`),
+	cancelText: t.translate('EMBEDDED.CANCEL'),
+	destructive: true
+});
+
 @Component({
 	selector: 'ov-embedded',
 	imports: [
 		MatCardModule,
 		MatButtonModule,
 		MatIconModule,
-		MatInputModule,
-		MatFormFieldModule,
 		MatSlideToggleModule,
 		MatTooltipModule,
 		SkeletonRowsComponent,
 		TranslatePipe,
-		DatePipe
+		DatePipe,
+		NgTemplateOutlet
 	],
 	templateUrl: './embedded.component.html',
 	styleUrl: './embedded.component.scss'
@@ -111,8 +117,11 @@ export class EmbeddedComponent implements OnInit {
 		}
 	}
 
-	async regenerateApiKey() {
-		await this.generateApiKey();
+	regenerateApiKey() {
+		this.dialogService.showDialog({
+			...apiKeyDialogPreset(this.translateService, 'REGENERATE_KEY'),
+			confirmCallback: () => this.generateApiKey()
+		});
 	}
 
 	toggleApiKeyVisibility() {
@@ -128,7 +137,14 @@ export class EmbeddedComponent implements OnInit {
 		}
 	}
 
-	async revokeApiKey() {
+	revokeApiKey() {
+		this.dialogService.showDialog({
+			...apiKeyDialogPreset(this.translateService, 'REVOKE_KEY'),
+			confirmCallback: () => this.deleteApiKey()
+		});
+	}
+
+	private async deleteApiKey() {
 		try {
 			await this.apiKeyService.deleteApiKeys();
 			this.apiKeyData.set(undefined);

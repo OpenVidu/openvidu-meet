@@ -97,9 +97,8 @@
     "SUBTITLE": "Everything you need to embed OpenVidu Meet in your applications.",
     "LOADING_TITLE": "Loading Settings",
     "API_KEY_TITLE": "API key",
-    "API_KEY_SUBTITLE_PREFIX": "Generate and manage your API key for",
-    "API_KEY_SUBTITLE_LINK": "REST API",
-    "API_KEY_SUBTITLE_SUFFIX": "access",
+    "API_KEY_SUBTITLE": "Lets your server call the REST API and signs your webhook deliveries",
+    "REST_API_REFERENCE": "REST API reference",
     "API_KEY_LABEL": "API Key",
     "API_KEY_GENERATED_ON": "Generated on {date}",
     "TOGGLE_VISIBILITY": "Toggle visibility",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "Please enter a valid HTTP(S) URL",
     "WEBHOOKS_NO_API_KEY_TITLE": "No API key yet",
     "WEBHOOKS_COUNT": "{active} of {total} active",
-    "WEBHOOK_COLUMN_ENDPOINT": "Endpoint",
     "WEBHOOK_COLUMN_EVENTS": "Events",
     "WEBHOOK_COLUMN_ROOM": "Room",
-    "WEBHOOK_COLUMN_STATUS": "Status",
-    "WEBHOOK_COLUMN_ACTIONS": "Actions",
     "WEBHOOK_ALL_ROOMS": "All rooms",
     "WEBHOOK_ACTIVE": "Active",
     "WEBHOOK_PAUSED": "Paused",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "Delete Webhook",
       "DELETE_WEBHOOK_MESSAGE": "Are you sure you want to delete the webhook pointing to <b>{url}</b>? It will stop receiving event notifications immediately.",
+      "REGENERATE_KEY_MESSAGE": "The current key stops working immediately. Your applications need the new key, and webhook deliveries will be signed with it.",
+      "REVOKE_KEY_MESSAGE": "Your applications lose access to the REST API immediately and webhooks stop being delivered until you generate a new key.",
       "DELETE": "Delete"
     }
   }

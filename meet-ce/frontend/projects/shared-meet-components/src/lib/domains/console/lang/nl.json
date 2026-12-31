@@ -97,9 +97,8 @@
     "SUBTITLE": "Alles wat u nodig hebt om OpenVidu Meet in uw applicaties in te sluiten.",
     "LOADING_TITLE": "Instellingen laden",
     "API_KEY_TITLE": "API-sleutel",
-    "API_KEY_SUBTITLE_PREFIX": "Genereer en beheer uw API-sleutel voor",
-    "API_KEY_SUBTITLE_LINK": "REST API",
-    "API_KEY_SUBTITLE_SUFFIX": "toegang",
+    "API_KEY_SUBTITLE": "Geeft uw server toegang tot de REST API en ondertekent uw webhook-bezorgingen",
+    "REST_API_REFERENCE": "REST API-referentie",
     "API_KEY_LABEL": "API-sleutel",
     "API_KEY_GENERATED_ON": "Gegenereerd op {date}",
     "TOGGLE_VISIBILITY": "Zichtbaarheid wisselen",
@@ -127,11 +126,8 @@
     "WEBHOOK_URL_INVALID": "Voer een geldige HTTP(S)-URL in",
     "WEBHOOKS_NO_API_KEY_TITLE": "Nog geen API-sleutel",
     "WEBHOOKS_COUNT": "{active} van {total} actief",
-    "WEBHOOK_COLUMN_ENDPOINT": "Endpoint",
     "WEBHOOK_COLUMN_EVENTS": "Events",
     "WEBHOOK_COLUMN_ROOM": "Ruimte",
-    "WEBHOOK_COLUMN_STATUS": "Status",
-    "WEBHOOK_COLUMN_ACTIONS": "Acties",
     "WEBHOOK_ALL_ROOMS": "Alle ruimtes",
     "WEBHOOK_ACTIVE": "Actief",
     "WEBHOOK_PAUSED": "Gepauzeerd",
@@ -163,6 +159,8 @@
     "DIALOGS": {
       "DELETE_WEBHOOK_TITLE": "Webhook verwijderen",
       "DELETE_WEBHOOK_MESSAGE": "Weet je zeker dat je de webhook naar <b>{url}</b> wilt verwijderen? Hij ontvangt onmiddellijk geen gebeurtenismeldingen meer.",
+      "REGENERATE_KEY_MESSAGE": "De huidige sleutel werkt onmiddellijk niet meer. Uw applicaties hebben de nieuwe sleutel nodig en webhook-bezorgingen worden ermee ondertekend.",
+      "REVOKE_KEY_MESSAGE": "Uw applicaties verliezen onmiddellijk de toegang tot de REST API en webhooks worden niet meer bezorgd totdat u een nieuwe sleutel genereert.",
       "DELETE": "Verwijderen"
     }
   }

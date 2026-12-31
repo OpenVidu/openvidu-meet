@@ -1448,58 +1448,6 @@
 
 // === API KEY & CREDENTIAL DISPLAY UTILITIES ===
 
-%ov-api-key-display {
-	display: flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-md);
-
-	@include responsive.ov-mobile-down {
-		flex-direction: column;
-		gap: var(--ov-meet-spacing-sm);
-	}
-
-	.api-key-field {
-		flex: 1;
-		min-width: 400px;
-		margin-bottom: 0;
-
-		::ng-deep .mat-mdc-text-field-wrapper {
-			background-color: var(--ov-meet-surface);
-			border-radius: var(--ov-meet-radius-sm);
-		}
-
-		::ng-deep .mdc-notched-outline__leading,
-		::ng-deep .mdc-notched-outline__notch,
-		::ng-deep .mdc-notched-outline__trailing {
-			border-color: var(--ov-border-color);
-		}
-
-		@include responsive.ov-tablet-down {
-			min-width: 100%;
-		}
-	}
-
-	.copy-api-key-btn {
-		@include components.ov-button-base;
-		background-color: var(--ov-meet-color-primary);
-		color: white;
-
-		&:hover {
-			background-color: var(--ov-meet-color-primary-dark);
-		}
-
-		mat-icon {
-			@include layout.ov-icon(md);
-			margin-right: var(--ov-meet-spacing-sm);
-		}
-
-		@include responsive.ov-mobile-down {
-			width: 100%;
-			justify-content: center;
-		}
-	}
-}
-
 %ov-credential-section {
 	display: flex;
 	flex-direction: column;
