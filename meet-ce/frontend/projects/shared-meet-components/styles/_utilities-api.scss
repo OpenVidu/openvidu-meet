@@ -215,13 +215,6 @@
 		gap: var(--ov-meet-spacing-sm);
 	}
 
-	.toolbar-center {
-		display: flex;
-		align-items: center;
-		gap: var(--ov-meet-spacing-lg);
-		flex: 0 0 auto;
-	}
-
 	.toolbar-right {
 		display: flex;
 		align-items: center;
@@ -249,46 +242,41 @@
 	}
 }
 
-// Selection Info Badge
-%ov-selection-info {
-	display: flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-sm);
-	padding: var(--ov-meet-spacing-sm) var(--ov-meet-spacing-md);
-	background: var(--ov-meet-color-primary-light);
+// The bar a list shows while rows are ticked
+%ov-selection-bar {
+	box-sizing: border-box;
+	padding: 0 var(--ov-meet-spacing-md) 0 var(--ov-meet-spacing-xs);
+	border: 1px solid color-mix(in srgb, var(--ov-meet-color-primary) 35%, transparent);
 	border-radius: var(--ov-meet-radius-md);
-	color: var(--ov-meet-color-primary);
-
-	.selection-icon {
-		@include layout.ov-icon(md);
-	}
-
-	.selection-text {
-		font-size: var(--ov-meet-font-size-sm);
-		font-weight: var(--ov-meet-font-weight-medium);
-	}
+	background-color: color-mix(in srgb, var(--ov-meet-color-primary) 8%, var(--ov-meet-surface-elevated));
 }
 
-// Batch Actions Container
-%ov-batch-actions {
+%ov-selection-action {
+	--mat-button-outlined-container-height: 40px;
+	background-color: var(--ov-meet-surface-elevated);
+}
+
+%ov-selection-summary {
+	margin-right: auto;
+	color: var(--ov-meet-text-primary);
+	font-size: var(--ov-meet-font-size-md);
+	font-weight: var(--ov-meet-font-weight-medium);
+}
+
+%ov-selection-delete-action:not([disabled]) {
+	@extend %ov-delete-action;
+	--mat-button-outlined-outline-color: color-mix(in srgb, var(--ov-meet-color-error) 45%, transparent);
+}
+
+%ov-selection-limit {
 	display: flex;
 	align-items: center;
 	gap: var(--ov-meet-spacing-xs);
+	color: var(--ov-meet-color-error);
+	font-size: var(--ov-meet-font-size-sm);
 
-	button {
-		@include layout.ov-theme-transition;
-
-		&[color='warn'] {
-			color: var(--ov-meet-color-error);
-
-			&:hover {
-				background-color: var(--ov-meet-color-error-light);
-			}
-		}
-
-		&:hover {
-			background-color: var(--ov-meet-surface-hover);
-		}
+	mat-icon {
+		@include layout.ov-icon(sm);
 	}
 }
 
@@ -341,6 +329,10 @@
 
 		&.primary-cell {
 			min-width: 200px;
+		}
+
+		&.mat-column-actions .mat-mdc-icon-button:not(:hover, :focus-visible, [disabled]) .mat-icon {
+			color: var(--ov-meet-text-secondary) !important;
 		}
 
 		&.actions-cell {
@@ -408,8 +400,9 @@
 // Date Information Display
 %ov-date-info {
 	display: flex;
-	flex-direction: column;
-	gap: var(--ov-meet-spacing-xs);
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--ov-meet-spacing-xs);
 
 	.date {
 		font-size: var(--ov-meet-font-size-sm);
@@ -1016,6 +1009,7 @@
 			width: auto !important;
 			padding: 0;
 			border: none;
+			background: transparent;
 			overflow-wrap: anywhere;
 
 			&[data-label]::before {
@@ -1025,12 +1019,6 @@
 				font-size: var(--ov-meet-font-size-xs);
 				font-weight: var(--ov-meet-font-weight-medium);
 				color: var(--ov-meet-text-secondary);
-			}
-
-			%ov-date-info {
-				flex-direction: row;
-				align-items: baseline;
-				flex-wrap: wrap;
 			}
 
 			&:first-child:not(.mat-column-select) {

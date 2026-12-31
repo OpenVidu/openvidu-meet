@@ -7,7 +7,8 @@
       "USER": "用户",
       "IDENTIFIED_GUEST": "实名访客",
       "MODERATOR": "主持人",
-      "SPEAKER": "发言者"
+      "SPEAKER": "发言者",
+      "REMOVE": "移除"
     },
     "FORM": {
       "TYPE_USER": "用户",

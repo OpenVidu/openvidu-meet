@@ -20,17 +20,6 @@
 	@extend %ov-search-field;
 }
 
-.selection-info {
-	@extend %ov-selection-info;
-}
-
-.batch-actions {
-	@extend %ov-batch-actions;
-	::ng-deep button {
-		padding: var(--ov-meet-spacing-sm);
-	}
-}
-
 .table-container {
 	@extend %ov-table-container;
 	margin-top: 0;
@@ -209,6 +198,11 @@
 	}
 
 	.deletion-date-time {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--ov-meet-spacing-xs);
+
 		.deletion-date {
 			font-size: var(--ov-meet-font-size-sm);
 			color: var(--ov-meet-text-primary);

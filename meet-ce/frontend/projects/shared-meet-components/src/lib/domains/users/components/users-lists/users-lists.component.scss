@@ -14,17 +14,6 @@
 	@extend %ov-search-field;
 }
 
-.selection-info {
-	@extend %ov-selection-info;
-}
-
-.batch-actions {
-	@extend %ov-batch-actions;
-	::ng-deep button {
-		padding: var(--ov-meet-spacing-sm);
-	}
-}
-
 .table-container {
 	@extend %ov-table-container;
 	margin-top: 0;

@@ -85,5 +85,9 @@
 		"LABEL": "Cifras clave",
 		"NEXT": "Próxima:",
 		"SHARE": "{percent}% de {unit}"
+	},
+	"SELECTION": {
+		"COUNT": "{count, plural, one {# elemento seleccionado} other {# elementos seleccionados}}",
+		"CLEAR": "Quitar selección"
 	}
 }

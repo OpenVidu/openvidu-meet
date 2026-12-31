@@ -40,7 +40,13 @@
 	@if (shouldShowActions()) {
 		<mat-dialog-actions class="dialog-action">
 			@if (shouldShowCancelButton()) {
-				<button mat-button mat-dialog-close (click)="close('cancel')" class="cancel-button">
+				<button
+					mat-button
+					mat-dialog-close
+					[attr.cdkFocusInitial]="data.destructive ? '' : null"
+					(click)="close('cancel')"
+					class="cancel-button"
+				>
 					{{ data.cancelText ?? 'Cancel' }}
 				</button>
 			}
@@ -48,9 +54,10 @@
 				<button
 					mat-flat-button
 					mat-dialog-close
-					cdkFocusInitial
+					[attr.cdkFocusInitial]="data.destructive ? null : ''"
 					(click)="close('confirm')"
 					class="confirm-button"
+					[class.destructive]="data.destructive"
 					[class.force]="force()"
 				>
 					{{ data.confirmText ?? 'Confirm' }}

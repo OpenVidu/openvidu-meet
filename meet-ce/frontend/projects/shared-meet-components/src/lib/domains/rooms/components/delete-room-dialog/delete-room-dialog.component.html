@@ -43,8 +43,8 @@
 		</div>
 	</mat-dialog-content>
 	<mat-dialog-actions class="dialog-action">
-		<button mat-button mat-dialog-close (click)="close('cancel')" class="cancel-button">{{ 'ROOMS.COMMON.CANCEL' | translate }}</button>
-		<button mat-flat-button mat-dialog-close cdkFocusInitial (click)="close('confirm')" class="confirm-button">
+		<button mat-button mat-dialog-close cdkFocusInitial (click)="close('cancel')" class="cancel-button">{{ 'ROOMS.COMMON.CANCEL' | translate }}</button>
+		<button mat-flat-button mat-dialog-close (click)="close('confirm')" class="confirm-button">
 			{{ data.confirmText ?? ('ROOMS.COMMON.CONFIRM' | translate) }}
 		</button>
 	</mat-dialog-actions>

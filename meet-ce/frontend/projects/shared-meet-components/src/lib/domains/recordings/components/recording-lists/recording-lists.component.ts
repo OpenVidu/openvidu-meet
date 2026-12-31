@@ -2,7 +2,6 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDividerModule } from '@angular/material/divider';
@@ -27,6 +26,7 @@ import { merge } from 'rxjs';
 import { ListFilterControls } from '../../../../shared/models/list-filter-controls';
 import { ListSelection } from '../../../../shared/models/list-selection';
 import { RowLinkDirective } from '../../../../shared/directives/row-link.directive';
+import { SelectionBarComponent } from '../../../../shared/components/selection-bar/selection-bar.component';
 import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-rows/skeleton-rows.component';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
@@ -78,10 +78,10 @@ import { RecordingsMaterialSymbol } from '../../icons/recordings-material-symbol
 		MatMenuModule,
 		MatTooltipModule,
 		MatToolbarModule,
-		MatBadgeModule,
 		MatDividerModule,
 		MatSortModule,
 		DatePipe,
+		SelectionBarComponent,
 		SkeletonRowsComponent,
 		TranslatePipe
 	],
@@ -227,6 +227,10 @@ export class RecordingListsComponent implements OnInit {
 			.filter((r) => RecordingUiUtils.isDownloadable(r.status) && this.canDownloadRecordingItem(r))
 	);
 
+	bulkLimitExceeded = computed(
+		() => Math.max(this.deletableSelected().length, this.downloadableSelected().length) > this.bulkLimit
+	);
+
 	bulkDeleteDisabled = computed(
 		() =>
 			this.loading() || this.deletableSelected().length === 0 || this.deletableSelected().length > this.bulkLimit
@@ -237,6 +241,10 @@ export class RecordingListsComponent implements OnInit {
 			this.downloadableSelected().length === 0 ||
 			this.downloadableSelected().length > this.bulkLimit
 	);
+
+	partialCountSuffix(count: number): string {
+		return count === this.selection.count() ? '' : ` (${count})`;
+	}
 
 	bulkDeleteTooltip(): string {
 		return this.deletableSelected().length > this.bulkLimit

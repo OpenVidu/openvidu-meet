@@ -13,6 +13,8 @@ export interface DialogOptions {
 	message: string;
 	confirmText?: string;
 	cancelText?: string;
+	/** The answer cannot be undone: the confirm button is drawn as a danger and Cancel takes the initial focus. */
+	destructive?: boolean;
 	confirmCallback?: () => void;
 	cancelCallback?: () => void;
 	// Action buttons visibility

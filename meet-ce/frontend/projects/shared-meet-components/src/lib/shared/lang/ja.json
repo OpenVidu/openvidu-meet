@@ -85,5 +85,9 @@
 		"LABEL": "主な数値",
 		"NEXT": "次:",
 		"SHARE": "{unit}の{percent}%"
+	},
+	"SELECTION": {
+		"COUNT": "{count} 件を選択中",
+		"CLEAR": "選択を解除"
 	}
 }

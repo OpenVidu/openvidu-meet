@@ -128,34 +128,35 @@
 
 		<!-- Center Section: Bulk Actions (visible when items selected) -->
 		@if (showSelection() && selection.count() > 0) {
-			<div class="toolbar-center">
-				<div class="batch-actions">
-					@if (canDeleteRecordings() || deletableRoomIds().size > 0) {
-						<button
-							mat-icon-button
-							class="bulk-delete-btn"
-							(click)="bulkDeleteSelected()"
-							[disabled]="bulkDeleteDisabled()"
-							[matTooltip]="bulkDeleteTooltip()"
-						>
-							<mat-icon [matBadge]="deletableSelected().length" matBadgePosition="below after">
-								delete
-							</mat-icon>
-						</button>
-					}
-
+			<ov-selection-bar [count]="selection.count()" (clear)="selection.clear()">
+				@if (bulkLimitExceeded()) {
+					<span class="selection-limit" id="recordings-selection-limit">
+						<mat-icon class="material-symbols-outlined">info</mat-icon>
+						{{ 'RECORDINGS.LIST.BULK_LIMIT_EXCEEDED' | translate: { count: bulkLimit } }}
+					</span>
+				}
+				<button
+					mat-stroked-button
+					(click)="bulkDownloadSelected()"
+					[disabled]="bulkDownloadDisabled()"
+					[matTooltip]="bulkDownloadTooltip()"
+				>
+					<mat-icon>download</mat-icon>
+					{{ 'RECORDINGS.COMMON.DOWNLOAD' | translate }}{{ partialCountSuffix(downloadableSelected().length) }}
+				</button>
+				@if (canDeleteRecordings() || deletableRoomIds().size > 0) {
 					<button
-						mat-icon-button
-						(click)="bulkDownloadSelected()"
-						[disabled]="bulkDownloadDisabled()"
-						[matTooltip]="bulkDownloadTooltip()"
+						mat-stroked-button
+						class="delete-action bulk-delete-btn"
+						(click)="bulkDeleteSelected()"
+						[disabled]="bulkDeleteDisabled()"
+						[matTooltip]="bulkDeleteTooltip()"
 					>
-						<mat-icon [matBadge]="downloadableSelected().length" matBadgePosition="below after">
-							download
-						</mat-icon>
+						<mat-icon>delete</mat-icon>
+						{{ 'RECORDINGS.DIALOGS.DELETE' | translate }}{{ partialCountSuffix(deletableSelected().length) }}
 					</button>
-				</div>
-			</div>
+				}
+			</ov-selection-bar>
 		}
 	</mat-toolbar>
 

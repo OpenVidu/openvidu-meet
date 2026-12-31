@@ -7,7 +7,8 @@
       "USER": "User",
       "IDENTIFIED_GUEST": "Identified Guest",
       "MODERATOR": "Moderator",
-      "SPEAKER": "Speaker"
+      "SPEAKER": "Speaker",
+      "REMOVE": "Remove"
     },
     "FORM": {
       "TYPE_USER": "User",

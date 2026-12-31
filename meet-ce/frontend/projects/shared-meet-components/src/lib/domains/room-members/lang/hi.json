@@ -7,7 +7,8 @@
       "USER": "उपयोगकर्ता",
       "IDENTIFIED_GUEST": "पहचाना गया अतिथि",
       "MODERATOR": "मॉडरेटर",
-      "SPEAKER": "स्पीकर"
+      "SPEAKER": "स्पीकर",
+      "REMOVE": "हटाएँ"
     },
     "FORM": {
       "TYPE_USER": "उपयोगकर्ता",

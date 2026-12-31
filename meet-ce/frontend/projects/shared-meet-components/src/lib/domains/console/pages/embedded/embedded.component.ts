@@ -28,7 +28,8 @@ const deleteWebhookDialogPreset = (t: Translator, url: string): DialogPreset => 
 	iconOutlined: true,
 	message: t.translate('EMBEDDED.DIALOGS.DELETE_WEBHOOK_MESSAGE', { url }),
 	confirmText: t.translate('EMBEDDED.DIALOGS.DELETE'),
-	cancelText: t.translate('EMBEDDED.CANCEL')
+	cancelText: t.translate('EMBEDDED.CANCEL'),
+	destructive: true
 });
 
 @Component({

@@ -85,5 +85,9 @@
 		"LABEL": "Números principais",
 		"NEXT": "Próxima:",
 		"SHARE": "{percent}% de {unit}"
+	},
+	"SELECTION": {
+		"COUNT": "{count, plural, one {# item selecionado} other {# itens selecionados}}",
+		"CLEAR": "Limpar seleção"
 	}
 }

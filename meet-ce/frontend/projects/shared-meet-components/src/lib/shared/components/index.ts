@@ -6,5 +6,6 @@ export * from './list-figures/list-figure.model';
 export * from './list-figures/list-figures.component';
 export * from './notifications/notifications.component';
 export * from './platform-icon/platform-icon.component';
+export * from './selection-bar/selection-bar.component';
 export * from './skeleton-rows/skeleton-rows.component';
 

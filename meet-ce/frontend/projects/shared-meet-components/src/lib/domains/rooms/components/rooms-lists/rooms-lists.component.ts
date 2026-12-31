@@ -3,7 +3,6 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDividerModule } from '@angular/material/divider';
@@ -31,6 +30,7 @@ import { ListFilterControls } from '../../../../shared/models/list-filter-contro
 import { ListSelection } from '../../../../shared/models/list-selection';
 import { ListUrlParams } from '../../../../shared/models/list-url-state';
 import { RowLinkDirective } from '../../../../shared/directives/row-link.directive';
+import { SelectionBarComponent } from '../../../../shared/components/selection-bar/selection-bar.component';
 import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-rows/skeleton-rows.component';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { TranslateService } from '../../../../shared/services/i18n/translate.service';
@@ -133,10 +133,10 @@ export const ROOM_FILTER_URL_PARAMS: ListUrlParams<RoomTableFilter> = {
 		MatMenuModule,
 		MatTooltipModule,
 		MatToolbarModule,
-		MatBadgeModule,
 		MatDividerModule,
 		MatSortModule,
 		DatePipe,
+		SelectionBarComponent,
 		SkeletonRowsComponent,
 		TranslatePipe
 	],

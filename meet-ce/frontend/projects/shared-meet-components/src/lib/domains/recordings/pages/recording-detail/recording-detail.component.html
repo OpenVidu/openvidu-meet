@@ -75,12 +75,14 @@
 					@if (canDeleteRecording()) {
 						<span [matTooltip]="RecordingUiUtils.getDeleteRecordingTooltip(recording()!.status)">
 							<button
-								mat-icon-button
-								class="icon-action-btn delete-btn"
+								mat-stroked-button
+								class="action-btn icon-action-btn delete-btn"
+								[attr.aria-label]="'RECORDINGS.DIALOGS.DELETE' | translate"
 								(click)="deleteRecording()"
 								[disabled]="!RecordingUiUtils.isDeletable(recording()!.status)"
 							>
 								<mat-icon>delete</mat-icon>
+								<span>{{ 'RECORDINGS.DIALOGS.DELETE' | translate }}</span>
 							</button>
 						</span>
 					}

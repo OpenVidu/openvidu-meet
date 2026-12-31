@@ -86,32 +86,38 @@
 					@if (canManageRoom()) {
 						<span [matTooltip]="RoomUiUtils.getEditRoomTooltip(room()!) | translate">
 							<button
-								mat-icon-button
-								class="icon-action-btn"
+								mat-stroked-button
+								class="action-btn icon-action-btn"
+								[attr.aria-label]="'ROOMS.COMMON.EDIT' | translate"
 								(click)="editRoom()"
 								[disabled]="!RoomUiUtils.canEditRoom(room()!)"
 							>
 								<mat-icon>edit</mat-icon>
+								<span>{{ 'ROOMS.COMMON.EDIT' | translate }}</span>
 							</button>
 						</span>
 
 						<button
-							mat-icon-button
-							class="icon-action-btn"
+							mat-stroked-button
+							class="action-btn icon-action-btn"
 							[class]="RoomUiUtils.getRoomToggleClass(room()!)"
+							[attr.aria-label]="RoomUiUtils.getRoomToggleLabel(room()!) | translate"
 							(click)="toggleRoomStatus()"
 							[matTooltip]="RoomUiUtils.getRoomToggleTooltip(room()!) | translate"
 						>
 							<mat-icon>{{ RoomUiUtils.getRoomToggleIcon(room()!) }}</mat-icon>
+							<span>{{ RoomUiUtils.getRoomToggleLabel(room()!) | translate }}</span>
 						</button>
 
 						<button
-							mat-icon-button
-							class="icon-action-btn delete-btn"
+							mat-stroked-button
+							class="action-btn icon-action-btn delete-btn"
+							[attr.aria-label]="'ROOMS.DIALOGS.DELETE' | translate"
 							(click)="deleteRoom()"
 							[matTooltip]="'ROOMS.COMMON.DELETE_ROOM' | translate"
 						>
 							<mat-icon>delete</mat-icon>
+							<span>{{ 'ROOMS.DIALOGS.DELETE' | translate }}</span>
 						</button>
 					}
 				</div>

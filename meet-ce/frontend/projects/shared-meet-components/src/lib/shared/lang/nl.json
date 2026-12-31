@@ -85,5 +85,9 @@
 		"LABEL": "Kerncijfers",
 		"NEXT": "Eerstvolgende:",
 		"SHARE": "{percent}% van de {unit}"
+	},
+	"SELECTION": {
+		"COUNT": "{count} geselecteerd",
+		"CLEAR": "Selectie wissen"
 	}
 }

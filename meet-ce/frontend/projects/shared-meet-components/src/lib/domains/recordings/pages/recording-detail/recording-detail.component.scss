@@ -115,15 +115,8 @@
 		}
 
 		.icon-action-btn {
-			@include ov-theme-transition;
-			border: 1px solid var(--ov-meet-border-color);
-			border-radius: var(--ov-meet-radius-sm);
-
-			mat-icon {
-				@include ov-icon(sm);
-			}
-
 			&.delete-btn {
+				--mat-button-outlined-outline-color: color-mix(in srgb, var(--ov-meet-color-error) 45%, transparent);
 				color: var(--ov-meet-color-error);
 
 				&:hover {
