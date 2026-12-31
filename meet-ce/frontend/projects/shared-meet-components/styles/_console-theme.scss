@@ -157,6 +157,16 @@
 			unselected-icon-color: var(--ov-meet-surface-color)
 		)
 	);
+	@include mat.button-toggle-overrides(
+		(
+			shape: var(--ov-meet-radius-sm),
+			divider-color: var(--ov-meet-border-color-strong),
+			background-color: transparent,
+			text-color: var(--ov-meet-text-primary),
+			selected-state-background-color: color-mix(in srgb, var(--ov-meet-color-primary) 12%, transparent),
+			selected-state-text-color: var(--ov-meet-color-primary)
+		)
+	);
 	@include mat.list-overrides(
 		(
 			active-indicator-shape: var(--ov-meet-radius-md)

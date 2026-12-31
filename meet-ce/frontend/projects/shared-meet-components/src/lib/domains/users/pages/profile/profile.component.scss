@@ -1,188 +1,127 @@
 @use '_design-tokens.scss';
 
-// ─── Page Layout: two-column on desktop, stacked on mobile ───────────────────
-
-.profile-layout {
-	display: grid;
-	grid-template-columns: 280px 1fr;
-	grid-template-areas: 'sidebar main';
-	align-items: start;
-	gap: var(--ov-meet-spacing-lg);
-
-	@include design-tokens.ov-tablet-down {
-		grid-template-columns: 1fr;
-		grid-template-areas:
-			'sidebar'
-			'main';
-	}
+ov-breadcrumb {
+	display: block;
+	margin-bottom: var(--ov-meet-spacing-sm);
 }
 
-.profile-sidebar {
-	grid-area: sidebar;
+.role-admin {
+	color: var(--ov-meet-color-primary);
 }
 
-.profile-main {
-	grid-area: main;
-	display: flex;
-	flex-direction: column;
-	gap: var(--ov-meet-spacing-lg);
+.role-room_manager {
+	color: var(--ov-meet-color-success);
 }
 
-// ─── Profile Header Card ──────────────────────────────────────────────────────
+.role-room_member {
+	color: var(--ov-meet-color-warning);
+}
 
-.profile-header-card {
-	.mat-mdc-card-content {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		text-align: center;
-		gap: var(--ov-meet-spacing-md);
-		padding-bottom: var(--ov-meet-spacing-md);
-		padding: 0 !important;
-	}
+.profile-card {
+	flex-flow: row wrap;
+	align-items: center;
+	gap: var(--ov-meet-spacing-md) var(--ov-meet-spacing-lg);
 }
 
 .profile-avatar {
-	width: 88px;
-	height: 88px;
-	border-radius: 50%;
-	background-color: color-mix(in srgb, var(--ov-meet-color-primary) 15%, transparent);
 	display: flex;
+	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
-	flex-shrink: 0;
-}
-
-.avatar-initials {
-	font-size: 2rem;
-	font-weight: var(--ov-meet-font-weight-medium);
-	color: var(--ov-meet-color-primary);
-	line-height: 1;
-	text-transform: uppercase;
-	user-select: none;
+	width: 72px;
+	height: 72px;
+	border-radius: var(--ov-meet-radius-circle);
+	background-color: color-mix(in srgb, currentColor 14%, transparent);
+	font-size: var(--ov-meet-font-size-xxl);
+	font-weight: var(--ov-meet-font-weight-semibold);
 }
 
 .profile-identity {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--ov-meet-spacing-sm);
-}
+	flex: 1 1 200px;
+	min-width: 0;
 
-.profile-name {
-	margin: 0;
-	font-size: var(--ov-meet-font-size-lg);
-	font-weight: var(--ov-meet-font-weight-semibold);
-	color: var(--ov-meet-text-primary);
-	word-break: break-word;
-}
-
-.profile-since {
-	display: flex;
-	align-items: center;
-	gap: var(--ov-meet-spacing-xs);
-	margin: 0;
-	font-size: var(--ov-meet-font-size-sm);
-	color: var(--ov-meet-text-secondary);
-
-	.meta-icon {
-		font-size: 14px;
-		width: 14px;
-		height: 14px;
-	}
-}
-
-.sidebar-divider {
-	width: 100%;
-	margin: var(--ov-meet-spacing-md) 0 !important;
-}
-
-.sidebar-details {
-	width: 100%;
-	display: flex;
-	flex-direction: column;
-	gap: var(--ov-meet-spacing-md);
-	text-align: left;
-}
-
-.sidebar-detail-item {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ov-meet-spacing-xs);
-
-	.info-label {
-		font-size: var(--ov-meet-font-size-sm);
-		font-weight: var(--ov-meet-font-weight-medium);
-		color: var(--ov-meet-text-secondary);
-	}
-
-	.info-value {
-		font-size: var(--ov-meet-font-size-md);
+	h2 {
+		margin: 0 0 var(--ov-meet-spacing-xs);
 		color: var(--ov-meet-text-primary);
-		font-weight: var(--ov-meet-font-weight-regular);
-		word-break: break-all;
-
-		&.monospace {
-			font-family: monospace;
-		}
+		font-size: var(--ov-meet-font-size-xl);
+		font-weight: var(--ov-meet-font-weight-semibold);
+		overflow-wrap: anywhere;
 	}
 }
 
-// ─── Role chip ────────────────────────────────────────────────────────────────
+.profile-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ov-meet-spacing-xs);
+}
 
 .role-chip {
 	@extend %ov-tinted-badge;
-	color: var(--ov-meet-text-secondary);
 
-	&.role-admin {
-		color: var(--ov-meet-color-primary);
-	}
-
-	&.role-room_manager {
-		color: var(--ov-meet-color-success);
-	}
-
-	&.role-room_member {
-		color: var(--ov-meet-color-warning);
-	}
-}
-
-// ─── Account Info Grid ────────────────────────────────────────────────────────
-
-.info-grid {
-	display: grid;
-	grid-template-columns: repeat(2, 1fr);
-	gap: var(--ov-meet-spacing-lg);
-
-	@include design-tokens.ov-tablet-down {
-		grid-template-columns: 1fr;
-		gap: var(--ov-meet-spacing-md);
-	}
-}
-
-.info-item {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ov-meet-spacing-xs);
-
-	.info-label {
-		font-size: var(--ov-meet-font-size-sm);
-		font-weight: var(--ov-meet-font-weight-medium);
+	&:not([class*='role-room'], .role-admin) {
 		color: var(--ov-meet-text-secondary);
 	}
+}
 
-	.info-value {
-		font-size: var(--ov-meet-font-size-md);
+.profile-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ov-meet-spacing-md) var(--ov-meet-spacing-xl);
+	margin: 0;
+
+	dt {
+		margin-bottom: var(--ov-meet-spacing-xs);
+		color: var(--ov-meet-text-secondary);
+		font-size: var(--ov-meet-font-size-sm);
+	}
+
+	dd {
+		margin: 0;
 		color: var(--ov-meet-text-primary);
-		font-weight: var(--ov-meet-font-weight-regular);
-
-		&.monospace {
-			font-family: monospace;
-		}
+		font-size: var(--ov-meet-font-size-md);
+		font-weight: var(--ov-meet-font-weight-medium);
+		overflow-wrap: anywhere;
 	}
 }
 
-// ─── Security / Password Form ─────────────────────────────────────────────────
+.settings-card {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	gap: var(--ov-meet-spacing-lg) var(--ov-meet-spacing-xl);
+
+	@include design-tokens.ov-desktop-down {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.settings-intro .mat-mdc-card-header {
+	margin-bottom: 0;
+}
+
+.password-rules {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ov-meet-spacing-sm);
+	margin: var(--ov-meet-spacing-lg) 0 0;
+	padding: 0;
+	color: var(--ov-meet-text-secondary);
+	font-size: var(--ov-meet-font-size-sm);
+	list-style: none;
+
+	li {
+		display: flex;
+		align-items: center;
+		gap: var(--ov-meet-spacing-sm);
+	}
+
+	mat-icon {
+		@include design-tokens.ov-icon(sm);
+	}
+
+	.met {
+		color: var(--ov-meet-color-success);
+	}
+}
 
 .password-form {
 	display: flex;
@@ -190,113 +129,61 @@
 	gap: var(--ov-meet-spacing-md);
 }
 
+.mat-mdc-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
 .password-field {
 	width: 100%;
 }
 
 .form-actions {
+	display: flex;
+	justify-content: flex-end;
 	padding-top: var(--ov-meet-spacing-md);
 }
 
-// ─── Admin Actions Card ───────────────────────────────────────────────────────
-
-.admin-actions-card {
-	border: 1px solid color-mix(in srgb, var(--ov-meet-color-error) 30%, transparent);
+.admin-actions {
+	border: 1px solid var(--ov-meet-border-color);
+	border-radius: var(--ov-meet-radius-md);
+	overflow: hidden;
 }
 
-.danger-avatar .section-icon {
-	color: var(--ov-meet-color-error) !important;
-}
-
-.admin-action-row {
+.admin-action {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
-	gap: var(--ov-meet-spacing-lg);
-	padding: var(--ov-meet-spacing-md) 0;
+	gap: var(--ov-meet-spacing-md);
+	padding: var(--ov-meet-spacing-md);
 
-	@include design-tokens.ov-tablet-down {
-		flex-direction: column;
-		align-items: flex-start;
+	& + & {
+		border-top: 1px solid var(--ov-meet-border-color);
 	}
 
-	.action-info {
-		display: flex;
-		align-items: flex-start;
-		gap: var(--ov-meet-spacing-md);
-		flex: 1;
-
-		.action-icon {
-			@include design-tokens.ov-icon(md);
-			color: var(--ov-meet-text-secondary);
-			margin-top: 2px;
-			flex-shrink: 0;
-
-			&.danger-icon {
-				color: var(--ov-meet-color-error);
-			}
-		}
-
-		.action-title {
-			margin: 0 0 var(--ov-meet-spacing-xs) 0;
-			font-size: var(--ov-meet-font-size-md);
-			font-weight: var(--ov-meet-font-weight-semibold);
-			color: var(--ov-meet-text-primary);
-
-			&.danger-text {
-				color: var(--ov-meet-color-error);
-			}
-		}
-
-		.action-description {
-			margin: 0;
-			font-size: var(--ov-meet-font-size-sm);
-			color: var(--ov-meet-text-secondary);
-			line-height: var(--ov-meet-line-height-normal);
-		}
+	> div {
+		flex: 1 1 240px;
 	}
 
-	.action-controls {
-		display: flex;
-		align-items: center;
-		gap: var(--ov-meet-spacing-sm);
-		flex-shrink: 0;
+	h4 {
+		margin: 0 0 var(--ov-meet-spacing-xs);
+		color: var(--ov-meet-text-primary);
+		font-size: var(--ov-meet-font-size-md);
+		font-weight: var(--ov-meet-font-weight-semibold);
 	}
-}
 
-.action-divider {
-	margin: 0 !important;
-}
-
-// ─── Button variants ──────────────────────────────────────────────────────────
-
-.warning-button {
-	@include design-tokens.ov-button-base;
-	background-color: var(--ov-meet-color-warning) !important;
-	color: var(--ov-meet-text-on-primary) !important;
-
-	&.mat-mdc-button-disabled {
-		background-color: color-mix(in srgb, var(--ov-meet-color-warning) 50%, transparent) !important;
+	p {
+		margin: 0;
+		color: var(--ov-meet-text-secondary);
+		font-size: var(--ov-meet-font-size-sm);
 	}
-}
 
-.danger-button {
-	@include design-tokens.ov-button-base;
-	background-color: var(--ov-meet-color-error) !important;
-	color: var(--ov-meet-text-on-primary) !important;
-
-	&.mat-mdc-button-disabled {
-		background-color: color-mix(in srgb, var(--ov-meet-color-error) 50%, transparent) !important;
+	&.danger {
+		background-color: color-mix(in srgb, var(--ov-meet-color-error) 5%, transparent);
 	}
-}
 
-// ─── Spinner inside buttons ───────────────────────────────────────────────────
-
-mat-spinner {
-	::ng-deep {
-		.mdc-circular-progress__determinate-circle,
-		.mdc-circular-progress__indeterminate-circle-graphic {
-			stroke: currentColor;
-		}
+	.delete-user-btn {
+		@extend %ov-selection-delete-action;
 	}
 }

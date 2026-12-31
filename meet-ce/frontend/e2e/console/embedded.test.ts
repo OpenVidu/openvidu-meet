@@ -76,6 +76,8 @@ const notification = (page: Page, text: string): Locator =>
 
 const apiKeyField = (page: Page): Locator => page.locator('.api-key-field input');
 
+const dialog = (page: Page): Locator => page.locator('mat-dialog-container');
+
 const generatedOn = (page: Page): Locator => page.locator('#api-key-generated-on');
 
 test.describe('Console Embedded page placeholders E2E Tests', () => {
@@ -142,17 +144,25 @@ test.describe('Console Embedded page API key E2E Tests', () => {
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ovmeet-existing-key');
 	});
 
-	test('regenerating replaces the key and revoking removes it', async ({ page }) => {
+	test('regenerating replaces the key and revoking removes it, each after a confirmation', async ({ page }) => {
 		const requests = await fakeApiKey(page, { key: 'ovmeet-existing-key', creationDate: Date.now() });
 		await fakeWebhooks(page, []);
 		await gotoEmbedded(page);
 
 		await page.getByRole('button', { name: 'Regenerate Key' }).click();
+		await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(apiKeyField(page)).toHaveValue('ovmeet-existing-key');
+		expect(requests).not.toContain('POST');
+
+		await page.getByRole('button', { name: 'Regenerate Key' }).click();
+		await dialog(page).getByRole('button', { name: 'Regenerate Key' }).click();
 
 		await expect(apiKeyField(page)).toHaveValue('ovmeet-fake-key-1');
 		await expect(apiKeyField(page)).toHaveAttribute('type', 'text');
 
 		await page.locator('#revoke-key-btn').click();
+		await dialog(page).getByRole('button', { name: 'Revoke Key' }).click();
 
 		await expect(page.getByRole('button', { name: 'Generate API Key' })).toBeVisible();
 		await expect(apiKeyField(page)).toHaveCount(0);

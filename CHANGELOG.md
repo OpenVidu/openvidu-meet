@@ -71,6 +71,7 @@ moderators, reactions, replies, mentions and emoji.
 - **Load time:** Only the icons in use are downloaded, about 110 KB less on a first visit.
 - **Console appearance:** Redesigned the console and its sign-in page, with a clearer navigation, a single accent color, status labels easier to tell apart and a new dark theme.
 - **Console lists:** Bulk actions show how many rows are selected and carry their name, and a deletion is confirmed with a red button that no longer takes the keyboard focus.
+- **Embedded and profile pages:** Clearer layout for the API key, the webhooks and the account of a user. Regenerating or revoking the API key now asks for confirmation, and the change of password shows which of its rules are met.
 - **Console on phones:** The room, recording, user and room member lists show each entry as a card, and pages, toolbars and dialogs fit the width of the screen.
 - **Meeting on phones:** The panels menu names each panel, and the toolbar buttons stay centred.
 

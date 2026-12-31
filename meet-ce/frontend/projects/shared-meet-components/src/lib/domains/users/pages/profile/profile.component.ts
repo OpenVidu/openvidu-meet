@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
 	AbstractControl,
 	FormControl,
@@ -11,7 +12,6 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
-import { MatDividerModule } from '@angular/material/divider';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -20,6 +20,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute } from '@angular/router';
 import { MeetUserDTO } from '@openvidu-meet/typings';
 import { firstValueFrom } from 'rxjs';
+import { BreadcrumbComponent, BreadcrumbItem } from '../../../../shared/components/breadcrumb/breadcrumb.component';
+import { SkeletonRowsComponent } from '../../../../shared/components/skeleton-rows/skeleton-rows.component';
 import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import { deleteUserDialogPreset } from '../../utils/dialog-presets';
 import { NavigationService } from '../../../../shared/services/navigation.service';
@@ -32,6 +34,8 @@ import { UpdateRoleDialogComponent } from '../../components/update-role-dialog/u
 import { UserService } from '../../services/user.service';
 import { UsersUiUtils } from '../../utils/ui';
 
+const PASSWORD_MIN_LENGTH = 5;
+
 @Component({
 	selector: 'ov-profile',
 	imports: [
@@ -42,7 +46,8 @@ import { UsersUiUtils } from '../../utils/ui';
 		MatFormFieldModule,
 		MatTooltipModule,
 		MatProgressSpinnerModule,
-		MatDividerModule,
+		BreadcrumbComponent,
+		SkeletonRowsComponent,
 		ReactiveFormsModule,
 		TranslatePipe
 	],
@@ -74,8 +79,37 @@ export class ProfileComponent implements OnInit {
 
 	changePasswordForm = new FormGroup({
 		currentPassword: new FormControl('', [Validators.required]),
-		newPassword: new FormControl('', [Validators.required, Validators.minLength(5)]),
+		newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
 		confirmPassword: new FormControl('', [Validators.required])
+	});
+
+	private readonly passwords = toSignal(this.changePasswordForm.valueChanges, {
+		initialValue: this.changePasswordForm.value
+	});
+
+	protected readonly passwordRules = computed(() => {
+		const { currentPassword, newPassword, confirmPassword } = this.passwords();
+
+		return [
+			{ label: 'USERS.PROFILE.PASSWORD_MIN_HINT', met: (newPassword?.length ?? 0) >= PASSWORD_MIN_LENGTH },
+			{
+				label: 'USERS.PROFILE.PASSWORD_RULE_DIFFERENT',
+				met: !!currentPassword && !!newPassword && newPassword !== currentPassword
+			},
+			{ label: 'USERS.PROFILE.PASSWORD_RULE_MATCH', met: !!newPassword && newPassword === confirmPassword }
+		];
+	});
+
+	protected readonly breadcrumbItems = computed<BreadcrumbItem[]>(() => {
+		this.translateService.translationsLoaded();
+
+		return [
+			{
+				label: this.translateService.translate('USERS.LIST.PAGE_TITLE'),
+				action: () => this.navigationService.navigateTo('/users')
+			},
+			{ label: this.targetUser()?.userId ?? '' }
+		];
 	});
 
 	async ngOnInit() {

@@ -353,8 +353,32 @@ test.describe('Console profile E2E Tests', () => {
 			await expect(page.locator('mat-error')).toHaveText('New password must be different from current password');
 			await page.locator('input[formcontrolname="confirmPassword"]').fill(user.password);
 			await expect(page.getByRole('button', { name: 'Update Password' })).toBeDisabled();
+
+			const rule = (text: string) => page.getByRole('listitem').filter({ hasText: text }).getByRole('img');
+			await expect(rule('Minimum 5 characters')).toHaveAccessibleName('Met');
+			await expect(rule('Different from the current one')).toHaveAccessibleName('Not met');
+			await expect(rule('Both new passwords match')).toHaveAccessibleName('Met');
 		} finally {
 			await page.context().close();
+			await cleanupUsers([user.userId]);
+		}
+	});
+
+	test('an admin manages another user from their profile and goes back to the list', async ({ page }) => {
+		const user = await makeUser('managed');
+
+		try {
+			await page.goto(`${MEET_BASE_URL}/users/${user.userId}`, { waitUntil: 'domcontentloaded' });
+
+			await expect(page.getByRole('heading', { name: 'User Profile' })).toBeVisible({ timeout: 20_000 });
+
+			for (const name of ['Update Role', 'Reset Password', 'Delete User']) {
+				await expect(page.getByRole('button', { name })).toBeVisible();
+			}
+
+			await page.locator('ov-breadcrumb').getByText('Users', { exact: true }).click();
+			await expect(page).toHaveURL(`${MEET_BASE_URL}/users`);
+		} finally {
 			await cleanupUsers([user.userId]);
 		}
 	});

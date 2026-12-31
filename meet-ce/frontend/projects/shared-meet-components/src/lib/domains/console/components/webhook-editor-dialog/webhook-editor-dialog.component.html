@@ -87,12 +87,12 @@
 	</mat-dialog-content>
 
 	<mat-dialog-actions class="dialog-actions">
+		<button mat-stroked-button (click)="cancel()">
+			{{ 'EMBEDDED.CANCEL' | translate }}
+		</button>
 		<button mat-button class="primary-button" (click)="save()" [disabled]="!canSave">
 			<mat-icon>save</mat-icon>
 			{{ 'EMBEDDED.SAVE_WEBHOOK' | translate }}
-		</button>
-		<button mat-stroked-button (click)="cancel()">
-			{{ 'EMBEDDED.CANCEL' | translate }}
 		</button>
 	</mat-dialog-actions>
 </div>
